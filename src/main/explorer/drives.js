@@ -12,6 +12,7 @@ const os = require('os')
 const path = require('path')
 const { execFile } = require('../proc-broker')
 const platform = require('../platform')
+const { powershellExe } = require('../powershell')
 
 /** 虛擬位置：Windows 那樣的「本機」首頁（不是真路徑，別送進 paths）。 */
 const THIS_PC = 'thispc'
@@ -183,13 +184,7 @@ function driveInfo() {
     infoPending = listDrivesLinuxInfo().finally(() => { infoPending = null })
     return infoPending
   }
-  const exe = path.join(
-    process.env.SystemRoot || 'C:\\Windows',
-    'System32',
-    'WindowsPowerShell',
-    'v1.0',
-    'powershell.exe'
-  )
+  const exe = powershellExe()
   const script = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); Get-CimInstance Win32_LogicalDisk |'
     + ' Select-Object DeviceID,VolumeName,FileSystem,DriveType,Size,FreeSpace,ProviderName |'
     + ' ConvertTo-Json -Compress'
@@ -310,7 +305,7 @@ function listDevices() {
     // Linux：gvfs MTP 最小清單（見 mtp-linux.js）；沒掛載回空
     return require('./mtp-linux').listDevices()
   }
-  const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const exe = powershellExe()
   const script = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new();'
     + ' @((New-Object -ComObject Shell.Application).NameSpace(17).Items() | Where-Object { -not $_.IsFileSystem } |'
     + ' ForEach-Object { @{ name = $_.Name; path = $_.Path; type = $_.Type } }) | ConvertTo-Json -Compress'

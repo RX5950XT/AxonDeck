@@ -7,7 +7,7 @@
  * `original-fs` 是 Electron 保留的原版 Node `fs`，`.asar` 只是一個普通檔案。
  *
  * 純 Node 跑的單元測試沒有 `original-fs`，退回一般的 `fs`（Node 本來就不認得 asar）。
- * App 自己的程式碼與資源（在 app.asar 裡）**不要**用這支讀。回歸 `test-asar-lock.js`。
+ * App 自己的程式碼與資源（在 app.asar 裡）**不要**用這支讀。
  */
 
 let fs

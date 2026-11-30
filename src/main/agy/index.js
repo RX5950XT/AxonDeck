@@ -5,10 +5,16 @@ const catalog = require('./catalog')
 const credential = require('./credential')
 const logs = require('./logs')
 const server = require('./server')
+const { mergeLogs, mergeStats } = require('./merged-logs')
+const { pingGateway } = require('../local-proxy-http')
+const grokCatalog = require('../grokproxy/catalog')
+const grokLogs = require('../grokproxy/logs')
+const grokServer = require('../grokproxy/server')
+const grokUpstream = require('../grokproxy/upstream')
 
 /**
- * AGY 反代的服務門面。
- * 設定走主 electron-store（由 main.js 注入存取器），日誌走自己的 SQLite。
+ * 反代的服務門面：一個本機服務（同一個埠與金鑰）同時轉 Antigravity 與 Grok（`grok-*` 模型），
+ * 有登入的那幾家才可用。設定走主 electron-store（由 main.js 注入存取器），日誌兩家各一份 SQLite。
  * renderer 只透過這裡拿去敏後的狀態，永遠碰不到憑證、project id 或上游 URL。
  */
 
@@ -16,8 +22,7 @@ const DEFAULTS = Object.freeze({
   agyEnabled: false,
   agyPort: 8788,
   agyApiKey: '',
-  agyLogBodies: false,
-  agyLogRetentionDays: 30
+  agyLogBodies: false
 })
 
 let store = null
@@ -32,19 +37,13 @@ function sanitizePort(raw) {
   return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULTS.agyPort
 }
 
-function sanitizeRetentionDays(raw) {
-  const days = Number(raw)
-  return Number.isInteger(days) && days >= 1 && days <= 365 ? days : DEFAULTS.agyLogRetentionDays
-}
-
 function readSettings() {
   if (!store) return { ...DEFAULTS }
   return {
     agyEnabled: store.get('agyEnabled', DEFAULTS.agyEnabled) === true,
     agyPort: sanitizePort(store.get('agyPort', DEFAULTS.agyPort)),
     agyApiKey: typeof store.get('agyApiKey', '') === 'string' ? store.get('agyApiKey', '') : '',
-    agyLogBodies: store.get('agyLogBodies', DEFAULTS.agyLogBodies) === true,
-    agyLogRetentionDays: sanitizeRetentionDays(store.get('agyLogRetentionDays', DEFAULTS.agyLogRetentionDays))
+    agyLogBodies: store.get('agyLogBodies', DEFAULTS.agyLogBodies) === true
   }
 }
 
@@ -60,13 +59,9 @@ function ensureApiKey() {
 /** @param {{ userDataPath: string, store: { get: Function, set: Function } }} options */
 function configure(options) {
   store = options.store
+  // 日誌不自動刪：用量統計整份重讀時要靠它，刪掉的那段就永遠算不回來（只留手動「清空日誌」）
   ready = logs.init({ userDataPath: options.userDataPath })
-  if (ready) {
-    const days = readSettings().agyLogRetentionDays
-    setImmediate(() => {
-      try { logs.cleanup(days) } catch { /* 清理失敗不能擋啟動 */ }
-    })
-  }
+  grokLogs.init({ userDataPath: options.userDataPath })
   return ready
 }
 
@@ -90,13 +85,6 @@ async function stop() {
   return { ok: true }
 }
 
-/** 埠或除錯開關改了要重啟才會生效 */
-async function restart() {
-  const running = server.status().running
-  if (running) await server.stop()
-  if (!running) return { ok: true, port: readSettings().agyPort }
-  return start()
-}
 
 /** App 啟動時呼叫：上次關閉時是開著的就自動接續 */
 async function autoStart() {
@@ -114,6 +102,10 @@ async function status() {
   const credentialStatus = serverStatus.running
     ? await credential.status()
     : { connected: false, tier: '', code: 'NOT_RUNNING', message: '', sources: credential.detectSources() }
+  // Grok 只讀本機登入檔（過期才叫 grok CLI 續期），停止中只回有沒有裝
+  const grokCredential = serverStatus.running
+    ? await grokUpstream.credentialStatus(grokServer.getUpstreamOptions())
+    : { connected: false, code: 'NOT_RUNNING', message: '', sources: { cli: require('../ccswitch/gateway/credential').detect().grok } }
 
   return {
     ...serverStatus,
@@ -124,8 +116,13 @@ async function status() {
     apiKey: settings.agyApiKey,
     port: settings.agyPort,
     logBodies: settings.agyLogBodies,
-    retentionDays: settings.agyLogRetentionDays,
-    credential: credentialStatus,
+    // 頂層沿用 Antigravity 的欄位（指引靠 sources／code）；connected＝任一家可用
+    credential: {
+      ...credentialStatus,
+      connected: credentialStatus.connected || grokCredential.connected,
+      agy: credentialStatus,
+      grok: grokCredential
+    },
     db: logs.health()
   }
 }
@@ -148,13 +145,10 @@ async function saveSettings(raw) {
   const next = raw && typeof raw === 'object' ? raw : {}
   const port = sanitizePort(next.port)
   const logBodies = next.logBodies === true
-  const retentionDays = sanitizeRetentionDays(next.retentionDays)
 
   const previous = readSettings()
   store?.set('agyPort', port)
   store?.set('agyLogBodies', logBodies)
-  store?.set('agyLogRetentionDays', retentionDays)
-  if (retentionDays !== previous.agyLogRetentionDays) logs.cleanup(retentionDays)
 
   const needsRestart = server.status().running &&
     (port !== previous.agyPort || logBodies !== previous.agyLogBodies)
@@ -176,16 +170,19 @@ async function regenerateApiKey() {
   return status()
 }
 
-function getLogs(query) {
-  return logs.list(query)
+function getLogs(query = {}) {
+  const limit = Math.max(1, Math.min(500, Number(query?.limit) || 200))
+  return mergeLogs(logs.list(query), grokLogs.list(query), limit)
 }
 
 function getStats(query) {
-  return logs.stats(query)
+  return mergeStats(logs.stats(query), grokLogs.stats(query))
 }
 
 function clearLogs() {
-  return { ok: logs.clear() }
+  const agyCleared = logs.clear()
+  const grokCleared = grokLogs.clear()
+  return { ok: agyCleared && grokCleared }
 }
 
 /**
@@ -195,24 +192,32 @@ function clearLogs() {
 async function shutdown() {
   await server.stop()
   logs.close()
+  grokLogs.close()
   credential.reset()
 }
 
-function dispose() {
-  logs.close()
-  credential.reset()
+/** Grok 型錄：沒登入回 null（不打上游） */
+async function grokModels(force) {
+  const options = grokServer.getUpstreamOptions()
+  if (!(await grokUpstream.credentialStatus(options)).connected) return null
+  return grokCatalog.list({ force, options })
 }
 
 /**
- * 上游模型型錄。走 server 的上游設定，e2e 注入 mock 時型錄才不會打到真實上游。
+ * 上游模型型錄（Antigravity＋Grok 的 `grok` 欄）。走 server 的上游設定，e2e 注入 mock 時才不會打到真實上游。
+ * 只登入其中一家是正常用法：另一家查不到就不列，兩家都查不到才回 Antigravity 的錯誤（給登入指引）。
  * @param {{ force?: boolean }} [params]
  */
-function listModels({ force = false } = {}) {
-  return catalog.list({ force, options: server.getUpstreamOptions() })
+async function listModels({ force = false } = {}) {
+  const [agy, grok] = await Promise.allSettled([
+    catalog.list({ force, options: server.getUpstreamOptions() }),
+    grokModels(force)
+  ])
+  const grokData = grok.status === 'fulfilled' ? grok.value : null
+  if (agy.status === 'fulfilled') return { ...agy.value, grok: grokData }
+  if (!grokData) throw agy.reason
+  return { models: [], defaultModelId: '', cached: grokData.cached, fetchedAt: grokData.fetchedAt, grok: grokData }
 }
-
-const TEST_TIMEOUT_MS = 60_000
-const TEST_PROMPT = '請只回覆「OK」兩個字。'
 
 /**
  * 挑一個拿來試打的模型。
@@ -230,66 +235,51 @@ function pickTestModel(models) {
 
 const TEST_MODEL_PREFERENCE = Object.freeze(['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium'])
 
+/** Grok 試打用：第一顆模型的 low 檔（最便宜）；沒登入回空字串 */
+async function grokTestModel() {
+  const options = grokServer.getUpstreamOptions()
+  if (!(await grokUpstream.credentialStatus(options)).connected) return ''
+  const first = (await grokCatalog.snapshot({ options }))[0]
+  if (!first) return `${grokCatalog.DEFAULT_MODEL}-low`
+  return first.efforts.includes('low') ? `${first.id}-low` : first.id
+}
+
+/** 兩家各一個結果合成一行：都通才算通，失敗的那家放前面 */
+function combineResults(results) {
+  if (results.length === 1) return results[0]
+  const failed = results.find((result) => !result.ok)
+  return {
+    ok: !failed,
+    model: results.map((result) => result.model).join('／'),
+    durationMs: Math.max(...results.map((result) => Number(result.durationMs) || 0)),
+    reply: results.map((result) => result.reply || '').join('／'),
+    ...(failed ? { code: failed.code, status: failed.status, message: `${failed.model}：${failed.message}` } : {})
+  }
+}
+
 /**
- * 端到端自我測試：自動挑一個模型，從**本機閘道**真的送一則訊息出去。
- *
- * 刻意走 loopback HTTP 而不是直接呼叫 upstream：客戶端走的是
- * 「HTTP → 金鑰鑑權 → 模型映射 → 憑證 → 上游」整條路，只測上游等於漏掉前半段，
- * 而使用者接不上時壞在前半段的機率一點都不低。這裡通了＝ Claude Code／OpenAI 客戶端也會通。
- *
- * 失敗只回代碼與我們自己寫的訊息；上游 body 早在 server.js 就收斂成狀態碼了。
+ * 端到端自我測試：有登入的每一家各挑一個模型，從本機閘道真的送一則訊息（見 pingGateway）。
  * @param {{ fetchImpl?: Function }} [options]
  */
 async function selfTest(options = {}) {
-  const fetchImpl = options.fetchImpl || globalThis.fetch
   const serverStatus = server.status()
   if (!serverStatus.running) {
     return { ok: false, code: 'NOT_RUNNING', message: '服務尚未啟動，請先按「啟動服務」。' }
   }
 
-  const { models } = await catalog.list({ options: server.getUpstreamOptions() })
-  const model = pickTestModel(models)
-  if (!model) {
+  const [agy, grok] = await Promise.allSettled([
+    catalog.list({ options: server.getUpstreamOptions() }).then(({ models }) => pickTestModel(models)),
+    grokTestModel()
+  ])
+  const models = [agy.status === 'fulfilled' ? agy.value : '', grok.status === 'fulfilled' ? grok.value : ''].filter(Boolean)
+  if (!models.length) {
+    // Antigravity 憑證錯誤照原樣丟出去，畫面才會跳登入指引
+    if (agy.status === 'rejected') throw agy.reason
     return { ok: false, code: 'NO_MODEL', message: '上游沒有回報任何可對話的模型。' }
   }
-
-  const startedMs = Date.now()
-  let response
-  try {
-    response = await fetchImpl(`http://${serverStatus.host}:${serverStatus.port}/v1/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${readSettings().agyApiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: TEST_PROMPT }],
-        max_tokens: 64,
-        stream: false
-      }),
-      signal: AbortSignal.timeout(TEST_TIMEOUT_MS)
-    })
-  } catch {
-    return {
-      ok: false,
-      code: 'UNREACHABLE',
-      model,
-      durationMs: Date.now() - startedMs,
-      message: '連不上本機閘道，請確認監聽埠沒有被其他程式占用。'
-    }
-  }
-
-  const durationMs = Date.now() - startedMs
-  const payload = await response.json().catch(() => null)
-  if (!response.ok) {
-    // error.code 是 server.js 自己塞的（UPSTREAM_502、TOKEN_EXPIRED…），不是上游原文
-    const code = typeof payload?.error?.code === 'string' ? payload.error.code : `HTTP_${response.status}`
-    return { ok: false, code, model, status: response.status, durationMs, message: '閘道回報請求失敗。' }
-  }
-
-  const reply = String(payload?.choices?.[0]?.message?.content || '').trim().slice(0, 120)
-  return { ok: true, model, status: 200, durationMs, reply }
+  const apiKey = readSettings().agyApiKey
+  const results = await Promise.all(models.map((model) => pingGateway(serverStatus, apiKey, model, options.fetchImpl)))
+  return combineResults(results)
 }
 
 module.exports = {
@@ -298,12 +288,10 @@ module.exports = {
   autoStart,
   clearLogs,
   configure,
-  dispose,
   endpoint,
   getLogs,
   getStats,
   regenerateApiKey,
-  restart,
   sanitizePort,
   saveSettings,
   selfTest,

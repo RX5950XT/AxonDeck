@@ -200,17 +200,6 @@ export function browseFingerprint(snapshot = {}) {
 }
 
 /**
- * 只檢查已載入頁面；未載入的選取保留在 Set 裡，換頁不會把使用者已選的項目清掉。
- * @param {Iterable<string>} selected
- * @param {object[]} entries
- * @returns {string[]}
- */
-export function selectedLoadedIds(selected, entries) {
-  const wanted = new Set(selected || [])
-  return (Array.isArray(entries) ? entries : []).filter(Boolean).map(browseEntryId).filter((id) => wanted.has(id))
-}
-
-/**
  * 以已載入頁面的穩定 id 做 Shift 連選；未載入頁面的 id 不會被猜測或誤選。
  * @param {object[]} entries
  * @param {string} anchorId

@@ -194,20 +194,13 @@ gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z
 靜態檢查（先跑，秒級）：`npm run lint`＝ESLint（`eslint.config.mjs`：`no-undef`、`no-unused-vars`、`import/no-unresolved`，只這三類）＋`node scripts/lint-ipc.js`（preload channel 有 main 註冊、`electronAPI.<ns>.<fn>` 有定義、`service.X` 有轉發）。`electron:pack` 打包前會先跑，失敗就不打包。ESLint 版本鎖定，升級前先查發佈日。純函式用 `node scripts/<x>.js`；需要 Electron 用 `npx electron`；打包版 UI 先 `electron:pack` 再跑 CDP（吃 `AXONDECK_EXE`）。
 全部單元測試一次跑：`node scripts/run-tests.js [檔名關鍵字]`（`test-*.js`，檔頭寫 `npx electron` 的自動改用 Electron）。`scripts/` 前綴：`test-` 單元、`e2e-` 整條流程／打包版 CDP、`probe-` 真上游或真硬體排查、`bench-` 效能量測。單元測試只留要守的純邏輯與 vm 執行 renderer 的行為測試；刪 `test-` 時先確認它不是唯一守住某條行為的測試。
 
-| 範圍 | 主要腳本 |
+| 範圍 | 保留的腳本（2026-12-01 起只留核心守門，其餘已刪；要找舊腳本查 git log） |
 |---|---|
-| AI 頁／聊天 | `test-ai-web.js` `test-chat-sidebar.js` `test-markdown.js` `e2e-chat.js` `e2e-chat-cdp.js` |
-| 工作區 | `test-workspace*.js` `e2e-workspace-cdp.js`；跟檔案頁的剪貼簿 `probe-workspace-clipboard-cdp.js`；Monaco／大檔 `probe-workspace-perf.js` `probe-workspace-bigfile.js`；編輯視窗大檔 `probe-editor-bigfile.js`；超大檔分段 `test-big-text.js` |
-| 檔案總管 | `test-explorer*.js` `e2e-explorer-cdp.js` `e2e-explorer-dual-cdp.js` `probe-explorer-shell.js` `probe-explorer-uffs.js` `probe-explorer-media-thumbs.js` |
-| 終端機 | `test-terminal*.js` `test-term-agent.js` `test-claude-hooks.js` `e2e-terminal-cdp.js`；宿主 `probe-terminal-restart.js` `probe-terminal-host-version.js`；IME `probe-terminal-ime.js` |
-| CC Proxy／閘道 | `test-ccswitch*.js` `e2e-ccswitch-cdp.js`；真上游 `probe-ccswitch-*.js` |
-| AGY | `test-agy-mappers.js` `e2e-agy.js` `e2e-agy-cdp.js` `probe-agy-upstream.js` |
+| 跨模組 | `test-error-hygiene.js` `test-ipc-invoke.js` `test-updater.js` `test-temp-hygiene.js` `test-safe-rm.js` `e2e-cdp-smoke.js` `e2e-side-nav-cdp.js` `probe-page-switch.js` |
+| 編輯器／瀏覽器 | `probe-editor-formats.js` `e2e-browser-extensions.js` |
+| 檔案總管 | `probe-explorer-watch-scroll-cdp.js` |
+| 終端機 | `test-term-agent.js`（fixtures 在 `scripts/fixtures/term-agent/`） |
+| 用量／額度 | `test-code-usage.js` `test-claude-accounts.js` `probe-usage-native-parity.js` |
 | Grok 反代 | `test-grok-proxy.js` |
-| 用量／額度 | `test-code-usage.js` `test-usage.js` `test-claude-auth.js` `e2e-usage-cdp.js`；`probe-usage-native-parity.js` |
-| 系統監控 | `test-sysmon*.js` `e2e-sysmon-cdp.js` `e2e-sysmon-disk-cdp.js` `cargo test` |
-| 語音／ASR | `test-dictation.js` `e2e-dictation.js` `test-stt-archive.js` `test-live-pipeline.js` `test-vad.js` `e2e-stt-cdp.js` `e2e-stt-compact-cdp.js` `e2e-recorder-cdp.js`；真模型 `probe-live-asr.js` |
-| Local SI／TTS | `test-hfmodels.js` `e2e-hfmodels.js` `probe-hf-router.js`；`test-breeze-tts.js` `e2e-speech-cdp.js` |
-| 原生媒體 | `test-media-player.js` `cargo test --bin axondeck-media` `probe-native-media.js` `probe-media-packaged.js` |
-| 跨模組 | `test-error-hygiene.js` `test-ipc-invoke.js` `test-updater.js` `test-temp-hygiene.js` `test-safe-rm.js` `e2e-cdp-smoke.js` `e2e-visual-cdp.js` |
-
-標註會跳 UAC／搶焦點的：`e2e-sysmon-sensors.js`、`probe-terminal-admin-elevate.js`（UAC）；`probe-terminal-flicker.js`、`probe-dictation-live.js`、`e2e-app-dialog-cdp.js`（搶前景）；`probe-claude-refresh.js --force` 會真的續 Claude 登入。
+| 系統監控 | `probe-native-probe-parity.js` `cargo test` |
+| 原生媒體 | `cargo test --bin axondeck-media` |

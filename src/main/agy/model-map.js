@@ -11,7 +11,7 @@
 /** 上游實際存在的模型；也是 /v1/models 回傳的清單 */
 const UPSTREAM_MODELS = Object.freeze([
   // 取自上游 fetchAvailableModels（只留對話可用、未淘汰的），不是手寫的。2026-10-19 Google AI Pro 實測。
-  // 這份會過期——`npx electron scripts/probe-agy-upstream.js` 會列出當下的真相。
+  // 這份會過期——以上游 fetchAvailableModels 當下的回應為準。
   'claude-opus-5-5-high',
   'claude-opus-5-5-medium',
   'claude-opus-5-5-low',
@@ -95,7 +95,7 @@ const RETIRED_MODELS = Object.freeze({
 /**
  * 未知模型的退路，必須是實測 200 的模型。
  * 原本是 gemini-3-pro-preview，但它回 404 Requested entity was not found，
- * 等於「不認得的模型一律掛掉」。（驗證：scripts/probe-agy-upstream.js）
+ * 等於「不認得的模型一律掛掉」。
  */
 const DEFAULT_MODEL = 'gemini-3.8-flash-medium'
 
@@ -292,7 +292,7 @@ function supportsThinking(mapped) {
  * 後者看起來像請求整個壞掉，很容易被誤判成模型不可用（實測踩過）。
  *
  * 一律以實測為準，不要照模型名猜：claude-opus-4-6-thinking 名字有 thinking，
- * 但它接受 budget 0。名單維護方式見 `scripts/probe-agy-upstream.js`。
+ * 但它接受 budget 0。
  */
 const REJECTS_ZERO_BUDGET = Object.freeze(new Set([
   'gemini-pro-agent',

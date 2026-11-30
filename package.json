@@ -12,7 +12,6 @@
     "dev:sandbox": "node scripts/dev-sandbox.js",
     "electron:build": "node scripts/pack-preview.js --release",
     "start": "electron .",
-    "test:sysmon": "node scripts/test-sysmon.js",
     "build:sensors": "dotnet publish native/sysmon-sensors -c Release -o resources/sensors",
     "build:hook": "dotnet publish native/dictation-hook -c Release -o resources/hook",
     "build:shell": "dotnet publish native/explorer-shell -c Release -o resources/shell",

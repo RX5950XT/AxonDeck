@@ -3,8 +3,8 @@
 /**
  * AxonDeck — 系統監控的純計算層。
  *
- * 這個檔案**不 require electron、不開程序、不碰檔案**，所以 `node scripts/test-sysmon.js`
- * 可以直接載入它跑回歸。probe.ps1 只負責把作業系統的**累計計數器**原封不動吐出來，
+ * 這個檔案**不 require electron、不開程序、不碰檔案**，所以可以
+ * 直接用 node 載入它驗證。probe.ps1 只負責把作業系統的**累計計數器**原封不動吐出來，
  * 「每秒多少」「百分之幾」全部在這裡算——原因是差值需要「上一輪」，而只有 main 這邊留得住。
  *
  * 計數器語意（弄錯就會得到很像真的、但完全錯的數字）：
@@ -21,23 +21,6 @@ const HUNDRED_NS_PER_SEC = 1e7
  * 合法的累計 CPU/GPU 時間到不了 2^63（=29000 年），超過就是垃圾值，不准拿去做差值。
  */
 const COUNTER_WRAP = 2 ** 63
-
-/** 進程表可排序的欄位 → 取值函式。renderer 只送 key，這裡是唯一的白名單。 */
-const SORT_KEYS = Object.freeze({
-  pid: (p) => p.pid,
-  name: (p) => p.name.toLowerCase(),
-  cpu: (p) => p.cpu,
-  memory: (p) => p.memory,
-  privateMemory: (p) => p.privateMemory,
-  threads: (p) => p.threads,
-  handles: (p) => p.handles,
-  diskRead: (p) => p.diskRead,
-  diskWrite: (p) => p.diskWrite,
-  diskTotal: (p) => p.diskRead + p.diskWrite,
-  network: (p) => p.network,
-  gpu: (p) => p.gpu,
-  gpuMemory: (p) => p.gpuMemory
-})
 
 /**
  * SMBIOS／WMI 的數字代碼 → 看得懂的字。都是規格書上的固定表，不是猜的：
@@ -792,25 +775,6 @@ function parseNvidiaSmiRow(line) {
 }
 
 /**
- * @param {any[]} list
- * @param {string} key
- * @param {'asc'|'desc'} dir
- */
-function sortProcesses(list, key, dir) {
-  const pick = SORT_KEYS[key] || SORT_KEYS.cpu
-  const sign = dir === 'asc' ? 1 : -1
-  // pid 當第二鍵：CPU 都是 0 的時候不加這個，每輪順序都會跳
-  return [...list].sort((a, b) => {
-    const av = pick(a)
-    const bv = pick(b)
-    if (av == null || bv == null) return av == null && bv == null ? a.pid - b.pid : av == null ? 1 : -1
-    if (av < bv) return -sign
-    if (av > bv) return sign
-    return a.pid - b.pid
-  })
-}
-
-/**
  * 結束工作的 pid 驗證。IPC 的信任邊界——renderer 傳什麼都要當成不可信。
  * @param {unknown} pid
  * @returns {{ ok: true, pid: number } | { ok: false, reason: string }}
@@ -826,7 +790,6 @@ function validateKillPid(pid) {
 }
 
 module.exports = {
-  SORT_KEYS,
   smartHealth,
   createFrameParser,
   parseStatic,
@@ -836,7 +799,6 @@ module.exports = {
   diffSamples,
   cpuUsage,
   parseNvidiaSmiRow,
-  sortProcesses,
   mergeProcesses,
   validateKillPid
 }

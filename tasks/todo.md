@@ -1,5 +1,5 @@
 # AxonDeck todo
-最後更新：2026-11-27
+最後更新：2026-12-01
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
@@ -7,6 +7,7 @@
 
 - AxonDeck（v1.40 前叫 VoiceInk）：Windows Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.87.0（2026-11-28）。資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。
 - 九頁 `data-page`：`chat`（SI：Agent／Chat／Browser，主區 `setChatPaneMode('chat'|'workspace'|'web'|'browser'|'telegram'|'tools')`）、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、四顆入口 `#quotaDock` 搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／Skills 是 `tools` 主畫面、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。
+- 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。
 
 ### 跨模組架構
@@ -66,7 +67,6 @@
 ### 既有失敗／未確認
 - [ ] 終端機「突然全空白」未重現，根因未確認。
 - [ ] 用量整份重讀會少算 Antigravity（實測 39622→38015 次）：v1.85.4 前 `agy-logs.db` 自動刪 30 天前的列（已拿掉，AGY／Grok 反代日誌改永久保留、只剩手動清空），10/27 以前那段已刪，`keepOrphans` 只補整小時沒新資料的格，跟 CLI 同小時就補不回。
-- [ ] `probe-asr-key-cdp.js`（改走 `followMainPage`）、`probe-explorer-icon-fallback-cdp.js`（改用 `.reg` 當系統圖示）已照新架構改，未在打包版實跑。
 
 ## 已知問題／刻意不處理
 

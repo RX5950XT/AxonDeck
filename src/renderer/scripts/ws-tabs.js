@@ -2030,7 +2030,7 @@ let pdfLib = null
  * 代價是很大的 PDF 會卡一下。真的卡再改成 worker（那時要一併處理 CSP 的 worker-src）。
  *
  * Electron 43 **沒有內建 PDF 檢視器**（`plugins: true` 也長不出來，
- * 見 `scripts/probe-workspace-pdf.js` 的實測矩陣），所以只能自己畫。
+ * 實測過），所以只能自己畫。
  *
  * @param {WsTab} tab
  * @param {HTMLElement} box
@@ -2235,7 +2235,7 @@ async function saveFileNow(force) {
   }
   saved = result.data
   // **要重讀一次現在的內容**：等 main 寫檔的期間使用者可能又打了字，
-  // 直接把 content 塞回去等於把那幾個字吃掉（回歸 test-workspace-state.js）。
+  // 直接把 content 塞回去等於把那幾個字吃掉。
   const after = monaco ? currentValue() : text.value
   if (findTab(activeId) === tab && typeof after === 'string') tab.content = after
   tab.savedContent = content

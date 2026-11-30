@@ -2513,7 +2513,7 @@ registerSysmonIpc({
     // `document.hidden` 不再變成 true（實測過），而 AGY 頁那條五秒輪詢——每輪都會開一次
     // PowerShell 去讀 Credential Manager——正是靠它自己停下來的。
     // 順帶一提：關掉節流時 `document.hidden` 會跟著變成 false（縮小與 hide 都一樣，
-    // `scripts/probe-dictation-latency.js` 有量），所以它只能是「跑測試那幾秒」的暫時狀態。
+    // 實測過），所以它只能是「跑測試那幾秒」的暫時狀態。
     setGpuStress: (active) => {
       if (!mainWindow || mainWindow.isDestroyed()) return { active: false }
       pageWindows.contents('sysmon')?.setBackgroundThrottling(active !== true)

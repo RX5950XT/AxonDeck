@@ -5,7 +5,7 @@
  *
  * 有 axondeck-probe.exe 就走原生版 `search`（native/axondeck-probe/src/search.rs：平行讀檔，
  * 本 repo 查不到的字從 3.7～8.5 秒降到約 0.6 秒）；沒建或起不來才退回下面自己走目錄逐檔比對。
- * 兩邊上限、跳過規則與命中格式相同；回歸 `test-search-memory.js`（有 exe 時跑的是原生版）。
+ * 兩邊上限、跳過規則與命中格式相同。
  *
  * 邊界一律在這裡收：`resolveIn` 決定走得到哪裡，其餘四個上限決定會不會把 UI 弄死。
  */

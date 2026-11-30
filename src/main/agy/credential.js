@@ -161,7 +161,7 @@ function nudgeCli(deps) {
  * `execFile` 會把三個 stdio 都接成 pipe，並且**不會把 stdin 那條關掉**——child 拿到的是
  * 一條開著、永遠收不到 EOF 的管線，`agy.exe` 就在那裡等到天荒地老。症狀是使用者的請求
  * 卡滿整個逾時才回 `TOKEN_EXPIRED`，而同一支指令從主控台跑只要 2～3 秒。
- * 實測矩陣（`scripts/probe-agy-nudge.js`）：execFile 逾時；spawn + stdin 繼承 2.1s；
+ * 實測矩陣：execFile 逾時；spawn + stdin 繼承 2.1s；
  * spawn + stdin ignore 2.8s；**spawn + stdin pipe（不寫也不關）逾時**。
  *
  * stdout／stderr 也一起 ignore：輸出我們完全不需要（成功與否由重讀憑證判斷），

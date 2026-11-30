@@ -25,7 +25,7 @@
  *
  * `wireBaseUrl` 是上游 API 根位址，格式路徑由 `providers.js` 接上。
  * `modelsUrl`／`modelsAuth` 只給「從 API 載入模型」的掃描用（`models-scan.js`），
- * 跟切換供應商的路徑無關。**兩個欄位一律實測過才寫進表**（`scripts/probe-ccswitch-models.js`）：
+ * 跟切換供應商的路徑無關。**兩個欄位一律實測過才寫進表**：
  * 200＝可用；`custom` 沒有固定端點，掃描時由使用者填的 baseUrl 推導。
  */
 
@@ -114,7 +114,7 @@ const PRESETS = [
     wireBaseUrl: 'https://ollama.com/v1',
     modelsUrl: 'https://ollama.com/v1/models',
     modelsAuth: 'bearer',
-    // 模型 id 以上游 `/models` 為準（2026-10-06 實測有 glm-5.3-flash；`probe-ccswitch-models.js` 盯著）
+    // 模型 id 以上游 `/models` 為準（2026-10-06 實測有 glm-5.3-flash）
     env: {
       ANTHROPIC_DEFAULT_OPUS_MODEL: 'glm-5.3-flash',
       ANTHROPIC_DEFAULT_SONNET_MODEL: 'glm-5.3-flash',

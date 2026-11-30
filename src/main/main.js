@@ -48,7 +48,6 @@ const TTS_PREVIEW_TEXT = Object.freeze({
 })
 const { registerUsageIpc } = require('./usage/ipc')
 const { registerAgyIpc } = require('./agy/ipc')
-const { registerGrokProxyIpc } = require('./grokproxy/ipc')
 const { registerTerminalIpc } = require('./terminal/ipc')
 // 只用來驗 store 裡的桌布檔名（不碰 node-pty，載進來不影響啟動時間）
 const termBackground = require('./terminal/background')
@@ -112,7 +111,6 @@ const loadGpu = lazyLoad('./gpu-capability')
 const loadCudaEnv = lazyLoad('./cuda-env')
 
 let agyMod = null
-let grokProxyMod = null
 let dictationMod = null
 let terminalMod = null
 let workspaceMod = null
@@ -469,19 +467,6 @@ async function loadAgy() {
 }
 
 /**
- * 第一次用到 Grok 反代才載模組並開 SQLite。
- * @returns {Promise<object>}
- */
-async function loadGrokProxy() {
-  await initStore()
-  if (!grokProxyMod) {
-    grokProxyMod = require('./grokproxy')
-    grokProxyMod.configure({ userDataPath: app.getPath('userData'), store })
-  }
-  return grokProxyMod
-}
-
-/**
  * 語音辨識的共用入口。scope 決定讀哪一頁的選擇（三頁各存一份），
  * 本地再由 `asr-select` 依那一頁選的模型分流。scope 由呼叫點決定，
  * **不接受 renderer 傳進來**。
@@ -714,11 +699,6 @@ function scheduleBackgroundServices() {
       // 閘道沒有手動開關了：目前那家要經閘道就跟著 App 一起開，不然 Claude Code 連不上
       void loadCcSwitch().autoStartGateway()
         .catch((err) => console.warn('[ccswitch] gateway autoStart failed:', err?.code || err?.message))
-      if (store.get('grokProxyEnabled') === true) {
-        void loadGrokProxy().then((service) => service.autoStart())
-          .then((result) => { if (!result.ok) console.warn('[grok-proxy] autoStart failed:', result.error) })
-          .catch((err) => console.warn('[grok-proxy] autoStart error:', err?.code || err?.message))
-      }
       if (store.get('agyEnabled') !== true) return { ok: false, error: 'DISABLED' }
       return loadAgy().then((service) => service.autoStart())
     })
@@ -2142,25 +2122,6 @@ registerAgyIpc({
   isMainSender: assertMainWindowSender
 })
 
-// ===== Grok 反向代理 =====
-// 同 AGY：grokProxy* 設定不進 STORE_ALLOWLIST，renderer 只能透過 grokProxy:* 操作。
-registerGrokProxyIpc({
-  ipcMain,
-  service: {
-    status: async (...args) => (await loadGrokProxy()).status(...args),
-    start: async (...args) => (await loadGrokProxy()).start(...args),
-    stop: async (...args) => (await loadGrokProxy()).stop(...args),
-    saveSettings: async (...args) => (await loadGrokProxy()).saveSettings(...args),
-    regenerateApiKey: async (...args) => (await loadGrokProxy()).regenerateApiKey(...args),
-    getLogs: async (...args) => (await loadGrokProxy()).getLogs(...args),
-    getStats: async (...args) => (await loadGrokProxy()).getStats(...args),
-    listModels: async (...args) => (await loadGrokProxy()).listModels(...args),
-    clearLogs: async (...args) => (await loadGrokProxy()).clearLogs(...args),
-    selfTest: async (...args) => (await loadGrokProxy()).selfTest(...args)
-  },
-  isMainSender: assertMainWindowSender
-})
-
 // ===== 終端機 =====
 let agentNotifier = null
 /** 背景 agent 的系統通知；第一次要通知才載入 */
@@ -2589,7 +2550,7 @@ registerSysmonIpc({
     // `document.hidden` 不再變成 true（實測過），而 AGY 頁那條五秒輪詢——每輪都會開一次
     // PowerShell 去讀 Credential Manager——正是靠它自己停下來的。
     // 順帶一提：關掉節流時 `document.hidden` 會跟著變成 false（縮小與 hide 都一樣，
-    // `scripts/probe-dictation-latency.js` 有量），所以它只能是「跑測試那幾秒」的暫時狀態。
+    // 實測過），所以它只能是「跑測試那幾秒」的暫時狀態。
     setGpuStress: (active) => {
       if (!mainWindow || mainWindow.isDestroyed()) return { active: false }
       pageWindows.contents('sysmon')?.setBackgroundThrottling(active !== true)
@@ -2877,12 +2838,24 @@ app.on('web-contents-created', (_event, contents) => {
   // 滑鼠側鍵：webview 裡的滑鼠事件進不到主視窗 DOM（主視窗自己的由 nav-history.js 接）。
   // 網頁還退得動就自己上／下一頁（Telegram 多格時就是游標底下那格），退到底再交給 App 換頁
   if (contents.getType() === 'webview') {
-    // 內嵌網頁的反白跟 App 一致。user 來源＋!important 才蓋得過網站自己寫的 ::selection
+    // 內嵌網頁的反白跟 App 一致。user 來源＋!important 才蓋得過網站自己寫的 ::selection。
+    // Telegram 的灰藍反白疊在深灰、紫色氣泡上幾乎看不出來，改用螢光黃
+    const selection = contents.session === session.fromPartition('persist:telegram')
+      ? 'rgba(255, 196, 0, 0.45)'
+      : 'rgba(120, 163, 181, 0.35)'
     contents.on('dom-ready', () => {
-      contents.insertCSS('::selection { background: rgba(120, 163, 181, 0.35) !important; }', { cssOrigin: 'user' })
+      contents.insertCSS(`::selection { background: ${selection} !important; }`, { cssOrigin: 'user' })
         .catch((error) => console.warn('[webview] 反白樣式注入失敗:', error?.message))
     })
     contents.on('before-mouse-event', (_e, input) => {
+      // 點進 webview 就把鍵盤焦點正式交給它：視窗取得焦點時 Electron 會把焦點給外殼，
+      // 兩格 webview 並排時點另一格焦點也不會換過去，Ctrl+C／右鍵「複製」就打到別處（剪貼簿不變）
+      if (input.type === 'mouseDown') {
+        const host = contents.hostWebContents
+        if (host && !host.isDestroyed()) host.focus()
+        contents.focus()
+        return
+      }
       if (input.type !== 'mouseUp' || (input.button !== 'back' && input.button !== 'forward')) return
       const back = input.button === 'back'
       const nav = contents.navigationHistory
@@ -3199,8 +3172,7 @@ app.on('before-quit', (e) => {
     stopScreentime,
     stopGateway,
     ccSwitchMod ? ccSwitchMod.stopMcpChecks() : Promise.resolve(),
-    agyMod ? agyMod.shutdown() : Promise.resolve(),
-    grokProxyMod ? grokProxyMod.shutdown() : Promise.resolve()
+    agyMod ? agyMod.shutdown() : Promise.resolve()
   ])
   stopAgy
     .catch((err) => console.error('[agy] shutdown on quit failed:', err))

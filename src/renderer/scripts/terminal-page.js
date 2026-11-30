@@ -21,6 +21,7 @@ import { FitAddon } from '../../../node_modules/@xterm/addon-fit/lib/addon-fit.m
 import { SearchAddon } from '../../../node_modules/@xterm/addon-search/lib/addon-search.mjs'
 import { Unicode11Addon } from '../../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.mjs'
 import { WebglAddon } from '../../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs'
+import { CONPTY_UNICODE } from './term-width.js'
 
 /**
  * 終端機頁。
@@ -338,6 +339,7 @@ function onAgent(payload, extra) {
     : extra && typeof extra.id === 'string' ? extra
       : null
   if (!body) return
+  noteFresh(body.id, { agent: body.state ?? null })
   const item = items.find((entry) => entry.id === body.id)
   const prev = item ? viewOf(item) : null
   rememberAgent(body.id, body.state)
@@ -664,9 +666,14 @@ function createPane(id) {
   term.loadAddon(search)
   // 預設的字寬表是 Unicode 6 的：emoji 與一部分框線字元會被算成一格，
   // AI CLI 畫的方框就會歪掉。載了還要真的切過去，只 `loadAddon` 不會生效。
-  const unicode11 = new Unicode11Addon()
-  term.loadAddon(unicode11)
-  term.unicode.activeVersion = '11'
+  // 接 ConPTY 時字寬要跟 ConPTY 一致，不然整片錯列、疊出重複的行（見 term-width.js）
+  if (catalog.winBuild) {
+    term.unicode.register(CONPTY_UNICODE)
+    term.unicode.activeVersion = CONPTY_UNICODE.version
+  } else {
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+  }
   const cliMouse = () => term.modes.mouseTrackingMode !== 'none'
   const screen = document.createElement('div')
   screen.className = 'term-screen'
@@ -676,12 +683,11 @@ function createPane(id) {
   blockMouseReporting(term, deltaY => applyFontSize(fontSize + (deltaY < 0 ? 1 : -1)))
   // 寫完一幀再看畫面底部（Claude 想很久時宿主的靜默計時會誤判成做完）
   term.onWriteParsed(() => scheduleScreenScan(id))
+  // 全螢幕 CLI 只藏捲軸，**不改寬度**：Claude Code 按 Ctrl+G 開編輯器會進出一次
+  // alternate screen，寬度跟著變就連送兩次 resize，ConPTY 與 xterm 各自重排舊內容，
+  // CLI 照它記的行數重畫，畫面就疊出好幾份重複的行。
   term.onWriteParsed(() => {
-    const fullscreen = term.buffer.active.type === 'alternate'
-    if (pane.classList.contains('has-native-tui') === fullscreen) return
-    pane.classList.toggle('has-native-tui', fullscreen)
-    const entry = panes.get(id)
-    if (entry) fitAndSync(id, entry)
+    pane.classList.toggle('has-native-tui', term.buffer.active.type === 'alternate')
   })
   const webgl = attachRenderer(term)
   registerTermLinks(term, id)
@@ -1176,11 +1182,35 @@ function findOpen() {
 
 // ===== 生命週期 =====
 
+/**
+ * 清單是 main 在「送出那一刻」的快照；等它回來的期間推送事件可能已經更新過某幾欄。
+ * 每次 reloadList 掛一個收集器，推送事件改了什麼就記一份，清單回來後疊回去——
+ * 不然剛收到的「做完了」會被舊快照蓋回「運行中」。
+ * @type {Set<Map<string, Record<string, unknown>>>}
+ */
+const freshSinks = new Set()
+
+/**
+ * @param {string} id
+ * @param {Record<string, unknown>} fields
+ */
+function noteFresh(id, fields) {
+  for (const sink of freshSinks) sink.set(id, { ...sink.get(id), ...fields })
+}
+
 async function reloadList() {
+  const fresh = new Map()
+  freshSinks.add(fresh)
+  let next
+  try {
+    next = await call(electronAPI.terminal.list(), '讀取終端機清單失敗')
+  } finally {
+    freshSinks.delete(fresh)
+  }
+  // 「之前」要在清單回來之後才量：等待期間推送事件已經發過的「做完了」不可以再發一次
   const prevView = new Map(items.map((item) => [item.id, viewOf(item)]))
   const prevScreen = new Map(items.map((item) => [item.id, item.screen ?? null]))
-  const next = await call(electronAPI.terminal.list(), '讀取終端機清單失敗')
-  items = Array.isArray(next) ? next : []
+  items = (Array.isArray(next) ? next : []).map((item) => ({ ...item, ...fresh.get(item.id) }))
   for (const item of items) {
     item.screen = panes.has(item.id) ? (prevScreen.get(item.id) ?? null) : null
     if (Object.prototype.hasOwnProperty.call(item, 'agent')) rememberAgent(item.id, item.agent)
@@ -1283,6 +1313,12 @@ function onData(payload) {
  * @param {{ id: string, state: string, exitCode: number | null }} payload
  */
 function onStatus(payload) {
+  noteFresh(payload.id, {
+    state: payload.state,
+    exitCode: payload.exitCode,
+    ...(payload.osTitle ? { osTitle: payload.osTitle, stableTitle: stableTitle(payload.osTitle) } : {}),
+    ...(payload.liveCwd ? { liveCwd: payload.liveCwd } : {})
+  })
   const item = items.find((entry) => entry.id === payload.id)
   // 清單還沒同步到這個階段（例如剛建立）：補讀一次，否則它的狀態永遠不會出現
   if (!item) {
@@ -1322,6 +1358,12 @@ function rememberTitle(item, title) {
 }
 
 function onSession(payload) {
+  if (typeof payload?.id === 'string') {
+    noteFresh(payload.id, {
+      ...(typeof payload.sessionId === 'string' ? { agentSessionId: payload.sessionId } : {}),
+      ...(typeof payload.title === 'string' ? { agentTitle: payload.title.trim() } : {})
+    })
+  }
   const item = items.find((entry) => entry.id === payload?.id)
   if (item && typeof payload.sessionId === 'string') item.agentSessionId = payload.sessionId
   if (item && rememberTitle(item, payload?.title)) {
@@ -1332,6 +1374,9 @@ function onSession(payload) {
 }
 
 function onTitle(payload) {
+  if (typeof payload?.id === 'string' && typeof payload.title === 'string') {
+    noteFresh(payload.id, { agentTitle: payload.title.trim() })
+  }
   const item = items.find((entry) => entry.id === payload?.id)
   if (!rememberTitle(item, payload?.title)) return
   pushTabState(item.id)

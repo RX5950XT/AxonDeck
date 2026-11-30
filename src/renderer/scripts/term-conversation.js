@@ -33,11 +33,6 @@ export function appendConversation(previous, turns) {
   return pairs
 }
 
-/** 額度中斷後，最後一則下面還有輸出。任何一列都停在該則，不把滾軸送到底。 */
-export function scrollsToBottom() {
-  return false
-}
-
 /** 畫面上的同一句可能重繪多次。有對上就跳那一列；對不上的重複提問不猜，也不整段重播。 */
 export function chooseConversationLine(lines, sameCount, index) {
   if (!lines?.length || index < 0) return -1

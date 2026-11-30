@@ -5,7 +5,7 @@
  *
  * 有 axondeck-probe.exe 就走原生版 `search`（native/axondeck-probe/src/search.rs：平行讀檔，
  * 本 repo 查不到的字從 3.7～8.5 秒降到約 0.6 秒）；沒建或起不來才退回下面自己走目錄逐檔比對。
- * 兩邊上限、跳過規則與命中格式相同；回歸 `test-search-memory.js`（有 exe 時跑的是原生版）。
+ * 兩邊上限、跳過規則與命中格式相同。
  *
  * 邊界一律在這裡收：`resolveIn` 決定走得到哪裡，其餘四個上限決定會不會把 UI 弄死。
  */
@@ -16,6 +16,7 @@ const { StringDecoder } = require('string_decoder')
 const { spawn } = require('child_process')
 const { resolveProbeExe } = require('../native-probe')
 const files = require('./files')
+const { fail } = require('../user-error')
 
 /** 最多回幾筆命中（UI 一次也讀不完更多） */
 const MAX_HITS = 200
@@ -34,18 +35,6 @@ let nativeChild = null
 
 function isStopped(state) {
   return Date.now() > state.deadline || (state.version !== undefined && state.version !== searchVersion)
-}
-
-/**
- * @param {string} code
- * @param {string} message
- * @returns {Error}
- */
-function fail(code, message) {
-  const error = new Error(code)
-  error.code = code
-  error.userMessage = message
-  return error
 }
 
 /**

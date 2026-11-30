@@ -11,7 +11,7 @@
 /** 上游實際存在的模型；也是 /v1/models 回傳的清單 */
 const UPSTREAM_MODELS = Object.freeze([
   // 取自上游 fetchAvailableModels（只留對話可用、未淘汰的），不是手寫的。2026-10-19 Google AI Pro 實測。
-  // 這份會過期——`npx electron scripts/probe-agy-upstream.js` 會列出當下的真相。
+  // 這份會過期——以上游 fetchAvailableModels 當下的回應為準。
   'claude-opus-5-5-high',
   'claude-opus-5-5-medium',
   'claude-opus-5-5-low',
@@ -41,14 +41,8 @@ const UPSTREAM_MODELS = Object.freeze([
   'gemini-3.5-flash-low',
   'gemini-3.5-flash-extra-low',
   'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
   // 生圖；聊天端點回 markdown 圖片，另有 /v1/images/generations
-  'gemini-3.1-flash-image',
-  'gemini-3-flash',
-  'gemini-3-flash-agent',
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-thinking',
-  'gemini-2.5-flash-lite'
+  'gemini-3.1-flash-image'
 ])
 
 /**
@@ -56,6 +50,17 @@ const UPSTREAM_MODELS = Object.freeze([
  * 型錄解析時直接丟掉；有人指名 gemini-2.5-pro 仍會被前綴規則導到 BEST_GEMINI。
  */
 const HIDDEN_MODELS = Object.freeze(new Set(['gemini-2.5-pro', 'gpt-oss-120b-medium']))
+
+/**
+ * 整條模型線連同所有檔位都不列（使用者要求，2026-11-27）：舊世代 flash，有新的 3.5／3.8 可用。
+ * 有人指名照樣能打（resolveModel 走前綴規則或原樣透傳），只是不出現在清單。
+ */
+const HIDDEN_LINES = /^(gemini-3\.1-flash-lite|gemini-3-flash|gemini-2\.5-flash)(-[a-z-]+)?$/
+
+/** @param {string} id */
+function isHiddenModel(id) {
+  return HIDDEN_MODELS.has(id) || HIDDEN_LINES.test(String(id || ''))
+}
 
 /** 預設的生圖模型；/v1/images/generations 指名非生圖模型（dall-e-3、gpt-image-1…）時也用它 */
 const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image'
@@ -90,7 +95,7 @@ const RETIRED_MODELS = Object.freeze({
 /**
  * 未知模型的退路，必須是實測 200 的模型。
  * 原本是 gemini-3-pro-preview，但它回 404 Requested entity was not found，
- * 等於「不認得的模型一律掛掉」。（驗證：scripts/probe-agy-upstream.js）
+ * 等於「不認得的模型一律掛掉」。
  */
 const DEFAULT_MODEL = 'gemini-3.8-flash-medium'
 
@@ -287,7 +292,7 @@ function supportsThinking(mapped) {
  * 後者看起來像請求整個壞掉，很容易被誤判成模型不可用（實測踩過）。
  *
  * 一律以實測為準，不要照模型名猜：claude-opus-4-6-thinking 名字有 thinking，
- * 但它接受 budget 0。名單維護方式見 `scripts/probe-agy-upstream.js`。
+ * 但它接受 budget 0。
  */
 const REJECTS_ZERO_BUDGET = Object.freeze(new Set([
   'gemini-pro-agent',
@@ -310,6 +315,7 @@ module.exports = {
   allowsZeroThinkingBudget,
   DEFAULT_IMAGE_MODEL,
   HIDDEN_MODELS,
+  isHiddenModel,
   isImageModel,
   REJECTS_ZERO_BUDGET,
   RETIRED_MODELS,

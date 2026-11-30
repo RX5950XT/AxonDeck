@@ -5,7 +5,7 @@
  * 認出右 Alt 與 Esc，其餘一律不看、不記、不送出去。
  *
  * 為什麼不是 `globalShortcut`：Electron 的 accelerator 認不出「單獨一顆修飾鍵」，
- * 更分不出左右 Alt。實測 `npx electron scripts/probe-uiohook.js`：
+ * 更分不出左右 Alt。實測：
  * 右 Alt = 3640、左 Alt = 56，兩者分得開。
  *
  * 狀態機（`createMachine`）是純函式，可 node 直測：

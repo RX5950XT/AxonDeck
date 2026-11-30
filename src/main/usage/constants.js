@@ -82,7 +82,6 @@ const ENDPOINTS = Object.freeze({
   grok: 'https://cli-chat-proxy.grok.com/v1/billing?format=credits',
   // 兩支都是第一方但沒有寫進文件的路由（實測 2026-09-01：
   // opencode 沒訂閱回 403 EntitlementError、ollama 回 200 帶 limits.monthly）。
-  // 動之前跑 scripts/probe-usage-endpoints.js。
   opencodeGo: 'https://opencode.ai/zen/go/v1/usage',
   ollama: 'https://ollama.com/api/usage',
   // Command Code 的額度在 billing/credits，**不是** usage/summary（那支是花費報表，沒有上限欄位）。

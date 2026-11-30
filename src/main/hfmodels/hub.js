@@ -9,7 +9,7 @@
  *   - **錯誤只留狀態碼**：上游 body 不進 console／IPC／UI（`shared.fetchJson` 已經是這個行為，
  *     所以這裡直接借它，不自己寫第二套 fetch）。
  *
- * 端點形狀是實測的（`scripts/probe-hf-hub.js`）：
+ * 端點形狀是實測的：
  *   搜尋 `GET /api/models?search=&filter=gguf` → `[{id, likes, downloads, tags, pipeline_tag, createdAt}]`
  *   檔案 `GET /api/models/<repo>/tree/main?recursive=1` → `[{type:'file'|'directory', size, path}]`
  */

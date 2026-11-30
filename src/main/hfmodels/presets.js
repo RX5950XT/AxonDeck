@@ -3,7 +3,7 @@
 /**
  * 產生 router 的 `--models-preset` INI。
  *
- * 實測（`probe-hf-router.js` 的 [E]）：
+ * 實測：
  *   - `[*]` 套用到全部，`[<model id>]` 蓋掉它
  *   - key 用**長選項名**（`ctx-size = 3072` → `--ctx-size 3072`、`gpu-layers = 0` → `--n-gpu-layers 0`）
  *     也可以用短名（`c = 2048`）。我們一律寫長名——短名在檔案裡看起來像亂碼。

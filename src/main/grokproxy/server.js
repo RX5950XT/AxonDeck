@@ -1,8 +1,7 @@
 'use strict'
 
-const http = require('http')
 const { randomUUID } = require('crypto')
-const { safeEqual, hostAllowed, presentedKey, sendJson } = require('../local-proxy-http')
+const { sendJson, sendProtocolError: sendError } = require('../local-proxy-http')
 const convert = require('../ccswitch/gateway/convert')
 const catalog = require('./catalog')
 const logs = require('./logs')
@@ -10,8 +9,9 @@ const openai = require('./openai')
 const upstream = require('./upstream')
 
 /**
- * Grok 反代的本機 HTTP 服務。防護照 AGY：只綁 127.0.0.1、Host 必須是本機、強制金鑰、
- * body 有上限；上游狀態碼不透傳（只有 429 照回），錯誤訊息只用我們自己寫的字。
+ * Grok 反代的請求處理。本機 HTTP 服務只有一個（`agy/server.js`，同一個埠與金鑰），
+ * 模型名是 `grok-*` 的請求才轉到這裡；防護（127.0.0.1、Host、金鑰、body 上限）都在那邊做。
+ * 上游狀態碼不透傳（只有 429 照回），錯誤訊息只用我們自己寫的字。
  *
  * 三種客戶端協議，上游一律是 Grok 的 Responses 串流：
  * - `/v1/chat/completions`（OpenAI Chat）→ 轉 Responses，再把串流轉回 Chat
@@ -19,15 +19,9 @@ const upstream = require('./upstream')
  * - `/v1/responses`（OpenAI Responses，Codex 之類）→ 只換模型名，串流原樣轉送
  */
 
-const HOST = '127.0.0.1'
-const MAX_BODY_BYTES = 32 * 1024 * 1024
 const FIRST_TOKEN_MS = 120_000
 const IDLE_MS = 180_000
 
-let server = null
-let settings = { port: 0, apiKey: '', logBodies: false }
-let startedAt = 0
-let activeRequests = 0
 /** e2e 注入點（baseUrl／fetchImpl／credential），不經 IPC */
 let upstreamOptions = {}
 
@@ -39,30 +33,11 @@ function getUpstreamOptions() {
   return upstreamOptions
 }
 
-function sendError(res, protocol, status, code, message) {
-  if (protocol === 'anthropic') {
-    sendJson(res, status, { type: 'error', error: { type: status === 401 ? 'authentication_error' : 'api_error', message } })
-    return
-  }
-  sendJson(res, status, { error: { message, type: status === 401 ? 'invalid_request_error' : 'api_error', code } })
-}
+/** 共用服務的設定（只用到 logBodies），由 `agy/server.js` 綁上 */
+let settingsOf = () => ({ logBodies: false })
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = []
-    let size = 0
-    req.on('data', (chunk) => {
-      size += chunk.length
-      if (size > MAX_BODY_BYTES) {
-        reject(Object.assign(new Error('BODY_TOO_LARGE'), { code: 'BODY_TOO_LARGE' }))
-        req.destroy()
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', () => reject(Object.assign(new Error('BODY_READ_FAILED'), { code: 'BODY_READ_FAILED' })))
-  })
+function bindSettings(getSettings) {
+  settingsOf = getSettings
 }
 
 function statusFor(code) {
@@ -130,12 +105,13 @@ function trackResponses(collector, payload) {
 }
 
 /**
- * 三種協議共用的管線：讀 body → 解析模型 → 打上游串流 → 轉回客戶端協議 → 記日誌。
+ * 三種協議共用的管線：解析模型 → 打上游串流 → 轉回客戶端協議 → 記日誌。
  * @param {import('http').IncomingMessage} req
  * @param {import('http').ServerResponse} res
  * @param {'openai'|'anthropic'|'responses'} protocol
+ * @param {{ raw: string, body: object | undefined }} request 共用服務已讀好的 body；`body` undefined＝不是合法 JSON
  */
-async function handleCompletion(req, res, protocol) {
+async function handleCompletion(req, res, protocol, request) {
   const startedMs = Date.now()
   const entry = { id: randomUUID(), ts: startedMs, protocol, path: String(req.url || '').split('?')[0], status: 0, durationMs: 0, stream: false }
   let adapter = null
@@ -153,14 +129,9 @@ async function handleCompletion(req, res, protocol) {
   })
 
   try {
-    const raw = await readBody(req)
-    if (settings.logBodies) entry.requestBody = raw
-    let body
-    try {
-      body = JSON.parse(raw)
-    } catch {
-      throw Object.assign(new Error('INVALID_JSON'), { code: 'INVALID_JSON' })
-    }
+    const { raw, body } = request
+    if (settingsOf().logBodies) entry.requestBody = raw
+    if (body === undefined) throw Object.assign(new Error('INVALID_JSON'), { code: 'INVALID_JSON' })
 
     const resolved = catalog.resolveModel(body?.model, await catalog.snapshot({ options: upstreamOptions }))
     entry.model = resolved.model
@@ -207,7 +178,7 @@ async function handleCompletion(req, res, protocol) {
     } else {
       throw Object.assign(new Error('UPSTREAM_FAILED'), { code: 'UPSTREAM_FAILED' })
     }
-    if (settings.logBodies) entry.responseBody = adapter.collector.text
+    if (settingsOf().logBodies) entry.responseBody = adapter.collector.text
   } catch (error) {
     clearTimeout(timer)
     const own = typeof error?.code === 'string' ? error.code : ''
@@ -240,9 +211,10 @@ async function handleCompletion(req, res, protocol) {
  * Claude Code 會呼叫 count_tokens 估上下文。上游沒有這支，用字數粗估（約 4 字元一 token），
  * 比回 404 讓它整段功能失效好。
  */
-async function handleCountTokens(req, res) {
+async function handleCountTokens(req, res, request) {
   try {
-    const body = JSON.parse(await readBody(req))
+    const { body } = request
+    if (body === undefined) throw Object.assign(new Error('INVALID_JSON'), { code: 'INVALID_JSON' })
     const size = JSON.stringify([body?.system ?? '', body?.messages ?? [], body?.tools ?? []]).length
     sendJson(res, 200, { input_tokens: Math.ceil(size / 4) })
   } catch (error) {
@@ -251,103 +223,10 @@ async function handleCountTokens(req, res) {
   }
 }
 
-function route(req, res) {
-  const pathname = String(req.url || '').split('?')[0]
-  if (pathname === '/health' || pathname === '/healthz') {
-    sendJson(res, 200, { ok: true, uptimeMs: startedAt ? Date.now() - startedAt : 0 })
-    return
-  }
-  if (!hostAllowed(req)) {
-    sendError(res, 'openai', 403, 'FORBIDDEN_HOST', '只接受本機連線')
-    return
-  }
-  const protocol = pathname.startsWith('/v1/messages') ? 'anthropic' : 'openai'
-  if (!settings.apiKey || !safeEqual(presentedKey(req), settings.apiKey)) {
-    sendError(res, protocol, 401, 'UNAUTHORIZED', 'API key 不正確')
-    return
-  }
-
-  if (req.method === 'GET' && pathname === '/v1/models') {
-    void catalog.listForApi({ options: upstreamOptions })
-      .then((data) => sendJson(res, 200, { object: 'list', data }))
-      .catch(() => sendError(res, 'openai', 502, 'UPSTREAM_ERROR', '無法取得模型清單'))
-    return
-  }
-  if (req.method === 'POST' && pathname === '/v1/chat/completions') return void handleCompletion(req, res, 'openai')
-  if (req.method === 'POST' && pathname === '/v1/responses') return void handleCompletion(req, res, 'responses')
-  if (req.method === 'POST' && pathname === '/v1/messages') return void handleCompletion(req, res, 'anthropic')
-  if (req.method === 'POST' && pathname === '/v1/messages/count_tokens') return void handleCountTokens(req, res)
-  sendError(res, protocol, 404, 'NOT_FOUND', '端點不存在')
-}
-
-/** @param {{ port: number, apiKey: string, logBodies: boolean }} next */
-function applySettings(next) {
-  settings = {
-    port: Number(next.port) || settings.port,
-    apiKey: typeof next.apiKey === 'string' ? next.apiKey : settings.apiKey,
-    logBodies: next.logBodies === true
-  }
-}
-
-function start(next) {
-  applySettings(next)
-  if (server) return Promise.resolve({ ok: true, port: settings.port })
-  if (!settings.apiKey) return Promise.resolve({ ok: false, error: 'NO_API_KEY' })
-  return new Promise((resolve) => {
-    const instance = http.createServer((req, res) => {
-      activeRequests += 1
-      res.on('close', () => { activeRequests -= 1 })
-      try {
-        route(req, res)
-      } catch {
-        if (!res.writableEnded) sendError(res, 'openai', 500, 'INTERNAL_ERROR', '內部錯誤')
-      }
-    })
-    instance.requestTimeout = 0
-    instance.headersTimeout = 60_000
-    instance.keepAliveTimeout = 75_000
-    instance.once('error', (error) => {
-      if (server === instance) server = null
-      resolve({ ok: false, error: error?.code === 'EADDRINUSE' ? 'PORT_IN_USE' : 'LISTEN_FAILED' })
-    })
-    instance.listen(settings.port, HOST, () => {
-      server = instance
-      startedAt = Date.now()
-      resolve({ ok: true, port: settings.port })
-    })
-  })
-}
-
-function stop() {
-  if (!server) return Promise.resolve(true)
-  const instance = server
-  server = null
-  startedAt = 0
-  return new Promise((resolve) => {
-    instance.closeAllConnections?.()
-    instance.close(() => resolve(true))
-    setTimeout(() => resolve(true), 2000).unref?.()
-  })
-}
-
-function status() {
-  const bound = server?.address?.()
-  return {
-    running: !!server,
-    host: HOST,
-    port: bound && typeof bound === 'object' ? bound.port : settings.port,
-    uptimeMs: startedAt ? Date.now() - startedAt : 0,
-    activeRequests
-  }
-}
-
 module.exports = {
-  HOST,
-  MAX_BODY_BYTES,
-  applySettings,
+  bindSettings,
   configureUpstream,
   getUpstreamOptions,
-  start,
-  status,
-  stop
+  handleCompletion,
+  handleCountTokens
 }

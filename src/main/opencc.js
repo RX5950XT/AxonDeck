@@ -10,7 +10,7 @@ let toTw = null
 /**
  * 照 opencc-js 的 s2tw／s2twp 設定組（正規化 → 斷詞 → 簡轉繁 → 台灣用字），但前三步只建一份。
  * 各叫一次 `Converter()` 會把最大的簡轉繁字典樹建兩份，主程序多吃約 40MB。
- * 結果與 `Converter()` 逐字相同，`scripts/test-opencc.js` 對照驗證。
+ * 結果與 `Converter()` 逐字相同。
  */
 function ensure() {
   if (toTwp) return

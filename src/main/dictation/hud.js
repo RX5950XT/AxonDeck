@@ -228,12 +228,7 @@ function close() {
   win = null
 }
 
-/** 測試用：拿得到視窗才驗得了 focusable／bounds／可見性 */
-function _window() {
-  return win
-}
-
 module.exports = {
-  configure, warm, update, isSender, setPointerOver, close, hudBounds, _window,
+  configure, warm, update, isSender, setPointerOver, close, hudBounds,
   SIZE, MARGIN_BOTTOM, MAX_ERROR_CHARS
 }

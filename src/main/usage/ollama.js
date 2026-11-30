@@ -8,7 +8,7 @@
  *   → { activity: { cost: "0.00000", period: { type, starting_at, ending_at }, models: [] },
  *       limits: { monthly: { usage, models[] } } }
  *
- * 第一方但沒寫進文件的路由，實測 2026-09-01（`scripts/probe-usage-endpoints.js`）。三個要點：
+ * 第一方但沒寫進文件的路由，實測 2026-09-01。三個要點：
  *
  * - `usage` 是 **0～1 的比例**（0.98＝98%），不是百分比。上游若哪天改成百分比，
  *   `>1` 的值照原樣當百分比用（`toPercent`），這樣兩種都不會顯示成 0。

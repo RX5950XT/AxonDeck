@@ -60,4 +60,4 @@ function probeCommand(mode, scriptPath, deps = {}) {
   }
 }
 
-module.exports = { resolveProbeExe, probeCommand, powershellPath }
+module.exports = { resolveProbeExe, probeCommand }

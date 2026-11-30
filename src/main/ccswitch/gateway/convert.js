@@ -47,7 +47,7 @@ function stripContextMarker(model) {
 }
 
 /**
- * ChatGPT Codex 後端的 Responses 端點不是公版（實測 `scripts/probe-ccswitch-codex.js`）：
+ * ChatGPT Codex 後端的 Responses 端點不是公版（實測）：
  * - 不明寫 `store: false` → 400 `Store must be set to false`
  * - 帶 `max_output_tokens` 或 `temperature` → 400 `Unsupported parameter`
  *

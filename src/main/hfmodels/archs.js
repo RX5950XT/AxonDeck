@@ -4,7 +4,7 @@
  * 我們裝的 llama.cpp 認得、能單獨載入、而且是生成文字的 GGUF 架構（`general.architecture`）。
  *
  * 來源：llama.cpp `src/llama-arch.cpp` 的 `LLM_ARCH_NAMES`，版本跟 `models.js` 的 LLAMA_BUILD 一致；
- * 升級執行環境時要照新版重抄（`test-hf-archs.js` 會擋版本不一致）。
+ * 升級執行環境時要照新版重抄。
  * 只留「生成文字」的：拿掉 `clip`（只是 mmproj）、草稿頭（eagle3／dflash／gemma4-assistant）、
  * 聲碼器（wavtokenizer-dec），以及 AxonDeck 沒接的向量（bert 家族、gemma-embedding、llama-embed、t5encoder）
  * 與語音生成（qwen3tts、pockettts）。b11913 另加 Unlimited-OCR-2 的 `unlimited-ocr2`（App 疊加的 patch，見 models.js）；gemma-embedding2 是向量，不收。

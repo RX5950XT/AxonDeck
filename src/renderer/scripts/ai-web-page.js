@@ -28,7 +28,13 @@ const GEMINI_TITLE = `(document.querySelector('[data-test-id="conversation-title
 
 // ponytail: 靠官方網頁的按鈕標籤認生成中，改版就抓不到（退回不顯示狀態，不會出錯）
 const STOP_BUTTON = '[data-testid="stop-button"], button[aria-label*="Stop" i], button[aria-label*="停止"]'
-const IS_GENERATING = `!!document.querySelector('${STOP_BUTTON}')`
+// 只有「停止」或「停止回應／生成／串流」這類才算；停止聽寫、停止共用等別的停止鈕不算
+const STOP_LABEL = String.raw`^\s*(stop|停止)\s*(generating|streaming|response|responding|model response|回應|回覆|生成|產生|串流)?\s*$`
+// 藏起來（display:none／透明）或停用的不算：網頁常把停止鈕一直留在 DOM 裡只切顯示，
+// 只看有沒有那個元素，開著的每一則（含剛開的首頁）都會被當成回應中
+const IS_GENERATING = `[...document.querySelectorAll('${STOP_BUTTON}')].some((el) => !el.disabled
+  && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+  && (el.dataset.testid === 'stop-button' || new RegExp(${JSON.stringify(STOP_LABEL)}, 'i').test(el.getAttribute('aria-label') || '')))`
 const STATUS_EVERY_MS = 2000
 const SLEEP_AFTER_MS = 60 * 60 * 1000
 const SWEEP_MS = 5 * 60 * 1000

@@ -44,7 +44,7 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 1. 動手前讀 tasks/todo.md 找模組、讀本檔該模組地雷；追完整條資料流與所有 caller，修根因。
 2. 改動最小。非簡單任務先把可勾選計畫寫進 `tasks/todo.md`。
 3. 完成前附驗證指令與實際輸出（至少 `npm run lint`）。同一修法失敗兩次就換方法。
-4. mock 全綠證明不了對面長什麼樣：整合功能另留 `probe-*.js` 打真流量。能靜態擋的（未定義名字、死變數、IPC 對不上）進 `npm run lint`，不寫單元測試；不新增「讀原始碼字串比對」的測試（改了名字就壞、不跑程式碼）。
+4. 測試腳本數量壓到最低：修 bug 先讀程式碼，一次性驗證放暫存區、不新增腳本檔；沒有必要不跑測試。留下的腳本改了程式就跟著改到對得上。一次性排查用完就刪，只有 AGENTS／todo 點名的 `e2e-`／`probe-` 才留。mock 全綠證明不了對面長什麼樣：整合功能另留 `probe-*.js` 打真流量。能靜態擋的（未定義名字、死變數、IPC 對不上）進 `npm run lint`，不寫單元測試；不新增「讀原始碼字串比對」的測試（改了名字就壞、不跑程式碼）。
 5. 刪功能時一起掃「定義／exports／IPC 白名單／preload／renderer 呼叫點」。
 6. Commit：`<type>: <繁中描述>`（feat／fix／refactor／docs／test／chore／perf／ci）；**只在使用者要求時** commit／push。
 
@@ -111,6 +111,7 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 - Electron 自訂協定不檢查 Access-Control-Allow-Origin、也不送 Origin／`Sec-Fetch-*`：開了 `corsEnabled` 的 `vi-media` 上，opaque origin 的 iframe 照樣 fetch 得到旁邊檔案、crossOrigin 圖片讀得到像素（CSP `connect-src` 也擋不了後者）。不信任的 HTML（獨立編輯器開的任意檔案）只能走不開 CORS 的 `vi-preview`，回歸 `probe-editor-formats.js` [D]。
 - `git status --porcelain=v2 -b -z`（欄位依位置）；`git log` 用 `%x1f` 不混 `-z`；跟分支比要比 `merge-base`；`--numstat` 配 `--no-renames`。暫存區／變更的行數分開算（`--cached` vs `diff`）。
 - 內建瀏覽器：`webviewTag` 只開主視窗、guest 不掛 preload；每分頁一顆 webview，換專案停放不拆；要自寫 `webview[hidden] { display: none }`。
+- Electron 43 對 `chrome-extension://` 的 OPFS（`navigator.storage.getDirectory`）一律回 SecurityError（頁面與 service worker 都是）：ScriptCat 1.5 靠它才裝得了腳本。`preload/crx-opfs.js` 原生被擋才改用 IndexedDB 頂上，別拿掉（回歸 `e2e-browser-extensions.js`）。
 - 外部拖入一律複製不搬移，先量再複製、超上限整批拒絕；`dragover` 要放行外部檔案。搜尋四個上限（200 命中／8000 檔／1MB／15 秒）缺一不可。
 - 資料夾監看一次只看一個專案；`.git` 底下的變動只當「Git 狀態變了」；事件要合併；監看不起來安靜退回手動。
 - AI 記錄要掃 `CLAUDE_CONFIG_DIR`／`CODEX_HOME` 與其他工作台 home，照 `agent + id` 去重；「讀過」「改過」分開。恢復指令是 main 固定表，session id 卡 `^[A-Za-z0-9_-]{6,64}$`。空白對話只在側欄清單過濾（`titledOnly`），不可套到 `agent-resume.js`（剛開還沒講話的分頁會綁不到對話）；SQL 的 LIMIT 前就要濾，否則空白對話佔滿名額。
@@ -133,10 +134,11 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 - 狀態＝宿主結束 → Claude hook → 畫面 → 靜默（`term-agent.js` 的 `mergeState`）；hook 說 idle 最弱。hook exe 的 stdout 一個字都不能寫；`--user-data-dir` 時不寫真的 `~/.claude/settings.json`。畫面規則照 `scripts/fixtures/term-agent/` 真實畫面校正。
 - 忙碌判定 OSC 133（帶 history id 比大小）＋靜默雙軌；無標記的 cmd 不套「送出後一直算運行中」。
 - 輸入法：組字期間用 CSS 變數＋`!important` 釘錨點（`term-ime.js`），不要改回每幀 JS 擺位；textarea 用透明色藏不用 `opacity: 0`；`.term-host` 用 `overflow: clip`。
-- 用 WebGL renderer（DOM 版游標會亂閃）；`onContextLoss` 要 dispose 重掛；Unicode 11 要 load 後再 `activeVersion = '11'`；`.xterm-viewport` 要 `background-color: transparent` 與 `scrollbar-width: none`。
+- 用 WebGL renderer（DOM 版游標會亂閃）；`onContextLoss` 要 dispose 重掛；字寬表用 `term-width.js` 的 `CONPTY_UNICODE`（跟 ConPTY 實測一致：零寬字它算 1 格、新 emoji 算 2 格；換回 Unicode 11 會整片錯列、疊出重複的行；Windows 改了 conhost 要重量）；`.xterm-viewport` 要 `background-color: transparent` 與 `scrollbar-width: none`。
 - 不要攔截 CLI 滑鼠模式（`term-mouse.js` 只把 Ctrl+滾輪留給字級）；Shift+拖曳仍是本地選取；必須給 `linkHandler`（OSC 8）。
 - 剪貼簿一律跟 main 要（`navigator.clipboard` 沒焦點會 reject）；截圖落檔貼路徑；有選取 Ctrl+C／右鍵＝複製。Shift+Enter 送 `\x1b\r`。
 - 切回終端機走 `fitAndSync`；分割不搬 DOM、每格各自 fit；狀態變動就地改那一列不 `renderList()`。標題／cwd 欄位叫 `osTitle`／`liveCwd`；連結：`provideLinks` 是整份緩衝區 1-based 列號、x 是 cell 欄位；路徑先問 main 存不存在再畫底線。
+- 進出 alternate screen 不可改終端機寬度（只藏捲軸）：Claude Code 的 Ctrl+G 會進出一次，寬度一變連送兩次 resize，畫面疊出重複的行。
 - Ctrl+G 橋接：batch 只能 ASCII、路徑不出 batch；`EDITOR=notepad` 不算使用者選過；`EDITOR`／`VISUAL` 都要蓋；存檔不收分頁、關分頁才放走；放走過的請求進忽略名單。
 - 桌布：store 只存檔名、renderer 轉 `blob:`（CSS 塞 data URI 超過約 2M 字元會安靜失效）；強度下限 10；管理員終端機用 `Start-Process -Verb RunAs` 開 host；host 模式 userData 指到暫存。
 
@@ -194,20 +196,13 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 靜態檢查（先跑，秒級）：`npm run lint`＝ESLint（`eslint.config.mjs`：`no-undef`、`no-unused-vars`、`import/no-unresolved`，只這三類）＋`node scripts/lint-ipc.js`（preload channel 有 main 註冊、`electronAPI.<ns>.<fn>` 有定義、`service.X` 有轉發）。`electron:pack` 打包前會先跑，失敗就不打包。ESLint 版本鎖定，升級前先查發佈日。純函式用 `node scripts/<x>.js`；需要 Electron 用 `npx electron`；打包版 UI 先 `electron:pack` 再跑 CDP（吃 `AXONDECK_EXE`）。
 全部單元測試一次跑：`node scripts/run-tests.js [檔名關鍵字]`（`test-*.js`，檔頭寫 `npx electron` 的自動改用 Electron）。`scripts/` 前綴：`test-` 單元、`e2e-` 整條流程／打包版 CDP、`probe-` 真上游或真硬體排查、`bench-` 效能量測。單元測試只留要守的純邏輯與 vm 執行 renderer 的行為測試；刪 `test-` 時先確認它不是唯一守住某條行為的測試。
 
-| 範圍 | 主要腳本 |
+| 範圍 | 保留的腳本（2026-12-01 起只留核心守門，其餘已刪；要找舊腳本查 git log） |
 |---|---|
-| AI 頁／聊天 | `test-ai-web.js` `test-chat-sidebar.js` `test-markdown.js` `e2e-chat.js` `e2e-chat-cdp.js` |
-| 工作區 | `test-workspace*.js` `e2e-workspace-cdp.js`；跟檔案頁的剪貼簿 `probe-workspace-clipboard-cdp.js`；Monaco／大檔 `probe-workspace-perf.js` `probe-workspace-bigfile.js`；編輯視窗大檔 `probe-editor-bigfile.js`；超大檔分段 `test-big-text.js` |
-| 檔案總管 | `test-explorer*.js` `e2e-explorer-cdp.js` `e2e-explorer-dual-cdp.js` `probe-explorer-shell.js` `probe-explorer-uffs.js` `probe-explorer-media-thumbs.js` |
-| 終端機 | `test-terminal*.js` `test-term-agent.js` `test-claude-hooks.js` `e2e-terminal-cdp.js`；宿主 `probe-terminal-restart.js` `probe-terminal-host-version.js`；IME `probe-terminal-ime.js` |
-| CC Proxy／閘道 | `test-ccswitch*.js` `e2e-ccswitch-cdp.js`；真上游 `probe-ccswitch-*.js` |
-| AGY | `test-agy-mappers.js` `e2e-agy.js` `e2e-agy-cdp.js` `probe-agy-upstream.js` |
+| 跨模組 | `test-error-hygiene.js` `test-ipc-invoke.js` `test-updater.js` `test-temp-hygiene.js` `test-safe-rm.js` `e2e-cdp-smoke.js` `e2e-side-nav-cdp.js` `probe-page-switch.js` |
+| 編輯器／瀏覽器 | `probe-editor-formats.js` `e2e-browser-extensions.js` |
+| 檔案總管 | `probe-explorer-watch-scroll-cdp.js` |
+| 終端機 | `test-term-agent.js`（fixtures 在 `scripts/fixtures/term-agent/`） |
+| 用量／額度 | `test-code-usage.js` `test-claude-accounts.js` `probe-usage-native-parity.js` |
 | Grok 反代 | `test-grok-proxy.js` |
-| 用量／額度 | `test-code-usage.js` `test-usage.js` `test-claude-auth.js` `e2e-usage-cdp.js`；`probe-usage-native-parity.js` |
-| 系統監控 | `test-sysmon*.js` `e2e-sysmon-cdp.js` `e2e-sysmon-disk-cdp.js` `cargo test` |
-| 語音／ASR | `test-dictation.js` `e2e-dictation.js` `test-stt-archive.js` `test-live-pipeline.js` `test-vad.js` `e2e-stt-cdp.js` `e2e-stt-compact-cdp.js` `e2e-recorder-cdp.js`；真模型 `probe-live-asr.js` |
-| Local SI／TTS | `test-hfmodels.js` `e2e-hfmodels.js` `probe-hf-router.js`；`test-breeze-tts.js` `e2e-speech-cdp.js` |
-| 原生媒體 | `test-media-player.js` `cargo test --bin axondeck-media` `probe-native-media.js` `probe-media-packaged.js` |
-| 跨模組 | `test-error-hygiene.js` `test-ipc-invoke.js` `test-updater.js` `test-temp-hygiene.js` `test-safe-rm.js` `e2e-cdp-smoke.js` `e2e-visual-cdp.js` |
-
-標註會跳 UAC／搶焦點的：`e2e-sysmon-sensors.js`、`probe-terminal-admin-elevate.js`（UAC）；`probe-terminal-flicker.js`、`probe-dictation-live.js`、`e2e-app-dialog-cdp.js`（搶前景）；`probe-claude-refresh.js --force` 會真的續 Claude 登入。
+| 系統監控 | `probe-native-probe-parity.js` `cargo test` |
+| 原生媒體 | `cargo test --bin axondeck-media` |

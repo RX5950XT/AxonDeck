@@ -9,7 +9,6 @@ const { USER_AGENT } = require('../usage/antigravity')
  *
  * 端點順序 sandbox → daily → prod 是實測結果，不是抄來的偏好：
  * 同一組憑證同一個請求，prod 回 429 RESOURCE_EXHAUSTED，sandbox 回 200。
- * （驗證：scripts/probe-agy-upstream.js）
  */
 const BASE_URLS = Object.freeze([
   'https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal',

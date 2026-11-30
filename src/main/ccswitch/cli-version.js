@@ -36,17 +36,6 @@ const TOOLS = Object.freeze([
 const AGY_MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests'
 
 /**
- * 從一堆輸出裡挑出版本號。CLI 各家格式不同：
- * `1.2.3`、`claude 1.2.3 (Claude Code)`、`codex-cli 0.5.0` 都要認得。
- * @param {string} output
- * @returns {string}
- */
-function parseVersion(output) {
-  const match = String(output).match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/)
-  return match ? match[0] : ''
-}
-
-/**
  * 版本比較。回傳 1 / 0 / -1（a 比 b 新 / 一樣 / 舊）。
  * 只比數字段落，**帶預發布後綴的一律視為比正式版舊**（`1.2.3-beta.1` < `1.2.3`），
  * 這樣 `next` tag 的使用者不會被一直提示「有新版」。
@@ -167,7 +156,6 @@ function runTask(key) { return runner.run(key) }
 function taskStatus(key) { return typeof key === 'string' && Object.hasOwn(UPDATERS, key) ? runner.status(key) : { phase: 'failed', code: 'INVALID_TOOL', message: '不支援這個工具' } }
 
 module.exports = {
-  parseVersion,
   compareVersions,
   runVersion,
   fetchLatest,

@@ -32,6 +32,16 @@ const ocrOverlay = {
 }
 const BREEZE_BUILD = 'v0.1.0'
 const BREEZE_DIR = `breeze-tts-2-${BREEZE_BUILD}-windows-x64-vulkan`
+/**
+ * 上游只發 Windows／Linux：macOS 版由 .github/workflows/build-breeze-macos.yml 從同一個 tag 編好（實測過生成），
+ * 放在 Hugging Face 固定 revision。Apple Silicon 走 Metal（掛了自動改 CPU），Intel 走 CPU。
+ */
+const BREEZE_MAC_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64'
+const BREEZE_MAC_DIR = `breeze-tts-2-${BREEZE_BUILD}-macos-${BREEZE_MAC_ARCH}-metal`
+const BREEZE_MAC = {
+  arm64: { bytes: 1289707, sha256: 'd845d1c6183ca82566330e54a331fc953a6c609057ffb08b37cbe573d039a000' },
+  x64: { bytes: 1466326, sha256: '15c740be4d68afa29d6448edf4d754ecfdef2db44324d7c31183fa15b1ed0ebf' }
+}[BREEZE_MAC_ARCH]
 
 /**
  * Miroxen 的模型都放在同一個 `models/miroxen/`（引擎用 `--models` 指過去，資料夾結構照 Miroxen README）。
@@ -144,7 +154,19 @@ const MODELS = {
     gguf: 'breeze-tts-2-q8_0.gguf',
     sha256: { 'breeze-tts-2-q8_0.gguf': 'a02bcc4b69b0601032727f8040c4942149b1b73aa0f69022fe5aaa6a8f0ef879' }
   },
-  breezeruntime: {
+  breezeruntime: process.platform === 'darwin' ? {
+    label: `Breeze-TTS-2 執行環境（${BREEZE_BUILD}）`,
+    kind: 'runtime',
+    runtime: 'breeze',
+    description: BREEZE_MAC_ARCH === 'arm64' ? '語音生成專用；Metal 與 CPU，和 llama.cpp 分開。' : '語音生成專用；CPU，和 llama.cpp 分開。',
+    totalBytes: BREEZE_MAC.bytes,
+    base: 'https://huggingface.co/RX5950XT/Breeze-TTS-2-macOS/resolve/520f109455a55033ba13e2821354eea6f3881110/',
+    files: [`${BREEZE_MAC_DIR}.tar.gz`],
+    archive: true,
+    check: [`${BREEZE_MAC_DIR}/breeze-server`],
+    binary: `${BREEZE_MAC_DIR}/breeze-server`,
+    sha256: { [`${BREEZE_MAC_DIR}.tar.gz`]: BREEZE_MAC.sha256 }
+  } : {
     label: `Breeze-TTS-2 執行環境（${BREEZE_BUILD}）`,
     kind: 'runtime',
     runtime: 'breeze',

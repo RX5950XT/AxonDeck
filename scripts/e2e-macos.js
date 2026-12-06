@@ -29,7 +29,7 @@ const argOf = (name, fallback) => {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback
 }
 const ARCH = argOf('--arch', process.arch)
-/** 加上 --local-ai 才跑：真的下載 llama.cpp（Metal）與 Qwen3-ASR，聽寫一段 `say` 唸的英文（約 1 GB 下載） */
+/** 加上 --local-ai 才跑：真的下載 llama.cpp（Metal）＋Qwen3-ASR 聽寫 `say` 的英文，再下載 Breeze 生成一段語音（約 4.6 GB 下載） */
 const LOCAL_AI = process.argv.includes('--local-ai')
 const OUT = path.resolve(argOf('--out', path.join(ROOT, 'e2e-out')))
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -151,6 +151,27 @@ async function localAsrCheck(probe, tmp, check, report) {
   report.localAi.transcribe = { ...res, ms: Date.now() - t0 }
   console.log(`[e2e-macos] AI    聽寫 ${Date.now() - t0}ms ${text.slice(0, 400)}`)
   check('本機語音轉文字（llama.cpp Metal）聽得懂', /hello/i.test(text) && /test/i.test(text), text.slice(0, 300))
+  await localTtsCheck(call, check, report)
+}
+
+/** 語音生成：App 自己下載 macOS 版 Breeze＋模型（約 3.6 GB）。runner 的虛擬 GPU 跑 Metal 必掛，正好驗「自動改 CPU 重試」 */
+async function localTtsCheck(call, check, report) {
+  for (const key of ['breezeruntime', 'breezetts2q8']) {
+    const t0 = Date.now()
+    const res = await call(`const r = await window.electronAPI.models.download(${JSON.stringify(key)}); return r?.models?.[${JSON.stringify(key)}]`, 20 * 60000)
+    report.localAi[key] = { ...res, ms: Date.now() - t0 }
+    console.log(`[e2e-macos] AI    下載 ${key} ${Date.now() - t0}ms ${JSON.stringify(res).slice(0, 300)}`)
+  }
+  const t0 = Date.now()
+  const res = await call(`const r = await window.electronAPI.breeze.generate({ mode: 'design', reqId: 'e2e-tts',
+      text: '你好，這是 AxonDeck 在 Mac 上的語音測試。', instruction: '溫柔知性的年輕女性，聲音清澈柔和，語速適中。' })
+    const d = r?.data ?? r
+    const status = await window.electronAPI.breeze.status()
+    return { audioChars: d?.audioBase64?.length || 0, keys: Object.keys(d || {}), error: r?.error, backend: (status?.data ?? status)?.backend }`, 30 * 60000)
+  report.localAi.tts = { ...res, ms: Date.now() - t0 }
+  console.log(`[e2e-macos] AI    語音生成 ${Date.now() - t0}ms ${JSON.stringify(res).slice(0, 400)}`)
+  // 24 kHz 16-bit 一秒 48000 bytes，base64 再乘 4/3：至少一秒聲音
+  check('本機語音生成（Breeze，Metal 掛掉自動改 CPU）', (res.r?.audioChars || 0) > 64000, JSON.stringify(res.r ?? res).slice(0, 300))
 }
 
 async function main() {

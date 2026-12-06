@@ -5,7 +5,7 @@
 
 ## 專案
 
-Windows Electron AI 工作台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
+跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
 導覽九頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
@@ -18,6 +18,8 @@ npm run electron:build   # 正式 NSIS（pack-preview --release），只在發�
 npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe → resources/probe/
 npm run build:shell      # .NET 殼層 sidecar → resources/shell/（改 C# 後必跑）
 npm run build:sensors / build:hook / build:media   # 感測器 sidecar／熱鍵退路／原生媒體 runtime
+npm run electron:pack:mac / electron:build:mac       # macOS（只能在 Mac 或 CI 跑）：.app 預覽／DMG＋ZIP
+npm run electron:pack:linux / electron:build:linux   # Linux（只能在 Linux 或 CI 跑）：AppImage／＋deb＋rpm
 ```
 
 `resources/{sensors,hook,shell,probe,media}/` 不進版控；沒建也打得起來，只是對應功能降級。打包前關掉 `dist/win-unpacked/AxonDeck.exe`。
@@ -35,9 +37,11 @@ gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."   # 不可 --draft／--p
 gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z.exe.blockmap dist/latest.yml
 ```
 
-Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/release-linux.yml`）自動附加 AppImage＋`latest-linux.yml`（或 Linux 本機 `npm run release:linux`），只附加不建 Release。
+`gh release create` 之後兩支 workflow 自動把另外兩個平台附加到**同一個** Release（只附加不建 Release，tag 那個 commit 裡要有 workflow，版號要等於 tag）：
+- macOS：`release-macos.yml`（arm64＋x64 的 DMG／ZIP，最後 `merge-update-info` 把兩架構的 `latest-mac.yml` 合成一份）。
+- Linux：`release-linux.yml`（x64＋arm64 的 AppImage／deb／rpm＋`latest-linux*.yml`；或在 Linux 本機 `npm run release:linux`）。細節見 `docs/linux-release.md`。
 
-缺 `.exe` → 下載 404；缺 `latest.yml` → 「沒有附帶更新資訊」。發版禁止 `--prepackaged`（會少 `app-update.yml`），要拆安裝檔確認有它。
+發完用 `gh release view vX.Y.Z` 確認三平台資產都在。缺 `.exe` → 下載 404；缺 `latest.yml` → 「沒有附帶更新資訊」。發版禁止 `--prepackaged`（會少 `app-update.yml`），要拆安裝檔確認有它。
 
 ## 作業守則
 
@@ -57,7 +61,19 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 - 不准用 `window.confirm/prompt/alert`，一律 `app-dialog.js` 的 `askConfirm`／`askInput`／`showAlert`。
 - 從別頁開檔案頁／網址／其他功能頁一律走 app.js 的 `openInFilesPage`／`openUrlInApp`／`switchPage`：每個功能頁是獨立 renderer，直接 import 別頁模組（如 `explorer-page.js`）只改到自己這份，切過去時路徑就丟了。
 
+## 三平台開發
+
+- 一份程式碼、三個平台同版發行。改共用邏輯以「Windows 行為不變」為前提；動到哪個平台的分支就在那個平台驗（見「驗證方式」）。
+- 平台判斷走 `src/main/platform/`（`isWindows`／`isDarwin`／`isLinux`、`exeName`、`looksAbsolute`）。**寫三個分支，不要拿 `!isWindows` 一次代表 Mac 跟 Linux**：兩邊常不同（終端機宿主、Keychain vs libsecret、Spotlight vs 資料夾搜尋、Finder vs gvfs）。平台專屬實作放 `*-darwin.js`／`*-linux.js`，進入點懶 require，別的平台不載入。
+- 終端機三條路：Windows 走 named pipe 獨立宿主（Rust 優先）、macOS 走 Unix socket 的 Electron 宿主（兩者 App 重開終端機都還在）、Linux 直接在主程序跑 node-pty（`terminal/service.js` 的 `IN_PROCESS`）。`host-runtime.js` 的 `HOST_FILES` 會被複製進宿主執行環境：這幾支**載入時不准 require 清單外的模組**（含 `../platform`），要用就懶載入或寫在地常數（Mac CI 的終端機測試會擋）。
+- Renderer 判斷路徑用 `explorer-dnd.js` 的 `IS_POSIX`／`PATH_SEP`，main 用 `platform.looksAbsolute`；新寫的路徑檢查別只認 `C:\`。
+- 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻；Linux 的超頻、管理員終端機、「安裝」分頁。
+- 更新：Windows NSIS 自動；Linux AppImage 與有 pkexec 的 deb／rpm 自動，其餘手動；macOS 沒有 Apple Developer ID 簽章（目前 ad-hoc）一律手動下載 DMG（`updater.js` 的 `isMacManualUpdate`，Squirrel.Mac 換不了 ad-hoc 版）。
+- 檔名含 `linux` 的單元測試只在 Linux 跑得過，`run-tests.js` 在別的平台自動跳過：要在這台驗就用 WSL（`wsl.exe -e bash -lc "cd /mnt/d/... && node scripts/test-x.js"`）或 `ci-linux` 驗；Mac 打包版只能靠 `ci-macos`（這台沒有 Mac）。
+
 ## 地雷
+
+> 沒標平台的條目多半是 Windows 實作細節；Mac／Linux 專屬的坑寫在上面「三平台開發」與 `docs/`。
 
 ### 安全與檔案系統（跨模組）
 - 遞迴刪除一律 `safe-rm.js` 的 `removeTreeSync`（腳本用 `test-temp.js`）：Node 24 的 `rmSync({recursive})` 會穿過 junction 刪掉對面真資料。守門 `test-temp-hygiene.js`。
@@ -207,4 +223,5 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 | Grok 反代 | `test-grok-proxy.js` |
 | 系統監控 | `probe-native-probe-parity.js` `cargo test` |
 | 原生媒體 | `cargo test --bin axondeck-media` |
-| macOS（只在 CI 的 macOS runner 跑） | `smoke-macos.js`（原生工具＋App 啟動）`e2e-macos.js`（打包版逐頁截圖、例外、檔案頁、終端機、唯讀 IPC；截圖與 `report.json` 在 artifact `e2e-macos-<arch>`，`gh run download` 取回看） |
+| macOS（`ci-macos.yml`，推 master 自動跑 arm64＋x64） | `test-macos-port.js`（哪裡都能跑）`smoke-macos.js`（原生工具＋App 啟動）`e2e-macos.js`（打包版逐頁截圖、例外、檔案頁、終端機、本機聽寫、Breeze 生成；截圖與 `report.json` 在 artifact `e2e-macos-<arch>`，`gh run download` 取回看） |
+| Linux（`ci-linux.yml`，推 master 自動在 Ubuntu 跑 lint＋全部單元測試） | `test-*-linux.js` 系列、`test-release-linux.js`、`test-linux-packaging.js`；打包版 `check-linux-artifacts.js` |

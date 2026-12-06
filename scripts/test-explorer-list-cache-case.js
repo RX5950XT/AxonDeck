@@ -36,8 +36,9 @@ function posixListingSupported() {
 }
 
 async function listIsolation() {
-  if (process.platform === 'win32') {
-    console.log('SKIP Linux 大小寫並存清單（這台是 Windows）')
+  if (process.platform !== 'linux') {
+    // Windows 與 macOS（APFS 預設）的檔案系統都不分大小寫，Foo／foo 建不出兩個資料夾
+    console.log('SKIP Linux 大小寫並存清單（這台不是 Linux）')
     return
   }
   if (!posixListingSupported()) {

@@ -16,8 +16,11 @@ const path = require('path')
 
 const TIMEOUT_MS = 180_000
 const filter = process.argv[2] || ''
+// 檔名含 linux 的測試假設在 Linux 上跑（/proc、sysfs、區分大小寫、mock 的 process.platform）：
+// 別的平台跳過，由 ci-linux 跑；要在 Windows 驗就用 WSL
+const onLinux = process.platform === 'linux'
 const files = fs.readdirSync(__dirname)
-  .filter((name) => /^test-.+\.js$/.test(name) && name.includes(filter))
+  .filter((name) => /^test-.+\.js$/.test(name) && name.includes(filter) && (onLinux || !/linux/i.test(name)))
   .sort()
 
 /** 檔頭寫「用法：npx electron …」的要在 Electron 裡跑（original-fs、app 之類） */

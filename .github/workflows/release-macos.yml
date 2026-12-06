@@ -149,7 +149,9 @@ jobs:
             const read = (a) => fs.readFileSync(`latest-mac-${a}/latest-mac.yml`, "utf8")
             const block = (t) => { const m = t.match(/^files:\n(?:  .*\n)+/m); if (!m) throw new Error("latest-mac.yml 沒有 files 區塊"); return m[0] }
             const x64 = read("x64"), arm = read("arm64")
-            const out = x64.replace(block(x64), block(x64) + block(arm).replace(/^files:\n/, ""))
+            // 各自只留自己架構那幾筆（防 runner 又多打了另一個架構，那幾筆的 sha512 對不上實際上傳的檔）
+            const own = (t, a) => block(t).replace(/^files:\n/, "").split(/(?=  - url: )/).filter((e) => e.includes(`-${a}.`)).join("")
+            const out = x64.replace(block(x64), "files:\n" + own(x64, "x64") + own(arm, "arm64"))
             const v = process.env.TAG.slice(1)
             for (const a of ["arm64", "x64"]) if (!out.includes(`AxonDeck-${v}-${a}.zip`)) throw new Error(`合併後缺 ${a} 的 zip`)
             fs.writeFileSync("latest-mac.yml", out)

@@ -61,7 +61,9 @@ function main() {
   } else if (!fs.existsSync(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'))) {
     console.warn('[pack-macos] 未找到 resources/probe/axondeck-probe；將使用純 Node 退路。')
   }
-  const builderArgs = ['electron-builder', '--mac']
+  // 目標寫在命令列：package.json 的 mac.target 每個都帶 arch: [arm64, x64]，會蓋掉 --x64／--arm64，
+  // 一台 runner 就把兩個架構都打一遍（另一個架構的原生模組不對），latest-mac.yml 也會多出兩筆錯的
+  const builderArgs = ['electron-builder', '--mac', ...(opts.dir ? [] : ['dmg', 'zip'])]
   if (opts.dir) builderArgs.push('--dir')
   if (opts.arch === 'arm64') builderArgs.push('--arm64')
   else if (opts.arch === 'x64') builderArgs.push('--x64')

@@ -127,6 +127,7 @@ Linux：`gh release create` 後 `release-linux` workflow（`.github/workflows/re
 - 拖到別的程式只有 `webContents.startDrag`（跟 HTML5 DnD 不能並存，CDP 不可呼叫它）；`dropEffect` 一律 `setDropEffect`。
 - 判斷「有沒有程式接手」不能只查 `open` 指令：`.lnk` 靠殼層、`.iso` 預設動詞是掛載、`.sln` 走 DDE，只查 open 會誤攔 500 多種（`Thumbnails.AssociationOf` 寧可判成有）。mpv 是 GUI 程式，PowerShell `&` 不會等它，量時間要用 node；要帶 `--cover-art-auto=no`（否則同資料夾的 cover.jpg 會被當封面）與 `--image-display-duration=0`（否則封面停 5 秒）。
 - Ctrl+滾輪要 `{ passive: false }`；縮圖快取鍵帶尺寸；影片縮圖抓完要放掉 `<video>`（不然檔案被鎖）；插拔裝置靠 `hookWindowMessage(0x0219)`，不輪詢。
+- Windows 檔案總管縮圖（`native/axondeck-thumbs`，`build:media` 編、`axondeck-media.exe --register` 登記）：掛在 ProgID 的 ShellEx 會**蓋過**系統原本的縮圖器（jpg、mp4、mp3 封面），所以先照 `.ext`→`SFA\.ext`→`SFA\<PerceivedType>` 找原本那個交給它；DLL 直接載進 explorer.exe（DisableProcessIsolation），會被鎖住，登記的是 `%LOCALAPPDATA%\AxonDeck Media\thumbs\` 帶雜湊檔名的拷貝，不能指回安裝目錄（更新覆蓋不了）。DLL 裡任何崩潰＝檔案總管崩潰：panic 要 catch_unwind、GDI 不能傳空字串（`DrawTextW` 長度 0 照樣讀懸空指標）。改了登記內容要升 `media-player.js` 的兩個關聯 marker。ProgID 的 DefaultIcon 是 `resources/media/icons/<類別>.ico`（`axondeck-media --make-icons` 產生），沒建出來才退回 App logo；新增關聯類別要在 `icons.rs` 的 `KINDS` 補一個。
 
 ### 終端機
 - PTY 在 App 外的獨立宿主（優先 Rust `axondeck-term.exe`，退路 Electron 版）；**改終端機行為要兩邊一起改**（`host.rs`↔`host.js` 逐條對應）。`before-quit` 只 `disconnect()`。

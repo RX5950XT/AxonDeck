@@ -274,7 +274,7 @@ async function main() {
     if (termId) {
       await termStep('open', `return window.electronAPI.terminal.open(${JSON.stringify(termId)}, 100, 30)`)
       await sleep(3000)
-      await termStep('write', `return window.electronAPI.terminal.write(${JSON.stringify(termId)}, 'echo AXON_$((40+2)) && pwd\r')`)
+      await termStep('write', `return window.electronAPI.terminal.write(${JSON.stringify(termId)}, 'echo AXON_$((40+2)) && pwd\\r')`)
       await sleep(3000)
       const snap = await termStep('snapshot', `return window.electronAPI.terminal.open(${JSON.stringify(termId)}, 100, 30)`)
       termText = JSON.stringify(snap)

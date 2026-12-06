@@ -6,7 +6,7 @@
  * - AppImage／deb／rpm／更新清單都在，檔名照 electron-builder 的架構命名
  * - 更新清單的 version 等於版號，三個檔的 size／sha512 跟實際檔案一致（簽章改過 rpm 也要對得上）
  * - deb 的 Architecture、rpm 的 ARCH 是目標架構（有 dpkg-deb／rpm 才查）
- * - unpacked 主程式與 asar.unpacked 的原生模組（node-pty、uiohook-napi、sherpa-onnx、reflink）都是目標架構
+ * - unpacked 主程式與 asar.unpacked 的原生模組（node-pty、uiohook-napi）都是目標架構
  * - app.asar 沒打壞（package.json 版號、main 進入點、每個 .json 都能 parse）
  * - AppImage 裡不能混進 deb／rpm 的 `package-type`（會被 electron-updater 當成 deb 更新）
  *

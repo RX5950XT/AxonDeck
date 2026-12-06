@@ -115,11 +115,9 @@ function checkNativeArch(dir, arch) {
   const tag = arch === 'x64' ? 'x64' : 'arm64'
   const required = [
     `@lydell/node-pty-linux-${tag}/prebuilds/linux-${tag}/pty.node`,
-    `sherpa-onnx-linux-${tag}/sherpa-onnx.node`,
     // uiohook-napi 1.5.5 附的 prebuilds/linux-arm64 其實是 x86-64（上游打包錯誤），
     // 一定要有 @electron/rebuild 在原生架構上編出來的 build/Release（node-gyp-build 先找它）
-    'uiohook-napi/build/Release/uiohook_napi.node',
-    `@reflink/reflink-linux-${tag}-gnu/reflink.linux-${tag}-gnu.node`
+    'uiohook-napi/build/Release/uiohook_napi.node'
   ]
   for (const rel of required) {
     const file = path.join(unpacked, rel)

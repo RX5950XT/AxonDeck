@@ -4,6 +4,7 @@ import { registerTermLinks, oscLinkHandler } from './term-links.js'
 import { askConfirm } from './app-dialog.js'
 import { splitForPty } from './term-write-chunks.js'
 import { bindImeCaret, syncImeCaret } from './term-ime.js'
+import { bindClickToCursor } from './term-click-cursor.js'
 import { blockMouseReporting } from './term-mouse.js'
 import { bindTermCopy, handleCopyKey } from './term-copy.js'
 import { applyAppearance, normalizeAppearance, DEFAULT_TERM_BG_OPACITY } from './term-themes.js'
@@ -777,6 +778,8 @@ function createPane(id) {
   })
   // 輸入法的候選字視窗要跟著游標，而且組字期間不准被 CLI 的重畫拉走（見 `term-ime.js`）
   const disposeImeCaret = bindImeCaret(term)
+  // 點一下輸入列就把游標移過去（見 `term-click-cursor.js`）
+  const disposeClickCursor = bindClickToCursor(term)
 
   // 一般終端機的習慣：選起來就進剪貼簿；右鍵有選取就複製、沒有就貼上（見 `term-copy.js`）
   const disposeCopy = bindTermCopy(term, screen, () => void pasteFromClipboard(term, { fallbackKey: false, id }), cliMouse)
@@ -810,7 +813,7 @@ function createPane(id) {
     requestJump: (text, role, index) => electronAPI.terminal.navJump(id, { text, role, index }).then(result => result?.ok && result.data === true)
   })
   const disposeScrollbar = bindTermScrollbar({ pane, term })
-  const disposeIme = () => { disposeImeCaret(); disposeCopy(); disposeScrollbar() }
+  const disposeIme = () => { disposeImeCaret(); disposeClickCursor(); disposeCopy(); disposeScrollbar() }
   const entry = { term, fit, search, pane, disposeIme, conversation, webgl, seq: 0, ready: false, writing: false, queue: [] }
   panes.set(id, entry)
   // 登記好了才畫得出來（`order`、並排狀態都要有這一格在 `panes` 裡才算得出來）

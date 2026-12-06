@@ -30,6 +30,8 @@ function cloneDefaults() {
  * 缺欄位就用預設；`kinds` 只收認得的視窗種類，全部取消也是合法的（只剩名字與狀態）。
  * @param {unknown} raw
  */
+const AGY_POOL_CHOICES = ['both', 'gemini', 'claude']
+
 function sanitizeBar(raw) {
   const defaults = DEFAULT_USAGE_SETTINGS.bar
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
@@ -43,7 +45,8 @@ function sanitizeBar(raw) {
     showPlan: flag('showPlan'),
     compact: flag('compact'),
     hideDisconnected: flag('hideDisconnected'),
-    showLastSync: flag('showLastSync')
+    showLastSync: flag('showLastSync'),
+    agyPools: AGY_POOL_CHOICES.includes(source.agyPools) ? source.agyPools : defaults.agyPools
   }
 }
 

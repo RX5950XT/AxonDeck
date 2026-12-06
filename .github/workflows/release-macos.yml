@@ -102,9 +102,18 @@ jobs:
           FILES=()
           while IFS= read -r line; do
             [ -n "$line" ] && FILES+=("$line")
-          done < <(node scripts/check-macos-artifacts.js --arch "$ARCH" --version "${TAG#v}" --list)
+          done < <(node scripts/check-macos-artifacts.js --arch "$ARCH" --version "${TAG#v}" --list | grep -v 'latest-mac.yml$')
           ls -la "${FILES[@]}"
           gh release upload "$TAG" "${FILES[@]}" --clobber
+
+      # 兩個架構各自產一份只列自己的 latest-mac.yml，直接上傳會互相覆蓋（Apple Silicon 或 Intel 其中一邊就收不到更新），
+      # 交給下面的 merge-update-info 合成一份再上傳
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latest-mac-${{ matrix.arch }}
+          path: dist/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 1
 
       - name: 失敗時保留建置產物
         if: failure()
@@ -117,3 +126,29 @@ jobs:
             dist/latest-mac.yml
           if-no-files-found: ignore
           retention-days: 7
+
+  merge-update-info:
+    needs: package
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: latest-mac-*
+      - name: 合併 latest-mac.yml（arm64＋x64）並上傳
+        run: |
+          node -e '
+            const fs = require("fs")
+            const read = (a) => fs.readFileSync(`latest-mac-${a}/latest-mac.yml`, "utf8")
+            const block = (t) => { const m = t.match(/^files:\n(?:  .*\n)+/m); if (!m) throw new Error("latest-mac.yml 沒有 files 區塊"); return m[0] }
+            const x64 = read("x64"), arm = read("arm64")
+            const out = x64.replace(block(x64), block(x64) + block(arm).replace(/^files:\n/, ""))
+            const v = process.env.TAG.slice(1)
+            for (const a of ["arm64", "x64"]) if (!out.includes(`AxonDeck-${v}-${a}.zip`)) throw new Error(`合併後缺 ${a} 的 zip`)
+            fs.writeFileSync("latest-mac.yml", out)
+          '
+          cat latest-mac.yml
+          gh release upload "$TAG" latest-mac.yml --clobber

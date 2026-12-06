@@ -341,6 +341,9 @@ async function main() {
       }
     }
 
+    const manualUpdate = await mainCdp.eval(`process.mainModule.require('./updater').isMacManualUpdate()`).catch((e) => String(e.message))
+    check('ad-hoc 簽章版更新改走手動下載 DMG（Squirrel.Mac 不收）', manualUpdate === true, String(manualUpdate))
+
     if (LOCAL_AI) await localAsrCheck(probe, tmp, check, report)
 
     // ── 例外彙整 ──

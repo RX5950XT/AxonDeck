@@ -37,6 +37,26 @@ function emit(patch) {
   notify(status())
 }
 
+/**
+ * macOS 沒有 Apple Developer ID 簽章（ad-hoc 或沒簽）時不能自動安裝：Squirrel.Mac 要新版簽章符合舊版的
+ * designated requirement，ad-hoc 的要求綁死這一版的 cdhash，下載完一定驗證失敗。
+ * 這種版本改成「發現新版 → 按鈕直接在瀏覽器下載對應架構的 DMG」。
+ */
+let macManual = null
+function isMacManualUpdate() {
+  if (macManual !== null) return macManual
+  macManual = false
+  if (process.platform !== 'darwin' || !app.isPackaged) return macManual
+  const bundle = require('path').resolve(process.execPath, '..', '..', '..')
+  const r = require('child_process').spawnSync('/usr/bin/codesign', ['-dv', bundle], { encoding: 'utf8', timeout: 10000 })
+  macManual = !/Authority=Developer ID Application/.test(`${r.stderr || ''}${r.stdout || ''}`)
+  return macManual
+}
+
+function macDmgUrl(version) {
+  return `https://github.com/RX5950XT/AxonDeck/releases/download/v${version}/AxonDeck-${version}-${process.arch}.dmg`
+}
+
 /** @returns {{state: UpdateState, version: string, percent: number, message: string, currentVersion: string, autoUpdate: boolean}} */
 function status() {
   return { ...state, currentVersion: app.getVersion(), autoUpdate: autoEnabled }
@@ -53,7 +73,7 @@ function get() {
     require('fs').rm(cacheDir, { recursive: true, force: true }, () => {})
   }
   const { autoUpdater } = require('electron-updater')
-  autoUpdater.autoDownload = autoEnabled
+  autoUpdater.autoDownload = autoEnabled && !isMacManualUpdate()
   // 差分下載在這個 App 上是**反向優化**，一定要關（實測 v1.22.0 → v1.23.0）：
   // blockmap 把 406MB 的安裝檔切成 2 萬塊，比對後仍有 1963 段要下載（220MB），
   // 而 electron-updater 在 GitHub 上走的是「一段一個 HTTP request、完全序列」那條
@@ -65,7 +85,12 @@ function get() {
   // 交給 main.js 的 before-quit 處理（見檔頭）
   autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.on('checking-for-update', () => emit({ state: 'checking', message: '正在檢查更新…', percent: 0 }))
-  autoUpdater.on('update-available', (info) => emit({
+  autoUpdater.on('update-available', (info) => emit(isMacManualUpdate() ? {
+    state: 'available',
+    version: info?.version || '',
+    percent: 0,
+    message: `發現新版本 v${info?.version}，按「下載更新」用瀏覽器下載 DMG，打開後把 AxonDeck 拖進「應用程式」覆蓋舊版。`
+  } : {
     state: autoEnabled ? 'downloading' : 'available',
     version: info?.version || '',
     percent: 0,
@@ -105,7 +130,7 @@ function get() {
 function configure({ autoUpdate, onStatus }) {
   autoEnabled = autoUpdate !== false
   if (typeof onStatus === 'function') notify = onStatus
-  if (updater) updater.autoDownload = autoEnabled
+  if (updater) updater.autoDownload = autoEnabled && !isMacManualUpdate()
 }
 
 /** 預覽可能不附更新設定；明確回報不支援，避免按鈕毫無反應。 */
@@ -124,6 +149,10 @@ async function check() {
   if (!app.isPackaged) return status()
   // 連點：第二下進來時已在下載／檢查，再檢查一次失敗會把進行中的下載蓋成 error
   if (state.state === 'downloading' || state.state === 'checking') return status()
+  if (state.state === 'available' && updater && isMacManualUpdate()) {
+    await require('electron').shell.openExternal(macDmgUrl(state.version))
+    return status()
+  }
   if (state.state === 'available' && updater) {
     emit({ state: 'downloading', percent: 0, message: `開始下載 v${state.version}…` })
     updater.downloadUpdate().catch(() => {}) // 失敗由 'error' 事件回報
@@ -179,4 +208,4 @@ function installOnQuit(sessionEnding = false) {
   }
 }
 
-module.exports = { configure, check, checkQuietly, quitAndInstall, installOnQuit, status }
+module.exports = { configure, check, checkQuietly, quitAndInstall, installOnQuit, status, isMacManualUpdate }

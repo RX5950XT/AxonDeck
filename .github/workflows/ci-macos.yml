@@ -6,6 +6,7 @@ name: ci-macos
 on:
   push:
     branches:
+      - master
       - 'feat/macos*'
       - 'macos-*'
   workflow_dispatch:

@@ -35,7 +35,8 @@ gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."   # 不可 --draft／--p
 gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z.exe.blockmap dist/latest.yml
 ```
 
-缺 `.exe` → 下載 404；缺 `latest.yml` → 「沒有附帶更新資訊」。發版禁止 `--prepackaged`（會少 `app-update.yml`），要拆安裝檔確認有它。
+缺 `.exe` → 下載 404；缺 `latest.yml` → 「沒有附帶更新資訊」。
+Mac 版不用本機打：`gh release create` 一發佈就觸發 `release-macos.yml`，兩台 Mac 各打 DMG／ZIP 附上去，最後合併一份 `latest-mac.yml`（約 30 分鐘，`gh run list --workflow release-macos.yml` 確認綠燈；失敗用 `gh workflow run release-macos.yml -f tag=vX.Y.Z` 補）。沒有 Apple 開發者憑證時 Mac 不能自動安裝更新，`updater.js` 會改成按鈕下載 DMG。發版禁止 `--prepackaged`（會少 `app-update.yml`），要拆安裝檔確認有它。
 
 ## 作業守則
 

@@ -1,0 +1,45 @@
+# Linux 檢查 CI：每次推 master 在 Ubuntu 跑 lint 與全部單元測試（含只在 Linux 才跑得起來的 *-linux 測試）。
+# macOS 由 ci-macos.yml 負責；Windows 在開發機本地驗（見 AGENTS.md「三平台」）。
+name: ci-linux
+
+on:
+  push:
+    branches:
+      - master
+      - 'linux-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: linux-x64
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安裝原生模組編譯相依
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3 \
+            libx11-dev libxtst-dev libxt-dev libxrandr-dev libxkbfile-dev libxkbcommon-x11-dev libxinerama-dev
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安裝相依
+        run: npm ci
+
+      - name: 靜態檢查
+        run: npm run lint
+
+      - name: 單元測試
+        run: node scripts/run-tests.js

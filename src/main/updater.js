@@ -174,7 +174,7 @@ function get() {
     console.error('[updater] update failed')
     const wasDownloading = state.state === 'downloading'
     const msg = String(err?.message || err || '')
-    const missingArtifact = /latest(-linux)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)
+    const missingArtifact = /latest(-linux|-mac)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)
     emit({
       state: missingArtifact && !wasDownloading ? 'unsupported' : 'error',
       percent: 0,
@@ -183,7 +183,7 @@ function get() {
         : missingArtifact
           ? (isLinux()
             ? '此版本沒有 Linux 更新資訊（需要 GitHub 上的 latest-linux.yml／latest-linux-arm64.yml 與對應的安裝檔）。'
-            : '此版本沒有附帶更新資訊（需要 latest.yml）。')
+            : process.platform === 'darwin' ? '此版本沒有 macOS 更新資訊（需要 GitHub 上的 latest-mac.yml）。' : '此版本沒有附帶更新資訊（需要 latest.yml）。')
           : '檢查更新失敗（無法連線到 GitHub，或這個版本沒有附帶更新資訊）。'
     })
   })
@@ -259,14 +259,14 @@ async function check() {
   } catch (err) {
     console.error('[updater] check failed')
     const msg = String(err?.message || err || '')
-    const missingArtifact = /latest(-linux)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)
+    const missingArtifact = /latest(-linux|-mac)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)
     emit({
       state: missingArtifact ? 'unsupported' : 'error',
       percent: 0,
       message: missingArtifact
         ? (isLinux()
           ? '此版本沒有 Linux 更新資訊（需要 GitHub 上的 latest-linux.yml／latest-linux-arm64.yml 與對應的安裝檔）。'
-          : '此版本沒有附帶更新資訊（需要 latest.yml）。')
+          : process.platform === 'darwin' ? '此版本沒有 macOS 更新資訊（需要 GitHub 上的 latest-mac.yml）。' : '此版本沒有附帶更新資訊（需要 latest.yml）。')
         : '檢查更新失敗（無法連線到 GitHub，或這個版本沒有附帶更新資訊）。'
     })
   }

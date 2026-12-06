@@ -345,6 +345,21 @@ async function main() {
     const manualUpdate = await mainCdp.eval(`(() => { const m = process.mainModule; return m.require(m.require('path').join(m.require('electron').app.getAppPath(), 'src', 'main', 'updater.js')).isMacManualUpdate() })()`).catch((e) => String(e.message))
     check('ad-hoc 簽章版更新改走手動下載 DMG（Squirrel.Mac 不收）', manualUpdate === true, String(manualUpdate))
 
+    // 收得到更新：把這份當成 0.0.1 跟 GitHub 最新 Release 的 latest-mac.yml 比，要跳出新版，而且按鈕會開的 DMG 網址真的存在
+    const upd = await mainCdp.eval(`(async () => {
+      const m = process.mainModule
+      const path = m.require('path')
+      const root = m.require('electron').app.getAppPath()
+      const au = m.require(path.join(root, 'node_modules', 'electron-updater')).autoUpdater
+      au.currentVersion = new (au.currentVersion.constructor)('0.0.1')
+      const up = m.require(path.join(root, 'src', 'main', 'updater.js'))
+      return await up.check()
+    })()`, 60000).catch((e) => ({ error: String(e.message) }))
+    const dmgUrl = upd?.version ? `https://github.com/RX5950XT/AxonDeck/releases/download/v${upd.version}/AxonDeck-${upd.version}-${ARCH}.dmg` : ''
+    const dmgStatus = dmgUrl ? await fetch(dmgUrl, { method: 'HEAD', redirect: 'follow' }).then((r) => r.status, (e) => String(e.message)) : 'no-url'
+    check('舊版收得到 GitHub 最新版更新，DMG 下載網址存在', upd?.state === 'available' && upd?.manual === true && dmgStatus === 200,
+      JSON.stringify({ state: upd?.state, version: upd?.version, manual: upd?.manual, message: upd?.message, error: upd?.error, dmgUrl, dmgStatus }))
+
     if (LOCAL_AI) await localAsrCheck(probe, tmp, check, report)
 
     // ── 例外彙整 ──

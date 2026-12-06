@@ -20,6 +20,10 @@ on:
         description: 要附加 macOS 資產的既有 Release tag（例如 v1.90.0）
         required: true
         type: string
+      ref:
+        description: 用哪個 commit／分支打包（留空＝tag 本身；補發舊 tag 時 tag 裡還沒有 Mac 程式碼才填 master，版號仍要等於 tag）
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -57,7 +61,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.TAG }}
+          ref: ${{ inputs.ref || format('refs/tags/{0}', env.TAG) }}
 
       - name: 驗證 package.json 版本與 tag 一致
         run: |

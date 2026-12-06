@@ -50,10 +50,10 @@ check('workflow：x64 在 ubuntu-22.04、arm64 在 ubuntu-24.04-arm（不交叉�
   assert.match(runs, /node -p process\.arch/)
 })
 
-check('workflow：contents: write、checkout 到 tag', () => {
+check('workflow：contents: write、checkout 到 tag（或手動指定的 ref）', () => {
   assert.strictEqual(wf.permissions.contents, 'write')
   const checkout = job.steps.find((s) => String(s.uses || '').startsWith('actions/checkout'))
-  assert.strictEqual(checkout.with.ref, 'refs/tags/${{ env.TAG }}')
+  assert.strictEqual(checkout.with.ref, "${{ inputs.ref || format('refs/tags/{0}', env.TAG) }}")
 })
 
 check('workflow：簽章→檢查→上傳（清單只來自 check-linux-artifacts --list）、不建／不改 Release', () => {

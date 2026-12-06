@@ -12,7 +12,7 @@ const dir = tempDir('linux-cuda-env-')
 ;(async () => {
   try {
     const files = new Set()
-    const exists = (p) => files.has(p) || fs.existsSync(p)
+    const exists = (p) => files.has(p) || (String(p).startsWith(dir) && fs.existsSync(p))
     const env = { PATH: path.join(dir, 'bin'), HOME: path.join(dir, 'home'), CUDA_PATH: path.join(dir, 'cuda') }
     fs.mkdirSync(env.PATH, { recursive: true })
     fs.mkdirSync(env.HOME, { recursive: true })

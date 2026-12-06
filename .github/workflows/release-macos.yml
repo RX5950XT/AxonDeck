@@ -139,6 +139,12 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || format('refs/tags/{0}', env.TAG) }}
+          sparse-checkout: .github/release-downloads.md
+          sparse-checkout-cone-mode: false
+          path: repo
       - uses: actions/download-artifact@v4
         with:
           pattern: latest-mac-*
@@ -158,3 +164,17 @@ jobs:
           '
           cat latest-mac.yml
           gh release upload "$TAG" latest-mac.yml --clobber
+
+      # 發行說明尾端附「該下載哪個檔案」：已有就換成最新內容，不重複貼
+      - name: 發行說明附上下載指南
+        run: |
+          gh release view "$TAG" --json body -q .body > body.md
+          node -e '
+            const fs = require("fs")
+            const MARK = "<!-- axondeck-downloads"
+            const body = fs.readFileSync("body.md", "utf8")
+            const kept = (body.includes(MARK) ? body.slice(0, body.indexOf(MARK)) : body).trimEnd()
+            const guide = fs.readFileSync("repo/.github/release-downloads.md", "utf8").replaceAll("{{VERSION}}", process.env.TAG.slice(1))
+            fs.writeFileSync("body.md", (kept ? kept + "\n\n" : "") + guide)
+          '
+          gh release edit "$TAG" --notes-file body.md

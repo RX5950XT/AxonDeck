@@ -33,7 +33,7 @@ npm run electron:pack:linux / electron:build:linux   # Linux（只能在 Linux �
 # 1) bump package.json version（不可與既有 tag 重複）＋ README 版本行
 git commit -am "feat: 發行 vX.Y.Z — <一句話>" && git tag vX.Y.Z && git push && git push --tags
 npm run electron:build
-gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."   # 不可 --draft／--prerelease
+gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."   # 不可 --draft／--prerelease；notes 只寫改了什麼，「該下載哪個檔案」由 release-macos.yml 從 .github/release-downloads.md 自動附加
 gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z.exe.blockmap dist/latest.yml
 ```
 

@@ -1,4 +1,4 @@
-# macOS 發行：在原生 Apple Silicon (macos-14) 與 Intel (macos-15-intel) runner 上分別打包
+# macOS 發行：在原生 Apple Silicon (macos-15) 與 Intel (macos-15-intel) runner 上分別打包
 # DMG 與 ZIP（Squirrel.Mac 自動更新用），編譯原生 Rust axondeck-probe，並附加到同名 GitHub Release。
 #
 # 觸發：
@@ -36,7 +36,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}

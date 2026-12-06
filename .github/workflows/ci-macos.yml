@@ -1,4 +1,4 @@
-# macOS 建置與實機驗證 CI：在原生 Apple Silicon (macos-14) 與 Intel (macos-15-intel) 上
+# macOS 建置與實機驗證 CI：在原生 Apple Silicon (macos-15) 與 Intel (macos-15-intel) 上
 # 完整執行 lint、單元測試、Rust axondeck-probe 編譯與測試、ad-hoc 簽章打包 DMG／ZIP、
 # 產物驗證與真實 AxonDeck.app 啟動冒煙測試，並上傳 DMG／ZIP 產物供直接下載實測。
 name: ci-macos
@@ -25,7 +25,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}

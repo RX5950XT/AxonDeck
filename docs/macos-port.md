@@ -13,7 +13,7 @@
 | 系統監控與使用時長 | WMI / `axondeck-probe.exe` | 原生 `darwin-probe`（`vm_stat`、`vm.swapusage`、`netstat -ibn`、`ps`、`.app` 應用程式分組、`system_profiler`、`pmset`）＋ JXA `NSWorkspace`／`IOHIDSystem` 前景與閒置觀測 |
 | 本機 AI (Local SI) | llama.cpp Vulkan / CUDA | **llama.cpp macOS Metal**（Apple Silicon 統一記憶體自動配置 ~75% 作為 Metal GPU 顯存）、原生 `axondeck-probe` Rust 加速（用量掃描、全文搜尋、目錄大小、磁碟樹、狀態列、Claude Hook） |
 | 帳號與反代 | Windows Credential Manager | **macOS Keychain** (`/usr/bin/security`) 讀取 Antigravity 與 Claude Code 憑證、macOS Chrome/Edge/Brave Grok Cloudflare 通行證、`sec-ch-ua-platform: "macOS"` |
-| 語音輸入與翻譯 | 右 Alt + `Ctrl+V` | Right Option (`⌥`) 全域熱鍵 + `⌘V` 貼上（含 AppleScript 退路）、螢幕翻譯（Screen Recording 權限檢查）、PDF 翻譯（`uv` 隔離 Python 3.12 + PaddleOCR + PyMuPDF） |
+| 語音輸入與翻譯 | 右 Alt + `Ctrl+V` | Right Option (`⌥`) 全域熱鍵 + `⌘V` 貼上（含 AppleScript 退路）；文字翻譯照常，螢幕翻譯與 PDF 翻譯不開放（見下方平台差異） |
 | 軟體安裝管理 | WinGet + 登錄檔盤點 | **Homebrew** (`brew` Cask/Formula) + `/Applications/*.app` `Info.plist` 盤點與一鍵安裝／更新／移除 |
 | 自動更新 | NSIS + `latest.yml` + 鏡像 | Squirrel.Mac `.zip` + `.dmg` + `latest-mac.yml` + 鏡像加速 |
 
@@ -21,8 +21,12 @@
 
 1. **輔助使用 (Accessibility)**：語音輸入全域熱鍵（Right Option `⌥`）與跨 App 自動貼上。
 2. **麥克風 (Microphone)**：語音輸入、錄音轉錄、即時字幕。
-3. **螢幕錄製 (Screen Recording)**：螢幕翻譯與系統音訊即時字幕。
+3. **螢幕錄製 (Screen Recording)**：系統音訊即時字幕。
 4. **自動化 (Automation)**：Finder 取得資訊、編輯器抬窗與語音貼上退路。
+
+## 驗證（沒有實體 Mac 時）
+
+推 `master` 會觸發 `ci-macos.yml`：在 macos-15（arm64）與 macos-15-intel（x64）上 lint、單元測試、打包＋ad-hoc 簽章、`smoke-macos.js`、`e2e-macos.js --local-ai`（逐頁截圖、終端機、本機聽寫、Breeze 生成）。截圖用 `gh run download <run-id>` 取回。介面操作（拖放、權限提示、熱鍵手感）仍未在真 Mac 手動走過。
 
 ## 在 macOS 本機建置
 
@@ -47,4 +51,6 @@ CI 流程（`.github/workflows/release-macos.yml`）在未設定憑證時會自�
 
 - **Miroxen 本機生圖引擎**：上游目前僅提供 Windows NVIDIA CUDA 發行版；macOS 可於 SI 聊天頁使用雲端生圖模型。
 - **硬體風扇 PWM / GPU 超頻**：macOS 不支援 Windows PawnIO／WinRing0／NVAPI；系統監控仍提供完整 CPU／記憶體／網路／處理程序／電池與螢幕資訊。
-- **Breeze-TTS-2 本機二進位**：上游目前僅提供 Windows Vulkan 發行版；macOS 支援 Edge TTS 與雲端 TTS。
+- **螢幕翻譯、PDF 翻譯**：辨識模型 Unlimited-OCR-2 要打過 patch 的 llama.cpp，目前只有 Windows 預編譯版（Linux 可自行編譯），macOS 不開放。
+- **Breeze-TTS-2**：上游沒有 macOS 版，由 `.github/workflows/build-breeze-macos.yml` 自己編、放 HF `RX5950XT/Breeze-TTS-2-macOS`（`models.js` 釘 revision＋SHA-256）。CI 虛擬 GPU 缺 simdgroup reduction 會讓 Metal 失敗，App 自動改 CPU 重試。
+- **自動更新**：沒有 Apple Developer ID 簽章時（目前 ad-hoc），Squirrel.Mac 換不了新版，App 只通知並直接下載 DMG（`updater.js` 的 `isMacManualUpdate`）。設好上面的簽章 secrets 後自動恢復 App 內更新。

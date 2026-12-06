@@ -14,7 +14,7 @@
 
 const path = require('path')
 const { DEV_URL } = require('./dev-url')
-const { BrowserWindow, WebContentsView } = require('electron')
+const { BrowserWindow, WebContentsView, shell } = require('electron')
 
 /** 工具列高度（DIP），跟 browser-window.html 的 .bw-bar 一致 */
 const BAR_HEIGHT = 44
@@ -241,6 +241,7 @@ function navigate(sender, action, url) {
     if (page.isLoading()) page.stop()
     else page.reload()
   } else if (action === 'go' && isWebUrl(url)) page.loadURL(String(url)).catch(() => {})
+  else if (action === 'external' && isWebUrl(page.getURL())) shell.openExternal(page.getURL()).catch(() => {}) // 網址取網頁自己的，不收工具列給的
   else return false
   return true
 }

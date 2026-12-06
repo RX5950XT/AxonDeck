@@ -15,6 +15,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const store = require('./store')
 const claudeSettings = require('../ccswitch/claude-settings')
+const cliStatusline = require('./cli-statusline')
 const { resolveProbeExe } = require('../native-probe')
 const rawFs = require('../raw-fs')
 
@@ -440,6 +441,11 @@ async function boot() {
     if (!result.ok) log(result.reason || 'SETTINGS')
     // 改名前的舊 hook 執行檔：settings 裡的舊筆數已被換掉才刪，免得 Claude 叫到不存在的檔
     else fs.rm(path.join(baseDir, 'voiceink-claude-hook.exe'), { force: true }, () => {})
+    // 同一支 exe 兼任狀態列；只補還沒設狀態列的 CLI
+    const lines = cliStatusline.install(dest, path.join(baseDir, 'statusline.json'))
+    for (const [cli, outcome] of Object.entries(lines)) {
+      if (!['installed', 'kept', 'missing', 'done'].includes(outcome)) log(`STATUSLINE_${cli}_${outcome}`)
+    }
   }
   startWatch()
   await scan()

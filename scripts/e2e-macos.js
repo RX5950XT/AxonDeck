@@ -341,7 +341,8 @@ async function main() {
       }
     }
 
-    const manualUpdate = await mainCdp.eval(`process.mainModule.require('./updater').isMacManualUpdate()`).catch((e) => String(e.message))
+    // CDP 裡的 mainModule 是 electron 啟動殼，相對路徑會從工作目錄找：用 app 路徑組絕對路徑（跟 main.js 拿到的是同一份模組）
+    const manualUpdate = await mainCdp.eval(`(() => { const m = process.mainModule; return m.require(m.require('path').join(m.require('electron').app.getAppPath(), 'src', 'main', 'updater.js')).isMacManualUpdate() })()`).catch((e) => String(e.message))
     check('ad-hoc 簽章版更新改走手動下載 DMG（Squirrel.Mac 不收）', manualUpdate === true, String(manualUpdate))
 
     if (LOCAL_AI) await localAsrCheck(probe, tmp, check, report)

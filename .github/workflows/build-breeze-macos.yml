@@ -70,17 +70,19 @@ jobs:
       - name: 下載模型
         run: curl -fsSL --retry 3 -o model.gguf https://huggingface.co/HoppouAI/Breeze-TTS-2.cpp/resolve/main/breeze-tts-2-q8_0.gguf
 
-      # 跟 AxonDeck 的「設計聲音」一樣的請求：先試 GPU（Metal），再試 --cpu，兩個結果都記下來
+      # 跟 AxonDeck 的「設計聲音」一樣的請求。CPU 必須成功（App 的保底路線）；
+      # Metal 只在 arm64 試、結果僅供參考：runner 的 Apple Paravirtual GPU 沒有 simdgroup reduction，RMS_NORM 會 abort，實機 M 系列有
       - name: 實際生成語音
         run: |
           bin="dist/${{ steps.pkg.outputs.name }}/breeze-server"
-          ok=0
-          for mode in gpu cpu; do
+          modes="cpu"; [ "${{ matrix.arch }}" = arm64 ] && modes="cpu gpu"
+          cpu_ok=0
+          for mode in $modes; do
             flag=""; [ "$mode" = cpu ] && flag="--cpu"
             "$bin" model.gguf --host 127.0.0.1 --port 18080 --ws-port -1 --voices-dir voices $flag > "server-$mode.log" 2>&1 &
             pid=$!
             up=0
-            for i in $(seq 1 180); do
+            for i in $(seq 1 300); do
               if curl -fs http://127.0.0.1:18080/health > "health-$mode.json"; then up=1; break; fi
               kill -0 $pid 2>/dev/null || break
               sleep 1
@@ -94,14 +96,15 @@ jobs:
                 http://127.0.0.1:18080/v1/audio/speech || true
               bytes=$(stat -f%z "speech-$mode.pcm" 2>/dev/null || echo 0)
               echo "== $mode: ${bytes} bytes in $(( $(date +%s) - start ))s"
-              [ "$bytes" -gt 48000 ] && ok=1 && echo "RESULT $mode ok" || echo "RESULT $mode failed"
+              if [ "$bytes" -gt 48000 ]; then echo "RESULT $mode ok"; if [ $mode = cpu ]; then cpu_ok=1; fi; else echo "RESULT $mode failed"; fi
             else
               echo "RESULT $mode failed (server not up)"
             fi
-            kill $pid 2>/dev/null; wait $pid 2>/dev/null
-            tail -40 "server-$mode.log"
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
+            grep -vE "compile_pipeline|loaded kernel_" "server-$mode.log" | tail -30
           done
-          [ $ok = 1 ]
+          [ $cpu_ok = 1 ]
 
       - uses: actions/upload-artifact@v4
         if: always()

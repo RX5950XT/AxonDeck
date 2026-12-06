@@ -98,9 +98,9 @@ async function run() {
       const darwin = require('../src/main/platform/darwin')
       const aug = darwin.augmentedPath()
       assert.ok(aug.includes('/usr/bin'), 'augmentedPath 應包含 /usr/bin')
-      const vols = await darwin.listVolumes()
+      const vols = darwin.listVolumes()
       assert.ok(Array.isArray(vols) && vols.length >= 1, 'listVolumes 至少應有根磁碟 /')
-      assert.ok(vols.some((v) => v.mount === '/'), 'listVolumes 應含 /')
+      assert.ok(vols.some((v) => v.path === '/'), 'listVolumes 應含 /')
       const jxa = await darwin.runJxa('JSON.stringify({ ok: 1 + 1 })', 5000)
       assert.equal(JSON.parse(jxa).ok, 2)
     })
@@ -139,19 +139,21 @@ async function run() {
 
     await step('4. 使用時長 screentime/observer-darwin', async () => {
       const { createDarwinObserver } = require('../src/main/screentime/observer-darwin')
-      const obs = createDarwinObserver()
       const sample = await new Promise((resolve, reject) => {
+        const obs = createDarwinObserver({
+          onTick: (ev) => {
+            clearTimeout(timer)
+            obs.stop()
+            resolve(ev)
+          }
+        })
         const timer = setTimeout(() => {
           obs.stop()
           reject(new Error('observer-darwin 逾時'))
         }, 8000)
-        obs.start((ev) => {
-          clearTimeout(timer)
-          obs.stop()
-          resolve(ev)
-        })
+        obs.start()
       })
-      assert.ok(sample && typeof sample === 'object', 'observer 應回傳狀態事件')
+      assert.ok(sample && typeof sample === 'object' && typeof sample.idleMs === 'number', 'observer 應回傳狀態事件與 idleMs')
       console.log('  [observer]', JSON.stringify(sample))
     })
 
@@ -167,7 +169,7 @@ async function run() {
         reason: info.reason
       }))
       if (arch === 'arm64') {
-        assert.ok(info.backends.includes('metal'), 'Apple Silicon 應包含 metal 後端')
+        assert.ok(info.name.includes('Metal') && info.vramMiB > 0, `Apple Silicon 應偵測到 Metal 統一記憶體：${JSON.stringify(info)}`)
       }
     })
 
@@ -180,7 +182,8 @@ async function run() {
       const places = await drives.listPlaces()
       assert.ok(places.some((p) => p.path === '/Applications'), '常用位置應包含 /Applications')
       const search = require('../src/main/explorer/darwin-search')
-      assert.equal(search.status().available, true)
+      assert.equal(search.status().installed, true)
+      assert.equal(search.status().engine, 'spotlight')
       const shellDarwin = require('../src/main/explorer/shell-darwin')
       const menu = await shellDarwin.menu({ paths: [path.join(tmp, 'hello.txt')] })
       assert.ok(menu.token && Array.isArray(menu.items) && menu.items.length >= 4, 'Finder 選單應含基本項目')
@@ -189,9 +192,9 @@ async function run() {
 
     await step('7. 終端機（macOS shells + 真實 node-pty /bin/zsh）', async () => {
       const termStore = require('../src/main/terminal/store')
-      const shells = termStore.listShells()
+      const shells = termStore.availableShells()
       assert.ok(shells.some((s) => s.key === 'zsh' && s.available), 'zsh 應可用')
-      assert.equal(termStore.resolveShell(''), 'zsh')
+      assert.equal(termStore.normalizeShell(''), 'zsh')
       const pty = require('@lydell/node-pty')
       const term = pty.spawn('/bin/zsh', ['-c', 'echo AXONDECK_PTY_OK'], {
         name: 'xterm-256color',
@@ -241,31 +244,35 @@ async function run() {
       child.stderr.on('data', (d) => { stderr += d.toString('utf8') })
 
       const result = await new Promise((resolve) => {
-        let exited = false
+        let settled = false
+        let stopping = false
         child.once('exit', (code, signal) => {
-          exited = true
+          if (settled || stopping) return
+          settled = true
           resolve({ exited: true, code, signal })
         })
         setTimeout(() => {
-          if (!exited) {
-            try { child.kill('SIGTERM') } catch { /* ignore */ }
-            setTimeout(() => {
-              if (!exited) {
-                try { child.kill('SIGKILL') } catch { /* ignore */ }
-              }
+          if (settled) return
+          stopping = true
+          try { child.kill('SIGTERM') } catch { /* ignore */ }
+          setTimeout(() => {
+            try { child.kill('SIGKILL') } catch { /* ignore */ }
+            if (!settled) {
+              settled = true
               resolve({ exited: false, code: 0, signal: null })
-            }, 1500)
-          }
+            }
+          }, 1500)
         }, 6000)
       })
 
       if (result.exited) {
         throw new Error(`AxonDeck.app 啟動後 6 秒內異常退出（code=${result.code}, signal=${result.signal}）\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
       }
+      assert.ok(stdout.includes('[boot]') && stdout.includes('window created'), `AxonDeck.app 未完成主視窗初始化：\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
       if (/Uncaught Exception|SyntaxError|ReferenceError|Cannot find module/i.test(stderr + stdout)) {
         throw new Error(`AxonDeck.app 啟動過程出現 JS 例外：\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
       }
-      console.log('  [app-boot] AxonDeck.app 真實啟動 6 秒無崩潰、無主程序 JS 例外')
+      console.log('  [app-boot] AxonDeck.app 真實啟動 6 秒無崩潰、無主程序 JS 例外：\n' + stdout.trim().split('\n').map((l) => '    ' + l).join('\n'))
     })
 
     console.log(`\n[smoke-macos] 結果：${passed} passed, ${failed} failed`)

@@ -3,6 +3,8 @@
 mod engine;
 mod ui;
 mod registration;
+mod thumbs;
+mod icons;
 mod migration;
 // 保留播放器的 taskbar 身分，讓舊釘選捷徑仍能歸到同一個應用程式。
 const MEDIA_APP_ID: windows::core::PCWSTR = windows::core::w!("com.voiceink.media");
@@ -715,6 +717,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
 fn run() -> windows::core::Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     // --editor：同一套關聯流程，改套用文字／程式碼格式（交給 AxonDeck 主程式的編輯器）
+    // 建置用：產生各類型檔案圖示（build:media 呼叫）
+    if let Some(dir) = args.iter().find_map(|s| s.strip_prefix("--make-icons=")) {
+        icons::make(Path::new(dir)).map_err(|_| windows::core::Error::new(windows::core::HRESULT(0x80004005u32 as i32), "無法寫入圖示"))?;
+        return Ok(());
+    }
     let suite = if args.iter().any(|s| s == "--editor") { &registration::EDITOR } else { &registration::MEDIA };
     if args.iter().any(|s| s == "--register") { registration::register(suite, args.iter().any(|s| s == "--machine"))?; return Ok(()); }
     if args.iter().any(|s| s == "--unregister") { registration::unregister(suite, args.iter().any(|s| s == "--machine"))?; return Ok(()); }

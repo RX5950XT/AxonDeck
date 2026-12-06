@@ -425,6 +425,7 @@
                   <button type="button" id="chatBrowserBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁">←</button>
                   <button type="button" id="chatBrowserReloadBtn" class="btn-icon" title="重新整理" aria-label="重新整理">⟳</button>
                   <span id="chatBrowserUrl" class="chat-browser-url"></span>
+                  <button type="button" id="chatBrowserExternalBtn" class="btn-icon" title="用系統瀏覽器開" aria-label="用系統瀏覽器開"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg></button>
                   <button type="button" id="chatBrowserCloseBtn" class="btn-icon" title="關閉" aria-label="關閉瀏覽器">✕</button>
                 </div>
                 <div id="chatBrowserFrame" class="ws-browser-frame"></div>
@@ -2741,6 +2742,14 @@
           <fieldset class="usage-settings-group">
             <legend>每一家顯示</legend>
             <div id="usageBarToggles" class="usage-provider-toggles"></div>
+            <div class="setting-group">
+              <label for="usageAgyPools">Antigravity 條上顯示</label>
+              <select id="usageAgyPools" class="select">
+                <option value="both">Gemini 與 Claude（Gemini 在前）</option>
+                <option value="gemini">只顯示 Gemini</option>
+                <option value="claude">只顯示 Claude</option>
+              </select>
+            </div>
           </fieldset>
           <fieldset class="usage-settings-group">
             <legend>提醒與預熱</legend>

@@ -65,7 +65,9 @@ const DEFAULT_USAGE_SETTINGS = Object.freeze({
     showPlan: false,
     compact: false,
     hideDisconnected: true,
-    showLastSync: true
+    showLastSync: true,
+    // Antigravity 條上顯示哪一池：both（Gemini 在前）／gemini／claude；詳情一律全顯示
+    agyPools: 'both'
   }),
   // 週額度快重置還沒用完、Codex 重置次數快過期時跳通知（quota-alerts.js）
   alerts: Object.freeze({ resetReminder: true }),

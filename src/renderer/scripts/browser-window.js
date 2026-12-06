@@ -40,6 +40,7 @@ api.onState((state) => {
 $('bwBack').addEventListener('click', () => api.navigate('back'))
 $('bwFwd').addEventListener('click', () => api.navigate('forward'))
 $('bwReload').addEventListener('click', () => api.navigate('reload'))
+$('bwExternal').addEventListener('click', () => api.navigate('external'))
 $('bwExt').addEventListener('click', (event) => {
   const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
   void api.extensionsMenu(0, { x, y, width, height })

@@ -56,7 +56,7 @@ function run(exe, args, env) {
 let detected = null
 /** 找轉檔程式（結果記住，這輩子只查一次） */
 function detect() {
-  if (!detected && process.platform !== 'win32') {
+  if (!detected && process.platform === 'linux') {
     // Linux：沒有 Office COM，只找 LibreOffice（發行版套件、/opt 官方包、snap）
     detected = Promise.resolve({ office: new Set(), soffice: findLinuxSoffice() })
   }

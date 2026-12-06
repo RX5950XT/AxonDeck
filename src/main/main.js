@@ -2461,7 +2461,7 @@ registerHfModelsIpc({
 
 /**
  * Linux：「安裝」分頁走發行版套件管理員與 Flatpak（見 app-installer/linux.js）。
- * macOS 仍顯示說明。Windows 行為不變。
+ * macOS 走 Homebrew（app-installer/index.js 分流到 darwin.js）。Windows 行為不變。
  */
 const APP_INSTALLER_UNSUPPORTED = '此平台暫不支援「安裝」分頁：常用程式的安裝、更新與解除安裝目前提供 Windows（WinGet）與 Linux（apt／dnf／pacman／zypper／Flatpak）。'
 function unsupportedAppInstaller() {
@@ -2479,7 +2479,7 @@ function loadAppInstaller() {
       notify: (state) => sendToPages('appInstaller:state', state)
     })
   }
-  if (!appInstaller && process.platform !== 'win32') appInstaller = unsupportedAppInstaller()
+  if (!appInstaller && !['win32', 'darwin'].includes(process.platform)) appInstaller = unsupportedAppInstaller()
   if (!appInstaller) appInstaller = require('./app-installer').createInstaller({
     cacheDir: path.join(app.getPath('userData'), 'app-installers'),
     notify: (state) => sendToPages('appInstaller:state', state)

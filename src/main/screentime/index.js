@@ -46,6 +46,8 @@ function createScreentimeService(deps = {}) {
 
   const observer = createObserver({ onTick: handleTick, spawnFn: deps.spawnFn })
   // Linux：X11 xprop／Wayland 各家合成器的前景 PID（observer-linux.js）；Windows 不載入
+  // Windows 與 macOS 用 observer.js（macOS 內部分流到 observer-darwin.js）；Linux 用自己的 observer
+  const nativeObserver = hostPlatform === 'win32' || hostPlatform === 'darwin'
   const linuxObserver = hostPlatform === 'linux'
     ? (deps.linuxObserver || require('./observer-linux').createLinuxObserver)({ onTick: handleTick })
     : null
@@ -171,7 +173,7 @@ function createScreentimeService(deps = {}) {
     applyConfig()
     running = true
     generation++
-    if (hostPlatform === 'win32') observer.start()
+    if (nativeObserver) observer.start()
     else if (linuxObserver) linuxObserver.start()
     startWeb()
     watchPower()
@@ -207,10 +209,10 @@ function createScreentimeService(deps = {}) {
   }
 
   function status() {
-    // Linux：偵測完才知道支不支援（偵測中先當支援、recording=false）；macOS 沒有 observer，勿假裝在記錄
+    // Linux：偵測完才知道支不支援（偵測中先當支援、recording=false）
     const linuxSupport = linuxObserver ? linuxObserver.support : null
-    const supported = hostPlatform === 'win32' || Boolean(linuxSupport && linuxSupport.supported !== false)
-    const watching = hostPlatform === 'win32' ? observer.running : Boolean(linuxObserver && linuxObserver.running)
+    const supported = nativeObserver || Boolean(linuxSupport && linuxSupport.supported !== false)
+    const watching = nativeObserver ? observer.running : Boolean(linuxObserver && linuxObserver.running)
     return {
       supported,
       note: supported ? '' : (linuxSupport?.note || '此平台尚未支援前景視窗時長觀測（使用時長圖表不會自動累積）。'),

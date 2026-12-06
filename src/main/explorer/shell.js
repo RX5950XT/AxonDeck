@@ -380,7 +380,7 @@ function xdgMimeDefault(mime) {
 
 async function associationOf(ext) {
   if (!ext) return 'none'
-  if (!platform.isWindows) {
+  if (platform.isLinux) {
     const mime = mimeOfExt(ext)
     if (!mime) return 'none'
     const def = await xdgMimeDefault(mime)

@@ -16,7 +16,6 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const { createSerialStore } = require('../serial-store')
 
 /** 最多幾個工作階段（每個都是一顆真的 conhost，沒有上限會把機器吃光） */
 const MAX_SESSIONS = 20
@@ -320,7 +319,12 @@ function sanitizeAll(raw) {
   return out
 }
 
-const { getStore, withStore } = createSerialStore('terminals')
+// 懶載入：這支也會被複製進終端機宿主的執行環境（host-runtime.js 的 HOST_FILES），那裡沒有 ../serial-store.js，
+// 宿主也只用得到 SHELLS／normalizeCwd 這類純函式，載入時就 require 會讓宿主一啟動就掛掉（macOS 走的就是這條）
+let serial = null
+const serialStore = () => (serial ||= require('../serial-store').createSerialStore('terminals'))
+const getStore = () => serialStore().getStore()
+const withStore = (fn) => serialStore().withStore(fn)
 
 async function readAll() {
   const s = await getStore()

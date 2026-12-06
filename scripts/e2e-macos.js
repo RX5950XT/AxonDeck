@@ -288,7 +288,7 @@ async function main() {
       report.terminalDiag = {
         ps: diag('/bin/ps', ['-axo', 'pid,ppid,command']).split('\n').filter((l) => /host\.js|AxonDeck|axondeck-term/.test(l)).join('\n'),
         hostDir: diag('/bin/ls', ['-laR', path.join(userData, 'terminal-host')]).slice(0, 6000),
-        sockets: diag('/bin/ls', ['-la', os.tmpdir()]).split('\n').filter((l) => /ad-term/.test(l)).join('\n')
+        sockets: diag('/bin/ls', ['-la', process.env.TMPDIR || '/tmp']).split('\n').filter((l) => /ad-term/.test(l)).join('\n')
       }
     }
 

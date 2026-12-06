@@ -65,7 +65,9 @@ async function terminalProcesses() {
 
 function ctrlG() {
   const foreground = require('../src/main/terminal/foreground')
-  assert.equal(foreground.raiseChildWindow(), false, 'Linux 不抬窗（沒有 PowerShell／raise-window）')
+  // 合入 linux/terminal-foreground 後，Linux 改走 foreground-linux（wmctrl／KWin／GNOME），不再退回 false
+  assert.equal(foreground.raiseChildWindow(), true, 'Linux 抬窗走 foreground-linux')
+  foreground.stop()
 }
 
 function devices() {

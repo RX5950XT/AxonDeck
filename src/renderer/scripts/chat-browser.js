@@ -4,6 +4,7 @@
  * 右鍵、F5、擴充功能由 main 依 partition 自動掛上。關掉就拆掉 webview 省記憶體。
  */
 
+import { electronAPI } from './app.js'
 import { initResizer } from './pane-resize.js'
 
 let bound = false
@@ -32,6 +33,10 @@ function bind() {
     if (guest?.canGoBack()) guest.goBack()
   })
   $('chatBrowserReloadBtn')?.addEventListener('click', () => frame()?.reload())
+  $('chatBrowserExternalBtn')?.addEventListener('click', () => {
+    const href = frame()?.getURL() || ''
+    if (/^https?:/i.test(href)) void electronAPI.workspace.openExternal(href)
+  })
   $('chatBrowserCloseBtn')?.addEventListener('click', closeChatBrowser)
 }
 

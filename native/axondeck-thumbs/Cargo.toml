@@ -1,0 +1,21 @@
+[package]
+name = "axondeck-thumbs"
+version = "0.1.0"
+edition = "2021"
+
+# 檔案總管的縮圖產生器（IThumbnailProvider）：關聯到 AxonDeck 的格式不再只顯示 App logo
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = "1.0.151"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem"] }
+windows-core = "0.62.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# 保留 unwind：GetThumbnail 用 catch_unwind 接住 panic，不然會直接把 explorer.exe 帶走
+panic = "unwind"

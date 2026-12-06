@@ -1,5 +1,5 @@
 //! 開啟方式與有備份的靜默預設切換；不開 Windows 設定視窗。
-use crate::{engine, migration, ui::wide};
+use crate::{engine, migration, thumbs, ui::wide};
 use std::{path::{Path, PathBuf}, process::Command, os::windows::process::CommandExt};
 use serde_json::{Value, json};
 use windows::core::{PCWSTR, PWSTR, w};
@@ -130,6 +130,11 @@ pub(super) fn put(root: HKEY, path: &str, name: &str, value: &str) -> windows::c
         let _ = RegCloseKey(key); result
     }
 }
+/// 檔案本身的圖示用各類型自己的（icons.rs 建置時產生）；沒有才退回 App logo
+fn kind_icon(fallback: &str, kind: &str) -> String {
+    let file = engine::runtime().join("icons").join(format!("{kind}.ico"));
+    if file.is_file() { format!("{},0", file.display()) } else { fallback.to_owned() }
+}
 pub fn register(s: &Suite, machine: bool) -> windows::core::Result<()> {
     let _lock = DefaultsLock::acquire().map_err(|_| windows::core::Error::new(windows::core::HRESULT(0x80004005u32 as i32), "預設關聯忙碌"))?;
     let root = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
@@ -145,12 +150,15 @@ pub fn register(s: &Suite, machine: bool) -> windows::core::Result<()> {
     put(root, &application, "FriendlyAppName", s.name)?;
     put(root, &format!("{application}\\DefaultIcon"), "", &icon)?;
     put(root, &format!("{application}\\shell\\open\\command"), "", &command)?;
+    let thumbnails = thumbs::register(root, machine)?;
     for (kind, formats) in s.all_kinds() {
         let prog = format!("{}{kind}", s.prefix);
         put(root, &format!("Software\\Classes\\{prog}"), "", (s.label)(kind))?;
-        put(root, &format!("Software\\Classes\\{prog}\\DefaultIcon"), "", &icon)?;
+        put(root, &format!("Software\\Classes\\{prog}\\DefaultIcon"), "", &kind_icon(&icon, kind))?;
         // 沒有 TypeOverlay 時，檔案總管會把預設圖示（我們的 logo）疊在縮圖右下角；空字串＝不疊
         put(root, &format!("Software\\Classes\\{prog}"), "TypeOverlay", "")?;
+        // 檔案總管縮圖：沒掛的話 Windows 做不出縮圖的格式（文字檔、PSD、FLV、沒封面的音樂…）只會顯示上面那個 logo
+        if thumbnails { thumbs::attach(root, &prog)?; }
         put(root, &format!("Software\\Classes\\{prog}\\shell\\open\\command"), "", &command)?;
         for ext in formats.as_array().unwrap() {
             let ext = format!(".{}", ext.as_str().unwrap());
@@ -208,6 +216,11 @@ pub fn unregister(s: &Suite, machine: bool) -> windows::core::Result<()> {
             check(RegDeleteValueW(key, PCWSTR(wide(s.name).as_ptr()))); let _ = RegCloseKey(key);
         }
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH, None, None);
+    }
+    // 縮圖類別兩組共用：另一組也已經不在才拆
+    let other = if std::ptr::eq(s, &MEDIA) { &EDITOR } else { &MEDIA };
+    if registered(other, root).is_none() {
+        if let Err(error) = thumbs::unregister(root, machine) { failure.get_or_insert(error); }
     }
     if s.legacy { migration::cleanup(root)?; }
     if let Some(error) = failure { Err(error) } else { Ok(()) }

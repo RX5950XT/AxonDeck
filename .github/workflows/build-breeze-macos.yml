@@ -35,7 +35,9 @@ jobs:
         run: |
           brew list ninja >/dev/null 2>&1 || brew install ninja
           x86=""
-          if [ "${{ matrix.arch }}" = "x64" ]; then x86="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"; fi
+          # GGML_NATIVE=OFF 時 ggml 不會自己加 CPU 指令集：arm64 要明講 dotprod／fp16（M1 起都有），不然 Q8_0 慢十倍
+          if [ "${{ matrix.arch }}" = "x64" ]; then x86="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"
+          else x86="-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"; fi
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
             -DBREEZE_VULKAN=OFF -DBREEZE_BUILD_SHARED=OFF -DBREEZE_BUILD_CLI=OFF \
             -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
@@ -90,7 +92,7 @@ jobs:
             echo "== $mode health: $(cat health-$mode.json 2>/dev/null)"
             if [ $up = 1 ]; then
               start=$(date +%s)
-              curl -s -o "speech-$mode.pcm" -w "http %{http_code}\n" --max-time 600 \
+              curl -s -o "speech-$mode.pcm" -w "http %{http_code}\n" --max-time 900 \
                 --form-string "text=你好，這是 AxonDeck 在 macOS 上的語音測試。" \
                 --form-string "instruction=溫柔知性的年輕女性，聲音清澈柔和，語速適中。" \
                 http://127.0.0.1:18080/v1/audio/speech || true

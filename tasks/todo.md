@@ -1,11 +1,11 @@
 # AxonDeck todo
-最後更新：2026-12-01
+最後更新：2026-12-06
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：Windows Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.87.0（2026-11-28）。資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。
+- AxonDeck（v1.40 前叫 VoiceInk）：Windows Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.90.0（2026-12-06）。資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。
 - 九頁 `data-page`：`chat`（SI：Agent／Chat／Browser，主區 `setChatPaneMode('chat'|'workspace'|'web'|'browser'|'telegram'|'tools')`）、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、四顆入口 `#quotaDock` 搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／Skills 是 `tools` 主畫面、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。
 - 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。
@@ -22,7 +22,7 @@
 ### 模組地圖（`src/main/` 除非註明）
 - 聊天／網頁 AI／瀏覽器：`chat*.js`、`ai-web.js`（`SITES`／`CHAT_PATHS`）、`grok-clearance.js`、`browser-*.js`、`crx-*.js`、`web-context-menu.js`；renderer `chat-*.js`、`ai-web-page.js`、`browser-page.js`、`webview-warm.js`。
 - 工作區與終端機：`workspace/`（files `resolveIn`、git、agents、agent-context、worktree、media `vi-media://`、office-convert）、`terminal/`（service 門面→獨立宿主／Rust `axondeck-term`）。
-- 檔案頁：`explorer/`（fs、recycle、uffs、zip、mtp、dir-sizes、media-thumbs、shell sidecar）；編輯器 `editor-window.js`／`big-text.js`；原生播放器 `native/axondeck-probe/src/bin/axondeck-media/`。
+- 檔案頁：`explorer/`（fs、recycle、uffs、zip、mtp、dir-sizes、media-thumbs、shell sidecar）；Windows 檔案總管縮圖 `native/axondeck-thumbs`；編輯器 `editor-window.js`／`big-text.js`；原生播放器 `native/axondeck-probe/src/bin/axondeck-media/`。
 - 額度與供應商：`usage/`（七家額度、claude-accounts、quota-watch／alerts／warmup）、`codeusage/`（Rust `usage-scan`、parsers、pricing `RULES_VERSION = 16`）、`ccswitch/`（providers、mcp、toml-edit、gateway）、`agy/`（設定頁「反向代理」，埠 8788；`server.js` 依模型名分流，`grok-*` 交給 `grokproxy/server.js` 的處理函式，日誌兩家各一份由 `merged-logs.js` 合併顯示）。
 - 本地推論：`hfmodels/`（hub、gguf、fit、download、presets、runtime router、archs）、`models.js`（固定版本＋SHA-256）、`local-llm-router.js`、`asr-select`。
 - 翻譯：`glossary.js`、`screen-translate/`、`pdf-translate/`（worker.py 隔離 Python）；語音：`breeze-tts/`、`cloud-tts/`、`dictation/`、`file-transcribe`、`live-pipeline.js`（renderer）。
@@ -41,9 +41,14 @@
 - 語音轉文字：即時字幕每次重辨識整句、停頓定稿；值格式 `local:<key>`／`cloud:<設定 id>:<模型 id>`。
 - 系統監控：取樣器看著時 2 秒、沒人看 30 秒；處理程序分應用程式／背景（`apps.rs`），記憶體欄＝私有工作集。
 - Telegram：住在 SI 主區，排隊載（`loadInTurn`）、卡住 60 秒重載、閒置 1 小時第一格以外導 about:blank。webview 滑鼠按下時 main 補 `host.focus()+guest.focus()`：點訊息文字不會換焦點格、視窗回前景 Electron 把焦點給外殼，Ctrl+C／`role:'copy'` 會打錯格。
+- 狀態列：`axondeck-probe statusline`（statusline.rs）兼任 Claude／AGY／Grok 狀態列，`terminal/cli-statusline.js` 只替沒設的人裝、每家只決定一次（`claude-hook/statusline.json`）；指令不加引號（PowerShell 不認 `"x.exe" arg`）。Claude 的 `used_percentage` 分母是自動壓縮門檻 40 萬，不是 1M。
 - 更新／發版：`electron:build` 走 `pack-preview.js --release`（lint→磁碟根 NSIS→驗 asar／`app-update.yml`／latest.yml→同步回 dist）；步驟見 AGENTS「發行流程」。
 
 ## 待辦
+
+### 檔案總管縮圖與類型圖示（v1.89.0）
+- [x] `native/axondeck-thumbs` DLL＋`axondeck-media/thumbs.rs` 登記，關聯 marker 升到媒體 '3'／編輯器 '5'；IShellItemImageFactory 實測 20 種格式都對。
+- [x] 各類型圖示：`axondeck-media --make-icons`（`icons.rs`，build:media 產生 `resources/media/icons/*.ico`），ProgID 的 DefaultIcon 指過去；實測 16／48px 都拿到新圖示。
 
 ### 需要真帳號或真硬體才驗得了
 - [ ] Claude 官方訂閱多帳號：「登入新帳號」與切換未用第二個真帳號走過。

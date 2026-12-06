@@ -16,7 +16,8 @@ let theme = () => 'dark'
 let editorOpener = async () => false
 let associationInitPromise = null
 // 改名後要再跑一次 Rust 的狀態搬移與重新登記；舊版的 1 不能跳過它。
-const ASSOCIATION_MARKER = '2'
+// '3'：ProgID 多掛檔案總管縮圖（axondeck-thumbs.dll），已登記過的要再登記一次
+const ASSOCIATION_MARKER = '3'
 
 function mediaKind(file) {
   return typeof file === 'string' ? types.get(path.extname(file).slice(1).toLowerCase()) || '' : ''
@@ -79,7 +80,8 @@ async function initializeAssociations(options = {}) {
     // 媒體與文字／程式碼編輯器各記各的：舊版已初始化媒體的使用者，更新後仍要補一次編輯器
     // 編輯器 '3'：.ts 從媒體移交給編輯器，1.46.0 已初始化過的要再跑一次（Rust 只改還指著媒體的那幾個）
     // 編輯器 '4'：多了一批格式與只進「開啟方式」的 HTML／CSV，要重新登記（已初始化過的不改預設）
-    for (const [name, args, version] of [['media-associations-initialized', ['--initialize'], ASSOCIATION_MARKER], ['editor-associations-initialized', ['--editor', '--initialize'], '4']]) {
+    // 編輯器 '5'：掛檔案總管縮圖
+    for (const [name, args, version] of [['media-associations-initialized', ['--initialize'], ASSOCIATION_MARKER], ['editor-associations-initialized', ['--editor', '--initialize'], '5']]) {
       const marker = path.join(userDataPath, name)
       if (await initializedMarker(marker, version)) continue
       await fs.access(exe)

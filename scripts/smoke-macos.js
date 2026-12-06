@@ -8,8 +8,8 @@
  *  2. macOS 平台層（PATH、listVolumes、JXA）
  *  3. 系統監控 `darwin-probe`（真實取樣回傳 CPU/RAM/程序＋靜態硬體資訊）
  *  4. 使用時長 `observer-darwin`（真實 HIDIdleTime / 前景 App 取樣）
- *  5. Apple Silicon / Intel `gpu-capability` 真實偵測
- *  6. 檔案總管：paths、drives、Spotlight `mdfind`、Quick Look 縮圖、Finder 選單
+ *  5. Apple Silicon / Intel `gpu-capability` 真實偵測（Metal / 統一記憶體）
+ *  6. 檔案總管：paths、drives、Spotlight `mdfind`、Finder 選單
  *  7. 終端機：macOS shell 清單（zsh 預設）與真實 `@lydell/node-pty` 啟動 `/bin/zsh` 讀回輸出
  *  8. 工作區 `ports.list()`（真實 `lsof`）與 `app-installer/darwin`（真實 `/Applications` 掃描）
  *  9. 打包後的 `AxonDeck.app`：`codesign --verify --deep --strict` + 真實啟動 6 秒無崩潰
@@ -30,16 +30,6 @@ function parseArch(argv) {
   return process.arch === 'arm64' ? 'arm64' : 'x64'
 }
 
-function step(name, fn) {
-  return Promise.resolve()
-    .then(fn)
-    .then(() => console.log(`[smoke-macos] PASS  ${name}`))
-    .catch((err) => {
-      console.error(`[smoke-macos] FAIL  ${name}:`, err?.stack || err)
-      throw err
-    })
-}
-
 async function run() {
   if (process.platform !== 'darwin') {
     console.error('[smoke-macos] 此腳本僅能在 macOS 執行')
@@ -47,6 +37,19 @@ async function run() {
   }
   const arch = parseArch(process.argv.slice(2))
   console.log(`[smoke-macos] 開始 macOS 實機驗證（arch=${arch}, node=${process.version}, os=${os.release()}）`)
+
+  let passed = 0
+  let failed = 0
+  const step = async (name, fn) => {
+    try {
+      await fn()
+      passed += 1
+      console.log(`[smoke-macos] PASS  ${name}`)
+    } catch (err) {
+      failed += 1
+      console.error(`[smoke-macos] FAIL  ${name}:`, err?.stack || err)
+    }
+  }
 
   const tmp = tempDir('macos-smoke-')
   try {
@@ -63,17 +66,23 @@ async function run() {
 
       const listRaw = execFileSync(probe, ['list-dir', tmp], { encoding: 'utf8' })
       const list = JSON.parse(listRaw)
-      assert.ok(Array.isArray(list.entries) && list.entries.length >= 2, 'list-dir 應回傳至少 2 筆')
+      assert.ok(Array.isArray(list) && list.length >= 2, `list-dir 應回傳至少 2 筆陣列：${listRaw}`)
 
-      const sizeRaw = execFileSync(probe, ['dir-size', tmp], { encoding: 'utf8' })
-      assert.ok(sizeRaw.includes('"bytes"'), `dir-size 輸出異常：${sizeRaw}`)
+      const sizeRaw = execFileSync(probe, ['dir-size', tmp, '10000', '16', '10000'], { encoding: 'utf8' })
+      assert.ok(/^D \d+ \d+ \d+/m.test(sizeRaw), `dir-size 輸出異常：${sizeRaw}`)
 
-      const treeRaw = execFileSync(probe, ['disk-tree', tmp, '--max-depth', '2'], { encoding: 'utf8' })
-      const tree = JSON.parse(treeRaw)
-      assert.ok(tree && typeof tree.size === 'number' && tree.size > 0, 'disk-tree size 應大於 0')
+      const treeRaw = execFileSync(probe, ['disk-tree', tmp, '10000', '2', '50'], { encoding: 'utf8' })
+      const jLine = treeRaw.split(/\r?\n/).find((l) => l.startsWith('J '))
+      assert.ok(jLine, `disk-tree 缺少 J JSON 列：${treeRaw}`)
+      const tree = JSON.parse(jLine.slice(2))
+      assert.ok(tree && typeof tree.bytes === 'number' && tree.bytes > 0, `disk-tree bytes 應 > 0：${jLine}`)
 
-      const searchRaw = execFileSync(probe, ['search', tmp, 'AxonDeck'], { encoding: 'utf8' })
-      assert.ok(searchRaw.includes('hello.txt'), `search 未找到 hello.txt：${searchRaw}`)
+      const searchRaw = execFileSync(probe, ['search', tmp, '1', '50', '1000', '1048576', '5000', '200', 'node_modules'], {
+        encoding: 'utf8',
+        input: 'AxonDeck'
+      })
+      const searchRes = JSON.parse(searchRaw)
+      assert.ok(Array.isArray(searchRes.hits) && searchRes.hits.some((h) => h.rel.includes('hello.txt')), `search 未命中：${searchRaw}`)
 
       const statusRaw = execFileSync(probe, ['statusline'], {
         encoding: 'utf8',
@@ -107,7 +116,7 @@ async function run() {
         sampler.setErrorHandler((err) => {
           clearTimeout(timer)
           sampler.stop()
-          reject(err instanceof Error ? err : new Error(String(err)))
+          reject(err instanceof Error ? err : new Error(JSON.stringify(err)))
         })
         sampler.setSampleHandler((sample) => {
           clearTimeout(timer)
@@ -117,10 +126,15 @@ async function run() {
         sampler.start()
       })
       assert.ok(snap && typeof snap === 'object', '應回傳取樣物件')
-      assert.ok(snap.mem && snap.mem.totalBytes > 0, 'mem.totalBytes 應 > 0')
-      const hw = await sampler.getStatic()
-      assert.ok(hw && typeof hw === 'object', 'getStatic 應回傳硬體資訊')
-      console.log('  [sysmon]', JSON.stringify({ cpu: snap.cpu?.total, memUsed: snap.mem?.usedBytes, procs: snap.processes?.length }))
+      assert.ok(snap.memory && snap.memory.total > 0, 'memory.total 應 > 0')
+      assert.ok(Array.isArray(snap.processes) && snap.processes.length > 5, '應抓到真實系統程序')
+      console.log('  [sysmon]', JSON.stringify({
+        cpu: snap.cpu?.total,
+        memTotalGB: +(snap.memory.total / (1024 ** 3)).toFixed(1),
+        memUsedGB: +(snap.memory.used / (1024 ** 3)).toFixed(1),
+        procs: snap.processes.length,
+        nets: snap.nets?.length
+      }))
     })
 
     await step('4. 使用時長 screentime/observer-darwin', async () => {
@@ -144,15 +158,16 @@ async function run() {
     await step('5. GPU 偵測 gpu-capability（Metal / 統一記憶體）', async () => {
       const gpu = require('../src/main/gpu-capability')
       const info = await gpu.detectGpuCapability()
-      assert.ok(info && Array.isArray(info.devices), 'detectGpuCapability 應回傳 devices 陣列')
+      assert.ok(info && typeof info === 'object' && Array.isArray(info.backends), 'detectGpuCapability 應回傳 backends 陣列')
       console.log('  [gpu]', JSON.stringify({
-        backend: info.backend,
-        supported: info.supported,
-        count: info.devices.length,
-        first: info.devices[0]?.name
+        ok: info.ok,
+        name: info.name,
+        vramMiB: info.vramMiB,
+        backends: info.backends,
+        reason: info.reason
       }))
       if (arch === 'arm64') {
-        assert.ok(info.devices.length >= 1, 'Apple Silicon 應偵測到 Apple GPU')
+        assert.ok(info.backends.includes('metal'), 'Apple Silicon 應包含 metal 後端')
       }
     })
 
@@ -253,7 +268,8 @@ async function run() {
       console.log('  [app-boot] AxonDeck.app 真實啟動 6 秒無崩潰、無主程序 JS 例外')
     })
 
-    console.log('\n[smoke-macos] 全部 9 項實機驗證通過！')
+    console.log(`\n[smoke-macos] 結果：${passed} passed, ${failed} failed`)
+    if (failed > 0) process.exit(1)
   } finally {
     removeTree(tmp)
   }

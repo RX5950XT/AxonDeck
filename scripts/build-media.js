@@ -65,6 +65,11 @@ async function main() {
   }
   run('cargo', ['build', '--locked', '--release', '--manifest-path', 'native/axondeck-probe/Cargo.toml', '--bin', 'axondeck-media'])
   fs.copyFileSync(path.join(ROOT, 'native/axondeck-probe/target/release/axondeck-media.exe'), path.join(OUT, 'axondeck-media.exe'))
+  // 各類型檔案圖示（ProgID 的 DefaultIcon；清單／詳細資料檢視不再整排 App logo）
+  run(path.join(OUT, 'axondeck-media.exe'), [`--make-icons=${path.join(OUT, 'icons')}`])
+  // 檔案總管縮圖（關聯格式不再只顯示 logo）；axondeck-media --register 會把它複製出去再登記
+  run('cargo', ['build', '--locked', '--release', '--manifest-path', 'native/axondeck-thumbs/Cargo.toml'])
+  fs.copyFileSync(path.join(ROOT, 'native/axondeck-thumbs/target/release/axondeck_thumbs.dll'), path.join(OUT, 'axondeck-thumbs.dll'))
   fs.copyFileSync(path.join(ROOT, 'assets/icon.ico'), path.join(OUT, 'icon.ico'))
   fs.copyFileSync(path.join(ROOT, 'resources/media-policy.xml'), path.join(OUT, 'policy.xml'))
   fs.copyFileSync(path.join(ROOT, 'resources/media-runtime.json'), path.join(OUT, 'runtime.json'))

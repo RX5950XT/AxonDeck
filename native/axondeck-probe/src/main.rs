@@ -13,6 +13,7 @@
 //! - `axondeck-probe list-dir <path>` ＝ 檔案頁列一層資料夾，一趟拿大小／時間／隱藏（`explorer/fs.js`）。
 //! - `axondeck-probe hook [--key 0xA5]` ＝ 語音輸入的全域熱鍵（取代 .NET 的 AxonDeckHook.exe，見 hook.rs）。
 //! - `axondeck-probe claude-hook` ＝ Claude Code 的 hook。stdin 收事件、寫到 exe 旁邊的 events/，**stdout 保持空白**。
+//! - `axondeck-probe statusline` ＝ Claude Code／Antigravity／Grok 的狀態列（statusline.rs）。
 //!
 //! GUI 子系統：只靠 stdio 管道跟 main 講話，不需要主控台——主控台程式每叫起一次，
 //! Windows 就多掛一顆隱形的 conhost.exe。
@@ -35,6 +36,7 @@ mod procs_json;
 mod raise;
 mod search;
 mod smart;
+mod statusline;
 mod tick;
 mod usage;
 mod util;
@@ -121,8 +123,9 @@ fn main() {
         Some("list-dir") => std::process::exit(listdir::run(&args[2..])),
         Some("hook") => std::process::exit(hook::run(&args[2..])),
         Some("claude-hook") => std::process::exit(claude_hook::run()),
+        Some("statusline") => std::process::exit(statusline::run()),
         _ => {
-            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|dir-size|disk-tree|search|procs-json|raise-window|list-dir|hook|claude-hook");
+            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|dir-size|disk-tree|search|procs-json|raise-window|list-dir|hook|claude-hook|statusline");
             std::process::exit(2);
         }
     }

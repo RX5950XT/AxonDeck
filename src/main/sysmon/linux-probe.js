@@ -457,7 +457,7 @@ function dnsServers() {
         list.forEach((x) => all.add(x))
       }
     }
-    return { byIface, all: [...all].join(', ') }
+    if (byIface.size || all.size) return { byIface, all: [...all].join(', ') }
   } catch { /* 沒有 systemd-resolved */ }
   const all = []
   for (const line of readText('/etc/resolv.conf').split('\n')) {

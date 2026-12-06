@@ -589,6 +589,10 @@ function quotePath(filePath, shell) {
     const unix = filePath.replace(/^([A-Za-z]):[\\/]/, (_, drive) => `/mnt/${drive.toLowerCase()}/`).replace(/\\/g, '/')
     return `'${unix.replace(/'/g, "'\\''")}'`
   }
+  // macOS 的 zsh／bash／fish：單引號裡不能用 '' 跳脫，要收尾、跳脫、再開
+  if (window.electronAPI?.isMac === true && shell !== 'pwsh' && shell !== 'powershell') {
+    return `'${filePath.replace(/'/g, "'\\''")}'`
+  }
   return`'${filePath.replace(/['\u2018-\u201b]/g, '$&$&')}'`
 }
 
@@ -725,8 +729,33 @@ function createPane(id) {
     if (event.isComposing) return true
     // 五家 AI 的一般畫面：PageUp／PageDown 翻頁、End 回最底（見 term-scrollbar.js）
     if (scrollAiViewport(term, event, items.find(item => item.id === id)?.preset)) return false
-    // 複製：有選取時的 Ctrl+C、Ctrl+Shift+C、Ctrl+Insert（見 `term-copy.js`）。沒選取的 Ctrl+C 照舊中斷
+    // 複製：Windows 用 Ctrl+C／Ctrl+Shift+C／Ctrl+Insert；macOS 支援 Cmd+C（不搶 Ctrl+C 中斷）
     if ((!cliMouse() || term.hasSelection()) && handleCopyKey(term, event)) return false
+    const isMac = window.electronAPI?.isMac === true
+    if (isMac && event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (event.shiftKey && ['p', 'P'].includes(event.key) && !event.isComposing && event.keyCode !== 229) return false
+      if (event.shiftKey && ['t', 'T', 'w', 'W'].includes(event.key)) return false
+      if (!event.shiftKey && (event.key === 'f' || event.key === 'F')) {
+        if (event.type === 'keydown') showFind(true)
+        return false
+      }
+      if (!event.shiftKey && (event.key === 'k' || event.key === 'K')) {
+        if (event.type === 'keydown') term.clear()
+        return false
+      }
+      if (event.key === 'v' || event.key === 'V') {
+        event.preventDefault()
+        if (event.type === 'keydown' && !event.repeat) void pasteFromClipboard(term, { id })
+        return false
+      }
+      if (['=', '+', '-', '_', '0'].includes(event.key)) {
+        if (event.type === 'keydown') {
+          if (event.key === '0') applyFontSize(FONT_DEFAULT)
+          else applyFontSize(fontSize + (event.key === '-' || event.key === '_' ? -1 : 1))
+        }
+        return false
+      }
+    }
     if (event.ctrlKey && !event.altKey && !event.metaKey) {
       if (event.shiftKey && ['p', 'P'].includes(event.key) && !event.isComposing && event.keyCode !== 229) return false
       // 切分頁／開關分頁交給工作區（workspace-page.js 的 onGlobalKeydown）。

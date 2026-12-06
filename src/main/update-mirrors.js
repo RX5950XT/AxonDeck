@@ -17,7 +17,7 @@ const MIRRORS = [
   'https://gh-proxy.com/'
 ]
 const ASSET_INSTALLER = new RegExp(
-  `^https://github\\.com/${OWNER}/${REPO}/releases/download/[^/]+/[^/]+\\.(exe|AppImage|deb|rpm)$`,
+  `^https://github\\.com/${OWNER}/${REPO}/releases/download/[^/]+/[^/]+\\.(exe|AppImage|deb|rpm|dmg|zip)$`,
   'i'
 )
 

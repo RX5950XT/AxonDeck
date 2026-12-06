@@ -137,7 +137,8 @@ function tokenStatus() {
 function runtimeReady() {
   for (const key of RUNTIME_KEYS) {
     if (models.isDownloaded(key) && models.filePath(key, 'binary')) {
-      return { ready: true, key, reason: '', backend: key === 'llamaruntimecuda' ? 'CUDA' : 'Vulkan' }
+      const defaultBackend = process.platform === 'darwin' ? 'Metal' : 'Vulkan'
+      return { ready: true, key, reason: '', backend: key === 'llamaruntimecuda' ? 'CUDA' : defaultBackend }
     }
   }
   return {

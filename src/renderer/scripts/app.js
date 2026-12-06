@@ -3,6 +3,9 @@
  */
 
 import './page-content.js'
+if (window.electronAPI?.platform) {
+  document.documentElement.dataset.platform = window.electronAPI.platform
+}
 import {
   initChatPage,
   refreshChatPage,

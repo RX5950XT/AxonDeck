@@ -13,6 +13,9 @@ import { initPreview, paintPreview as paintPreviewKind, previewDelay, syncPrevie
 import { ENCODING_LABELS, mountStatus, paintEncoding, paintEol } from './editor-status.js'
 
 const api = /** @type {any} */ (window).electronAPI.editorFile
+if (/** @type {any} */ (window).electronAPI?.platform) {
+  document.documentElement.dataset.platform = /** @type {any} */ (window).electronAPI.platform
+}
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const MODE_KEY = 'axondeck.editor.markdownMode'
 const WRAP_KEY = 'axondeck.editor.wrap'
@@ -320,7 +323,7 @@ function moreMenu() {
 
 /** 視窗層級快速鍵：capture 階段先攔，Monaco 不會再收到一次（不然另存會跳兩個對話框） */
 function onKey(event) {
-  if (!event.ctrlKey || event.altKey || !state.file) return
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || !state.file) return
   const key = event.key.toLowerCase()
   const zoom = { '=': 'editor.action.fontZoomIn', '+': 'editor.action.fontZoomIn', '-': 'editor.action.fontZoomOut', 0: 'editor.action.fontZoomReset' }
   let run = null

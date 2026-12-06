@@ -14,9 +14,13 @@ const OK = [0, 3010, 1641, 0x8A150109, 0x8A15010B]
 const NO_RETRY = [MISMATCH, 0x800401F5, 0x8A15010C, 0x8A150107, 0x8A150105, 0x8A15010F, 0x8A150113, NOT_APPLICABLE]
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function createInstaller({ cacheDir, notify = () => {}, list = winget.list, run = winget.runPty, install = direct.install, resolveSource = direct.resolveSource,
-  records = list === winget.list ? inventory.readInventory : async () => [], iconPaths = appIcons.displayIcons, getFileIcon = appIcons.readIcon,
-  runCommand = winget.run, cleanup = cleanupRecord, selfUpgrade = direct.selfUpgrade, runElevated = winget.runElevated }) {
+function createInstaller(options = {}) {
+  if (process.platform === 'darwin' && !options.list) {
+    return require('./darwin').createDarwinInstaller(options)
+  }
+  const { cacheDir, notify = () => {}, list = winget.list, run = winget.runPty, install = direct.install, resolveSource = direct.resolveSource,
+    records = list === winget.list ? inventory.readInventory : async () => [], iconPaths = appIcons.displayIcons, getFileIcon = appIcons.readIcon,
+    runCommand = winget.run, cleanup = cleanupRecord, selfUpgrade = direct.selfUpgrade, runElevated = winget.runElevated } = options
   let installed = [], checkedAt = null, scan = null, jobs = [], sources = {}, scanError = '', batch = null, icons = {}, iconsStamp = 0
   const active = (job) => !['done', 'failed'].includes(job.phase)
   const busy = () => !!batch || jobs.some(active)

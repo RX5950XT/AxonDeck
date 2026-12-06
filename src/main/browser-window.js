@@ -111,6 +111,7 @@ async function snapshot(guest) {
 async function open(url, title = '', guest = null, slot = 0, compatible = false) {
   const state = await snapshot(guest)
   const light = options.theme() === 'light'
+  const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1200,
     height: 820,
@@ -119,11 +120,11 @@ async function open(url, title = '', guest = null, slot = 0, compatible = false)
     title: title || url,
     icon: options.icon || undefined,
     backgroundColor: light ? '#e9eeec' : '#111417',
-    autoHideMenuBar: true,
+    autoHideMenuBar: !isMac,
     show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, preload: options.preload }
   })
-  win.setMenu(null)
+  if (!isMac) win.setMenu(null)
   options.secure(win)
   const view = new WebContentsView({
     webPreferences: { partition: compatible ? 'persist:wsbrowser-clean' : 'persist:wsbrowser', sandbox: true, contextIsolation: true, nodeIntegration: false }
@@ -141,6 +142,8 @@ async function open(url, title = '', guest = null, slot = 0, compatible = false)
   entries.set(barId, { win, view, findOpen: false, layout })
   layout()
   win.on('resize', layout)
+  win.on('enter-full-screen', layout)
+  win.on('leave-full-screen', layout)
   options.attach(page, win)
   page.on('found-in-page', (_event, result) => {
     if (!bar.isDestroyed()) bar.send('browserWindow:foundInPage', result)

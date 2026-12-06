@@ -111,6 +111,7 @@ function create() {
     hasShadow: false,
     alwaysOnTop: true,
     acceptFirstMouse: true,
+    ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -118,7 +119,10 @@ function create() {
       preload: preloadPath
     }
   })
-  win.setMenu(null)
+  if (process.platform !== 'darwin') win.setMenu(null)
+  if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
   // 整扇預設讓滑鼠穿透：CSS 的 `pointer-events: none` 擋不住 OS 層的點擊（實測透明的
   // 角落點下去還是落在這扇），錄音中就點不到底下的輸入框。游標進到藥丸才收回來（`setPointerOver`）。
   win.setIgnoreMouseEvents(true, { forward: true })

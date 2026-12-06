@@ -56,6 +56,7 @@ function linuxUnsupported(code = 'UFFS_MISSING') {
 
 /** 保留索引快取，下次搜尋由 UFFS 自動載回。從未使用過的外部 daemon 不碰。 */
 async function releaseMemory() {
+  if (process.platform !== 'win32') return false
   if (!hasUsedDaemon || activeSearches.size) return false
   if (releasing) return releasing
   const exe = findUffs()
@@ -229,6 +230,7 @@ function run(exe, args, opts = {}) {
 }
 
 function cancelSearch(keepVersion = false) {
+  if (process.platform === 'darwin') require('./darwin-search').cancelSearch()
   if (!keepVersion) searchVersion += 1
   if (!searchChild) return
   try { searchChild.kill() } catch { /* 已經停了 */ }
@@ -389,6 +391,15 @@ function searchFilterArgs(rawFilters) {
  * }>}
  */
 async function status() {
+  if (platform.isDarwin) {
+    const st = require('./darwin-search').status()
+    return {
+      installed: true,
+      version: 'macOS Spotlight (mdfind)',
+      daemon: { running: true, warming: false, drives: 1, records: 0 },
+      broker: st.broker
+    }
+  }
   if (platform.isLinux) {
     // 暫存 userData 不建整機索引：維持原本的資料夾樹搜尋
     if (inTempUserData()) {
@@ -447,6 +458,10 @@ async function status() {
  * @returns {Promise<{ hits: object[], truncated: boolean, warming: boolean }>}
  */
 async function search(raw, rawFilters) {
+  if (platform.isDarwin) {
+    const res = await require('./darwin-search').search(sanitizePattern(raw), rawFilters)
+    return { hits: res.hits, truncated: res.truncated, warming: false }
+  }
   if (platform.isLinux) {
     const version = ++searchVersion
     const isCancelled = () => version !== searchVersion
@@ -662,6 +677,7 @@ async function startDaemon(opts = {}) {
  * @param {{ auto?: boolean, onProgress?: (info: { received: number, total: number }) => void }} [opts]
  */
 async function ensureReady(opts = {}) {
+  if (process.platform === 'darwin') return status()
   if (platform.isLinux) {
     if (inTempUserData()) return status()
     return linuxMachine().ensure({ onProgress: opts.onProgress })

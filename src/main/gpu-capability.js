@@ -10,9 +10,15 @@ const { detectCudaRuntime, detectVulkan } = require('./cuda-env')
 /** 最低 VRAM（MiB）。8GB 卡 nvidia-smi 回報 8188～8192，留一點餘裕 */
 const MIN_VRAM_MIB = 8184
 
-/** llama.cpp 列出的裝置只留 NVIDIA 8GB 以上；CPU 是沒有合格裝置時的退路。 */
+/** llama.cpp 列出的裝置：Windows 留 NVIDIA 8GB+；macOS 支援 Apple Silicon／Metal。 */
 function eligibleDevices(devices) {
-  return devices.filter((d) => d.totalMiB >= MIN_VRAM_MIB && (/NVIDIA/i.test(d.name) || d.backend === 'CUDA'))
+  return devices.filter((d) => {
+    if (d.totalMiB < MIN_VRAM_MIB) return false
+    if (process.platform === 'darwin') {
+      return /Apple|Metal|AMD|Radeon/i.test(d.name) || d.backend === 'Metal'
+    }
+    return /NVIDIA/i.test(d.name) || d.backend === 'CUDA'
+  })
 }
 
 /**
@@ -57,12 +63,51 @@ function parseNvidiaSmi(stdout) {
   return best
 }
 
+async function detectMacGpuCapability() {
+  const os = require('node:os')
+  let name = process.arch === 'arm64' ? 'Apple Silicon GPU' : 'macOS GPU'
+  let metalSupported = process.arch === 'arm64'
+  try {
+    const { stdout } = await execFileAsync('/usr/sbin/system_profiler', ['SPDisplaysDataType', '-json'], { timeout: 6000 })
+    const parsed = JSON.parse(String(stdout || '{}'))
+    const first = Array.isArray(parsed.SPDisplaysDataType) ? parsed.SPDisplaysDataType[0] : null
+    if (first) {
+      name = String(first.sppci_model || first._name || name)
+      if (first.spdisplays_mtlgpufamilysupport) metalSupported = true
+    }
+  } catch { /* 退回預設名稱 */ }
+  // Apple Silicon 統一記憶體約 75% 可供 Metal GPU 使用（與 macOS iogpu.wired_limit_mb 預設一致）
+  const vramMiB = process.arch === 'arm64'
+    ? Math.round((os.totalmem() * 0.75) / (1024 * 1024))
+    : 0
+  const ok = metalSupported && vramMiB >= MIN_VRAM_MIB
+  return {
+    ok,
+    name: metalSupported ? `${name} (Metal)` : name,
+    vramMiB,
+    reason: ok ? '' : (metalSupported ? `統一記憶體可供 GPU 使用 ${vramMiB} MiB 不足（需 8GB 以上）` : '未偵測到支援 Metal GPU 加速的 Apple Silicon'),
+    hasNvidiaDriver: false,
+    hasCudaRuntime: false,
+    hasVulkan: false,
+    hasMetal: metalSupported,
+    canInstallCuda: false,
+    backends: ok ? ['metal'] : [],
+    cudaDetails: { platform: 'darwin', metal: metalSupported }
+  }
+}
+
 /**
  * @returns {Promise<GpuCapability>}
  */
 async function detectGpuCapability() {
   const now = Date.now()
   if (cached && now - cacheAt < CACHE_MS) return cached
+
+  if (process.platform === 'darwin') {
+    cached = await detectMacGpuCapability()
+    cacheAt = now
+    return cached
+  }
 
   const cuda = detectCudaRuntime()
   const hasVulkan = detectVulkan()

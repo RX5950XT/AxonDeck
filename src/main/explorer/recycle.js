@@ -188,6 +188,21 @@ async function readItem(iPath, rPath) {
  * @returns {Promise<{ path: string, entries: object[], truncated: boolean }>}
  */
 async function list() {
+  if (process.platform === 'darwin') {
+    const raw = await require('./recycle-darwin').list()
+    const entries = raw.slice(0, 2000).map((item) => ({
+      name: item.name,
+      path: item.originalPath,
+      originalPath: item.originalPath,
+      recycleKey: item.key,
+      dir: item.dir,
+      size: item.size,
+      mtimeMs: item.mtimeMs,
+      deletedAt: item.deletedAt,
+      ext: item.dir ? '' : path.extname(item.name).slice(1).toLowerCase()
+    }))
+    return { path: RECYCLE_CWD, entries, truncated: raw.length > 2000 }
+  }
   const entries = []
   let truncated = false
   for (const folder of await binFolders()) {
@@ -316,6 +331,7 @@ async function trashViaPS(full, isDir) {
  * @param {string} full 已 resolve 的絕對路徑
  */
 async function trash(full) {
+  if (process.platform === 'darwin') return require('./recycle-darwin').trash(full)
   let isDir = false
   try {
     isDir = fs.lstatSync(full).isDirectory()
@@ -355,6 +371,7 @@ function assertInsideBin(loc) {
 }
 
 async function restore(recycleKey) {
+  if (process.platform === 'darwin') return require('./recycle-darwin').restore(recycleKey)
   const loc = await parseKey(recycleKey)
   assertInsideBin(loc)
   const meta = await readItem(loc.iPath, loc.rPath)
@@ -399,6 +416,7 @@ async function restore(recycleKey) {
  * @param {unknown} recycleKey
  */
 async function purge(recycleKey) {
+  if (process.platform === 'darwin') return require('./recycle-darwin').purge(recycleKey)
   return purgeAt(await parseKey(recycleKey))
 }
 
@@ -421,6 +439,7 @@ async function purgeAt(loc) {
 }
 
 async function empty() {
+  if (process.platform === 'darwin') return require('./recycle-darwin').empty()
   let count = 0
   const sid = await userSid()
   for (const folder of await binFolders()) {

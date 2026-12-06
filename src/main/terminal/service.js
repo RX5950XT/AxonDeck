@@ -12,8 +12,8 @@ const agents = require('../workspace/agents')
 const { HostClient } = require('./host-client')
 const { createActivity, shellCommandOpen } = require('./agent-activity')
 
-/** Linux／macOS：不走 Windows named-pipe 宿主，直接 in-process node-pty */
-const IN_PROCESS = process.platform !== 'win32'
+/** Linux：直接 in-process node-pty；Windows 走 named pipe、macOS 走 Unix socket 的獨立宿主（App 重開終端機還在） */
+const IN_PROCESS = process.platform === 'linux'
 
 /** 複製上限：scrollback 5000 列 × 寬螢幕也到不了這麼多，擋的是 renderer 亂送 */
 const CLIPBOARD_MAX_CHARS = 8 * 1024 * 1024
@@ -129,14 +129,13 @@ async function listSessions() {
 
 /** 刪工作樹前只讀宿主快照；不掃 AI 紀錄，也不啟動新的宿主。 */
 async function listRunningUnder(req) {
-  // Windows 路徑不分大小寫；Linux 走 posix、照原樣比對
-  const path = IN_PROCESS ? require('path').posix : require('path').win32
-  if (typeof req?.path !== 'string' || !path.isAbsolute(req.path) || /[\0\r\n]/.test(req.path)) {
+  const pathMod = process.platform === 'win32' ? require('path').win32 : require('path').posix
+  if (typeof req?.path !== 'string' || !pathMod.isAbsolute(req.path) || /[\0\r\n]/.test(req.path)) {
     throw Object.assign(new Error('BAD_PATH'), { code: 'BAD_PATH', userMessage: '工作樹路徑不合法' })
   }
-  const normalize = (value) => (IN_PROCESS ? path.resolve(value) : path.resolve(value).toLowerCase())
+  const normalize = (value) => (process.platform === 'win32' ? pathMod.resolve(value).toLowerCase() : pathMod.resolve(value))
   const root = normalize(req.path)
-  const prefix = root.endsWith(path.sep) ? root : root + path.sep
+  const prefix = root.endsWith(pathMod.sep) ? root : root + pathMod.sep
   const items = await store.list()
   // Linux 的終端機跑在 App 裡（沒有宿主程序）：直接讀 PTY 的狀態，不要去連 Windows 宿主
   const states = IN_PROCESS ? terminal.sessionStates() : await getClient().request('list')
@@ -147,7 +146,7 @@ async function listRunningUnder(req) {
   return (states || []).filter(state => ['running', 'idle'].includes(state?.state)).flatMap(state => {
     const meta = byId.get(state.id)
     const cwd = state.cwd || meta?.cwd
-    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return []
+    if (typeof cwd !== 'string' || !pathMod.isAbsolute(cwd)) return []
     const target = normalize(cwd)
     if (target !== root && !target.startsWith(prefix)) return []
     return [{ id: state.id, title: meta?.renamed ? meta.title : state.title || meta?.title || '終端機', preset: meta?.preset || 'shell' }]

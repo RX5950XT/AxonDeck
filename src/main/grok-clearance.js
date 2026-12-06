@@ -20,6 +20,19 @@ const TIMEOUT_MS = 3 * 60_000
 const COOLDOWN_MS = 2 * 60_000
 
 function findBrowser(env = process.env) {
+  if (process.platform === 'darwin') {
+    const os = require('os')
+    const home = env.HOME || os.homedir()
+    const apps = [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      path.join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+      path.join(home, 'Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
+    ]
+    return apps.find((exe) => fs.existsSync(exe)) || ''
+  }
   const roots = [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean)
   const rels = ['Microsoft/Edge/Application/msedge.exe', 'Google/Chrome/Application/chrome.exe']
   for (const rel of rels) {

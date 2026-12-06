@@ -84,6 +84,9 @@ function parseRelease(json) {
  * @param {{ force?: boolean, signal?: AbortSignal }} [options]
  */
 async function latestRelease({ force = false, signal } = {}) {
+  if (process.platform === 'darwin') {
+    throw new Error('Miroxen 本機生圖引擎目前僅提供 Windows NVIDIA CUDA 發行版；macOS 可於 SI 聊天頁使用雲端生圖模型。')
+  }
   if (!force && cached && Date.now() - cached.at < CHECK_TTL_MS) return cached.release
   const timeout = AbortSignal.timeout(10000)
   const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {

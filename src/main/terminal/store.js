@@ -16,9 +16,15 @@
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
-const platform = require('../platform')
-const linuxContainers = require('./linux-containers')
-const { createSerialStore } = require('../serial-store')
+
+// 這支也會被複製進終端機宿主的執行環境（host-runtime.js 的 HOST_FILES：Windows 退路與 macOS），
+// 那裡只有同資料夾那幾支：../platform、./linux-containers、../serial-store 都不能在載入時 require
+const IS_WIN = process.platform === 'win32'
+const IS_MAC = process.platform === 'darwin'
+const IS_LINUX = process.platform === 'linux'
+/** Linux（終端機在主程序內跑）才用得到的容器 shell，懶載入 */
+let containers = null
+const linuxContainers = () => (containers ||= require('./linux-containers'))
 
 /** 最多幾個工作階段（每個都是一顆真的 conhost，沒有上限會把機器吃光） */
 const MAX_SESSIONS = 20
@@ -43,25 +49,33 @@ const LINUX_SHELLS = {
 }
 
 /** 可用的 shell（依平台；Windows 行為不變）。 */
-const SHELLS = platform.isWindows ? WINDOWS_SHELLS : LINUX_SHELLS
+/** macOS：系統內建 zsh／bash 指名 /bin，fish／pwsh 多半是 Homebrew 裝的 */
+const MAC_SHELLS = {
+  zsh: { label: 'Zsh', exe: '/bin/zsh' },
+  bash: { label: 'Bash', exe: '/bin/bash' },
+  fish: { label: 'Fish', exe: 'fish' },
+  pwsh: { label: 'PowerShell 7', exe: 'pwsh' }
+}
+
+const SHELLS = IS_WIN ? WINDOWS_SHELLS : IS_MAC ? MAC_SHELLS : LINUX_SHELLS
 
 /** 開好之後自動送出的第一行指令。同樣只收 key。 */
 const PRESETS = {
   shell: { label: '純 shell', command: '' },
   claude: { label: 'Claude Code', command: 'claude' },
-  // ponytail: Codex 的 Windows 背景 daemon 會彈出工具視窗；上游修好後可恢復共用 daemon。
-  codex: { label: 'Codex CLI', command: platform.isWindows ? 'codex --no-daemon --no-alt-screen' : 'codex --no-alt-screen' },
+  // ponytail: Codex 的 Windows 背景 daemon 會彈出工具視窗；macOS 不需 --no-daemon。
+  codex: { label: 'Codex CLI', command: IS_WIN ? 'codex --no-daemon --no-alt-screen' : 'codex --no-alt-screen' },
   opencode: { label: 'OpenCode', command: 'opencode' },
   agy: { label: 'Antigravity CLI', command: 'agy' },
   grok: { label: 'Grok CLI', command: 'grok --minimal --no-alt-screen' }
 }
 
-const DEFAULT_SHELL = platform.isWindows ? 'pwsh' : 'bash'
+const DEFAULT_SHELL = IS_WIN ? 'pwsh' : IS_MAC ? 'zsh' : 'bash'
 const DEFAULT_PRESET = 'shell'
 /** normalizeShell 找不到指定 key 時，依序試這些（必須都在 SHELLS 裡）。 */
-const SHELL_FALLBACKS = platform.isWindows
+const SHELL_FALLBACKS = IS_WIN
   ? ['pwsh', 'powershell', 'cmd']
-  : ['bash', 'zsh', 'fish']
+  : IS_MAC ? ['zsh', 'bash', 'fish', 'pwsh'] : ['bash', 'zsh', 'fish']
 
 /** 跟宿主 `valid_id` 同一條。hook 與環境變數只收這個形狀。 */
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
@@ -91,17 +105,16 @@ function resolveExe(name) {
   const cached = exeCache.get(name)
   if (cached !== undefined) return cached
   let found = ''
-  // 已是絕對路徑就直接驗
-  if (typeof name === 'string' && path.isAbsolute(name)) {
+  if (name.includes('/') || name.includes('\\')) {
     try {
       if (fs.statSync(name).isFile()) found = name
-    } catch {
-      found = ''
-    }
+    } catch { /* 找不到 */ }
     exeCache.set(name, found)
     return found
   }
-  for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
+  const extra = !IS_WIN ? ['/opt/homebrew/bin', '/usr/local/bin', '/bin', '/usr/bin'] : []
+  const dirs = [...String(process.env.PATH || '').split(path.delimiter), ...extra]
+  for (const dir of dirs) {
     if (!dir) continue
     const candidate = path.join(dir, name)
     try {
@@ -114,7 +127,7 @@ function resolveExe(name) {
     }
   }
   // Linux：PATH 偶爾缺 /bin，補幾個常見位置（不接受任意路徑，只認白名單檔名）
-  if (!found && !platform.isWindows && typeof name === 'string' && /^[A-Za-z0-9._+-]+$/.test(name)) {
+  if (!found && !IS_WIN && typeof name === 'string' && /^[A-Za-z0-9._+-]+$/.test(name)) {
     for (const dir of ['/bin', '/usr/bin', '/usr/local/bin']) {
       const candidate = path.join(dir, name)
       try {
@@ -136,11 +149,11 @@ function resolveExe(name) {
  * @returns {Array<{ key: string, label: string, available: boolean }>}
  */
 /** 測試可注入；正式路徑用 linux-containers.listContainersSync。 */
-let listLinuxContainers = () => linuxContainers.listContainersSync()
+let listLinuxContainers = () => linuxContainers().listContainersSync()
 /** @type {Array<{ key: string, exe: string, args?: string[] }>} */
 let lastContainerShells = []
 function setListLinuxContainers(fn) {
-  listLinuxContainers = typeof fn === 'function' ? fn : () => linuxContainers.listContainersSync()
+  listLinuxContainers = typeof fn === 'function' ? fn : () => linuxContainers().listContainersSync()
 }
 
 /**
@@ -150,9 +163,10 @@ function setListLinuxContainers(fn) {
  */
 function shellDef(key) {
   if (typeof key === 'string' && SHELLS[key]) return SHELLS[key]
-  const parsed = linuxContainers.parseKey(key)
-  if (!parsed || platform.isWindows) return null
-  return linuxContainers.commandFor(key)
+  if (!IS_LINUX) return null
+  const parsed = linuxContainers().parseKey(key)
+  if (!parsed) return null
+  return linuxContainers().commandFor(key)
 }
 
 function availableShells() {
@@ -161,7 +175,7 @@ function availableShells() {
     label: def.label,
     available: Boolean(resolveExe(def.exe))
   }))
-  if (platform.isWindows) return base
+  if (!IS_LINUX) return base
   let extras = []
   try { extras = listLinuxContainers() || [] } catch { extras = [] }
   lastContainerShells = extras
@@ -185,9 +199,9 @@ function availablePresets() {
  * @returns {string}
  */
 function normalizeShell(key) {
-  if (!platform.isWindows && typeof key === 'string' && lastContainerShells.some((item) => item.key === key)) return key
+  if (IS_LINUX && typeof key === 'string' && lastContainerShells.some((item) => item.key === key)) return key
   const extra = shellDef(key)
-  if (extra && !SHELLS[key] && (resolveExe(extra.exe) || linuxContainers.hasCommand(extra.exe))) return key
+  if (extra && !SHELLS[key] && (resolveExe(extra.exe) || linuxContainers().hasCommand(extra.exe))) return key
   if (typeof key === 'string' && SHELLS[key] && resolveExe(SHELLS[key].exe)) return key
   for (const candidate of SHELL_FALLBACKS) {
     if (SHELLS[candidate] && resolveExe(SHELLS[candidate].exe)) return candidate
@@ -231,10 +245,7 @@ function isClaudeTranscript(value, sessionId) {
   if (!value || value.length > MAX_CLAUDE_TRANSCRIPT) return false
   if (/[\u0000-\u001f]/.test(value)) return false
   const slash = value.replace(/\\/g, '/')
-  const absOk = platform.isWindows
-    ? /^[A-Za-z]:\//.test(slash)
-    : slash.startsWith('/')
-  if (!absOk) return false
+  if (IS_WIN ? !/^[A-Za-z]:\//.test(slash) : !slash.startsWith('/')) return false
   if (slash.split('/').includes('..')) return false
   return slash.endsWith(`/${sessionId}.jsonl`)
 }
@@ -254,8 +265,11 @@ function startupCommand(preset, sessionId, agentSessionId) {
   const key = normalizePreset(preset)
   const base = PRESETS[key].command
   if (isAgentSessionId(key, agentSessionId)) {
-    const resume = { claude: 'claude --resume', codex: 'codex resume --no-daemon --no-alt-screen',
-      opencode: 'opencode --session', agy: 'agy --conversation', grok: 'grok --minimal --no-alt-screen --resume' }
+    const resume = {
+      claude: 'claude --resume',
+      codex: IS_WIN ? 'codex resume --no-daemon --no-alt-screen' : 'codex resume --no-alt-screen',
+      opencode: 'opencode --session', agy: 'agy --conversation', grok: 'grok --minimal --no-alt-screen --resume'
+    }
     return `${resume[key]} ${agentSessionId}`
   }
   if (key === 'claude' && isClaudeSessionId(sessionId)) return `claude --resume ${sessionId}`
@@ -353,7 +367,7 @@ function sanitizeAll(raw) {
       preset,
       cwd,
       // Linux：root 終端機（sudo／run0／pkexec，見 root-linux.js）
-      admin: (platform.isWindows || platform.isLinux) && item.admin === true,
+      admin: item.admin === true,
       projectId: normalizeProjectId(item.projectId),
       createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now()
     }
@@ -375,7 +389,12 @@ function sanitizeAll(raw) {
   return out
 }
 
-const { getStore, withStore } = createSerialStore('terminals')
+// 懶載入：這支也會被複製進終端機宿主的執行環境（host-runtime.js 的 HOST_FILES），那裡沒有 ../serial-store.js，
+// 宿主也只用得到 SHELLS／normalizeCwd 這類純函式，載入時就 require 會讓宿主一啟動就掛掉（macOS 走的就是這條）
+let serial = null
+const serialStore = () => (serial ||= require('../serial-store').createSerialStore('terminals'))
+const getStore = () => serialStore().getStore()
+const withStore = (fn) => serialStore().withStore(fn)
 
 async function readAll() {
   const s = await getStore()
@@ -411,7 +430,7 @@ async function create(req) {
       throw error
     }
     const shell = normalizeShell(req?.shell)
-    const rootLinux = platform.isLinux && req?.admin === true
+    const rootLinux = IS_LINUX && req?.admin === true
     // Linux root 分頁只開純 shell：預設指令會被打進密碼提示裡
     const preset = rootLinux ? DEFAULT_PRESET : normalizePreset(req?.preset)
     const session = {
@@ -422,7 +441,7 @@ async function create(req) {
       preset,
       cwd,
       // 提權：Windows 走另一顆 host 程序（見 admin.js）；Linux 走 sudo／run0／pkexec（見 root-linux.js）
-      admin: (platform.isWindows || platform.isLinux) && req?.admin === true,
+      admin: req?.admin === true,
       projectId: normalizeProjectId(req?.projectId),
       createdAt: Date.now()
     }
@@ -542,6 +561,7 @@ module.exports = {
   SHELLS,
   WINDOWS_SHELLS,
   LINUX_SHELLS,
+  MAC_SHELLS,
   DEFAULT_SHELL,
   SHELL_FALLBACKS,
   PRESETS,

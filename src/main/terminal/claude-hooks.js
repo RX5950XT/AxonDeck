@@ -53,8 +53,10 @@ function log(code) {
  * @param {string} dataDir `<userData>`
  * @returns {string} 空字串代表路徑裡有引號，不能寫進 settings
  */
+const HOOK_EXE_NAME = process.platform === 'win32' ? 'axondeck-claude-hook.exe' : 'axondeck-claude-hook'
+
 function hookCommand(dataDir) {
-  const exe = path.join(String(dataDir || ''), 'claude-hook', 'axondeck-claude-hook.exe').replace(/\\/g, '/')
+  const exe = path.join(String(dataDir || ''), 'claude-hook', HOOK_EXE_NAME).replace(/\\/g, '/')
   if (!exe || exe.includes('"') || /[\r\n]/.test(exe)) return ''
   return `"${exe}" claude-hook`
 }
@@ -397,6 +399,9 @@ function installExe(src, dest) {
   const tmp = `${dest}.${process.pid}.tmp`
   try {
     fs.writeFileSync(tmp, fs.readFileSync(src))
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(tmp, 0o755) } catch { /* 略過 */ }
+    }
     if (!replaceFile(tmp, dest)) {
       unlinkQuiet(tmp)
       log('EXE_LOCKED')
@@ -432,7 +437,7 @@ async function boot() {
   }
   await scan()
   const src = resolveProbeExe()
-  const dest = path.join(baseDir, 'axondeck-claude-hook.exe')
+  const dest = path.join(baseDir, HOOK_EXE_NAME)
   if (!src) log('PROBE_MISSING')
   else installExe(src, dest)
   if (writeSettings && fs.existsSync(dest)) {

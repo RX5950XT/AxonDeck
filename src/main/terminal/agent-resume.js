@@ -63,11 +63,20 @@ function commandForShell(shell, info) {
   const command = startupCommand(info.agent, undefined, info.sessionId)
   const key = info.agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : info.agent === 'codex' ? 'CODEX_HOME' : ''
   const home = info.home
-  if (!key || typeof home !== 'string' || !/^[A-Za-z]:[\\/]/.test(home) || home.length > 1024
+  const posix = process.platform !== 'win32'
+  const absolute = typeof home === 'string' && (posix ? home.startsWith('/') : /^[A-Za-z]:[\\/]/.test(home))
+  if (!key || !absolute || home.length > 1024
     || /[\u0000-\u001f]/.test(home) || home.replace(/\\/g, '/').split('/').includes('..')) return command
   const defaultClaude = info.agent === 'claude' && path.resolve(home).toLowerCase() === path.join(require('os').homedir(), '.claude').toLowerCase()
   const values = [[key, defaultClaude ? null : home]]
   if (info.agent === 'claude') values.push(['CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN', '1'])
+  // zsh／bash／fish：`env` 只改這一個子程序的環境，跑完不必還原，三種 shell 語法都一樣
+  if (posix && shell !== 'pwsh' && shell !== 'powershell') {
+    const quote = (text) => `'${text.replace(/'/g, `'\\''`)}'`
+    const unset = values.filter(([, value]) => value === null).map(([name]) => `-u ${name}`)
+    const set = values.filter(([, value]) => value !== null).map(([name, value]) => `${name}=${quote(value)}`)
+    return ['env', ...unset, ...set, command].join(' ')
+  }
   const save = values.map(([name], i) => `$viAgentPrevious${i} = $env:${name}`).join('; ')
   const apply = values.map(([name, value]) => value === null ? `Remove-Item Env:${name} -ErrorAction SilentlyContinue` : `$env:${name} = '${value.replace(/['\u2018-\u201b]/g, '$&$&')}'`).join('; ')
   const restore = values.map(([name], i) => `if ($null -eq $viAgentPrevious${i}) { Remove-Item Env:${name} -ErrorAction SilentlyContinue } else { $env:${name} = $viAgentPrevious${i} }`).join('; ')

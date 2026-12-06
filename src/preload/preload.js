@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
  * 安全地將 API 暴露給 Renderer Process
  */
 contextBridge.exposeInMainWorld('electronAPI', {
+  platform: process.platform,
+  isMac: process.platform === 'darwin',
   pages: {
     ready: () => ipcRenderer.invoke('pages:ready'),
     history: (delta) => ipcRenderer.invoke('pages:history', delta),

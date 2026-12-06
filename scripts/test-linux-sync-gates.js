@@ -83,7 +83,7 @@ function terminalAdminAndWsl() {
   const pty = fs.readFileSync(path.join(root, 'src/main/terminal/pty.js'), 'utf8')
   assert.match(pty, /supportsAdmin: platform\.isWindows/, '系統管理員終端機只在 Windows 開放')
   const store = fs.readFileSync(path.join(root, 'src/main/terminal/store.js'), 'utf8')
-  assert.match(store, /const SHELLS = platform\.isWindows \? WINDOWS_SHELLS : LINUX_SHELLS/)
+  assert.match(store, /const SHELLS = IS_WIN \? WINDOWS_SHELLS : IS_MAC \? MAC_SHELLS : LINUX_SHELLS/)
   assert.match(store, /wsl: \{ label: 'WSL（Linux）', exe: 'wsl\.exe' \}/)
   assert.match(store, /const LINUX_SHELLS = \{[\s\S]*bash:/)
   const tabs = fs.readFileSync(path.join(root, 'src/renderer/scripts/ws-tabs.js'), 'utf8')
@@ -110,8 +110,8 @@ function mimeAndThumbs() {
   assert.equal(shell.mimeOfExt('JSON'), 'application/json')
   assert.equal(shell.mimeOfExt('.axondeck-no-such-ext'), '')
   const thumbs = fs.readFileSync(path.join(root, 'src/main/explorer/media-thumbs.js'), 'utf8')
-  assert.match(thumbs, /findOnPath\('mpv'\)/)
-  assert.match(thumbs, /findOnPath\('magick'\) \|\| findOnPath\('convert'\)/)
+  assert.match(thumbs, /mpv: find\('mpv'\)/)
+  assert.match(thumbs, /find\('magick'\) \|\| find\('convert'\)/)
 }
 
 claude()

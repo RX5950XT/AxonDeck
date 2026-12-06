@@ -48,7 +48,7 @@ function findOnPath(name) {
   return ''
 }
 
-/** Windows 用內建 media 包的 mpv.exe／magick.exe；Linux 用系統的 mpv／magick（或 convert）。 */
+/** Windows 用內建 media 包的 mpv.exe／magick.exe；Linux／macOS 用系統的 mpv／magick（或 convert），macOS 另找 Homebrew。 */
 function thumbTools() {
   if (process.platform === 'win32') {
     const mpv = resolveProbeExe({ folder: 'media', name: 'mpv.exe' })
@@ -56,10 +56,12 @@ function thumbTools() {
     const dir = path.dirname(mpv || magick || '.')
     return { dir, mpv, magick, bundled: true }
   }
+  // 從 Finder 開的 App 的 PATH 沒有 Homebrew：macOS 用 darwin.resolveCommand 補找
+  const find = process.platform === 'darwin' ? (name) => require('../platform/darwin').resolveCommand(name) : findOnPath
   return {
     dir: '',
-    mpv: findOnPath('mpv'),
-    magick: findOnPath('magick') || findOnPath('convert'),
+    mpv: find('mpv'),
+    magick: find('magick') || find('convert'),
     bundled: false
   }
 }

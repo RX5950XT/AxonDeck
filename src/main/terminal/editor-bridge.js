@@ -63,6 +63,24 @@ del "%REQ%\\%ID%.in" "%REQ%\\%ID%.out" "%REQ%\\%ID%.done" > nul 2>&1
 exit /b 0
 `
 
+const SHIM_POSIX = `#!/bin/sh
+# AxonDeck editor bridge v${SHIM_VERSION} - generated file, edits are overwritten
+REQ="$(dirname "$0")/requests"
+mkdir -p "$REQ" || exit 1
+ID="$$$(date +%s)"
+cp -f "$1" "$REQ/$ID.in" || exit 1
+while [ ! -f "$REQ/$ID.done" ]; do
+  sleep 0.5
+done
+if [ -f "$REQ/$ID.out" ]; then
+  cp -f "$REQ/$ID.out" "$1" || exit 1
+fi
+rm -f "$REQ/$ID.in" "$REQ/$ID.out" "$REQ/$ID.done"
+exit 0
+`
+
+const SHIM_NAME = process.platform === 'win32' ? 'axondeck-edit.cmd' : 'axondeck-edit'
+
 /**
  * 「使用者其實沒有挑編輯器」的那幾種值。Claude Code 沒設 `EDITOR` 時本來就是跑
  * `start /wait notepad`，所以 `EDITOR=notepad`（Windows 上很常見，安裝別的工具時
@@ -79,7 +97,7 @@ function isRealEditor(value) {
   const base = name.split(/[\\/]/).pop().replace(/\.exe$/, '')
   // 自己的橋接命令也不算：App 從自己的終端機裡被開起來（重啟、更新、探針）時會繼承
   // `EDITOR=axondeck-edit.cmd`，當成「使用者挑過」就不接手，Ctrl+G 退回登錄檔裡的記事本。
-  return !['notepad', 'axondeck-edit.cmd', 'voiceink-edit.cmd'].includes(base)
+  return !['notepad', 'axondeck-edit.cmd', 'voiceink-edit.cmd', 'axondeck-edit'].includes(base)
 }
 
 let dir = ''
@@ -105,10 +123,14 @@ function ensureShim() {
   if (!dir) return ''
   try {
     fs.mkdirSync(path.join(dir, 'requests'), { recursive: true })
-    const file = path.join(dir, 'axondeck-edit.cmd')
+    const file = path.join(dir, SHIM_NAME)
+    const body = process.platform === 'win32' ? SHIM : SHIM_POSIX
     let current = ''
     try { current = fs.readFileSync(file, 'utf8') } catch { current = '' }
-    if (current !== SHIM) fs.writeFileSync(file, SHIM, 'utf8')
+    if (current !== body) {
+      fs.writeFileSync(file, body, 'utf8')
+      if (process.platform !== 'win32') fs.chmodSync(file, 0o755)
+    }
     return file
   } catch {
     return ''
@@ -124,7 +146,7 @@ function ensureShim() {
  * @returns {string} 失敗時回空字串（Ctrl+G 就退回原本的記事本，不是壞掉）
  */
 function shimCommand() {
-  return ensureShim() ? 'axondeck-edit.cmd' : ''
+  return ensureShim() ? SHIM_NAME : ''
 }
 
 /** @returns {string} 失敗時回空字串 */

@@ -144,6 +144,7 @@ function absPath(target) {
  * @returns {Promise<{ token: number, items: object[] }>}
  */
 async function menu(spec) {
+  if (process.platform === 'darwin') return require('./shell-darwin').menu(spec)
   if (!platform.isWindows) return require('./shell-linux').menu(spec)
   const s = await ensure()
   if (!s) return { token: 0, items: [] }
@@ -190,6 +191,9 @@ async function menu(spec) {
  * @param {unknown} dir
  */
 async function invoke(token, cmd, dir) {
+  if (process.platform === 'darwin') {
+    return { invoked: await require('./shell-darwin').invoke(token, cmd) }
+  }
   if (!platform.isWindows) return require('./shell-linux').invoke(token, cmd)
   const s = await ensure()
   const id = Number(token)
@@ -206,6 +210,10 @@ async function invoke(token, cmd, dir) {
  * @param {unknown} token
  */
 async function release(token) {
+  if (process.platform === 'darwin') {
+    require('./shell-darwin').release(token)
+    return { released: true }
+  }
   if (!platform.isWindows) return require('./shell-linux').release(token)
   const s = await ensure()
   const id = Number(token)
@@ -282,6 +290,11 @@ async function genericIconOf() {
  * @returns {Promise<{ url: string, pending?: boolean, overlay?: string }>}
  */
 async function thumbOf(full, size, folderPreview = false) {
+  if (process.platform === 'darwin') {
+    if (!full || folderPreview) return { url: '' }
+    const url = await require('./shell-darwin').thumbnail(full, size)
+    return { url }
+  }
   const s = await ensure()
   if (!s || !full) return { url: '' }
   const px = Number(size)

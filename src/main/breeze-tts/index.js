@@ -27,6 +27,11 @@ let loadController = null
 let active = null
 let ready = false
 let backend = ''
+/**
+ * macOS 的 Metal 在缺功能的 GPU 上會讓引擎直接 abort（例如沒有 simdgroup reduction 就跑不了 RMS_NORM，虛擬機的 GPU 就是）。
+ * 用 Metal 時引擎自己掛掉過一次，這次開 App 就都改走 CPU。
+ */
+let metalFailed = false
 let closing = null
 const inputs = new Map()
 const results = new Map()
@@ -112,8 +117,11 @@ async function load(signal) {
 async function start(signal) {
   const state = await status()
   if (!state.installed) throw fail('NOT_INSTALLED', '請先在 Local SI 下載 Breeze-TTS-2 模型與執行環境')
-  const gpu = await detectGpuCapability()
-  backend = gpu.ok && gpu.hasVulkan ? 'Vulkan' : 'CPU'
+  if (process.platform === 'darwin') backend = process.arch === 'arm64' && !metalFailed ? 'Metal' : 'CPU'
+  else {
+    const gpu = await detectGpuCapability()
+    backend = gpu.ok && gpu.hasVulkan ? 'Vulkan' : 'CPU'
+  }
   await fs.mkdir(voicesDir(), { recursive: true })
   signal?.throwIfAborted()
   const port = await freePort()
@@ -130,6 +138,7 @@ async function start(signal) {
   owned.once('exit', () => {
     exited = true
     if (child !== owned) return
+    if (backend === 'Metal') metalFailed = true
     child = null; ready = false; baseUrl = ''; publishStatus()
     active?.controller.abort(fail('RUNTIME_EXIT', '語音執行環境已結束'))
   })
@@ -263,7 +272,22 @@ function formWithReference(options, fields) {
   return form
 }
 
+/** Metal 生成到一半把引擎弄掛（見 metalFailed）就換 CPU 重來一次，使用者不必自己再按 */
 async function generate(options) {
+  const metalBefore = metalFailed
+  try { return await generateOnce(options) }
+  catch (error) {
+    if (metalBefore || backend !== 'Metal' || error.code === 'CANCELED' || error.code === 'TIMEOUT') throw error
+    // 連線斷掉的錯誤可能比程序結束的通知先到：等一下引擎是不是真的掛了
+    for (let i = 0; i < 20 && !metalFailed && child; i += 1) await new Promise((resolve) => setTimeout(resolve, 100))
+    if (!metalFailed) throw error
+    console.warn('[breeze-tts] Metal 執行中斷，改用 CPU 重試')
+    await stopRuntime()
+    return generateOnce(options)
+  }
+}
+
+async function generateOnce(options) {
   const fields = validate(options)
   const reqId = text(options.reqId, '請求代碼', 64, true)
   const form = formWithReference(options, fields)

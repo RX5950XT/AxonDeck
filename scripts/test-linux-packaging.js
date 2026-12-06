@@ -435,8 +435,8 @@ async function main() {
   await check('Windows 行為：updater.js 的 Linux 分支都包在 isLinux()／isManual() 裡', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'main', 'updater.js'), 'utf8')
     assert.match(src, /autoUpdater = isLinux\(\) \? require\('\.\/updater-linux'\)\.createUpdater\(mod, linuxInfo\(\)\.kind\) : mod\.autoUpdater/)
-    assert.match(src, /function isManual\(\) \{\n\s+return isLinux\(\) && !linuxInfo\(\)\.auto/)
-    assert.match(src, /packageKind: isLinux\(\) \? linuxInfo\(\)\.kind : 'nsis'/)
+    assert.match(src, /function isManual\(\) \{\r?\n\s+return \(isLinux\(\) && !linuxInfo\(\)\.auto\)/)
+    assert.match(src, /packageKind: isLinux\(\) \? linuxInfo\(\)\.kind : process\.platform === 'darwin' \? 'dmg' : 'nsis'/)
   })
 
   Module._load = origLoad

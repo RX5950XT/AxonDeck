@@ -34,6 +34,7 @@ import {
 } from './explorer-browse.js'
 import {
   RECYCLE_CWD,
+  IS_POSIX,
   pathKey,
   readDragPaths,
   setDropEffect,
@@ -49,13 +50,6 @@ const SEARCH_DEBOUNCE_MS = 180
 const THIS_PC = 'thispc'
 
 /** 側欄／雙欄磁碟標籤：POSIX 掛載顯示路徑短名，Windows 仍用 `C:` */
-function driveSideLabel(disk) {
-  if (disk && typeof disk.path === 'string' && disk.path.startsWith('/')) {
-    return disk.path === '/' ? '/' : (disk.label || disk.path)
-  }
-  return `${disk.letter}:`
-}
-
 function pathUnder(child, parent) {
   const here = pathKey(child)
   const root = pathKey(parent)
@@ -868,6 +862,15 @@ function crumbsOf(full) {
     })
     return out
   }
+  if (IS_POSIX && full.startsWith('/')) {
+    const out = [{ label: diskLabelOf('/'), path: '/' }]
+    let acc = ''
+    for (const part of full.split('/').filter(Boolean)) {
+      acc += `/${part}`
+      out.push({ label: part, path: acc })
+    }
+    return out
+  }
   const norm = full.replace(/\//g, '\\')
   if (norm.startsWith('\\\\')) {
     const parts = norm.replace(/^\\+/, '').split('\\').filter(Boolean)
@@ -1075,7 +1078,7 @@ function paintSidebar(nextPlaces, nextDisks) {
   })))
   paintSideList($('exDrives'), (nextDisks || []).map((d) => ({
     id: `drive-${d.letter}`,
-    label: driveSideLabel(d),
+    label: diskLabelOf(d),
     path: d.path,
     meta: d.total ? `${Math.round(((d.total - d.free) / d.total) * 100)}%` : '',
     active: pathUnder(cwd, d.path),
@@ -1957,8 +1960,8 @@ function paintSecondDrives() {
     btn.type = 'button'
     btn.className = 'btn-icon ex-second-drive'
     btn.dataset.path = disk.path
-    btn.textContent = driveSideLabel(disk)
-    btn.title = `右欄切到 ${driveSideLabel(disk)}`
+    btn.textContent = diskLabelOf(disk)
+    btn.title = `右欄切到 ${btn.textContent}`
     btn.setAttribute('aria-label', btn.title)
     btn.setAttribute('aria-pressed', pathUnder(secondPane.cwd, disk.path) ? 'true' : 'false')
     btn.addEventListener('click', () => {
@@ -1989,7 +1992,7 @@ async function secondHistory(delta) {
 
 async function secondGoUp() {
   if (!secondPane.cwd || pathKey(secondPane.cwd) === THIS_PC) return
-  if (/^[A-Za-z]:\\?$/.test(secondPane.cwd)) {
+  if (/^[A-Za-z]:\\?$/.test(secondPane.cwd) || secondPane.cwd === '/') {
     await secondNavigate(THIS_PC)
     return
   }
@@ -2464,9 +2467,10 @@ function tabTitle(target) {
   const key = pathKey(target)
   if (key === THIS_PC) return '本機'
   if (key === RECYCLE_CWD) return '資源回收筒'
-  const norm = String(target || '').replace(/\\+$/, '')
+  if (IS_POSIX && String(target || '') === '/') return diskLabelOf('/')
+  const norm = String(target || '').replace(/[\\/]+$/, '')
   if (/^[A-Za-z]:$/.test(norm)) return norm
-  return norm.split('\\').filter(Boolean).pop() || norm || '本機'
+  return norm.split(/[\\/]/).filter(Boolean).pop() || norm || '本機'
 }
 
 function paintTabs() {
@@ -2818,7 +2822,7 @@ async function goUp() {
     await navigate(`\\\\${parts.slice(0, -1).join('\\')}`)
     return
   }
-  const parent = cwd.replace(/\\+$/, '').replace(/\\[^\\]+$/, '')
+  const parent = IS_POSIX ? (cwd === '/' ? '' : parentOf(cwd)) : cwd.replace(/\\+$/, '').replace(/\\[^\\]+$/, '')
   const up = /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent
   // 磁碟根目錄再往上就是「本機」。
   if (!up || up === cwd) {
@@ -3488,7 +3492,8 @@ function batchRenameItems(items) {
       arrow.textContent = '→'
       const to = document.createElement('span')
       to.textContent = name
-      const bad = !name || /[<>:"/\\|?*]/.test(name) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(name)
+      const bad = !name || (IS_POSIX ? /[/\u0000-\u001f]/.test(name) || name === '.' || name === '..'
+        : /[<>:"/\\|?*]/.test(name) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(name))
         || seen.has(name.toLowerCase()) || outside.has(name.toLowerCase())
         || (selectedNames.has(name.toLowerCase()) && selectedNames.get(name.toLowerCase()) !== items[i].path)
       if (bad) {
@@ -3761,7 +3766,7 @@ async function makeShortcut(items) {
 async function pinEntries(items) {
   const first = items[0]
   if (!first) return
-  const target = first.dir ? first.path : first.path.replace(/\\[^\\]+$/, '')
+  const target = first.dir ? first.path : parentOf(first.path)
   await pinPath(target, first.dir ? first.name : '')
 }
 
@@ -4216,18 +4221,22 @@ function onPageKey(e) {
   if (imageViewerOpen() || previewOpen()) return
   if (document.querySelector('.ws-menu, dialog[open]')) return
   const key = e.key.toLowerCase()
-  if (e.ctrlKey && ['t', 'w', 'tab'].includes(key)) {
+  const isMac = window.electronAPI?.isMac === true
+  const mod = isMac ? e.metaKey : e.ctrlKey
+  if (mod && ['t', 'w'].includes(key)) {
     e.preventDefault()
     if (key === 't') void newTab()
     else if (key === 'w') void closeTab(activeId)
-    else {
-      const i = tabs.findIndex((t) => t.id === activeId)
-      void switchTab(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]?.id)
-    }
+    return
+  }
+  if (e.ctrlKey && key === 'tab') {
+    e.preventDefault()
+    const i = tabs.findIndex((t) => t.id === activeId)
+    void switchTab(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]?.id)
     return
   }
   const tag = /** @type {HTMLElement} */ (e.target).tagName
-  if ((e.ctrlKey && (e.key === 'l' || e.key === 'L')) || (e.altKey && (e.key === 'd' || e.key === 'D'))) {
+  if ((mod && (e.key === 'l' || e.key === 'L')) || (e.altKey && (e.key === 'd' || e.key === 'D'))) {
     if (e.target && /** @type {HTMLElement} */ (e.target).id === 'exSearch') return
     e.preventDefault()
     beginEditPath()
@@ -4237,12 +4246,12 @@ function onPageKey(e) {
   const typing = tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'range', 'button'].includes(/** @type {HTMLInputElement} */ (e.target).type))
   if (typing) return
   if (document.querySelector('.ws-menu, dialog[open]')) return
-  if (e.key === 'F5') {
+  if (e.key === 'F5' || (isMac && e.metaKey && key === 'r')) {
     e.preventDefault()
     void refreshAfterMutate()
     return
   }
-  if (e.key === 'Enter' && e.altKey) {
+  if ((e.key === 'Enter' && e.altKey) || (isMac && e.metaKey && key === 'i')) {
     e.preventDefault()
     void showProperties(selectedEntries())
     return
@@ -4265,11 +4274,16 @@ function onPageKey(e) {
       return
     }
   }
-  if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowUp')) {
+  if (isMac && e.metaKey && e.key === 'Backspace') {
+    e.preventDefault()
+    void deleteItems(selectedEntries(), { permanent: e.shiftKey })
+    return
+  }
+  if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowUp') || (isMac && e.metaKey && e.key === 'ArrowUp')) {
     e.preventDefault()
     void goUp()
   }
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !e.altKey) {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !e.altKey && !e.metaKey) {
     // moveSelection 只動左欄；右欄作用中時方向鍵歸 onSecondKey
     if (rightActive()) return
     // 清單檢視只吃上下：左右留給之後可能的水平操作，方格檢視才四個方向都走
@@ -4285,19 +4299,19 @@ function onPageKey(e) {
     if (items.length === 1 && !inRecycle()) void renameItem(items[0])
   }
   if (e.key === 'Delete') void deleteItems(selectedEntries(), { permanent: e.shiftKey })
-  if (e.ctrlKey && (e.key === 'a' || e.key === 'A')) {
+  if (mod && (e.key === 'a' || e.key === 'A')) {
     e.preventDefault()
     selected = new Set(listed().map((r) => entryId(r)))
     paintLeftSelection()
   }
-  if (e.ctrlKey && (e.key === 'z' || e.key === 'Z')) {
+  if (mod && (e.key === 'z' || e.key === 'Z')) {
     e.preventDefault()
     void undoLast()
   }
   // 用小寫比：大寫鎖定或按著 Shift 時 e.key 是 'C'／'X'／'V'，原本的比法會整個失靈
-  if (e.ctrlKey && key === 'c') void clipboard(selectedEntries(), 'copy')
-  if (e.ctrlKey && key === 'x') void clipboard(selectedEntries(), 'cut')
-  if (e.ctrlKey && key === 'v') void pasteHere()
+  if (mod && key === 'c') void clipboard(selectedEntries(), 'copy')
+  if (mod && key === 'x') void clipboard(selectedEntries(), 'cut')
+  if (mod && key === 'v') void pasteHere()
 }
 
 function paintUffs() {
@@ -4412,9 +4426,24 @@ function shellFolderOf(items) {
 function parentOf(full) {
   const s = full.replace(/[\\/]+$/, '')
   const i = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'))
+  if (i === 0 && s.startsWith('/')) return '/'
   if (i <= 0) return s
   const parent = s.slice(0, i)
   return /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent
+}
+
+/**
+ * 磁碟在側欄、分頁、麵包屑上的名字：Windows 是 `C:`，macOS 是卷宗名稱（Macintosh HD）。
+ * @param {string | { letter: string, path: string, label?: string }} target 磁碟物件或它的路徑
+ */
+function diskLabelOf(target) {
+  const diskPath = typeof target === 'string' ? target : target.path
+  /** @type {any} */
+  const disk = typeof target === 'string'
+    ? disks.find((d) => d.path === diskPath) || diskInfo.find((d) => d.path === diskPath)
+    : target
+  if (!IS_POSIX) return disk ? `${disk.letter}:` : diskPath
+  return disk?.label || diskInfo.find((d) => d.path === diskPath)?.label || disk?.letter || diskPath
 }
 
 async function consumePendingOpen() {

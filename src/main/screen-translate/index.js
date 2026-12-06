@@ -94,6 +94,7 @@ function open(options) {
   }
   if (session) { session.win.showInactive(); return status() }
   if (closing) throw fail('BUSY', '取景視窗正在關閉，請稍候再開啟')
+  // macOS 沒有 Unlimited-OCR-2 要的 patched llama.cpp，不開放
   if (process.platform !== 'win32' && process.platform !== 'linux') throw fail('UNSUPPORTED', UNSUPPORTED_MESSAGE)
   const missing = ['unlimitedocr2q8'].filter((key) => !models.isDownloaded(key))
   if (!['llamaruntime', 'llamaruntimecuda'].some((key) => models.isDownloaded(key))) missing.push('llamaruntime')
@@ -117,8 +118,13 @@ function createWindow(job) {
     resizable: true, maximizable: false, fullscreenable: false, minimizable: false, alwaysOnTop: true, skipTaskbar: true,
     hasShadow: false, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: config.preload } })
   job.win = win
-  win.setMenu(null)
-  win.setBackgroundMaterial('none')
+  if (process.platform !== 'darwin') win.setMenu(null)
+  if (typeof win.setBackgroundMaterial === 'function' && process.platform === 'win32') {
+    win.setBackgroundMaterial('none')
+  }
+  if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
   // 用 setOpacity 做半透明：transparent + resizable 在 Windows 會殘影／失效。
   win.setOpacity(AIM_OPACITY)
   // 擷取時排除自己，才能整窗蓋在字上又讀到底下的畫面

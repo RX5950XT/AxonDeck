@@ -36,7 +36,8 @@ const LLAMA_BUILD_LINUX_CUDA = LLAMA_BUILD
 const BREEZE_BUILD = 'v0.1.0'
 /**
  * Breeze-TTS-2 官方預建：Windows x64 zip、Linux x64 tar.gz（glibc ≥ 2.35，需 libvulkan1；沒 GPU 會退 CPU）。
- * 官方沒有 Linux arm64／macOS 產物，這些平台不列 Breeze。
+ * 上游沒有 macOS 產物：由 .github/workflows/build-breeze-macos.yml 從同一個 tag 編好（實測過生成），
+ * 放在 Hugging Face 固定 revision；Apple Silicon 走 Metal（掛了自動改 CPU），Intel 走 CPU。Linux arm64 不列 Breeze。
  */
 function breezeRuntime() {
   if (HOST.platform === 'win32') {
@@ -44,6 +45,17 @@ function breezeRuntime() {
     return { dir, file: `${dir}.zip`, totalBytes: 73809893,
       check: ['breeze-server.exe', 'breeze-cli.exe', 'libbreeze.dll'], binary: 'breeze-server.exe',
       sha256: '1c5178577a9fb90e84b43269880d17acafd466030abf615c6df4ccc163eac0d8' }
+  }
+  if (HOST.platform === 'darwin') {
+    const arch = HOST.arch === 'arm64' ? 'arm64' : 'x64'
+    const dir = `breeze-tts-2-${BREEZE_BUILD}-macos-${arch}-metal`
+    const built = {
+      arm64: { totalBytes: 1289707, sha256: 'd845d1c6183ca82566330e54a331fc953a6c609057ffb08b37cbe573d039a000' },
+      x64: { totalBytes: 1466326, sha256: '15c740be4d68afa29d6448edf4d754ecfdef2db44324d7c31183fa15b1ed0ebf' }
+    }[arch]
+    return { dir, file: `${dir}.tar.gz`, ...built, check: ['breeze-server'], binary: 'breeze-server',
+      base: 'https://huggingface.co/RX5950XT/Breeze-TTS-2-macOS/resolve/520f109455a55033ba13e2821354eea6f3881110/',
+      description: arch === 'arm64' ? '語音生成專用；Metal 與 CPU，和 llama.cpp 分開。' : '語音生成專用；CPU，和 llama.cpp 分開。' }
   }
   if (HOST.platform === 'linux' && HOST.arch === 'x64') {
     const dir = `breeze-tts-2-${BREEZE_BUILD}-linux-x64-vulkan`
@@ -132,14 +144,15 @@ function llamaVulkanRuntime() {
       stripComponents: 1
     }
   }
-  // darwin
+  // darwin：官方 tar.gz 跟 Linux 一樣外包一層 `llama-bXXXX/`
   const arch = HOST.arch === 'arm64' ? 'arm64' : 'x64'
   return {
-    labelSuffix: 'Metal／CPU',
-    totalBytes: 11_000_000,
+    labelSuffix: 'Metal',
+    totalBytes: arch === 'arm64' ? 16295309 : 12035739,
     files: [`llama-${LLAMA_BUILD}-bin-macos-${arch}.tar.gz`],
     check: ['llama-server'],
-    binary: 'llama-server'
+    binary: 'llama-server',
+    stripComponents: 1
   }
 }
 
@@ -267,9 +280,9 @@ const MODELS = {
     label: `Breeze-TTS-2 執行環境（${BREEZE_BUILD}）`,
     kind: 'runtime',
     runtime: 'breeze',
-    description: '語音生成專用；Vulkan 與 CPU，和 llama.cpp 分開。',
+    description: _breeze.description || '語音生成專用；Vulkan 與 CPU，和 llama.cpp 分開。',
     totalBytes: _breeze.totalBytes,
-    base: `https://github.com/HoppouAI/Breeze-TTS-2.cpp/releases/download/${BREEZE_BUILD}/`,
+    base: _breeze.base || `https://github.com/HoppouAI/Breeze-TTS-2.cpp/releases/download/${BREEZE_BUILD}/`,
     files: [_breeze.file],
     archive: true,
     check: _breeze.check.map(name => `${_breeze.dir}/${name}`),
@@ -587,9 +600,9 @@ function expandArchive(archivePath, destDir, options = {}) {
       ]
     } else if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
       file = 'tar'
-      args = ['-xzf', archivePath, '-C', destDir]
       const strip = Number(options.stripComponents) || 0
-      if (strip > 0) args.push(`--strip-components=${strip}`)
+      // macOS 的 tar 是 bsdtar：選項放在 -C 前面，兩邊都吃
+      args = ['-xzf', archivePath, ...(strip > 0 ? [`--strip-components=${strip}`] : []), '-C', destDir]
     } else if (lower.endsWith('.zip')) {
       file = 'unzip'
       args = ['-o', archivePath, '-d', destDir]

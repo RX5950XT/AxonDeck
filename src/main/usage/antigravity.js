@@ -122,6 +122,14 @@ async function readAntigravityCredentialLinux(deps = {}) {
 }
 
 async function readAntigravityCredential() {
+  if (process.platform === 'darwin') {
+    // macOS：先讀 Keychain（Antigravity CLI／IDE 憑證），沒有再走跟 Linux 一樣的憑證檔退路
+    const darwin = require('../platform/darwin')
+    for (const service of ['gemini:antigravity', 'antigravity', 'com.google.antigravity']) {
+      const secret = darwin.keychainRead(service)
+      if (secret && parseCredential(secret)) return secret
+    }
+  }
   if (process.platform !== 'win32') {
     return readAntigravityCredentialLinux()
   }

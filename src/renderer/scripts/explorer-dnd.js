@@ -6,6 +6,11 @@ import { showMenu } from './ws-menu.js'
 
 export const RECYCLE_CWD = 'recyclebin'
 
+/** macOS 的路徑是 `/Users/x`：分隔字元與根目錄都跟 Windows 不同 */
+const platformName = /** @type {any} */ (globalThis).window?.electronAPI?.platform
+export const IS_POSIX = typeof platformName === 'string' && platformName !== 'win32'
+export const PATH_SEP = IS_POSIX ? '/' : '\\'
+
 export function pathKey(value) {
   return String(value || '').replace(/[\\/]+$/, '').toLowerCase()
 }
@@ -58,6 +63,8 @@ export function dropMode(event, fromPath, toDir) {
 /** 同一顆磁碟才預設搬移：C:、或 UNC 的 \\伺服器\分享（只比第一個字的話兩台 NAS 都是 '\'） */
 function volumeOf(p) {
   const text = String(p || '').toLowerCase()
+  // macOS：外接碟都掛在 /Volumes/<名稱>，其餘都在開機碟上
+  if (IS_POSIX && text.startsWith('/')) return /^\/volumes\/[^/]+/.exec(text)?.[0] || '/'
   const unc = /^\\\\[^\\]+\\[^\\]+/.exec(text)
   if (unc) return unc[0]
   return /^[a-z]:/.exec(text)?.[0] || ''

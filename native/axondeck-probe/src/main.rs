@@ -20,32 +20,47 @@
 //!
 //! 不接受任何來自 renderer 的字串：指令只有固定幾個，全由 main 送。
 
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(windows)]
 mod apps;
 mod claude_hook;
+#[cfg(windows)]
 mod detail;
 mod dirsize;
 mod disktree;
+#[cfg(windows)]
 mod hook;
+#[cfg(windows)]
 mod inventory;
 mod listdir;
+#[cfg(windows)]
 mod observer;
+#[cfg(windows)]
 mod procs;
+#[cfg(windows)]
 mod procs_json;
+#[cfg(windows)]
 mod raise;
 mod search;
+#[cfg(windows)]
 mod smart;
 mod statusline;
+#[cfg(windows)]
 mod tick;
 mod usage;
+#[cfg(windows)]
 mod util;
 
+#[cfg(windows)]
 use std::io::{BufRead, Write};
+#[cfg(windows)]
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+#[cfg(windows)]
 use wmi::WMIConnection;
 
+#[cfg(windows)]
 fn frame(cmd: &str, seq: &str, body: &str) -> String {
     let mut s = String::with_capacity(body.len() + 64);
     s.push_str(&format!("#B {cmd} {seq}\n"));
@@ -57,6 +72,7 @@ fn frame(cmd: &str, seq: &str, body: &str) -> String {
     s
 }
 
+#[cfg(windows)]
 fn lines_to_body(rows: Vec<String>) -> String {
     let mut body = rows.join("\n");
     if !body.is_empty() {
@@ -65,6 +81,7 @@ fn lines_to_body(rows: Vec<String>) -> String {
     body
 }
 
+#[cfg(windows)]
 fn sysmon() {
     // WMI 連不上就只剩原生那幾段（程序／網路／SMART），不要整支掛掉
     let con = WMIConnection::new().ok();
@@ -112,15 +129,20 @@ fn sysmon() {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        #[cfg(windows)]
         Some("observer") => observer::run(),
+        #[cfg(windows)]
         Some("sysmon") => sysmon(),
         Some("usage-scan") => std::process::exit(usage::run(args.get(2).map_or("", String::as_str))),
         Some("dir-size") => std::process::exit(dirsize::run(&args[2..])),
         Some("disk-tree") => std::process::exit(disktree::run(&args[2..])),
         Some("search") => std::process::exit(search::run(&args[2..])),
+        #[cfg(windows)]
         Some("procs-json") => std::process::exit(procs_json::run()),
+        #[cfg(windows)]
         Some("raise-window") => std::process::exit(raise::run(&args[2..])),
         Some("list-dir") => std::process::exit(listdir::run(&args[2..])),
+        #[cfg(windows)]
         Some("hook") => std::process::exit(hook::run(&args[2..])),
         Some("claude-hook") => std::process::exit(claude_hook::run()),
         Some("statusline") => std::process::exit(statusline::run()),

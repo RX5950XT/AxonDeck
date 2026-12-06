@@ -12,7 +12,8 @@
 
 const path = require('node:path')
 const store = require('./store')
-const platform = require('../platform')
+// 不 require('../platform')：這支會被複製進終端機宿主的執行環境（host-runtime.js 的 HOST_FILES），那裡沒有它
+const platform = { isWindows: process.platform === 'win32', isDarwin: process.platform === 'darwin', isLinux: process.platform === 'linux' }
 const status = require('./status')
 
 /** 每個階段留多少輸出，供切回分頁時重畫（整段字串，超過從頭砍） */
@@ -192,12 +193,16 @@ function shellCommand(shellKey) {
   const extra = store.shellDef && store.shellDef(shellKey)
   const shell = (extra && extra.exe) ? extra : (store.SHELLS[shellKey] || store.SHELLS[fallbackKey])
   const integrated = shellKey === 'pwsh' || shellKey === 'powershell'
-  const extraArgs = Array.isArray(shell.args) ? shell.args : []
-  return {
-    exe: store.resolveExe(shell.exe) || shell.exe,
-    args: integrated ? ['-NoLogo', '-NoExit', '-Command', PS_INTEGRATION] : extraArgs,
-    integrated
+  const exe = store.resolveExe(shell.exe) || shell.exe
+  if (integrated) {
+    return { exe, args: ['-NoLogo', '-NoExit', '-Command', PS_INTEGRATION], integrated: true }
   }
+  if (Array.isArray(shell.args) && shell.args.length) return { exe, args: shell.args, integrated: false }
+  // macOS 登入互動 shell（從 Finder 開的 App 只帶最小 PATH，要靠 ~/.zprofile 載入 Homebrew 等）
+  if (process.platform === 'darwin' && (shellKey === 'zsh' || shellKey === 'bash' || shellKey === 'fish')) {
+    return { exe, args: ['-l'], integrated: false }
+  }
+  return { exe, args: [], integrated: false }
 }
 
 /**
@@ -210,8 +215,8 @@ function shellCommand(shellKey) {
 function spawnSession(meta, cols, rows, editor, editorDir) {
   const { exe, args, integrated } = shellCommand(meta.shell)
 
-  // 管理員：Windows＝ConPTY 提權 host；Linux＝同一顆 node-pty，只是程式換成 sudo／run0／pkexec（見 root-linux.js）
-  const useAdmin = platform.isWindows && meta.admin
+  // 管理員：Windows＝ConPTY 提權 host；macOS＝admin.js 用 sudo -s 開；Linux＝同一顆 node-pty，只是程式換成 sudo／run0／pkexec（見 root-linux.js）
+  const useAdmin = (platform.isWindows || platform.isDarwin) && meta.admin
   const rootLinux = platform.isLinux && meta.admin ? require('./root-linux') : null
   const rootTool = rootLinux ? rootLinux.detect() : null
   const launch = rootLinux ? rootLinux.rootCommand(rootTool, exe, args, meta.cwd) : { exe, args }
@@ -483,7 +488,8 @@ function opencodeCliConfig(env, pluginDir) {
 }
 
 function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
-  const env = { ...process.env, TERM: 'xterm-256color' }
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+  if (process.platform !== 'win32' && !env.LANG) env.LANG = 'en_US.UTF-8'
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_NO_ASAR
   for (const name of CLAUDE_SESSION_VARS) delete env[name]
@@ -501,7 +507,7 @@ function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
   const jump = stagedNavFile(terminalId) || inProcessNavFile(terminalId)
   if (jump) env.AXONDECK_NAV_JUMP = jump
   else delete env.AXONDECK_NAV_JUMP
-  const codex = agent === 'codex' ? codexNative(store.resolveExe('codex.cmd')) : null
+  const codex = process.platform === 'win32' && agent === 'codex' ? codexNative(store.resolveExe('codex.cmd')) : null
   if (codex) {
     prependPath(env, codex.bin)
     env.CODEX_MANAGED_PACKAGE_ROOT = codex.root
@@ -695,7 +701,7 @@ function catalog() {
     // 表單的預設工作目錄。renderer 沒有 os 模組，也不該自己猜路徑。
     homeDir: store.normalizeCwd(''),
     // Linux：有 sudo／run0／pkexec 就能開 root 終端機（密碼在終端機裡輸入）
-    supportsAdmin: platform.isWindows || (platform.isLinux && linuxRoot().method !== ''),
+    supportsAdmin: platform.isWindows || platform.isDarwin || (platform.isLinux && linuxRoot().method !== ''),
     // 介面用字：Windows 不帶（renderer 用原本的字）；Linux 改叫 root 並在分頁上掛標記
     adminCopy: platform.isLinux ? { ...linuxRootCopy(), method: linuxRoot().method } : null,
     defaultShell: store.DEFAULT_SHELL

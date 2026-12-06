@@ -112,7 +112,9 @@ function sanitizeAll(raw) {
 }
 
 function setupScriptPattern() {
-  return require('../platform').isWindows ? /\.(ps1|cmd|bat)$/i : /\.(sh|desktop)$/i
+  const platform = require('../platform')
+  if (platform.isWindows) return /\.(ps1|cmd|bat)$/i
+  return platform.isDarwin ? /\.(sh|zsh|command)$/i : /\.(sh|desktop)$/i
 }
 
 function normalizeSetupScript(value) {

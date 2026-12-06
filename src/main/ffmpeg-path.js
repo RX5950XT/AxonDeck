@@ -28,12 +28,17 @@ function resolveFfmpegPath() {
       // 不用 copyFileSync：從 asar 複製會先在 %TEMP% 解壓一份 80MB 的中繼檔，程序被強制結束就留著
       const tmp = `${dest}.tmp`
       fs.writeFileSync(tmp, fs.readFileSync(bin))
+      if (process.platform !== 'win32') fs.chmodSync(tmp, 0o755)
       fs.renameSync(tmp, dest)
     }
     return dest
   }
   bin = bin.replace(/app\.asar(?!\.unpacked)/g, 'app.asar.unpacked')
   if (!fs.existsSync(bin)) {
+    if (process.platform === 'darwin') {
+      const sys = require('./platform/darwin').resolveCommand('ffmpeg')
+      if (sys) return sys
+    }
     throw new Error(`找不到 ffmpeg 執行檔: ${bin}`)
   }
   return bin

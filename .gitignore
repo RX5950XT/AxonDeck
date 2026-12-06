@@ -9,6 +9,9 @@ dist-preview/
 out/
 build/*
 !build/installer.nsh
+!build/entitlements.mac.plist
+!build/entitlements.mac.inherit.plist
+!build/icon.icns
 release/
 
 # Vite
@@ -89,3 +92,4 @@ dist-hud/
 
 # 宣傳影片的素材、腳本與成品（影片檔大，不進版控）
 designs/
+e2e-out/

@@ -1,0 +1,154 @@
+# macOS 發行：在原生 Apple Silicon (macos-15) 與 Intel (macos-15-intel) runner 上分別打包
+# DMG 與 ZIP（Squirrel.Mac 自動更新用），編譯原生 Rust axondeck-probe，並附加到同名 GitHub Release。
+#
+# 觸發：
+#   - release published：建立 Release 後自動建置並附加 macOS 資產
+#   - workflow_dispatch：手動補發／重跑指定 tag（例如 v1.90.0）
+#
+# 簽章與公證（選用）：
+#   - 設定 CSC_LINK + CSC_KEY_PASSWORD 即自動進行 Apple Developer ID 簽章
+#   - 同時設定 APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID 即自動進行 Apple Notarization
+#   - 未設定憑證時自動改用 ad-hoc 建置，不中斷流程。
+name: release-macos
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要附加 macOS 資產的既有 Release tag（例如 v1.90.0）
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: macos-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      ARCH: ${{ matrix.arch }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: 檢查 tag 格式與 Release 是否存在
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::tag 格式不對：$TAG（要 vX.Y.Z）"; exit 1
+          fi
+          gh release view "$TAG" --json tagName -q '.tagName' >/dev/null \
+            || { echo "::error::找不到 Release $TAG"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: 驗證 package.json 版本與 tag 一致
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          [ "v$VERSION" = "$TAG" ] || { echo "::error::package.json 是 $VERSION，tag 是 $TAG"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安裝 Node 相依
+        run: npm ci
+
+      - name: 驗證 runner 架構
+        run: |
+          GOT="$(node -p process.arch)"
+          [ "$GOT" = "$ARCH" ] || { echo "::error::runner 是 $GOT，matrix 要 $ARCH"; exit 1; }
+
+      - name: 執行靜態檢查與單元測試
+        run: |
+          npm run lint
+          node scripts/run-tests.js
+
+      - name: 編譯原生 Rust axondeck-probe
+        run: npm run build:probe:mac
+
+      - name: 驗證 Rust 單元測試
+        run: cargo test --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe
+
+      - name: 打包 DMG 與 ZIP
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: node scripts/pack-macos.js --arch "$ARCH" --skip-probe --skip-lint
+
+      - name: 附加 macOS 資產到 Release
+        run: |
+          FILES=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && FILES+=("$line")
+          done < <(node scripts/check-macos-artifacts.js --arch "$ARCH" --version "${TAG#v}" --list | grep -v 'latest-mac.yml$')
+          ls -la "${FILES[@]}"
+          gh release upload "$TAG" "${FILES[@]}" --clobber
+
+      # 兩個架構各自產一份只列自己的 latest-mac.yml，直接上傳會互相覆蓋（Apple Silicon 或 Intel 其中一邊就收不到更新），
+      # 交給下面的 merge-update-info 合成一份再上傳
+      - uses: actions/upload-artifact@v4
+        with:
+          name: latest-mac-${{ matrix.arch }}
+          path: dist/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 失敗時保留建置產物
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: axondeck-macos-${{ matrix.arch }}-${{ env.TAG }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/latest-mac.yml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  merge-update-info:
+    needs: package
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: latest-mac-*
+      - name: 合併 latest-mac.yml（arm64＋x64）並上傳
+        run: |
+          node -e '
+            const fs = require("fs")
+            const read = (a) => fs.readFileSync(`latest-mac-${a}/latest-mac.yml`, "utf8")
+            const block = (t) => { const m = t.match(/^files:\n(?:  .*\n)+/m); if (!m) throw new Error("latest-mac.yml 沒有 files 區塊"); return m[0] }
+            const x64 = read("x64"), arm = read("arm64")
+            const out = x64.replace(block(x64), block(x64) + block(arm).replace(/^files:\n/, ""))
+            const v = process.env.TAG.slice(1)
+            for (const a of ["arm64", "x64"]) if (!out.includes(`AxonDeck-${v}-${a}.zip`)) throw new Error(`合併後缺 ${a} 的 zip`)
+            fs.writeFileSync("latest-mac.yml", out)
+          '
+          cat latest-mac.yml
+          gh release upload "$TAG" latest-mac.yml --clobber

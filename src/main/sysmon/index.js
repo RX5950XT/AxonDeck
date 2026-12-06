@@ -319,6 +319,15 @@ function createSysmonService(deps = {}) {
       // 健康度判定放在這裡而不是 renderer：renderer 是 ESM、載不動 CJS 的 metrics.js，
       // 複製一份判準過去就等於留了兩套會各自漂移的規則
       const smart = (stat.smart || []).map((s) => ({ ...s, health: metrics.smartHealth(s) }))
+      // macOS 沒有 WMI 的 VOL 列：卷宗容量（總覽與測速選單）每次現查，外接碟插拔才會跟上
+      if (process.platform === 'darwin') {
+        // macOS 沒有 WMI 的 VOL／NIC 列：卷宗容量（總覽與測速選單）與網路卡每次現查，插拔外接碟、換網路才會跟上
+        const volumes = require('../platform/darwin').listVolumes().map((v) => ({
+          drive: v.path, label: v.label, size: v.totalBytes, free: v.freeBytes, fileSystem: v.fs, diskId: ''
+        }))
+        const nics = require('./darwin-probe').darwinNics(stat.hwPorts)
+        return { ...stat, smart, volumes, nics, displays: readDisplays() }
+      }
       return { ...stat, smart, displays: readDisplays() }
     },
 
@@ -340,24 +349,29 @@ function createSysmonService(deps = {}) {
     async killProcess(pidOrPids, force) {
       const pids = validateKillPids(pidOrPids)
       const forced = force === true
-      // Linux：用 POSIX signal，不走 taskkill／PowerShell UAC
+      const result = { pid: pids[0], pids, forced, elevated: false }
       if (process.platform !== 'win32') {
-        const result = { pid: pids[0], pids, forced, elevated: false }
+        const sig = forced ? 'SIGKILL' : 'SIGTERM'
+        const eperm = []
         for (const pid of pids) {
-          try {
-            process.kill(pid, forced ? 'SIGKILL' : 'SIGTERM')
-          } catch (err) {
-            if (err && err.code === 'ESRCH') continue
-            throw killError('SYSMON_KILL_DENIED', forced
-              ? '強制結束失敗：沒有權限或程序不存在'
-              : '結束失敗：沒有權限或程序不存在')
+          try { process.kill(pid, sig) } catch (err) {
+            if (err && err.code === 'EPERM') eperm.push(pid)
+            else if (err && err.code !== 'ESRCH') throw killError('SYSMON_KILL_FAILED', '無法結束這個處理程序')
           }
         }
-        return result
+        if (eperm.length === 0) return result
+        if (!forced) throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足，可改用「強制結束工作」以管理員權限終止')
+        if (process.platform === 'darwin') {
+          const safeList = eperm.filter((n) => Number.isInteger(n) && n > 0).join(' ')
+          const script = `do shell script "/bin/kill -9 ${safeList}" with administrator privileges`
+          const code = await runKill(spawnFn, '/usr/bin/osascript', ['-e', script], ELEVATED_KILL_TIMEOUT_MS)
+          if (code !== 0) throw killError('SYSMON_KILL_CANCELLED', '結束失敗：系統管理員授權被取消或執行失敗')
+          return { ...result, elevated: true }
+        }
+        throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足')
       }
       const args = pids.flatMap((pid) => ['/PID', String(pid)]).concat(forced ? ['/F', '/T'] : [])
       const code = await runKill(spawnFn, 'taskkill.exe', args, KILL_TIMEOUT_MS)
-      const result = { pid: pids[0], pids, forced, elevated: false }
       if (code === 0) return result
       if (!forced) {
         throw killError('SYSMON_KILL_DENIED', '結束失敗：程式沒有回應關閉要求，可以改用「強制結束工作」')

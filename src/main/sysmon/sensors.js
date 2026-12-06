@@ -43,6 +43,7 @@ const HEALTH_MS = 5_000
 
 /** @returns {string} sidecar 執行檔位置；打包後在 resources/sensors/ */
 function resolveSensorExe(deps = {}) {
+  if (process.platform !== 'win32' && !deps.resourcesPath) return ''
   const resourcesPath = deps.resourcesPath || process.resourcesPath || ''
   const candidates = [
     resourcesPath ? path.join(resourcesPath, 'sensors', 'AxonDeckSensors.exe') : '',
@@ -62,7 +63,7 @@ function createSensorBridge(deps = {}) {
   /** 免 UAC 啟動用的排程工作；`configure()` 之前先用預設值（等於「不可安裝」） */
   let task = deps.task || createSensorTask({ spawnFn })
 
-  /** @type {'off'|'starting'|'on'|'blocked'|'declined'|'missing'|'timeout'} */
+  /** @type {'off'|'starting'|'on'|'blocked'|'declined'|'missing'|'timeout'|'unsupported'} */
   let state = 'off'
   let message = ''
   /** @type {net.Server | null} */
@@ -139,7 +140,7 @@ function createSensorBridge(deps = {}) {
 
   function scheduleReconnect(reason) {
     if (!onLost || reconnectTimer || driverBlocked) return
-    if (state === 'declined' || state === 'missing') return
+    if (state === 'declined' || state === 'missing' || state === 'unsupported') return
     const delay = Math.min(reconnectMaxMs, reconnectDelayMs * (2 ** Math.min(retries, 5)))
     retries += 1
     message = reason || '感測器元件已結束，正在重新連線…'
@@ -242,12 +243,14 @@ function createSensorBridge(deps = {}) {
       if (elevate) driverBlocked = false
       if (state === 'on') return Promise.resolve({ state, message })
       if (state === 'starting' && pendingEnable) return pendingEnable
-      // Linux／macOS：沒有 WinRing0／PawnIO／具名管道 sidecar，明確標成 missing
+      // Linux／macOS：沒有 WinRing0／PawnIO／具名管道 sidecar。Linux 標成 missing 並說明；
+      // macOS 硬體本來就不開放，標 unsupported、不顯示提示列（風扇分頁也藏起來）
       // 測試可注入 supportsWinNative: true 走管道協定（不碰真實 sidecar）
       const winNative = deps.supportsWinNative ?? (process.platform === 'win32')
       if (!winNative) {
-        state = 'missing'
-        message = '感測器／風扇／超頻目前僅支援 Windows（需要核心驅動 sidecar）。'
+        const mac = process.platform === 'darwin'
+        state = mac ? 'unsupported' : 'missing'
+        message = mac ? '' : '感測器／風扇／超頻目前僅支援 Windows（需要核心驅動 sidecar）。'
         return Promise.resolve({ state, message })
       }
       const exe = exePathFn()

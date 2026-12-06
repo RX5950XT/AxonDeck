@@ -112,7 +112,7 @@ async function fetchAgyLatest(options = {}) {
   const arch = options.arch || process.arch
   if (!['x64', 'arm64'].includes(arch)) return ''
   // Linux 用官方 install.sh 同一份 manifest（linux_amd64／linux_arm64）
-  const os = (options.platform || process.platform) === 'linux' ? 'linux' : 'windows'
+  const os = { linux: 'linux', darwin: 'darwin' }[options.platform || process.platform] || 'windows'
   const platform = `${os}_${arch === 'arm64' ? 'arm64' : 'amd64'}`
   const data = await shared.fetchJson(`${AGY_MANIFEST_BASE}/${platform}.json`, {
     label: 'Antigravity CLI', retries: 2, timeoutMs: 10000, maxBytes: 64 * 1024, fetchImpl: options.fetchImpl

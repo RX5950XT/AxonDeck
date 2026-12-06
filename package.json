@@ -17,6 +17,11 @@
     "build:hook": "dotnet publish native/dictation-hook -c Release -o resources/hook",
     "build:shell": "dotnet publish native/explorer-shell -c Release -o resources/shell",
     "build:probe": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml && node scripts/copy-probe.js",
+    "build:probe:mac": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe && node scripts/copy-probe.js",
+    "electron:pack:mac": "node scripts/pack-macos.js --dir",
+    "electron:build:mac": "node scripts/pack-macos.js",
+    "electron:build:mac:arm64": "node scripts/pack-macos.js --arch arm64",
+    "electron:build:mac:x64": "node scripts/pack-macos.js --arch x64",
     "build:media": "node scripts/build-media.js",
     "electron:pack:linux": "vite build && electron-builder --linux AppImage --publish never",
     "electron:build:linux": "vite build && electron-builder --linux AppImage deb rpm --publish never",
@@ -144,6 +149,77 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "extraResources": [
+        {
+          "from": "resources/probe",
+          "to": "probe",
+          "filter": [
+            "axondeck-probe"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "AxonDeck 需要存取麥克風以提供語音輸入、即時字幕與錄音轉錄功能。",
+        "NSCameraUsageDescription": "AxonDeck 內嵌網頁版 AI 與瀏覽器可能需要存取相機。",
+        "NSScreenCaptureUsageDescription": "AxonDeck 需要螢幕錄製權限以支援螢幕翻譯與系統音訊即時字幕。",
+        "NSAppleEventsUsageDescription": "AxonDeck 需要自動化權限以支援語音輸入貼上、Finder 顯示與編輯器視窗切換。",
+        "NSLocalNetworkUsageDescription": "AxonDeck 需要本機網路權限以連線本機模型服務與反向代理。",
+        "LSApplicationCategoryType": "public.app-category.developer-tools",
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "AxonDeck Source & Text Document",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeExtensions": [
+              "txt", "md", "markdown", "json", "jsonc", "yaml", "yml", "toml",
+              "js", "mjs", "cjs", "ts", "tsx", "jsx", "py", "rs", "go", "sh", "zsh",
+              "css", "scss", "html", "xml", "csv", "log", "env", "sql", "ini", "cfg"
+            ]
+          }
+        ]
+      }
+    },
+    "dmg": {
+      "sign": false,
+      "title": "AxonDeck ${version}",
+      "contents": [
+        {
+          "x": 140,
+          "y": 220,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     },
     "extraResources": [
       {

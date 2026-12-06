@@ -61,9 +61,25 @@ function linuxInfo() {
   return linuxCache
 }
 
-/** Linux 上不能在 App 內套用（目錄版、沒有 pkexec 的 deb／rpm）：只通知，按鈕開下載頁 */
+/**
+ * macOS 沒有 Apple Developer ID 簽章（ad-hoc 或沒簽）時不能自動安裝：Squirrel.Mac 要新版簽章符合舊版的
+ * designated requirement，ad-hoc 的要求綁死這一版的 cdhash，下載完一定驗證失敗。
+ * 這種版本跟 Linux 手動模式一樣只通知，按鈕直接在瀏覽器下載對應架構的 DMG。
+ */
+let macManual = null
+function isMacManualUpdate() {
+  if (macManual !== null) return macManual
+  macManual = false
+  if (process.platform !== 'darwin' || !app.isPackaged) return macManual
+  const bundle = require('path').resolve(process.execPath, '..', '..', '..')
+  const r = require('child_process').spawnSync('/usr/bin/codesign', ['-dv', bundle], { encoding: 'utf8', timeout: 10000 })
+  macManual = !/Authority=Developer ID Application/.test(`${r.stderr || ''}${r.stdout || ''}`)
+  return macManual
+}
+
+/** 不能在 App 內套用（Linux 目錄版、沒有 pkexec 的 deb／rpm；macOS 沒有開發者簽章）：只通知，按鈕開下載頁 */
 function isManual() {
-  return isLinux() && !linuxInfo().auto
+  return (isLinux() && !linuxInfo().auto) || isMacManualUpdate()
 }
 
 /** 是否以 AppImage 執行（electron-updater 的 Linux 套用路徑）。 */
@@ -89,7 +105,7 @@ function status() {
     ...state,
     currentVersion: app.getVersion(),
     autoUpdate: autoEnabled,
-    packageKind: isLinux() ? linuxInfo().kind : 'nsis',
+    packageKind: isLinux() ? linuxInfo().kind : process.platform === 'darwin' ? 'dmg' : 'nsis',
     manual: isManual(),
     note: runtimeSupportNote()
   }
@@ -100,6 +116,9 @@ function get() {
   // 改名前的下載快取（裡面躺著一份 400MB 的舊安裝檔），新名字的快取不會再用到它
   if (app.isPackaged && process.env.LOCALAPPDATA) {
     require('fs').rm(require('path').join(process.env.LOCALAPPDATA, 'voiceink-updater'), { recursive: true, force: true }, () => {})
+  }
+  if (app.isPackaged && process.platform === 'darwin') {
+    require('fs').rm(require('path').join(require('os').homedir(), 'Library', 'Caches', 'voiceink-updater'), { recursive: true, force: true }, () => {})
   }
   let autoUpdater
   try {
@@ -131,7 +150,9 @@ function get() {
     state: autoEnabled && !isManual() ? 'downloading' : 'available',
     version: info?.version || '',
     percent: 0,
-    message: isManual()
+    message: isMacManualUpdate()
+      ? `發現新版本 v${info?.version}，按「前往下載頁」用瀏覽器下載 DMG，打開後把 AxonDeck 拖進「應用程式」覆蓋舊版。`
+      : isManual()
       ? linuxInfo().msg.manualAvailable(info?.version || '')
       : autoEnabled
         ? `發現新版本 v${info?.version}，開始下載…`
@@ -184,10 +205,12 @@ function configure({ autoUpdate, onStatus }) {
   if (updater) updater.autoDownload = autoEnabled && !isManual()
 }
 
-/** 手動模式按「前往下載頁」：開 GitHub Release 頁（網址由 main 組，renderer 不指定） */
+/** 手動模式按「前往下載頁」：開 GitHub Release 頁、macOS 直接下載 DMG（網址由 main 組，renderer 不指定） */
 function openDownloadPage() {
-  const linux = require('./updater-linux')
-  const url = linux.releaseUrl(state.version)
+  const ver = state.version
+  const url = isMacManualUpdate()
+    ? `https://github.com/RX5950XT/AxonDeck/releases/download/v${ver}/AxonDeck-${ver}-${process.arch}.dmg`
+    : require('./updater-linux').releaseUrl(ver)
   try {
     const { shell } = require('electron')
     if (shell && typeof shell.openExternal === 'function') void shell.openExternal(url).catch(() => {})
@@ -310,5 +333,6 @@ module.exports = {
   status,
   hasUpdateConfig,
   isAppImageRuntime,
+  isMacManualUpdate,
   downloadedMessage
 }

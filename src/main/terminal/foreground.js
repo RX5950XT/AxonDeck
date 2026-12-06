@@ -109,10 +109,56 @@ while ((Get-Date) -lt $deadline) {
  *
  * @returns {boolean} 有沒有真的起了一個等待器
  */
+const MAC_RAISE_JXA = `
+ObjC.import('AppKit');
+var ws = $.NSWorkspace.sharedWorkspace;
+var reuse = ${JSON.stringify(['TextEdit', 'Visual Studio Code', 'Code', 'Cursor', 'Windsurf', 'Sublime Text', 'Zed'])};
+var known = {};
+var apps = ws.runningApplications;
+for (var i = 0; i < apps.count; i++) {
+  var a = apps.objectAtIndex(i);
+  known[a.processIdentifier] = true;
+}
+var end = Date.now() + 8000;
+while (Date.now() < end) {
+  var cur = ws.runningApplications;
+  for (var j = 0; j < cur.count; j++) {
+    var app = cur.objectAtIndex(j);
+    var pid = app.processIdentifier;
+    var name = ObjC.unwrap(app.localizedName) || '';
+    if (!known[pid] && app.activationPolicy === $.NSApplicationActivationPolicyRegular) {
+      app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+      $.exit(0);
+    }
+    if (reuse.indexOf(name) >= 0 && app.isActive) {
+      app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+      $.exit(0);
+    }
+  }
+  delay(0.15);
+}
+`
+
 function raiseChildWindow() {
   if (process.platform === 'linux') return raiseChildWindowLinux()
-  if (process.platform !== 'win32') return false
   if (pending && !pending.killed && pending.exitCode === null) return true
+  if (process.platform === 'darwin') {
+    try {
+      const probe = require('../native-probe').resolveProbeExe()
+      const child = probe
+        ? spawn(probe, ['raise-window', REUSE_WINDOW.join(',')], { stdio: 'ignore' })
+        : spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_RAISE_JXA], { stdio: 'ignore' })
+      child.on('error', () => { pending = null })
+      child.on('exit', () => { if (pending === child) pending = null })
+      child.unref()
+      pending = child
+      return true
+    } catch {
+      pending = null
+      return false
+    }
+  }
+  if (process.platform !== 'win32') return false
   try {
     const probe = require('../native-probe').resolveProbeExe()
     const child = probe

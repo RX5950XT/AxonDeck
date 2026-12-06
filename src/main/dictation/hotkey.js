@@ -196,9 +196,17 @@ async function start(deps) {
   const generation = ++hookGeneration
   const onAction = typeof deps?.onAction === 'function' ? deps.onAction : () => {}
 
-  // Windows-only sidecar；其他平台直接走 uiohook，避免無意義的 HOOK_UNSUPPORTED 日誌
-  const tryNative = deps?.native !== false && (process.platform === 'win32' || typeof deps?.startHook === 'function')
-  if (tryNative) {
+  if (process.platform === 'darwin') {
+    try {
+      const { systemPreferences } = require('electron')
+      if (systemPreferences && typeof systemPreferences.isTrustedAccessibilityClient === 'function'
+        && !systemPreferences.isTrustedAccessibilityClient(false)) {
+        return { ok: false, error: 'MAC_ACCESSIBILITY_REQUIRED' }
+      }
+    } catch { /* 非 Electron 測試環境略過 */ }
+  }
+
+  if (process.platform === 'win32' && deps?.native !== false) {
     const machine = createMachine({ longPressMs: deps?.longPressMs })
     const fire = (action) => {
       if (!action) return
@@ -253,7 +261,7 @@ async function start(deps) {
       if (e?.keycode === RIGHT_ALT) {
         if (!altDown) {
           altDown = true
-          // Alt 選單列副作用是 Windows 特有；Linux／macOS 不必灌 F24
+          // Windows 需要 F24 中和單獨 Alt 避免跳選單列；macOS Right Option 不會觸發選單
           if (process.platform === 'win32') neutralizeAlt(uIOhook)
         }
         fire(machine.down(Date.now()))

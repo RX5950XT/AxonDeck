@@ -53,6 +53,9 @@ function resolveProbePath(baseDir = __dirname) {
  * @param {() => any[]} [deps.cpusFn]
  */
 function createSampler(deps = {}) {
+  if (process.platform === 'darwin' && !deps.spawnFn) {
+    return require('./darwin-probe').createDarwinSampler(deps)
+  }
   const spawnFn = deps.spawnFn || spawn
   const cpusFn = deps.cpusFn || (() => os.cpus())
   const probeCommandFn = deps.probeCommand || probeCommand

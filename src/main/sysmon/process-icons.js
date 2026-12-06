@@ -40,7 +40,8 @@ function createProcessIcons({ getFileIcon, limit = 512, concurrency = 4 } = {}) 
     read(exePath) {
       const file = typeof exePath === 'string' ? exePath.replace(/^\\\\\?\\(?=[a-z]:\\)/i, '') : ''
       const key = keyFor(file)
-      if (!key || !/^[a-z]:\\/i.test(file) || file.length > 32767) return ''
+      const absolute = process.platform === 'win32' ? /^[a-z]:\\/i.test(file) : file.startsWith('/')
+      if (!key || !absolute || file.length > 32767) return ''
       if (cache.has(key)) return cache.get(key)
       if (!pending.has(key) && pending.size < limit) {
         pending.add(key)

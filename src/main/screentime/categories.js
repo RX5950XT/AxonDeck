@@ -28,15 +28,15 @@ const WEB_CATS = Object.freeze([
 ])
 
 const APP_RULES = Object.freeze([
-  { name: '瀏覽器', re: /^(chrome|msedge|firefox|brave|opera|vivaldi|arc|iexplore|comet|fellou)$/i },
+  { name: '瀏覽器', re: /^(chrome|google chrome|safari|msedge|microsoft edge|firefox|brave|brave browser|opera|vivaldi|arc|iexplore|comet|fellou|orion)$/i },
   {
     name: '開發',
-    re: /^(Code|Cursor|devenv|WindowsTerminal|wezterm-gui|wezterm|windowsterminal|claude|codex|idea64|pycharm64|webstorm64|goland64|rider64|sublime_text|notepad\+\+|GitHubDesktop|WinSCP|putty|Orca|Antigravity|antigravity_tools|zed|Trae|Windsurf|OpenCode|DevToys|mintty|pwsh|cmd|node|python|electron|ollama|ComfyUI|WindTerm|cc-switch|Chatbox|DeepChat|Perplexity|Copilot|ChatGPT|Qoder|qemu-system-x86_64|docker desktop|android-studio|AxonDeck|VoiceInk|chimera-ui|token-anxiety-dashboard|codexbar|DiscordChatExporter|LunaTranslator|Super-Agent-Party)$/i
+    re: /^(Code|Visual Studio Code|Cursor|Xcode|Terminal|iTerm2|Ghostty|Warp|Alacritty|Kitty|OrbStack|devenv|WindowsTerminal|wezterm-gui|wezterm|windowsterminal|claude|codex|idea64|pycharm64|webstorm64|goland64|rider64|sublime_text|Sublime Text|notepad\+\+|GitHubDesktop|GitHub Desktop|WinSCP|putty|Orca|Antigravity|antigravity_tools|zed|Trae|Windsurf|OpenCode|DevToys|mintty|pwsh|cmd|node|python|electron|ollama|ComfyUI|WindTerm|cc-switch|Chatbox|DeepChat|Perplexity|Copilot|ChatGPT|Qoder|qemu-system-x86_64|docker desktop|Docker|android-studio|Android Studio|AxonDeck|VoiceInk|chimera-ui|token-anxiety-dashboard|codexbar|DiscordChatExporter|LunaTranslator|Super-Agent-Party)$/i
   },
-  { name: '通訊', re: /^(Discord|Telegram|LINE|LineLauncher|Slack|Teams|ms-teams|Skype|Zoom|WhatsApp)$/i },
+  { name: '通訊', re: /^(Discord|Telegram|LINE|LineLauncher|Slack|Teams|ms-teams|Microsoft Teams|Skype|Zoom|zoom\.us|WhatsApp|Messages|Mail|FaceTime)$/i },
   {
     name: '娛樂',
-    re: /^(Spotify|vlc|PotPlayerMini64|PotPlayer|mpv|Music\.UI|Video\.UI|iTunes|obs64|cyc-desktop|LineMediaPlayer|Audacity|shotcut|Clipchamp)$/i
+    re: /^(Spotify|vlc|IINA|PotPlayerMini64|PotPlayer|mpv|Music|TV|Podcasts|Photos|Music\.UI|Video\.UI|iTunes|obs64|OBS|cyc-desktop|LineMediaPlayer|Audacity|shotcut|Clipchamp)$/i
   },
   {
     name: '遊戲',
@@ -44,11 +44,11 @@ const APP_RULES = Object.freeze([
   },
   {
     name: '生產力',
-    re: /^(WINWORD|EXCEL|POWERPNT|ONENOTE|olk|Notion|Obsidian|Acrobat|OUTLOOK|Todo|OneDrive|GoogleDriveFS|TradingView|bambu-studio|FreeCAD|freecad|ImageGlass|Raindrop\.io|fdm|msrdc|rustdesk|desmos|Koodo Reader|Folo|Z-Library|Illustrator|Affinity|Thorium|Everything|WinRAR|pdf24-Toolbox|CUBMyATMap|MEGAsync|Fluent Reader|teraboxunite|TeraBox|FolderSize|google|TWSEATLAgent|ESUNATM_Service|ATMXHRService)$/i
+    re: /^(WINWORD|EXCEL|POWERPNT|ONENOTE|Microsoft Word|Microsoft Excel|Microsoft PowerPoint|Microsoft OneNote|Pages|Numbers|Keynote|Notes|Reminders|Calendar|Preview|Freeform|olk|Notion|Obsidian|Acrobat|OUTLOOK|Todo|OneDrive|GoogleDriveFS|Google Drive|TradingView|bambu-studio|FreeCAD|freecad|ImageGlass|Raindrop\.io|fdm|msrdc|rustdesk|desmos|Koodo Reader|Folo|Z-Library|Illustrator|Affinity|Thorium|Everything|WinRAR|pdf24-Toolbox|CUBMyATMap|MEGAsync|Fluent Reader|teraboxunite|TeraBox|FolderSize|google|TWSEATLAgent|ESUNATM_Service|ATMXHRService)$/i
   },
   {
     name: '系統',
-    re: /^(explorer|SearchHost|ApplicationFrameHost|SystemSettings|CalculatorApp|Notepad|SnippingTool|PowerToys|TextInputHost|mmc|dllhost|rundll32|msiexec|WerFault|mspaint|cleanmgr|SecHealthUI|PickerHost|CredentialUIBroker|TrafficMonitor|OVRLibrarian|iCUE|HWMonitor|aida64|HWiNFO64|GPU-Z|MSIAfterburner|Core Temp|FPSMonitor|ThermalConsole|seelen-ui|urbanvpn-gui|zerotier_desktop_ui|RvRvpnGui|PhoneExperienceHost|WinStore\.App|Devices\.App|AsusIMEEntry|SystemPropertiesAdvanced|Cloudflare WARP)$/i
+    re: /^(explorer|Finder|System Settings|System Preferences|Activity Monitor|Disk Utility|Console|Keychain Access|Raycast|Spotlight|SearchHost|ApplicationFrameHost|SystemSettings|CalculatorApp|Calculator|Notepad|TextEdit|SnippingTool|Screenshot|PowerToys|TextInputHost|mmc|dllhost|rundll32|msiexec|WerFault|mspaint|cleanmgr|SecHealthUI|PickerHost|CredentialUIBroker|TrafficMonitor|OVRLibrarian|iCUE|HWMonitor|aida64|HWiNFO64|GPU-Z|MSIAfterburner|Core Temp|FPSMonitor|ThermalConsole|seelen-ui|urbanvpn-gui|zerotier_desktop_ui|RvRvpnGui|PhoneExperienceHost|WinStore\.App|Devices\.App|AsusIMEEntry|SystemPropertiesAdvanced|Cloudflare WARP)$/i
   }
 ])
 

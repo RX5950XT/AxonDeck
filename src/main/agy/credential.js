@@ -72,6 +72,11 @@ function detectSources(env) {
       ide: dirHasExecutable(path.join(localAppData, 'Programs', 'Antigravity'))
     }
   }
+  if (process.platform === 'darwin') {
+    const home = e.HOME || require('os').homedir() || ''
+    const ide = fs.existsSync('/Applications/Antigravity.app') || fs.existsSync(path.join(home, 'Applications', 'Antigravity.app'))
+    return { cli: !!agyCliPath(e), ide }
+  }
   // Linux／其他：認 ~/.local/bin/agy 與 PATH 上的 agy；IDE 桌面版路徑不固定，先不猜
   return {
     cli: !!agyCliPath(e),
@@ -94,7 +99,14 @@ function agyCliPath(env) {
   const home = e.HOME || require('os').homedir() || ''
   const candidates = [
     path.join(home, '.local', 'bin', 'agy'),
-    path.join(home, 'bin', 'agy')
+    path.join(home, 'bin', 'agy'),
+    // macOS：安裝器與 Homebrew 的位置（從 Finder 開的 App 的 PATH 沒有這些）
+    ...(process.platform === 'darwin' ? [
+      path.join(home, '.agy', 'bin', 'agy'),
+      path.join(home, 'Library', 'Application Support', 'agy', 'bin', 'agy'),
+      '/opt/homebrew/bin/agy',
+      '/usr/local/bin/agy'
+    ] : [])
   ]
   for (const target of candidates) {
     if (fileExists(target)) return target

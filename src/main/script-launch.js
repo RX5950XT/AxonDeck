@@ -180,9 +180,24 @@ async function posixTerminalCommand(file, project, run) {
 }
 
 async function terminalCommand(file, project, run) {
-  if (!/\.(bat|cmd|ps1|sh|desktop)$/i.test(file) || /[\r\n]/.test(file)) throw new Error('不支援的啟動腳本')
-  if (process.platform !== 'win32') return posixTerminalCommand(file, project, run)
+  if (!/\.(bat|cmd|ps1|sh|zsh|command|desktop)$/i.test(file) || /[\r\n]/.test(file)) throw new Error('不支援的啟動腳本')
+  if (process.platform === 'linux') return posixTerminalCommand(file, project, run)
   const { target, env, exeArgs } = await prepareLaunch(file, project, run)
+  if (process.platform !== 'win32') {
+    const lines = [
+      '#!/bin/sh',
+      ...Object.entries(env).map(([k, v]) => `export ${k}=${shQuote(v)}`),
+      'unset ELECTRON_RUN_AS_NODE',
+      `cd ${shQuote(path.dirname(file))} || exit 1`,
+      /\.zsh$/i.test(file) ? `exec /bin/zsh ${shQuote(target)}` : `exec /bin/sh ${shQuote(target)}`
+    ]
+    await fs.promises.mkdir(TEMP_DIR, { recursive: true })
+    pruneTemp()
+    const wrapper = path.join(TEMP_DIR, `${require('crypto').randomUUID()}.sh`)
+    await fs.promises.writeFile(wrapper, `${lines.join('\n')}\n`, { encoding: 'utf8', mode: 0o700 })
+    watchServer(run, project)
+    return `/bin/sh ${shQuote(wrapper)}`
+  }
   const open = `& ${[process.execPath, ...exeArgs, START_FLAG, ''].map(psQuote).join(' ')} $FilePath`
   const source = [
     ...Object.entries(env).map(([key, value]) => `$env:${key}=${psQuote(value)}`),

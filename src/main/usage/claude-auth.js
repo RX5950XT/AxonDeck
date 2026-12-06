@@ -39,11 +39,29 @@ function configDirOf(homeDir, env = process.env) {
   return path.resolve(env.CLAUDE_CONFIG_DIR || path.join(homeDir, '.claude'))
 }
 
+async function readCredentialsWithSource(configDir) {
+  try {
+    const raw = await fs.readFile(path.join(configDir, '.credentials.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad credentials')
+    return { creds: parsed, fromKeychain: false }
+  } catch (err) {
+    // macOS：Claude Code 預設將 OAuth token 存於系統 Keychain（"Claude Code-credentials"）
+    if (process.platform === 'darwin' && err?.code === 'ENOENT') {
+      const secret = require('../platform/darwin').keychainRead('Claude Code-credentials')
+      if (secret) {
+        const parsed = JSON.parse(secret)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return { creds: parsed, fromKeychain: true }
+        }
+      }
+    }
+    throw err
+  }
+}
+
 async function readCredentials(configDir) {
-  const raw = await fs.readFile(path.join(configDir, '.credentials.json'), 'utf8')
-  const parsed = JSON.parse(raw)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad credentials')
-  return parsed
+  return (await readCredentialsWithSource(configDir)).creds
 }
 
 /**
@@ -161,10 +179,13 @@ async function postRefresh(oauth, { fetchImpl = globalThis.fetch } = {}) {
  */
 async function writeBack(configDir, postedRefreshToken, update) {
   const file = path.join(configDir, '.credentials.json')
-  const current = await readCredentials(configDir)
+  const { creds: current, fromKeychain } = await readCredentialsWithSource(configDir)
   const onDisk = current.claudeAiOauth?.refreshToken
   if (!current.claudeAiOauth || (onDisk !== '' && onDisk !== postedRefreshToken)) return false
   const next = { ...current, claudeAiOauth: { ...current.claudeAiOauth, ...update } }
+  if (fromKeychain && process.platform === 'darwin') {
+    return require('../platform/darwin').keychainWrite('Claude Code-credentials', JSON.stringify(next))
+  }
   const tmp = `${file}.axondeck-${process.pid}-${Date.now()}.tmp`
   try {
     await fs.writeFile(tmp, JSON.stringify(next), { encoding: 'utf8', mode: 0o600 })

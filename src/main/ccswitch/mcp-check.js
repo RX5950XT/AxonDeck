@@ -61,7 +61,9 @@ function environment(spec) {
     }
     env[existing || key] = value
   }
-  return process.platform === 'win32' ? withPath(env) : env
+  return process.platform === 'win32'
+    ? withPath(env)
+    : { ...env, PATH: require('../platform/darwin').augmentedPath(env.PATH) }
 }
 
 async function resolveCommand(command, env) {

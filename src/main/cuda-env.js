@@ -114,6 +114,13 @@ function findFirstFile(names, dirs) {
  */
 function detectCudaRuntime() {
   if (process.platform === 'linux') return detectLinuxCudaRuntime()
+  if (process.platform !== 'win32') {
+    return {
+      hasNvidiaDriver: false,
+      hasCudaRuntime: false,
+      details: { platform: process.platform, metal: process.platform === 'darwin', cudart: null, cublas: null, cublasLt: null }
+    }
+  }
   const windir = process.env.windir || 'C:\\Windows'
   const hasNvidiaDriver =
     fs.existsSync(path.join(windir, 'System32', 'nvml.dll')) ||

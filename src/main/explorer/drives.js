@@ -75,13 +75,15 @@ async function listPlaces() {
     return []
   }
   const pending = [place(home, 'home', '個人資料夾')]
+  const mac = process.platform === 'darwin'
+  // macOS 的資料夾叫 Movies、Finder 寫「下載項目」
   const known = [
     ['Desktop', 'desktop', '桌面'],
-    ['Downloads', 'downloads', '下載'],
+    ['Downloads', 'downloads', mac ? '下載項目' : '下載'],
     ['Documents', 'documents', '文件'],
     ['Pictures', 'pictures', '圖片'],
     ['Music', 'music', '音樂'],
-    ['Videos', 'videos', '影片']
+    [mac ? 'Movies' : 'Videos', 'videos', '影片']
   ]
   const xdg = platform.isWindows ? {} : readXdgUserDirs(home)
   for (const [folder, id, label] of known) {
@@ -100,6 +102,11 @@ async function listPlaces() {
     if (path.resolve(full) === path.resolve(home)) continue
     pending.push(place(full, id, label))
   }
+  if (process.platform === 'darwin') {
+    pending.push(place('/Applications', 'applications', '應用程式'))
+    pending.push(place(path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs'), 'icloud', 'iCloud 雲碟'))
+  }
+  // 一起查：一個在睡著的 NAS 上也只多等一次逾時
   return (await Promise.all(pending)).filter(Boolean)
 }
 
@@ -157,6 +164,15 @@ async function driveLetters() {
  * @returns {Promise<Array<{ letter: string, path: string, total: number, free: number }>>}
  */
 async function listDrives() {
+  if (platform.isDarwin) {
+    return platform.darwin.listVolumes().map((vol) => ({
+      letter: platform.darwin.mountLetter(vol.path),
+      path: vol.path,
+      label: vol.label,
+      total: vol.totalBytes,
+      free: vol.freeBytes
+    }))
+  }
   if (!platform.isWindows) {
     const seen = new Set()
     return platform.linux.readMounts().map((mount) => {
@@ -179,6 +195,19 @@ async function listDrives() {
  */
 let infoPending = null
 function driveInfo() {
+  if (process.platform === 'darwin') {
+    const darwin = require('../platform/darwin')
+    return Promise.resolve(darwin.listVolumes().map((vol) => ({
+      letter: darwin.mountLetter(vol.path),
+      path: vol.path,
+      label: vol.label,
+      fs: vol.fs,
+      total: vol.totalBytes,
+      free: vol.freeBytes,
+      type: vol.removable ? 2 : 3,
+      remote: ''
+    })))
+  }
   if (infoPending) return infoPending
   if (!platform.isWindows) {
     infoPending = listDrivesLinuxInfo().finally(() => { infoPending = null })
@@ -301,6 +330,8 @@ function isDevicePath(raw) {
  * @returns {Promise<Array<{ name: string, path: string, type: string }>>}
  */
 function listDevices() {
+  // macOS 沒有內建 MTP（要第三方工具），手機不列
+  if (platform.isDarwin) return Promise.resolve([])
   if (!platform.isWindows) {
     // Linux：手機清單由 mtp.js 的 Linux 實作（gio／jmtpfs）提供，這裡不重複列舉
     return require('./mtp').listDevices()

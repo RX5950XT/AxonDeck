@@ -175,6 +175,25 @@ a:hover {
   display: none;
 }
 
+/* ===== macOS 原生標題列與字體微調 ===== */
+html[data-platform="darwin"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Hiragino Sans", "Noto Sans TC", sans-serif;
+  --font-mono: "SF Mono", Menlo, Monaco, "PingFang TC", ui-monospace, monospace;
+}
+
+html[data-platform="darwin"] .header {
+  padding-left: 82px;
+}
+
+html[data-platform="darwin"] .window-controls {
+  display: none;
+}
+
+/* macOS 沒有可控的風扇 PWM（Windows 靠 PawnIO／SuperIO） */
+html[data-platform="darwin"] .sysmon-tab[data-subtab="fans"] {
+  display: none;
+}
+
 /* 視窗控制鈕 */
 .window-controls {
   display: flex;

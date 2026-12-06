@@ -1,0 +1,88 @@
+# macOS 建置與實機驗證 CI：在原生 Apple Silicon (macos-15) 與 Intel (macos-15-intel) 上
+# 完整執行 lint、單元測試、Rust axondeck-probe 編譯與測試、ad-hoc 簽章打包 DMG／ZIP、
+# 產物驗證與真實 AxonDeck.app 啟動冒煙測試，並上傳 DMG／ZIP 產物供直接下載實測。
+name: ci-macos
+
+on:
+  push:
+    branches:
+      - master
+      - 'feat/macos*'
+      - 'macos-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-pack:
+    name: macos-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安裝 Node 相依
+        run: npm ci
+
+      - name: 驗證 runner 架構
+        run: |
+          GOT="$(node -p process.arch)"
+          [ "$GOT" = "$ARCH" ] || { echo "::error::runner 是 $GOT，matrix 要 $ARCH"; exit 1; }
+
+      - name: 靜態檢查與單元測試
+        run: |
+          npm run lint
+          node scripts/run-tests.js
+
+      - name: 編譯原生 Rust axondeck-probe 並執行 Rust 測試
+        run: |
+          npm run build:probe:mac
+          cargo test --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe
+
+      - name: 打包 macOS DMG 與 ZIP（ad-hoc 簽章）
+        run: node scripts/pack-macos.js --arch "$ARCH" --skip-probe --skip-lint
+
+      - name: 執行 macOS 實機整合與 App 啟動冒煙測試
+        run: node scripts/smoke-macos.js --arch "$ARCH"
+
+      - name: 打包版逐頁巡檢（截圖、例外、檔案頁、終端機、唯讀 IPC）
+        run: node scripts/e2e-macos.js --arch "$ARCH" --out e2e-out --local-ai
+
+      - name: 上傳巡檢截圖與報告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-macos-${{ matrix.arch }}
+          path: e2e-out
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: 上傳 macOS 測試版 DMG／ZIP 產物
+        uses: actions/upload-artifact@v4
+        with:
+          name: axondeck-macos-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/latest-mac.yml
+          retention-days: 14

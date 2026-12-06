@@ -58,8 +58,8 @@ function configure(opts) {
 
 async function defaultPlaces() {
   const items = await drives.listPlaces()
-  items.unshift({ id: 'thispc', label: '本機', path: drives.THIS_PC })
-  items.push({ id: 'recycle', label: '資源回收筒', path: recycle.RECYCLE_CWD })
+  items.unshift({ id: 'thispc', label: process.platform === 'darwin' ? '這台 Mac' : '本機', path: drives.THIS_PC })
+  items.push({ id: 'recycle', label: process.platform === 'darwin' ? '垃圾桶' : '資源回收筒', path: recycle.RECYCLE_CWD })
   return items
 }
 
@@ -73,7 +73,8 @@ async function bootstrap() {
   const [listed, disks, mtpInfo] = await Promise.all([
     listPlaces(),
     drives.listDrives(),
-    platform.isWindows ? Promise.resolve({ mode: 'windows', note: '', supported: true }) : mtp.supportInfo()
+    platform.isWindows ? Promise.resolve({ mode: 'windows', note: '', supported: true })
+      : platform.isDarwin ? Promise.resolve({ mode: 'none', note: '', supported: false }) : mtp.supportInfo()
   ])
   const { sessionFallback, restoreBrowseSession } = require('./restore-session')
   // 沒存過、或上次停的資料夾已經沒了：落在「本機」首頁（＝Windows 檔案總管的預設畫面）。
@@ -178,7 +179,7 @@ async function addPlace(raw) {
   if (listed.some((p) => String(p.path).toLowerCase() === key)) return listed
   const id = `place-${Date.now().toString(36)}`
   const fallback = full === recycle.RECYCLE_CWD
-    ? '資源回收筒'
+    ? (process.platform === 'darwin' ? '垃圾桶' : '資源回收筒')
     : (path.basename(full) || places.shareLabel(full))
   const label = typeof input.label === 'string' && input.label.trim()
     ? input.label.trim().slice(0, 40)
@@ -216,6 +217,9 @@ async function removePlace(rawId) {
 }
 
 async function connectShare(raw) {
+  if (process.platform === 'darwin') {
+    throw paths.fail('NOT_SUPPORTED', 'macOS 請在 Finder 按 ⌘K（連接伺服器）掛載網路磁碟，掛載後會出現在 /Volumes')
+  }
   const input = raw && typeof raw === 'object' ? raw : {}
   const unc = paths.resolveAbs(input.unc || input.path)
   if (!paths.isUnc(unc)) throw paths.fail('BAD_PATH', '這不是網路路徑')
@@ -265,10 +269,10 @@ async function resolvePath(raw) {
 function resolveLocal(raw, seen = new Set()) {
   const text = typeof raw === 'string' ? raw.trim() : ''
   if (!text) throw paths.fail('BAD_PATH', '路徑不合法')
-  if (text === '本機' || drives.isThisPc(text)) {
+  if (text === '本機' || text === '這台 Mac' || drives.isThisPc(text)) {
     return { path: drives.THIS_PC, dir: true, parent: drives.THIS_PC }
   }
-  if (text === '資源回收筒' || text.toLowerCase() === 'recyclebin') {
+  if (text === '資源回收筒' || text === '垃圾桶' || text.toLowerCase() === 'recyclebin') {
     return { path: recycle.RECYCLE_CWD, dir: true, parent: recycle.RECYCLE_CWD }
   }
   const full = paths.resolveAbs(text)
@@ -310,6 +314,17 @@ async function createShortcut(target, toDir) {
   }
   if (!st.isDirectory()) throw paths.fail('BAD_PATH', '只能放進資料夾裡')
   paths.assertCreatable(destDir)
+  if (process.platform !== 'win32') {
+    const ext = path.extname(full)
+    const stem = path.basename(full, ext)
+    const dest = files.uniqueDest(destDir, `${stem} 替身${ext}`)
+    try {
+      fs.symlinkSync(full, dest)
+    } catch {
+      throw paths.fail('CREATE_FAILED', '建不了替身')
+    }
+    return { path: dest }
+  }
   const base = `${path.basename(full, path.extname(full))} - 捷徑.lnk`
   const dest = files.uniqueDest(destDir, base)
   if (!process.versions.electron) throw paths.fail('CREATE_FAILED', '建不了捷徑')
@@ -778,13 +793,22 @@ function systemClipboard() {
   return electron && electron.clipboard
 }
 
+function systemFileBuf(cb) {
+  if (process.platform === 'darwin') {
+    const urlBuf = cb.readBuffer('public.file-url')
+    if (urlBuf && urlBuf.length > 0) return urlBuf
+    return cb.readBuffer('NSFilenamesPboardType')
+  }
+  return cb.readBuffer('FileNameW')
+}
+
 function systemClipSig() {
   const cb = systemClipboard()
   if (!cb) return ''
   try {
-    let win = ''
-    try { win = cb.readBuffer('FileNameW').toString('hex') } catch { /* Linux 沒有這個格式 */ }
-    return [cb.availableFormats().join(','), win, clipFmt.linuxClipSig(cb), cb.readText()].join('|')
+    let files = ''
+    try { files = systemFileBuf(cb).toString('hex') } catch { /* Linux 沒有這個格式 */ }
+    return [cb.availableFormats().join(','), files, clipFmt.linuxClipSig(cb), cb.readText()].join('|')
   } catch {
     return ''
   }
@@ -794,8 +818,8 @@ function systemHasFiles() {
   const cb = systemClipboard()
   if (!cb) return false
   try {
-    if (cb.readBuffer('FileNameW').length > 0) return true
-  } catch { /* 不是 Windows 檔案總管那份 */ }
+    if (systemFileBuf(cb).length > 0) return true
+  } catch { /* 不是 Windows 檔案總管／Finder 那份 */ }
   return clipFmt.linuxHasFiles(cb)
 }
 

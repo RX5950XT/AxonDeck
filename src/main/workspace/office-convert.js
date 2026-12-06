@@ -63,17 +63,29 @@ function detect() {
   if (!detected) {
     detected = (async () => {
       const office = new Set()
-      for (const app of ['word', 'excel', 'powerpoint']) {
-        const progId = `${app[0].toUpperCase()}${app.slice(1)}.Application`.replace('Powerpoint', 'PowerPoint')
-        try {
-          await run(path.join(winDir(), 'System32', 'reg.exe'), ['query', `HKCR\\${progId}\\CLSID`])
-          office.add(app)
-        } catch { /* 沒裝這一支 */ }
+      if (process.platform === 'win32') {
+        for (const app of ['word', 'excel', 'powerpoint']) {
+          const progId = `${app[0].toUpperCase()}${app.slice(1)}.Application`.replace('Powerpoint', 'PowerPoint')
+          try {
+            await run(path.join(winDir(), 'System32', 'reg.exe'), ['query', `HKCR\\${progId}\\CLSID`])
+            office.add(app)
+          } catch { /* 沒裝這一支 */ }
+        }
+        const soffice = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
+          .filter(Boolean)
+          .map((dir) => path.join(/** @type {string} */ (dir), 'LibreOffice', 'program', 'soffice.exe'))
+          .find((exe) => fs.existsSync(exe)) || ''
+        return { office, soffice }
       }
-      const soffice = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']]
-        .filter(Boolean)
-        .map((dir) => path.join(/** @type {string} */ (dir), 'LibreOffice', 'program', 'soffice.exe'))
-        .find((exe) => fs.existsSync(exe)) || ''
+      // macOS／POSIX：優先找 LibreOffice.app 與 Homebrew／PATH 的 soffice
+      const candidates = [
+        '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+        path.join(require('os').homedir(), 'Applications', 'LibreOffice.app', 'Contents', 'MacOS', 'soffice'),
+        '/opt/homebrew/bin/soffice',
+        '/usr/local/bin/soffice',
+        '/usr/bin/soffice'
+      ]
+      const soffice = candidates.find((exe) => fs.existsSync(exe)) || ''
       return { office, soffice }
     })()
   }

@@ -137,17 +137,47 @@ function isPresetProcess(row, preset, platform = process.platform) {
   return name === `${preset}.exe` || (platform !== 'win32' && name === preset)
 }
 
-/** 有 axondeck-probe.exe 就用原生版（同欄位，約 0.1 秒；PowerShell 冷啟約 0.8 秒、每 5 秒一次）。 */
+/** 解析 macOS `ps -axo pid=,ppid=,lstart=,args=` 輸出（純函式，方便單元測試）。 */
+function parseDarwinPs(stdout) {
+  const rows = []
+  for (const line of String(stdout || '').split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    // PID PPID Day Mon DD HH:MM:SS YYYY ARGS
+    const m = trimmed.match(/^(\d+)\s+(\d+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$/)
+    if (!m) continue
+    const pid = Number(m[1])
+    const ppid = Number(m[2])
+    const parsedTime = Date.parse(m[3])
+    const cmdline = m[4].trim()
+    const firstArg = cmdline.split(/\s+/)[0] || ''
+    const comm = path.basename(firstArg)
+    rows.push({
+      ProcessId: pid,
+      ParentProcessId: ppid,
+      Name: comm,
+      CommandLine: cmdline,
+      StartedAt: Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : ''
+    })
+  }
+  return rows
+}
+
+/** 有 axondeck-probe 就用原生版（同欄位，約 0.1 秒）；Linux 讀 /proc、macOS 退回 `/bin/ps`、Windows 退回 PowerShell。 */
 async function processSnapshot() {
   if (process.platform === 'linux') return linuxProcessSnapshot()
-  if (process.platform !== 'win32') return []
   const probe = require('../native-probe').resolveProbeExe()
   if (probe) {
     try {
       const { stdout } = await run(probe, ['procs-json'], 16 * 1024 * 1024)
       return validRows(JSON.parse(stdout || '[]'))
-    } catch { /* 起不來或輸出壞掉：退回 PowerShell */ }
+    } catch { /* 起不來或輸出壞掉：退回系統工具 */ }
   }
+  if (process.platform === 'darwin') {
+    const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,lstart=,args='], 16 * 1024 * 1024)
+    return validRows(parseDarwinPs(stdout))
+  }
+  if (process.platform !== 'win32') return []
   const exe = powershellExe()
   const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{Name='StartedAt';Expression={$_.CreationDate.ToUniversalTime().ToString('o')}} | ConvertTo-Json -Compress"
   const { stdout } = await run(exe, ['-NoProfile', '-NonInteractive', '-Command', script], 4 * 1024 * 1024)
@@ -173,22 +203,22 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
     const state = states.find(row => row.id === meta.id)
     if (!Number.isSafeInteger(state?.pid)) continue
     const candidates = []
-    for (const process of ownedProcesses(state.pid, processes)) {
-      if (!isPresetProcess(process, meta.preset)) continue
+    for (const proc of ownedProcesses(state.pid, processes)) {
+      if (!isPresetProcess(proc, meta.preset)) continue
       const processCandidates = []
       // 同目錄同工具有幾個分頁：只有一個時才可以拿「目錄裡最新的那筆」來猜
       const peers = terminals.filter(item => item.preset === meta.preset && item.cwd && meta.cwd
         && path.resolve(item.cwd).toLowerCase() === path.resolve(meta.cwd).toLowerCase())
       if (['grok', 'agy'].includes(meta.preset)) {
-        const id = await require('./agent-live-session').liveSession(meta.preset, process, meta.cwd, peers.length)
+        const id = await require('./agent-live-session').liveSession(meta.preset, proc, meta.cwd, peers.length)
         if (id) processCandidates.push(id)
       }
       if (meta.preset === 'claude') {
-        const id = await claudeSessionId(homes, meta.cwd, process, peers.length)
+        const id = await claudeSessionId(homes, meta.cwd, proc, peers.length)
         if (id) processCandidates.push(id)
       }
       if (!processCandidates.length && !meta.agentSessionId) {
-        const id = resumeId(meta.preset, process.CommandLine)
+        const id = resumeId(meta.preset, proc.CommandLine)
         if (id) processCandidates.push(id)
       }
       candidates.push(...processCandidates)
@@ -199,4 +229,4 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
   return result
 }
 
-module.exports = { ownedProcesses, resumeId, identifySessions, linuxProcessSnapshot, linuxProcessName, isPresetProcess }
+module.exports = { ownedProcesses, resumeId, identifySessions, linuxProcessSnapshot, linuxProcessName, isPresetProcess, parseDarwinPs }

@@ -17,7 +17,8 @@ const net = require('net')
 const crypto = require('crypto')
 const path = require('path')
 const { spawn } = require('child_process')
-const platform = require('../platform')
+// 不 require('../platform')：這支會被複製進終端機宿主的執行環境（host-runtime.js 的 HOST_FILES），那裡沒有它
+const platform = { isWindows: process.platform === 'win32', isDarwin: process.platform === 'darwin', isLinux: process.platform === 'linux' }
 
 /** UAC 對話框要等使用者按，給寬一點 */
 const CONNECT_TIMEOUT_MS = 90 * 1000
@@ -246,6 +247,20 @@ function ensureHost() {
  * @returns {{ onData: Function, onExit: Function, write: Function, resize: Function, kill: Function }}
  */
 function spawnAdmin(meta, cols, rows) {
+  // macOS：直接透過 PTY 啟動互動式 sudo -s，支援密碼與 Touch ID（pam_tid.so）
+  if (platform.isDarwin) {
+    const store = require('./store')
+    const pty = require('@lydell/node-pty')
+    const shell = store.SHELLS[meta.shell] || store.SHELLS.zsh || store.SHELLS.bash
+    const shellExe = (shell && store.resolveExe(shell.exe)) || '/bin/zsh'
+    return pty.spawn('/usr/bin/sudo', ['-s'], {
+      name: 'xterm-256color',
+      cols,
+      rows,
+      cwd: store.normalizeCwd(meta.cwd),
+      env: { ...process.env, SHELL: shellExe, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+    })
+  }
   if (!platform.isWindows) {
     throw Object.assign(new Error('ADMIN_UNSUPPORTED'), {
       code: 'ADMIN_UNSUPPORTED',

@@ -25,6 +25,16 @@ const IPV4 = /^(\d{1,3})(\.(\d{1,3})){3}$/
 /** Linux 根與常見系統目錄本身不准刪／改名／搬（子項交給 OS 權限）。 */
 const LINUX_LOCKED = new Set(['/', '/boot', '/dev', '/etc', '/proc', '/run', '/sys', '/usr', '/var'])
 
+/** macOS 系統位置：本身不准刪／改名／搬（LOCKED），PROTECTED 另含 /Applications、/Users 與家目錄 */
+const MAC_LOCKED = new Set(['/', '/system', '/library', '/usr', '/bin', '/sbin', '/private', '/dev', '/volumes'])
+const MAC_PROTECTED = new Set(['/', '/system', '/library', '/applications', '/users', '/volumes', '/usr', '/bin', '/sbin', '/private'])
+/** macOS 預設檔案系統不分大小寫：比對系統位置時一律轉小寫 */
+const macKey = (full) => {
+  const resolved = path.posix.resolve(String(full || ''))
+  return resolved === '/' ? '/' : resolved.replace(/\/+$/, '').toLowerCase()
+}
+
+
 /**
  * 新增／改名用的單層名字。跟工作區 `files.checkName` 同一套規則。
  * @param {unknown} raw
@@ -248,6 +258,7 @@ function isSystemLocked(full) {
     const windir = String(process.env.SystemRoot || 'C:\\Windows').replace(/[\\/]+$/, '').toLowerCase()
     return lower === windir
   }
+  if (platform.isDarwin) return MAC_LOCKED.has(macKey(full))
   const resolved = path.posix.resolve(full).replace(/\/+$/, '') || '/'
   return LINUX_LOCKED.has(resolved)
 }
@@ -307,6 +318,10 @@ function isProtected(full) {
     if (home && lower === home.toLowerCase()) return true
     const windir = String(process.env.SystemRoot || 'C:\\Windows').replace(/[\\/]+$/, '').toLowerCase()
     return lower === windir
+  }
+  if (platform.isDarwin) {
+    const key = macKey(full)
+    return MAC_PROTECTED.has(key) || Boolean(home && key === macKey(home))
   }
   const resolved = path.posix.resolve(full).replace(/\/+$/, '') || '/'
   if (LINUX_LOCKED.has(resolved)) return true

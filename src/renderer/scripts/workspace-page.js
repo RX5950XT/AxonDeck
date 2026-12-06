@@ -1234,7 +1234,9 @@ function onTreeDragStart(event, project, entry) {
 }
 
 /** 專案相對路徑 → 絕對路徑（只給拖放用，真正動檔案時 main 會再驗） */
-const absOf = (root, rel) => `${root.replace(/[\\/]+$/, '')}\\${rel.split('/').join('\\')}`
+const absOf = (root, rel) => (root.startsWith('/')
+  ? `${root.replace(/\/+$/, '')}/${rel}`
+  : `${root.replace(/[\\/]+$/, '')}\\${rel.split('/').join('\\')}`)
 
 /**
  * 這個目的地收不收得下。收不下就**不要** `preventDefault`——
@@ -1894,7 +1896,7 @@ async function pasteInto(project, toDir, systemPaths) {
  */
 function onTreeClipboardKey(event) {
   const key = event.key.toLowerCase()
-  if (!event.ctrlKey || event.altKey || event.shiftKey || !['c', 'x', 'v'].includes(key)) return false
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !['c', 'x', 'v'].includes(key)) return false
   const target = /** @type {HTMLElement} */ (event.target)
   if (target.closest?.('input, textarea, [contenteditable="true"]')) return false
   const project = currentProject()

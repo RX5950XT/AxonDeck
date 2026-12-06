@@ -20,6 +20,11 @@
   user-select: none;
 }
 
+/* macOS：原生交通燈在左側，右側不留 Windows 窗控空位 */
+html[data-platform="darwin"] .ed-bar {
+  padding: 0 14px 0 78px;
+}
+
 .ed-file {
   display: flex;
   align-items: baseline;

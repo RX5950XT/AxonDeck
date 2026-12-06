@@ -22,6 +22,9 @@ function resolveScript(baseDir = __dirname) {
  * @param {{ onTick: (info: { name: string, path: string, pid: number, idleMs: number }) => void, spawnFn?: typeof spawn }} deps
  */
 function createObserver(deps = {}) {
+  if (process.platform === 'darwin' && !deps.spawnFn) {
+    return require('./observer-darwin').createDarwinObserver(deps)
+  }
   const spawnFn = deps.spawnFn || spawn
   const onTick = deps.onTick || (() => {})
   const probeCommandFn = deps.probeCommand || probeCommand

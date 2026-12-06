@@ -82,6 +82,7 @@ function parseCrx(crx, id) {
 }
 
 function unzip(zipFile, dest) {
+  // macOS 內建 /usr/bin/bsdtar，unzipUnix 會先找到它
   if (process.platform !== 'win32') return unzipUnix(zipFile, dest)
   const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
   return new Promise((resolve, reject) => {

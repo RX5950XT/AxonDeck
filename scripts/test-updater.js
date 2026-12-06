@@ -43,9 +43,12 @@ function makeFakeAutoUpdater() {
 /** 假模組整場都掛著（updater.js 是延遲 require 的，中途拆掉就會載到真的那顆） */
 const stubs = { electron: null, 'electron-updater': null }
 const origLoad = Module._load
-Module._load = function (request, ...rest) {
+// 這裡測的是有正式簽章的自動更新流程：在 Mac 上跑時，別讓 updater 讀到 node 本身的簽章而改走「手動下載 DMG」
+const signedCodesign = { spawnSync: () => ({ stdout: '', stderr: 'Authority=Developer ID Application: test' }) }
+Module._load = function (request, parent, ...rest) {
   if (stubs[request]) return stubs[request]
-  return origLoad.call(this, request, ...rest)
+  if (request === 'child_process' && parent?.filename?.endsWith('updater.js')) return signedCodesign
+  return origLoad.call(this, request, parent, ...rest)
 }
 
 /**

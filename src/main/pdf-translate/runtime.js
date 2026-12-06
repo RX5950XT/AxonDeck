@@ -129,7 +129,7 @@ function pythonExe(dir) {
 
 /**
  * PDF 用的 Python 程序一律帶這些：`import paddle` 會在家目錄建 .cache/paddle、paddlex 預設寫 ~/.paddlex，
- * Windows 的 Python 從 USERPROFILE 取家目錄，指到環境資料夾裡，就不會在使用者資料夾留東西。
+ * 隔離在環境資料夾裡，就不會在使用者家目錄留東西。
  */
 function isolatedEnv(dir) {
   // 家目錄不存在時 Paddle 改寫系統暫存資料夾，所以先建好
@@ -197,7 +197,7 @@ function run(exe, args, { dir, signal, env, stage, minutes = 45 }) {
   })
 }
 
-/** 所有 Python、套件與快取都在這個模型資料夾，不改 PATH 或 Windows 登錄檔。 */
+/** 所有 Python、套件與快取都在這個模型資料夾，不改 PATH 或系統設定。 */
 async function install({ dir, signal, onProgress = () => {}, variant = 'cpu' }) {
   const spec = variantSpec(variant)
   if (!spec) throw new Error('未知的 PDF 執行環境')

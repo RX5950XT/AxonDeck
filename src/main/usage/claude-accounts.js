@@ -99,8 +99,17 @@ async function writeAtomic(file, data) {
  * 某個設定資料夾目前登入的是誰。沒登入（或缺身分）回 null。
  * @param {string} credentialsFile @param {string} configFile
  */
-async function readLogin(credentialsFile, configFile) {
-  const creds = await readObject(credentialsFile).catch(() => null)
+async function readLogin(credentialsFile, configFile, { allowKeychain = false } = {}) {
+  let creds = await readObject(credentialsFile).catch(() => null)
+  if (!creds && allowKeychain && process.platform === 'darwin') {
+    try {
+      const secret = require('../platform/darwin').keychainRead('Claude Code-credentials')
+      if (secret) {
+        const parsed = JSON.parse(secret)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) creds = parsed
+      }
+    } catch { /* Keychain 無此項目或不可讀 */ }
+  }
   const config = await readObject(configFile).catch(() => null)
   const oauth = creds?.claudeAiOauth
   const account = config?.oauthAccount
@@ -110,7 +119,11 @@ async function readLogin(credentialsFile, configFile) {
 }
 
 function readLive(homeDir, env) {
-  return readLogin(path.join(configDirOf(homeDir, env), '.credentials.json'), globalConfigOf(homeDir, env))
+  return readLogin(
+    path.join(configDirOf(homeDir, env), '.credentials.json'),
+    globalConfigOf(homeDir, env),
+    { allowKeychain: !env?.CLAUDE_CONFIG_DIR }
+  )
 }
 
 /** 存檔裡的一筆 → 驗過的形狀（壞的丟掉） */
@@ -207,15 +220,33 @@ function switchTo(id, { homeDir, env = process.env }) {
       if (activeId === id) return toPublic(target, id)
       const credsFile = path.join(configDir, '.credentials.json')
       const configFile = globalConfigOf(homeDir, env)
+      const useKeychain = process.platform === 'darwin' && !env?.CLAUDE_CONFIG_DIR && !fs.existsSync(credsFile)
       // 讀不懂的檔不蓋（readObject 會丟錯），不存在才從空的開始
-      const creds = (await readObject(credsFile)) || {}
+      let creds = (await readObject(credsFile)) || {}
+      if (useKeychain) {
+        try {
+          const secret = require('../platform/darwin').keychainRead('Claude Code-credentials')
+          if (secret) {
+            const parsed = JSON.parse(secret)
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) creds = parsed
+          }
+        } catch { /* fallback to empty */ }
+      }
       const config = (await readObject(configFile)) || {}
-      await writeAtomic(credsFile, { ...creds, claudeAiOauth: target.oauth })
+      const nextCreds = { ...creds, claudeAiOauth: target.oauth }
+      if (useKeychain) {
+        if (!require('../platform/darwin').keychainWrite('Claude Code-credentials', JSON.stringify(nextCreds))) {
+          throw new UsageError('FILE_WRITE_FAILED', '無法寫入 macOS 鑰匙圈中的 Claude Code 登入資料')
+        }
+      } else {
+        await writeAtomic(credsFile, nextCreds)
+      }
       try {
         await writeAtomic(configFile, { ...config, oauthAccount: target.oauthAccount })
       } catch (error) {
         // 只換一半的話，下次抄快照會把新帳號的 token 存到舊帳號名下
-        await writeAtomic(credsFile, creds)
+        if (useKeychain) require('../platform/darwin').keychainWrite('Claude Code-credentials', JSON.stringify(creds))
+        else await writeAtomic(credsFile, creds)
         throw error
       }
       return toPublic(target, id)
@@ -245,6 +276,8 @@ function findClaude(homeDir, env, platform = process.platform) {
   // Linux／macOS 的官方安裝器與 npm 都是不帶副檔名的 `claude`
   const exe = platform === 'win32' ? 'claude.exe' : 'claude'
   const candidates = [path.join(homeDir, '.local', 'bin', exe)]
+  // 從 Finder／Dock 開的 App 只帶最小系統 PATH，Homebrew 裝的要自己補
+  if (platform === 'darwin') candidates.push('/opt/homebrew/bin/claude', '/usr/local/bin/claude')
   for (const dir of String(env.PATH || env.Path || '').split(path.delimiter)) {
     if (dir) candidates.push(path.join(dir, exe))
   }

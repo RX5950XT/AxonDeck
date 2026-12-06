@@ -610,8 +610,7 @@ mod tests {
         }
         #[cfg(not(windows))]
         {
-            let _ = (link, target);
-            false
+            std::os::unix::fs::symlink(target, link).is_ok()
         }
     }
     #[test]

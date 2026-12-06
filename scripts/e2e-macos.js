@@ -29,6 +29,8 @@ const argOf = (name, fallback) => {
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback
 }
 const ARCH = argOf('--arch', process.arch)
+/** 加上 --local-ai 才跑：真的下載 llama.cpp（Metal）與 Qwen3-ASR，聽寫一段 `say` 唸的英文（約 1 GB 下載） */
+const LOCAL_AI = process.argv.includes('--local-ai')
 const OUT = path.resolve(argOf('--out', path.join(ROOT, 'e2e-out')))
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -80,17 +82,17 @@ class Cdp {
     for (const domain of domains) await this.send(`${domain}.enable`)
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, timeoutMs = 30000) {
     const id = ++this.id
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP 逾時：${method}`)) }, 30000)
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP 逾時：${method}`)) }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
       this.ws.send(JSON.stringify({ id, method, params }))
     })
   }
 
-  async eval(expression) {
-    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+  async eval(expression, timeoutMs = 30000) {
+    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, timeoutMs)
     if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text)
     return res.result?.value
   }
@@ -123,6 +125,32 @@ function seedUserData(userData, seed) {
   fs.writeFileSync(path.join(seed, 'sub folder', 'it\'s.json'), '{"ok":true}\n')
   fs.mkdirSync(userData, { recursive: true })
   fs.writeFileSync(path.join(userData, 'explorer.json'), JSON.stringify({ uffsAuto: false, lastPath: path.join(seed, 'sub folder'), view: 'list' }))
+}
+
+/** 走 App 自己的下載→解壓→啟動 llama-server 流程，聽寫 macOS `say` 產生的英文錄音 */
+async function localAsrCheck(probe, tmp, check, report) {
+  const call = (body, ms) => probe.eval(`(async () => { try { return { ok: true, r: await (async () => { ${body} })() } }
+    catch (e) { return { ok: false, error: String(e && e.message || e) } } })()`, ms).catch((err) => ({ ok: false, error: err.message }))
+  report.localAi = {}
+  for (const key of ['llamaruntime', 'qwen3asr']) {
+    const t0 = Date.now()
+    const res = await call(`return window.electronAPI.models.download(${JSON.stringify(key)})`, 15 * 60000)
+    report.localAi[key] = { ...res, ms: Date.now() - t0 }
+    console.log(`[e2e-macos] AI    下載 ${key} ${Date.now() - t0}ms ${JSON.stringify(res).slice(0, 300)}`)
+  }
+  const status = await call('return window.electronAPI.models.status()', 30000)
+  const installed = (key) => Boolean(status.r?.models?.[key]?.downloaded)
+  check('llama.cpp（Metal）下載並解壓', installed('llamaruntime'), JSON.stringify(status.r?.models?.llamaruntime ?? status).slice(0, 300))
+  check('Qwen3-ASR 模型下載', installed('qwen3asr'))
+  const audio = path.join(fs.realpathSync(tmp), 'speech.aiff')
+  try { execFileSync('/usr/bin/say', ['-o', audio, 'Hello world. This is a speech recognition test on a Mac.'], { timeout: 60000 }) }
+  catch (err) { check('產生測試錄音（say）', false, err.message); return }
+  const t0 = Date.now()
+  const res = await call(`return window.electronAPI.localAsr.transcribeFile({ filePath: ${JSON.stringify(audio)}, lang: 'en' })`, 10 * 60000)
+  const text = JSON.stringify(res.r ?? res)
+  report.localAi.transcribe = { ...res, ms: Date.now() - t0 }
+  console.log(`[e2e-macos] AI    聽寫 ${Date.now() - t0}ms ${text.slice(0, 400)}`)
+  check('本機語音轉文字（llama.cpp Metal）聽得懂', /hello/i.test(text) && /test/i.test(text), text.slice(0, 300))
 }
 
 async function main() {
@@ -291,6 +319,8 @@ async function main() {
         sockets: diag('/bin/ls', ['-la', process.env.TMPDIR || '/tmp']).split('\n').filter((l) => /ad-term/.test(l)).join('\n')
       }
     }
+
+    if (LOCAL_AI) await localAsrCheck(probe, tmp, check, report)
 
     // ── 例外彙整 ──
     for (const c of clients) for (const p of c.problems) report.problems.push({ where: c.label, ...p })

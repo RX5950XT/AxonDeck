@@ -42,7 +42,7 @@
 - 系統監控：取樣器看著時 2 秒、沒人看 30 秒；處理程序分應用程式／背景（`apps.rs`），記憶體欄＝私有工作集。
 - Telegram：住在 SI 主區，排隊載（`loadInTurn`）、卡住 60 秒重載、閒置 1 小時第一格以外導 about:blank。webview 滑鼠按下時 main 補 `host.focus()+guest.focus()`：點訊息文字不會換焦點格、視窗回前景 Electron 把焦點給外殼，Ctrl+C／`role:'copy'` 會打錯格。
 - 狀態列：`axondeck-probe statusline`（statusline.rs）兼任 Claude／AGY／Grok 狀態列，`terminal/cli-statusline.js` 只替沒設的人裝、每家只決定一次（`claude-hook/statusline.json`）；指令不加引號（PowerShell 不認 `"x.exe" arg`）。Claude 的 `used_percentage` 分母是自動壓縮門檻 40 萬，不是 1M。
-- 更新／發版：`electron:build` 走 `pack-preview.js --release`（lint→磁碟根 NSIS→驗 asar／`app-update.yml`／latest.yml→同步回 dist）；`gh release create` 後 `release-macos.yml`／`release-linux.yml` 自動附加 Mac／Linux 資產。步驟見 AGENTS「發行流程」。
+- 更新／發版：`electron:build` 走 `pack-preview.js --release`（lint→磁碟根 NSIS→驗 asar／`app-update.yml`／latest.yml→同步回 dist）；`gh release create` 後 `release-macos.yml`／`release-linux.yml` 自動附加 Mac／Linux 資產（兩支都實跑過：v1.90.0 用 `ref=master` 補發，共 20 個檔），Mac 那支順便把 `.github/release-downloads.md` 接到發行說明。步驟與應有檔案清單見 AGENTS「發行流程」。
 - 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻；Linux 不開放超頻、OCR 要自編。合併時抓到四處 Linux 移植把 Mac 一起擋掉（安裝分頁、使用時長、Office 轉檔、預設程式查詢），新寫平台判斷照 AGENTS 寫三分支。
 
 ## 待辦

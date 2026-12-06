@@ -25,7 +25,7 @@ node scripts/check-linux-artifacts.js --arch x64 --version <版號>   # 只檢�
 
 發行時 Linux 資產有兩條路，擇一即可，都只「附加」到既有 Release，不建 Release、不動 Windows 的 `.exe`／`latest.yml`：
 
-1. **GitHub Actions**（`.github/workflows/release-linux.yml`）：照 AGENTS.md「發行流程」`gh release create vX.Y.Z` 之後自動觸發（`release: published`）。x64 在 `ubuntu-22.04`、arm64 在 `ubuntu-24.04-arm` 各自原生打包（原生模組在各自架構上安裝／重編），跑 `check-linux-artifacts.js` 驗檔名、更新清單雜湊、套件架構與每個 `.node` 的 ELF 架構，再 `gh release upload --clobber`。要補發或重跑：Actions → release-linux → Run workflow，輸入既有 tag。
+1. **GitHub Actions**（`.github/workflows/release-linux.yml`）：照 AGENTS.md「發行流程」`gh release create vX.Y.Z` 之後自動觸發（`release: published`）。x64 在 `ubuntu-22.04`、arm64 在 `ubuntu-24.04-arm` 各自原生打包（原生模組在各自架構上安裝／重編），跑 `check-linux-artifacts.js` 驗檔名、更新清單雜湊、套件架構與每個 `.node` 的 ELF 架構，再 `gh release upload --clobber`。要補發或重跑：Actions → release-linux → Run workflow，輸入既有 tag；只有 tag 裡的程式本身有錯才另填 `ref`（例如 `master`），版號仍要等於 tag。
 2. **本機**：在 Linux 上 `npm run release:linux`（需要已登入的 `gh`），只會打、傳本機那個架構。
 
 注意：

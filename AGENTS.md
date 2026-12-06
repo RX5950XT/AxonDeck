@@ -28,20 +28,31 @@ npm run electron:pack:linux / electron:build:linux   # Linux（只能在 Linux �
 - 一律 `node scripts/dev-sandbox.js --packed`（背景執行）：沙箱 `%APPDATA%\axondeck-dev` 複製設定與專案清單，`models`／`hf-models` 以 junction 接回真資料，並關掉 AGY／語音輸入熱鍵／感測器等會影響整機的功能。重新打包前先關掉它（`CommandLine` 含 `axondeck-dev` 的 AxonDeck.exe）。
 - 不要直接開 `dist/win-unpacked/AxonDeck.exe`（跟安裝版搶單一實例鎖，會自己關掉），也不要自己帶空的 `--user-data-dir`（拿不到設定，還會重下約 800 MB 執行環境／模型）。
 
-### 發行流程（漏一步舊版就永遠檢查不到更新，而且不報錯）
+### 發行流程（三平台同一個 tag；漏一步舊版就永遠檢查不到更新，而且不報錯）
 ```bash
-# 1) bump package.json version（不可與既有 tag 重複）＋ README 版本行
+# 1) package.json version 升版（不可與既有 tag 重複）＋ README「目前版本」與摘要行
 git commit -am "feat: 發行 vX.Y.Z — <一句話>" && git tag vX.Y.Z && git push && git push --tags
+# 2) Windows：本機打 NSIS（工作目錄要乾淨、就在 tag 那個 commit）
 npm run electron:build
-gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."   # 不可 --draft／--prerelease；notes 只寫改了什麼，「該下載哪個檔案」由 release-macos.yml 從 .github/release-downloads.md 自動附加
+# 3) 建 Release（published 會自動觸發 Mac／Linux 兩支 workflow），再傳 Windows 三個檔
+gh release create vX.Y.Z --title "vX.Y.Z" --notes "<這版改了什麼>"   # 不可 --draft／--prerelease
 gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z.exe.blockmap dist/latest.yml
+# 4) 等兩支 workflow 跑完（Linux 約 5 分、Mac 約 20–30 分）再核對
+gh run list --workflow release-macos.yml --limit 1 && gh run list --workflow release-linux.yml --limit 1
+gh release view vX.Y.Z --json assets -q '.assets[].name'
 ```
 
-`gh release create` 之後兩支 workflow 自動把另外兩個平台附加到**同一個** Release（只附加不建 Release，tag 那個 commit 裡要有 workflow，版號要等於 tag）：
-- macOS：`release-macos.yml`（arm64＋x64 的 DMG／ZIP，最後 `merge-update-info` 把兩架構的 `latest-mac.yml` 合成一份）。
-- Linux：`release-linux.yml`（x64＋arm64 的 AppImage／deb／rpm＋`latest-linux*.yml`；或在 Linux 本機 `npm run release:linux`）。細節見 `docs/linux-release.md`。
+兩支 workflow 都從 tag 那個 commit 打包、版號要等於 tag，只「附加」到同一個 Release，不建 Release、不動別的平台的檔：
+- `release-macos.yml`：arm64（macos-15）＋x64（macos-15-intel）各打自己架構的 DMG／ZIP；`merge-update-info` 把兩份 `latest-mac.yml` 合成一份上傳，再把 `.github/release-downloads.md`（「該下載哪個檔案」說明，`{{VERSION}}` 換成版號）接到發行說明最後面，重跑只會換掉、不會重複。
+- `release-linux.yml`：x64（ubuntu-22.04）＋arm64（ubuntu-24.04-arm）各打 AppImage／deb／rpm＋`latest-linux.yml`／`latest-linux-arm64.yml`。細節見 `docs/linux-release.md`。
 
-發完用 `gh release view vX.Y.Z` 確認三平台資產都在。缺 `.exe` → 下載 404；缺 `latest.yml` → 「沒有附帶更新資訊」。發版禁止 `--prepackaged`（會少 `app-update.yml`），要拆安裝檔確認有它。
+第 4 步要看到的檔案（共 20 個；有設 Linux 簽章另有 `.asc`）：
+- Windows 3：`AxonDeck-Setup-X.Y.Z.exe`＋`.blockmap`、`latest.yml`
+- macOS 9：`AxonDeck-X.Y.Z-{arm64,x64}.{dmg,zip}` 各帶 `.blockmap`、`latest-mac.yml`（arm64、x64 兩架構都要在裡面）
+- Linux 8：`AxonDeck-X.Y.Z-linux-{x86_64.AppImage,amd64.deb,x86_64.rpm}`、`…-linux-{arm64.AppImage,arm64.deb,aarch64.rpm}`、`latest-linux.yml`、`latest-linux-arm64.yml`
+
+缺 `.exe` → 下載 404；缺任何 `latest*.yml` → 那個平台「沒有附帶更新資訊」。發版禁止 `--prepackaged`（會少 `app-update.yml`）。
+workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同一個 tag 重跑（`--clobber` 覆蓋同名檔）；只有 tag 裡的程式本身有錯才另填 `ref: master`，版號仍要等於 tag。改了檔名規則（`artifactName`）要一起改 `.github/release-downloads.md`。
 
 ## 作業守則
 

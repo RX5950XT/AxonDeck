@@ -70,7 +70,8 @@ const DEFAULT_BAR = Object.freeze({
   showPlan: false,
   compact: false,
   hideDisconnected: true,
-  showLastSync: true
+  showLastSync: true,
+  agyPools: 'both'
 })
 
 /** 條看得到時多久同步一次 */
@@ -340,10 +341,20 @@ function createCard(account) {
  */
 function barWindows(account, bar) {
   const kinds = new Set(bar.kinds)
-  const picked = account.windows.filter((window) => kinds.has(window.kind))
+  const picked = agyPoolWindows(account, bar).filter((window) => kinds.has(window.kind))
   if (!bar.compact || picked.length < 2) return picked
   // 精簡：只留最緊的那一條（同分取先出現的，通常是 5 小時）
   return [picked.reduce((best, window) => (percentage(window) > percentage(best) ? window : best))]
+}
+
+/** Antigravity 條上只留選的那池，兩池都留時 Gemini 在前；詳情不經過這裡，一律全顯示 */
+function agyPoolWindows(account, bar) {
+  if (account.provider !== 'antigravity') return account.windows
+  const gemini = account.windows.filter((window) => window.label === 'Gemini')
+  const others = account.windows.filter((window) => window.label !== 'Gemini')
+  if (bar.agyPools === 'gemini') return gemini
+  if (bar.agyPools === 'claude') return others
+  return [...gemini, ...others]
 }
 
 function createMeter(window, bar) {
@@ -720,6 +731,7 @@ function populateSettingsDialog() {
     barFragment.appendChild(row)
   }
   byId('usageBarToggles').replaceChildren(barFragment)
+  byId('usageAgyPools').value = bar.agyPools
   byId('usageResetReminder').checked = state.settings.alerts?.resetReminder !== false
   byId('usageWarmClaude').value = (state.settings.warmup?.claude || []).join(', ')
   byId('usageWarmCodex').value = (state.settings.warmup?.codex || []).join(', ')
@@ -751,7 +763,8 @@ function readDialogSettings() {
     showPlan: checked.has('showPlan'),
     compact: checked.has('compact'),
     hideDisconnected: checked.has('hideDisconnected'),
-    showLastSync: checked.has('showLastSync')
+    showLastSync: checked.has('showLastSync'),
+    agyPools: byId('usageAgyPools').value
   }
   const claude = parseWarmTimes(byId('usageWarmClaude').value)
   const codex = parseWarmTimes(byId('usageWarmCodex').value)

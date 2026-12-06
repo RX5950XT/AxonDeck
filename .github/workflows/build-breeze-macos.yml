@@ -1,0 +1,113 @@
+# 上游 Breeze-TTS-2.cpp 只發 Windows／Linux 版：在 macOS runner 從同一個 tag 編 breeze-server（Metal＋CPU，ggml 靜態連結），
+# 並用真模型實際生成一段語音驗證，產物上傳成 artifact，再由人工放到 Hugging Face（models.js 釘 SHA-256）。
+name: build-breeze-macos
+
+on:
+  push:
+    branches: ['feat/macos*']
+    paths: ['.github/workflows/build-breeze-macos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BREEZE_TAG: v0.1.0
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: HoppouAI/Breeze-TTS-2.cpp
+          ref: ${{ env.BREEZE_TAG }}
+          submodules: recursive
+
+      - name: 編譯
+        run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          x86=""
+          if [ "${{ matrix.arch }}" = "x64" ]; then x86="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON"; fi
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DBREEZE_VULKAN=OFF -DBREEZE_BUILD_SHARED=OFF -DBREEZE_BUILD_CLI=OFF \
+            -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON $x86
+          cmake --build build -j "$(sysctl -n hw.ncpu)" --target breeze-server
+
+      - name: 打包
+        id: pkg
+        run: |
+          name="breeze-tts-2-${BREEZE_TAG}-macos-${{ matrix.arch }}-metal"
+          out="dist/$name"
+          mkdir -p "$out"
+          cp build/breeze-server LICENSE README.md "$out/"
+          {
+            echo "breeze-server is built from https://github.com/HoppouAI/Breeze-TTS-2.cpp ($BREEZE_TAG) and its submodules."
+            echo; echo "==== ggml (https://github.com/ggml-org/ggml) ===="; cat third_party/ggml/LICENSE
+            echo; echo "==== cpp-httplib (https://github.com/yhirose/cpp-httplib) — MIT License, Copyright (c) 2024 Yuji Hirose ===="
+            if [ -f third_party/shine/COPYING ]; then
+              echo; echo "==== shine mp3 encoder (https://github.com/toots/shine), statically linked ===="; cat third_party/shine/COPYING
+            fi
+          } > "$out/THIRD_PARTY_NOTICES.txt"
+          codesign --force -s - "$out/breeze-server"
+          otool -L "$out/breeze-server"
+          if otool -L "$out/breeze-server" | tail -n +2 | grep -vE "^\s+(/usr/lib/|/System/)"; then echo "breeze-server 連到非系統的動態庫"; exit 1; fi
+          lipo -archs "$out/breeze-server"
+          "$out/breeze-server" --help | head -5
+          tar -C dist -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz"
+          stat -f%z "$name.tar.gz"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: 下載模型
+        run: curl -fsSL --retry 3 -o model.gguf https://huggingface.co/HoppouAI/Breeze-TTS-2.cpp/resolve/main/breeze-tts-2-q8_0.gguf
+
+      # 跟 AxonDeck 的「設計聲音」一樣的請求：先試 GPU（Metal），再試 --cpu，兩個結果都記下來
+      - name: 實際生成語音
+        run: |
+          bin="dist/${{ steps.pkg.outputs.name }}/breeze-server"
+          ok=0
+          for mode in gpu cpu; do
+            flag=""; [ "$mode" = cpu ] && flag="--cpu"
+            "$bin" model.gguf --host 127.0.0.1 --port 18080 --ws-port -1 --voices-dir voices $flag > "server-$mode.log" 2>&1 &
+            pid=$!
+            up=0
+            for i in $(seq 1 180); do
+              if curl -fs http://127.0.0.1:18080/health > "health-$mode.json"; then up=1; break; fi
+              kill -0 $pid 2>/dev/null || break
+              sleep 1
+            done
+            echo "== $mode health: $(cat health-$mode.json 2>/dev/null)"
+            if [ $up = 1 ]; then
+              start=$(date +%s)
+              curl -s -o "speech-$mode.pcm" -w "http %{http_code}\n" --max-time 600 \
+                --form-string "text=你好，這是 AxonDeck 在 macOS 上的語音測試。" \
+                --form-string "instruction=溫柔知性的年輕女性，聲音清澈柔和，語速適中。" \
+                http://127.0.0.1:18080/v1/audio/speech || true
+              bytes=$(stat -f%z "speech-$mode.pcm" 2>/dev/null || echo 0)
+              echo "== $mode: ${bytes} bytes in $(( $(date +%s) - start ))s"
+              [ "$bytes" -gt 48000 ] && ok=1 && echo "RESULT $mode ok" || echo "RESULT $mode failed"
+            else
+              echo "RESULT $mode failed (server not up)"
+            fi
+            kill $pid 2>/dev/null; wait $pid 2>/dev/null
+            tail -40 "server-$mode.log"
+          done
+          [ $ok = 1 ]
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ steps.pkg.outputs.name || format('breeze-macos-{0}', matrix.arch) }}
+          path: |
+            ${{ steps.pkg.outputs.name }}.tar.gz
+            server-*.log
+            speech-*.pcm

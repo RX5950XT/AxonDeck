@@ -33,6 +33,8 @@ import {
 } from './explorer-browse.js'
 import {
   RECYCLE_CWD,
+  IS_POSIX,
+  PATH_SEP,
   pathKey,
   readDragPaths,
   setDropEffect,
@@ -827,6 +829,15 @@ function crumbsOf(full) {
     })
     return out
   }
+  if (IS_POSIX && full.startsWith('/')) {
+    const out = [{ label: diskLabelOf('/'), path: '/' }]
+    let acc = ''
+    for (const part of full.split('/').filter(Boolean)) {
+      acc += `/${part}`
+      out.push({ label: part, path: acc })
+    }
+    return out
+  }
   const norm = full.replace(/\//g, '\\')
   if (norm.startsWith('\\\\')) {
     const parts = norm.replace(/^\\+/, '').split('\\').filter(Boolean)
@@ -1034,10 +1045,10 @@ function paintSidebar(nextPlaces, nextDisks) {
   })))
   paintSideList($('exDrives'), (nextDisks || []).map((d) => ({
     id: `drive-${d.letter}`,
-    label: `${d.letter}:`,
+    label: diskLabelOf(d),
     path: d.path,
     meta: d.total ? `${Math.round(((d.total - d.free) / d.total) * 100)}%` : '',
-    active: here === pathKey(d.path) || here.startsWith(pathKey(d.path) + '\\'),
+    active: here === pathKey(d.path) || (d.path !== '/' && here.startsWith(pathKey(d.path) + PATH_SEP)),
     reorder: false,
     custom: false
   })))
@@ -1914,10 +1925,10 @@ function paintSecondDrives() {
     btn.type = 'button'
     btn.className = 'btn-icon ex-second-drive'
     btn.dataset.path = disk.path
-    btn.textContent = `${disk.letter}:`
-    btn.title = `右欄切到 ${disk.letter}:`
+    btn.textContent = diskLabelOf(disk)
+    btn.title = `右欄切到 ${btn.textContent}`
     btn.setAttribute('aria-label', btn.title)
-    btn.setAttribute('aria-pressed', here === key || here.startsWith(`${key}\\`) ? 'true' : 'false')
+    btn.setAttribute('aria-pressed', here === key || (disk.path !== '/' && here.startsWith(`${key}${PATH_SEP}`)) ? 'true' : 'false')
     btn.addEventListener('click', () => {
       setActivePane('right')
       void secondNavigate(disk.path)
@@ -1946,7 +1957,7 @@ async function secondHistory(delta) {
 
 async function secondGoUp() {
   if (!secondPane.cwd || pathKey(secondPane.cwd) === THIS_PC) return
-  if (/^[A-Za-z]:\\?$/.test(secondPane.cwd)) {
+  if (/^[A-Za-z]:\\?$/.test(secondPane.cwd) || secondPane.cwd === '/') {
     await secondNavigate(THIS_PC)
     return
   }
@@ -2421,9 +2432,10 @@ function tabTitle(target) {
   const key = pathKey(target)
   if (key === THIS_PC) return '本機'
   if (key === RECYCLE_CWD) return '資源回收筒'
-  const norm = String(target || '').replace(/\\+$/, '')
+  if (IS_POSIX && String(target || '') === '/') return diskLabelOf('/')
+  const norm = String(target || '').replace(/[\\/]+$/, '')
   if (/^[A-Za-z]:$/.test(norm)) return norm
-  return norm.split('\\').filter(Boolean).pop() || norm || '本機'
+  return norm.split(/[\\/]/).filter(Boolean).pop() || norm || '本機'
 }
 
 function paintTabs() {
@@ -2772,7 +2784,7 @@ async function goUp() {
     await navigate(`\\\\${parts.slice(0, -1).join('\\')}`)
     return
   }
-  const parent = cwd.replace(/\\+$/, '').replace(/\\[^\\]+$/, '')
+  const parent = IS_POSIX ? (cwd === '/' ? '' : parentOf(cwd)) : cwd.replace(/\\+$/, '').replace(/\\[^\\]+$/, '')
   const up = /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent
   // 磁碟根目錄再往上就是「本機」。
   if (!up || up === cwd) {
@@ -3421,7 +3433,8 @@ function batchRenameItems(items) {
       arrow.textContent = '→'
       const to = document.createElement('span')
       to.textContent = name
-      const bad = !name || /[<>:"/\\|?*]/.test(name) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(name)
+      const bad = !name || (IS_POSIX ? /[/\u0000-\u001f]/.test(name) || name === '.' || name === '..'
+        : /[<>:"/\\|?*]/.test(name) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.test(name))
         || seen.has(name.toLowerCase()) || outside.has(name.toLowerCase())
         || (selectedNames.has(name.toLowerCase()) && selectedNames.get(name.toLowerCase()) !== items[i].path)
       if (bad) {
@@ -3690,7 +3703,7 @@ async function makeShortcut(items) {
 async function pinEntries(items) {
   const first = items[0]
   if (!first) return
-  const target = first.dir ? first.path : first.path.replace(/\\[^\\]+$/, '')
+  const target = first.dir ? first.path : parentOf(first.path)
   await pinPath(target, first.dir ? first.name : '')
 }
 
@@ -4331,9 +4344,24 @@ function shellFolderOf(items) {
 function parentOf(full) {
   const s = full.replace(/[\\/]+$/, '')
   const i = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'))
+  if (i === 0 && s.startsWith('/')) return '/'
   if (i <= 0) return s
   const parent = s.slice(0, i)
   return /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent
+}
+
+/**
+ * 磁碟在側欄、分頁、麵包屑上的名字：Windows 是 `C:`，macOS 是卷宗名稱（Macintosh HD）。
+ * @param {string | { letter: string, path: string, label?: string }} target 磁碟物件或它的路徑
+ */
+function diskLabelOf(target) {
+  const diskPath = typeof target === 'string' ? target : target.path
+  /** @type {any} */
+  const disk = typeof target === 'string'
+    ? disks.find((d) => d.path === diskPath) || diskInfo.find((d) => d.path === diskPath)
+    : target
+  if (!IS_POSIX) return disk ? `${disk.letter}:` : diskPath
+  return disk?.label || diskInfo.find((d) => d.path === diskPath)?.label || disk?.letter || diskPath
 }
 
 async function consumePendingOpen() {

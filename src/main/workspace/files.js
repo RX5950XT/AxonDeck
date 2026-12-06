@@ -578,7 +578,7 @@ async function resolveSource(raw) {
   const s = typeof raw === 'string' ? raw.trim() : ''
   if (!s || s.includes('\0') || s.length > 32767) throw fail('BAD_PATH', '路徑不合法')
   if (/^\\\\[.?]\\/.test(s)) throw fail('BAD_PATH', '路徑不合法')
-  if (!/^[A-Za-z]:[\\/]/.test(s) && !s.startsWith('\\\\')) throw fail('BAD_PATH', '路徑不合法')
+  if (!require('../platform').looksAbsolute(s)) throw fail('BAD_PATH', '路徑不合法')
   let full
   try {
     full = path.resolve(s)

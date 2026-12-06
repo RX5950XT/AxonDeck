@@ -570,6 +570,10 @@ function quotePath(filePath, shell) {
     const unix = filePath.replace(/^([A-Za-z]):[\\/]/, (_, drive) => `/mnt/${drive.toLowerCase()}/`).replace(/\\/g, '/')
     return `'${unix.replace(/'/g, "'\\''")}'`
   }
+  // macOS 的 zsh／bash／fish：單引號裡不能用 '' 跳脫，要收尾、跳脫、再開
+  if (window.electronAPI?.isMac === true && shell !== 'pwsh' && shell !== 'powershell') {
+    return `'${filePath.replace(/'/g, "'\\''")}'`
+  }
   return`'${filePath.replace(/['\u2018-\u201b]/g, '$&$&')}'`
 }
 

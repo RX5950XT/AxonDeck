@@ -272,11 +272,13 @@ let currentOpenPath = null
  * 預覽得了的檔案就地換過去；資料夾和其他檔案關掉預覽、交給檔案頁打開那一層。
  */
 function openLinkFrom(fromPath, link) {
-  const drive = /^([A-Za-z]:)\\(.*)$/.exec(fromPath)
+  // macOS 的根目錄就是 `/`：把它當成沒有代號的磁碟，其餘規則一樣
+  const posix = String(fromPath).startsWith('/')
+  const drive = posix ? ['', '', String(fromPath).slice(1)] : /^([A-Za-z]:)\\(.*)$/.exec(fromPath)
   const target = drive && resolveLinkPath(drive[2], link)
   if (!target) return // 網路磁碟（\\server\share）上的相對連結不處理
-  const full = `${drive[1]}\\${target.path.replace(/\//g, '\\')}`
-  const next = { path: full, name: full.split('\\').pop() || full }
+  const full = posix ? `/${target.path}` : `${drive[1]}\\${target.path.replace(/\//g, '\\')}`
+  const next = { path: full, name: full.split(/[\\/]/).pop() || full }
   if (!target.dir && isPreviewable(next)) {
     openPreview({ item: next, list: [next], mediaUrl: currentResolveUrl, readMarkdown: currentReadMarkdown, openPath: currentOpenPath })
     return

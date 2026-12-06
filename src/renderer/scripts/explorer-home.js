@@ -19,6 +19,8 @@ function iconOf(type) {
 function driveName(disk) {
   const label = String(disk.label || '').trim()
   const fallback = Number(disk.type) === 4 ? '網路磁碟' : Number(disk.type) === 5 ? '光碟機' : '本機磁碟'
+  // macOS 沒有磁碟代號：letter 是掛載點短名（root、Untitled…），直接顯示卷宗名稱
+  if (/** @type {any} */ (globalThis).window?.electronAPI?.isMac === true) return label || disk.letter
   return `${label || fallback} (${disk.letter}:)`
 }
 

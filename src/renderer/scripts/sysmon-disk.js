@@ -126,7 +126,9 @@ function driveButton(disk, root) {
   const used = Math.max(0, (disk.total || 0) - (disk.free || 0))
   const tight = disk.total > 0 && used / disk.total >= 0.9
   btn.classList.toggle('is-tight', tight)
-  const title = disk.label ? `${disk.letter}: ${disk.label}` : `${disk.letter || path}`
+  // macOS 的 letter 是掛載點短名（root…），只顯示卷宗名稱
+  const mac = /** @type {any} */ (window).electronAPI?.isMac === true
+  const title = mac ? (disk.label || path) : disk.label ? `${disk.letter}: ${disk.label}` : `${disk.letter || path}`
   const track = el('span', 'disk-drive-track')
   const bar = el('span', 'disk-drive-bar')
   bar.style.width = disk.total > 0 ? `${Math.round(used / disk.total * 100)}%` : '0%'

@@ -117,6 +117,11 @@ function parseOsc7(value) {
   } catch {
     return ''
   }
+  // macOS／POSIX：file://主機/Users/x 的路徑就從那個斜線開始
+  if (process.platform !== 'win32') {
+    const posix = `/${raw}`
+    return posix.length <= 1024 && !hasControlChar(posix) ? posix : ''
+  }
   if (!/^[A-Za-z]:[\\/]/.test(raw)) return ''
   const full = raw.replace(/\//g, '\\')
   return full.length <= 260 && !hasControlChar(full) ? full : ''

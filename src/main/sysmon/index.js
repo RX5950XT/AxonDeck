@@ -278,7 +278,13 @@ function createSysmonService(deps = {}) {
       // 健康度判定放在這裡而不是 renderer：renderer 是 ESM、載不動 CJS 的 metrics.js，
       // 複製一份判準過去就等於留了兩套會各自漂移的規則
       const smart = (stat.smart || []).map((s) => ({ ...s, health: metrics.smartHealth(s) }))
-      return { ...stat, smart, displays: readDisplays() }
+      // macOS 沒有 WMI 的 VOL 列：卷宗容量（總覽與測速選單）每次現查，外接碟插拔才會跟上
+      const volumes = process.platform === 'darwin'
+        ? require('../platform/darwin').listVolumes().map((v) => ({
+          drive: v.path, label: v.label, size: v.totalBytes, free: v.freeBytes, fileSystem: v.fs, diskId: ''
+        }))
+        : stat.volumes
+      return { ...stat, smart, volumes, displays: readDisplays() }
     },
 
     /** @param {unknown} pid */

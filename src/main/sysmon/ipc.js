@@ -54,15 +54,20 @@ function registerSysmonIpc({ ipcMain, service, isMainSender }) {
   // 跑完自己刪）。renderer 不送路徑——送路徑等於把任意檔案讀寫當成 API 提供。
   ipcMain.handle('sysmon:diskBench', (event, req) => invoke(event, async () => {
     const drive = String(req?.drive || '')
-    // 只接受單一磁碟代號（`C:`）；路徑、`..`、反斜線全擋在這裡
-    if (!/^[A-Za-z]:$/.test(drive)) {
+    const darwin = process.platform === 'darwin'
+    // 只接受單一磁碟代號（`C:`）；macOS 只接受目前真的掛著的卷宗掛載點（`/`、`/Volumes/X`）
+    const known = darwin
+      ? require('../platform/darwin').listVolumes().some((v) => v.path === drive)
+      : /^[A-Za-z]:$/.test(drive)
+    if (!known) {
       const err = new Error('bad drive')
       err.code = 'SYSMON_BAD_DIR'
-      err.userMessage = '請選擇要測試的磁碟（C:、D:…）'
+      err.userMessage = darwin ? '請選擇要測試的磁碟' : '請選擇要測試的磁碟（C:、D:…）'
       throw err
     }
     const path = require('path')
-    const dir = path.join(drive + path.sep)
+    // macOS 開機碟的 `/` 是唯讀系統卷宗，測試檔改放同一顆 APFS 容器上的暫存資料夾
+    const dir = darwin ? (drive === '/' ? require('os').tmpdir() : drive) : path.join(drive + path.sep)
     // 不用同步 stat：睡著的網路磁碟會卡死主程序
     if (!(await require('../explorer/drives').isDirSoon(dir))) {
       const err = new Error('bad drive')

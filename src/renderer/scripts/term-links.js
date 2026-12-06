@@ -110,7 +110,8 @@ export function oscLinkHandler(id) {
       // `%` 沒編好的連結會讓 decodeURIComponent 丟 URIError
       let decoded
       try { decoded = decodeURIComponent(parsed.pathname) } catch { unsupported(); return }
-      const local = decoded.replace(/^\/([A-Za-z]:)/, '$1').replace(/\//g, '\\')
+      // macOS：file:///Users/x 的 pathname 本身就是路徑
+      const local = /^\/[A-Za-z]:/.test(decoded) ? decoded.slice(1).replace(/\//g, '\\') : decoded
       if (local) activateHit(id, { text: local, url: '' })
     }
   }

@@ -85,7 +85,8 @@ function sessionDir(home, cwd, sessionId) {
   if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) return ''
   if (typeof home !== 'string' || typeof cwd !== 'string') return ''
   if (!home.trim() || /[\u0000-\u001f]/.test(home) || /[\u0000-\u001f]/.test(cwd)) return ''
-  if (!/^[A-Za-z]:[\\/]/.test(cwd) || cwd.replace(/\\/g, '/').split('/').includes('..')) return ''
+  const absolute = process.platform === 'win32' ? /^[A-Za-z]:[\\/]/.test(cwd) : cwd.startsWith('/')
+  if (!absolute || cwd.replace(/\\/g, '/').split('/').includes('..')) return ''
   const root = path.resolve(home, 'sessions')
   const dir = path.resolve(root, encodeURIComponent(path.resolve(cwd)), sessionId)
   const prefix = `${root.toLowerCase()}${path.sep}`

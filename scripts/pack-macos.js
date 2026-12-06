@@ -33,9 +33,13 @@ function parseArgs(argv) {
   return opts
 }
 
+// GitHub Actions 沒設的 secret 會變成空字串環境變數；electron-builder 把空的 CSC_LINK 當成路徑解析到工作目錄，報「not a file」
+const SIGNING_ENV = ['CSC_LINK', 'CSC_KEY_PASSWORD', 'CSC_NAME', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => !(SIGNING_ENV.includes(k) && v === '')))
+
 function run(cmd, args, label) {
   console.log(`\n[pack-macos] ${label}: ${cmd} ${args.join(' ')}`)
-  const res = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env: process.env })
+  const res = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env: childEnv })
   if (res.error) throw res.error
   if (res.status !== 0) throw new Error(`${label} 失敗（exit ${res.status}）`)
 }

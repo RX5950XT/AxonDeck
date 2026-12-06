@@ -63,7 +63,7 @@ function createSensorBridge(deps = {}) {
   /** 免 UAC 啟動用的排程工作；`configure()` 之前先用預設值（等於「不可安裝」） */
   let task = deps.task || createSensorTask({ spawnFn })
 
-  /** @type {'off'|'starting'|'on'|'blocked'|'declined'|'missing'|'timeout'} */
+  /** @type {'off'|'starting'|'on'|'blocked'|'declined'|'missing'|'timeout'|'unsupported'} */
   let state = 'off'
   let message = ''
   /** @type {net.Server | null} */
@@ -140,7 +140,7 @@ function createSensorBridge(deps = {}) {
 
   function scheduleReconnect(reason) {
     if (!onLost || reconnectTimer || driverBlocked) return
-    if (state === 'declined' || state === 'missing') return
+    if (state === 'declined' || state === 'missing' || state === 'unsupported') return
     const delay = Math.min(reconnectMaxMs, reconnectDelayMs * (2 ** Math.min(retries, 5)))
     retries += 1
     message = reason || '感測器元件已結束，正在重新連線…'
@@ -243,6 +243,12 @@ function createSensorBridge(deps = {}) {
       if (elevate) driverBlocked = false
       if (state === 'on') return Promise.resolve({ state, message })
       if (state === 'starting' && pendingEnable) return pendingEnable
+      // macOS 沒有 LibreHardwareMonitor／PawnIO：不算故障，畫面上不顯示提示列
+      if (process.platform !== 'win32') {
+        state = 'unsupported'
+        message = ''
+        return Promise.resolve({ state, message })
+      }
       const exe = exePathFn()
       if (!exe) {
         state = 'missing'

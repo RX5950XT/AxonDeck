@@ -962,7 +962,7 @@ function describeBlocks(s, inv) {
       stats: [
         ['專用記憶體', g.vram ? fmtBytes(g.vram) : DASH],
         ['風扇', gpuFanRpm != null ? `${Math.round(gpuFanRpm)} RPM` : DASH],
-        ['資料來源', 'Windows 計數器']
+        ['資料來源', window.electronAPI?.isMac ? 'macOS IOAccelerator' : 'Windows 計數器']
       ],
       viz: null,
       specs: [
@@ -989,7 +989,7 @@ function describeBlocks(s, inv) {
       spark: { key: 'gpu0', value: pct, max: 100 },
       stats: [
         ['專用記憶體', fmtBytes(vram)],
-        ['資料來源', 'Windows 計數器']
+        ['資料來源', window.electronAPI?.isMac ? 'macOS IOAccelerator' : 'Windows 計數器']
       ],
       viz: null,
       specs: [['溫度與功耗', '需要 NVIDIA 顯示卡或完整感測器']],

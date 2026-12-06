@@ -254,22 +254,43 @@ async function main() {
     check('檔案頁「上一層」回到父資料夾', upOk)
     await shoot('explorer-parent', 'explorer')
 
-    // ── 終端機：真的開 zsh 讀回輸出 ──
-    const term = await probe.eval(`(async () => {
-      const created = await window.electronAPI.terminal.create({ shell: 'zsh', cwd: ${JSON.stringify(seed)}, title: 'e2e' })
-      if (!created?.ok) return { error: 'create: ' + JSON.stringify(created?.error) }
-      const id = created.data?.id || created.data?.meta?.id
-      await window.electronAPI.terminal.open(id, 100, 30)
-      await new Promise((r) => setTimeout(r, 2500))
-      await window.electronAPI.terminal.write(id, "echo AXON_$((40+2)) && pwd\\r")
-      await new Promise((r) => setTimeout(r, 2500))
-      const snap = await window.electronAPI.terminal.open(id, 100, 30)
-      const text = JSON.stringify(snap?.data ?? snap)
-      await window.electronAPI.terminal.delete(id)
-      return { text: text.slice(-1500) }
-    })()`).catch((err) => ({ error: err.message }))
-    check('終端機 zsh 跑得起來並回傳輸出', !term.error && term.text.includes('AXON_42'), term.error || '')
-    check('終端機工作目錄是指定資料夾', !term.error && term.text.includes(path.basename(seed)), (term.text || '').slice(-300))
+    // ── 終端機：真的開 zsh 讀回輸出（每一步各自計時，卡住時看得出卡在哪） ──
+    const termStep = (label, body) => probe.eval(`(async () => {
+      const t0 = Date.now()
+      const r = await Promise.race([(async () => { ${body} })(), new Promise((res) => setTimeout(() => res({ __timeout: true }), 20000))])
+      return { r, ms: Date.now() - t0 }
+    })()`).then(({ r, ms }) => {
+      report.terminal.push({ step: label, ms, result: JSON.stringify(r).slice(0, 1500) })
+      console.log(`[e2e-macos] TERM  ${label} ${ms}ms ${JSON.stringify(r).slice(0, 300)}`)
+      return r
+    }).catch((err) => {
+      report.terminal.push({ step: label, error: err.message })
+      return { __error: err.message }
+    })
+    report.terminal = []
+    const created = await termStep('create', `return window.electronAPI.terminal.create({ shell: 'zsh', cwd: ${JSON.stringify(seed)}, title: 'e2e' })`)
+    const termId = created?.data?.id || created?.data?.meta?.id || ''
+    let termText = ''
+    if (termId) {
+      await termStep('open', `return window.electronAPI.terminal.open(${JSON.stringify(termId)}, 100, 30)`)
+      await sleep(3000)
+      await termStep('write', `return window.electronAPI.terminal.write(${JSON.stringify(termId)}, 'echo AXON_$((40+2)) && pwd\r')`)
+      await sleep(3000)
+      const snap = await termStep('snapshot', `return window.electronAPI.terminal.open(${JSON.stringify(termId)}, 100, 30)`)
+      termText = JSON.stringify(snap)
+      await termStep('delete', `return window.electronAPI.terminal.delete(${JSON.stringify(termId)})`)
+    }
+    check('終端機 zsh 跑得起來並回傳輸出', termText.includes('AXON_42'), termId ? '' : `create 失敗：${JSON.stringify(created).slice(0, 300)}`)
+    check('終端機工作目錄是指定資料夾', termText.includes(path.basename(seed)), termText.slice(-300))
+    if (!termText.includes('AXON_42')) {
+      // 留證據：終端機背景程序有沒有起來、資料夾長怎樣
+      const diag = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', timeout: 10000 }) } catch (e) { return String(e.message) } }
+      report.terminalDiag = {
+        ps: diag('/bin/ps', ['-axo', 'pid,ppid,command']).split('\n').filter((l) => /host\.js|AxonDeck|axondeck-term/.test(l)).join('\n'),
+        hostDir: diag('/bin/ls', ['-laR', path.join(userData, 'terminal-host')]).slice(0, 6000),
+        sockets: diag('/bin/ls', ['-la', os.tmpdir()]).split('\n').filter((l) => /ad-term/.test(l)).join('\n')
+      }
+    }
 
     // ── 例外彙整 ──
     for (const c of clients) for (const p of c.problems) report.problems.push({ where: c.label, ...p })

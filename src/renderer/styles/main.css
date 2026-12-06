@@ -189,6 +189,11 @@ html[data-platform="darwin"] .window-controls {
   display: none;
 }
 
+/* macOS 沒有可控的風扇 PWM（Windows 靠 PawnIO／SuperIO） */
+html[data-platform="darwin"] .sysmon-tab[data-subtab="fans"] {
+  display: none;
+}
+
 /* 視窗控制鈕 */
 .window-controls {
   display: flex;

@@ -279,12 +279,15 @@ function createSysmonService(deps = {}) {
       // 複製一份判準過去就等於留了兩套會各自漂移的規則
       const smart = (stat.smart || []).map((s) => ({ ...s, health: metrics.smartHealth(s) }))
       // macOS 沒有 WMI 的 VOL 列：卷宗容量（總覽與測速選單）每次現查，外接碟插拔才會跟上
-      const volumes = process.platform === 'darwin'
-        ? require('../platform/darwin').listVolumes().map((v) => ({
+      if (process.platform === 'darwin') {
+        // macOS 沒有 WMI 的 VOL／NIC 列：卷宗容量（總覽與測速選單）與網路卡每次現查，插拔外接碟、換網路才會跟上
+        const volumes = require('../platform/darwin').listVolumes().map((v) => ({
           drive: v.path, label: v.label, size: v.totalBytes, free: v.freeBytes, fileSystem: v.fs, diskId: ''
         }))
-        : stat.volumes
-      return { ...stat, smart, volumes, displays: readDisplays() }
+        const nics = require('./darwin-probe').darwinNics(stat.hwPorts)
+        return { ...stat, smart, volumes, nics, displays: readDisplays() }
+      }
+      return { ...stat, smart, displays: readDisplays() }
     },
 
     /** @param {unknown} pid */

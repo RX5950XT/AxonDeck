@@ -128,6 +128,8 @@ async function run() {
       assert.ok(snap && typeof snap === 'object', '應回傳取樣物件')
       assert.ok(snap.memory && snap.memory.total > 0, 'memory.total 應 > 0')
       assert.ok(Array.isArray(snap.processes) && snap.processes.length > 5, '應抓到真實系統程序')
+      assert.ok(snap.disks.some((d) => d.name === '_Total'), `ioreg 應讀到磁碟累計量：${JSON.stringify(snap.disks)}`)
+      console.log('  [sysmon-io]', JSON.stringify({ disks: snap.disks.map((d) => d.name), gpu: snap.gpuAdapterUtil }))
       console.log('  [sysmon]', JSON.stringify({
         cpu: snap.cpu?.total,
         memTotalGB: +(snap.memory.total / (1024 ** 3)).toFixed(1),

@@ -185,6 +185,123 @@ function parseDisplaysJson(rawJson) {
   }
 }
 
+/**
+ * `ioreg -r -d 1 -w 0 -c IOAccelerator` → 每顆 GPU 的使用率（純函式）。
+ * Apple Silicon 與 Intel／AMD 的驅動都在 PerformanceStatistics 報 "Device Utilization %"，不需要 sudo。
+ * @param {string} text
+ * @returns {Record<string, number>}
+ */
+function parseIoregGpu(text) {
+  const out = {}
+  const hits = String(text || '').match(/"Device Utilization %"\s*=\s*(\d+)/g) || []
+  hits.forEach((hit, i) => {
+    const pct = Number(hit.match(/(\d+)$/)[1])
+    if (Number.isFinite(pct)) out[`gpu${i}`] = Math.min(100, Math.max(0, pct))
+  })
+  return out
+}
+
+/**
+ * `ioreg -c IOBlockStorageDriver -r -w 0 -d 2` → 每顆實體磁碟開機以來累計讀寫位元組（純函式）。
+ * @param {string} text
+ * @returns {Array<{ name: string, read: number, write: number }>}
+ */
+function parseIoregDisks(text) {
+  const blocks = String(text || '').split(/\+-o IOBlockStorageDriver/).slice(1)
+  const out = []
+  blocks.forEach((block, i) => {
+    const read = block.match(/"Bytes \(Read\)"\s*=\s*(\d+)/)
+    const write = block.match(/"Bytes \(Write\)"\s*=\s*(\d+)/)
+    if (!read || !write) return
+    const bsd = block.match(/"BSD Name"\s*=\s*"(disk\d+)"/)
+    out.push({ name: bsd ? bsd[1] : `disk${i}`, read: Number(read[1]), write: Number(write[1]) })
+  })
+  return out
+}
+
+const firstJson = (raw, key) => {
+  try { return JSON.parse(String(raw || '{}'))[key] || [] } catch { return [] }
+}
+
+/**
+ * `system_profiler SPHardwareDataType -json` → 機型與韌體（純函式）。序號不收：畫面用不到又是個資。
+ * @param {string} raw
+ */
+function parseHardwareJson(raw) {
+  const hw = firstJson(raw, 'SPHardwareDataType')[0] || {}
+  return {
+    name: String(hw.machine_name || ''),
+    model: String(hw.machine_model || hw.model_number || ''),
+    chip: String(hw.chip_type || hw.cpu_type || ''),
+    firmware: String(hw.boot_rom_version || '')
+  }
+}
+
+/**
+ * `system_profiler SPStorageDataType -json` → 實體磁碟（同一顆碟上的多個卷宗合併；純函式）。
+ * @param {string} raw
+ */
+function parseStorageJson(raw) {
+  const byName = new Map()
+  for (const vol of firstJson(raw, 'SPStorageDataType')) {
+    const drive = vol?.physical_drive
+    if (!drive?.device_name) continue
+    const prev = byName.get(drive.device_name)
+    const size = Number(vol.size_in_bytes) || 0
+    if (prev) { prev.size = Math.max(prev.size, size); continue }
+    byName.set(drive.device_name, {
+      id: String(byName.size),
+      name: String(drive.device_name),
+      mediaType: String(drive.medium_type || '').toUpperCase(),
+      busType: String(drive.protocol || ''),
+      size
+    })
+  }
+  return [...byName.values()]
+}
+
+/**
+ * `networksetup -listallhardwareports` → 裝置名（en0）對應的介面名稱（Wi-Fi；純函式）。
+ * @param {string} text
+ * @returns {Record<string, string>}
+ */
+function parseHardwarePorts(text) {
+  const out = {}
+  for (const block of String(text || '').split(/\n\s*\n/)) {
+    const port = /Hardware Port:\s*(.+)/.exec(block)?.[1]?.trim()
+    const device = /Device:\s*(\S+)/.exec(block)?.[1]
+    if (port && device) out[device] = port
+  }
+  return out
+}
+
+/**
+ * 目前的網路卡（Windows NIC 列的形狀）：有 IPv4、非 loopback 的介面算已連線。
+ * @param {Record<string, string>} hwPorts
+ * @param {ReturnType<typeof os.networkInterfaces>} [ifaces]
+ */
+function darwinNics(hwPorts = {}, ifaces = os.networkInterfaces()) {
+  const out = []
+  for (const [name, addrs] of Object.entries(ifaces || {})) {
+    const list = (addrs || []).filter((a) => !a.internal)
+    const v4 = list.filter((a) => a.family === 'IPv4' || a.family === 4)
+    if (!v4.length) continue
+    const v6 = list.filter((a) => a.family === 'IPv6' || a.family === 6)
+    out.push({
+      connection: hwPorts[name] || name,
+      name,
+      mac: list[0]?.mac || '',
+      status: '已連線',
+      ips: v4.map((a) => a.address).join(', '),
+      subnet: v4[0]?.netmask || '',
+      ipv6: v6.map((a) => a.address).join(', '),
+      gateway: '',
+      speed: 0
+    })
+  }
+  return out
+}
+
 function createDarwinSampler(deps = {}) {
   const cpusFn = deps.cpusFn || (() => os.cpus())
   const execFn = deps.execFn || execText
@@ -195,6 +312,7 @@ function createDarwinSampler(deps = {}) {
   let inFlight = false
   let prevCpus = null
   let prevNets = null
+  let prevDisks = null
   let prevAt = 0
   let staticInfo = null
   let staticLoading = false
@@ -206,41 +324,55 @@ function createDarwinSampler(deps = {}) {
     if (staticInfo || staticLoading) return
     staticLoading = true
     try {
-      const [brand, prodVer, buildVer, dispJson, battRaw] = await Promise.all([
+      const [brand, prodVer, buildVer, dispJson, battRaw, physRaw, hwJson, storageJson, portsRaw] = await Promise.all([
         execFn('/usr/sbin/sysctl', ['-n', 'machdep.cpu.brand_string']),
         execFn('/usr/bin/sw_vers', ['-productVersion']),
         execFn('/usr/bin/sw_vers', ['-buildVersion']),
         execFn('/usr/sbin/system_profiler', ['SPDisplaysDataType', '-json'], 10_000),
-        execFn('/usr/bin/pmset', ['-g', 'batt'])
+        execFn('/usr/bin/pmset', ['-g', 'batt']),
+        execFn('/usr/sbin/sysctl', ['-n', 'hw.physicalcpu']),
+        execFn('/usr/sbin/system_profiler', ['SPHardwareDataType', '-json'], 10_000),
+        execFn('/usr/sbin/system_profiler', ['SPStorageDataType', '-json'], 10_000),
+        execFn('/usr/sbin/networksetup', ['-listallhardwareports'])
       ])
       const gpus = parseDisplaysJson(dispJson)
       const batt = parsePmsetBatt(battRaw)
+      const hw = parseHardwareJson(hwJson)
       const cpus = cpusFn()
+      const version = prodVer.trim() || os.release()
+      // 欄位對齊 Windows 的 metrics.parseInventory：畫面（sysmon-page.js）只認那一套名字
       staticInfo = {
         os: {
-          caption: `macOS ${prodVer.trim() || os.release()}`,
-          version: prodVer.trim() || os.release(),
+          caption: `macOS ${version}`,
+          version,
           build: buildVer.trim(),
-          arch: process.arch === 'arm64' ? 'ARM64 (Apple Silicon)' : 'x64 (Intel)'
+          arch: process.arch === 'arm64' ? 'ARM64 (Apple Silicon)' : 'x64 (Intel)',
+          bootedAt: Date.now() - os.uptime() * 1000
         },
-        cpu: {
-          name: brand.trim() || cpus[0]?.model || 'Apple Silicon',
-          cores: cpus.length,
-          logical: cpus.length,
-          arch: process.arch === 'arm64' ? 'ARM64' : 'x64'
-        },
+        system: { hostname: os.hostname(), systemType: hw.model || hw.name },
+        cpus: [{
+          name: brand.trim() || hw.chip || cpus[0]?.model || 'Apple Silicon',
+          cores: Number(physRaw.trim()) || cpus.length,
+          threads: cpus.length,
+          maxClockMhz: cpus[0]?.speed || 0,
+          vendor: process.arch === 'arm64' ? 'Apple' : 'Intel'
+        }],
         memory: { total: os.totalmem(), modules: [] },
         gpus: gpus.map((g) => ({
           name: g.name,
           vendor: g.vendor,
           driver: g.metal || 'Metal',
+          processor: g.cores ? `${g.cores} 核心` : '',
           vram: 0,
           cores: g.cores
         })),
+        board: { vendor: 'Apple', product: hw.name || 'Mac', version: hw.model, serial: '' },
+        bios: { vendor: 'Apple', version: hw.firmware },
+        physicalDisks: parseStorageJson(storageJson),
+        hwPorts: parseHardwarePorts(portsRaw),
         disks: [],
         smart: [],
-        battery: batt ? [{ name: '內建電池', percent: batt.percent, status: batt.status }] : [],
-        motherboard: { manufacturer: 'Apple Inc.', product: os.arch() === 'arm64' ? 'Apple Silicon Mac' : 'Intel Mac' }
+        batteries: batt ? [{ name: '內建電池', charge: batt.percent, status: batt.ac ? 2 : 1 }] : []
       }
     } catch { /* 留空稍後重試 */ } finally {
       staticLoading = false
@@ -252,11 +384,13 @@ function createDarwinSampler(deps = {}) {
     inFlight = true
     try {
       const now = Date.now()
-      const [vmRaw, swapRaw, netRaw, psRaw] = await Promise.all([
+      const [vmRaw, swapRaw, netRaw, psRaw, gpuRaw, diskRaw] = await Promise.all([
         execFn('/usr/bin/vm_stat', []),
         execFn('/usr/sbin/sysctl', ['vm.swapusage']),
         execFn('/usr/sbin/netstat', ['-ibn']),
-        execFn('/bin/ps', ['-axo', 'pid=,ppid=,pcpu=,rss=,comm='])
+        execFn('/bin/ps', ['-axo', 'pid=,ppid=,pcpu=,rss=,comm=']),
+        execFn('/usr/sbin/ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']),
+        execFn('/usr/sbin/ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-w', '0', '-d', '2'])
       ])
       const cpus = cpusFn()
       const cpu = metrics.cpuUsage(prevCpus, cpus)
@@ -275,9 +409,21 @@ function createDarwinSampler(deps = {}) {
         }
       })
       const processes = parsePsDarwin(psRaw, cpus.length)
+      // 磁碟只有開機以來的累計量：跟上一輪相減才是速度
+      const currDisks = parseIoregDisks(diskRaw)
+      const prevDiskMap = new Map((prevDisks || []).map((d) => [d.name, d]))
+      const disks = currDisks.map((d) => {
+        const before = prevDiskMap.get(d.name)
+        const rate = (key) => (before && elapsedSec > 0 ? Math.max(0, (d[key] - before[key]) / elapsedSec) : 0)
+        return { name: d.name, read: rate('read'), write: rate('write') }
+      })
+      if (disks.length) {
+        disks.push({ name: '_Total', read: disks.reduce((n, d) => n + d.read, 0), write: disks.reduce((n, d) => n + d.write, 0) })
+      }
       const hadPrev = Boolean(prevCpus)
       prevCpus = cpus
       prevNets = currNets
+      prevDisks = currDisks
       prevAt = now
 
       onSample({
@@ -293,10 +439,10 @@ function createDarwinSampler(deps = {}) {
           commitUsed: mem.used + swap.used
         },
         processes,
-        disks: [],
+        disks,
         driveTemps: [],
         nets,
-        gpuAdapterUtil: {},
+        gpuAdapterUtil: parseIoregGpu(gpuRaw),
         warmup: !hadPrev
       })
       if (!staticInfo) void loadStatic()
@@ -338,6 +484,7 @@ function createDarwinSampler(deps = {}) {
       timer = null
       prevCpus = null
       prevNets = null
+      prevDisks = null
       prevAt = 0
     },
     isRunning: () => running,
@@ -372,5 +519,11 @@ module.exports = {
   parseNetstatDarwin,
   parsePsDarwin,
   parsePmsetBatt,
-  parseDisplaysJson
+  parseDisplaysJson,
+  parseIoregGpu,
+  parseIoregDisks,
+  parseHardwareJson,
+  parseStorageJson,
+  parseHardwarePorts,
+  darwinNics
 }

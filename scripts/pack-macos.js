@@ -71,7 +71,17 @@ function main() {
     console.log('[pack-macos] 未設定 CSC_LINK／CSC_NAME，使用 ad-hoc 簽章（-）。')
   }
 
-  run('npx', builderArgs, `打包 macOS (${opts.arch})`)
+  // hdiutil 卸載 DMG 偶爾回「Resource busy」（XProtect／Spotlight 還在掃剛做好的映像，GitHub runner 常見）：重來就好
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      run('npx', builderArgs, `打包 macOS (${opts.arch})${attempt > 1 ? ` 第 ${attempt} 次` : ''}`)
+      break
+    } catch (err) {
+      if (attempt >= 3) throw err
+      console.warn(`[pack-macos] 打包失敗，10 秒後重試：${err.message}`)
+      spawnSync('/bin/sleep', ['10'])
+    }
+  }
 
   if (!opts.dir) {
     run('node', ['scripts/check-macos-artifacts.js', '--arch', opts.arch, '--version', pkg.version], '檢查 macOS 產物')

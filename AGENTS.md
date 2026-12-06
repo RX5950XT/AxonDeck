@@ -205,3 +205,4 @@ gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z
 | Grok 反代 | `test-grok-proxy.js` |
 | 系統監控 | `probe-native-probe-parity.js` `cargo test` |
 | 原生媒體 | `cargo test --bin axondeck-media` |
+| macOS（只在 CI 的 macOS runner 跑） | `smoke-macos.js`（原生工具＋App 啟動）`e2e-macos.js`（打包版逐頁截圖、例外、檔案頁、終端機、唯讀 IPC；截圖與 `report.json` 在 artifact `e2e-macos-<arch>`，`gh run download` 取回看） |

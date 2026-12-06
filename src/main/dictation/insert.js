@@ -17,8 +17,9 @@
 const { clipboard } = require('electron')
 const { sanitizeInsertText } = require('./text')
 
-/** UiohookKey.Ctrl / UiohookKey.V / UiohookKey.Shift / UiohookKey.Insert */
+/** UiohookKey.Ctrl / Meta / V / Shift / Insert */
 const CTRL = 29
+const META = 3675
 const V = 47
 const SHIFT = 42
 const INSERT = 3666
@@ -97,14 +98,26 @@ async function insertText(text, deps = {}) {
     return { ok: false, error: 'CLIPBOARD_WRITE_FAILED' }
   }
   try {
-    try {
-      uIOhook.keyTap(V, [CTRL])
-    } catch {
-      // 有些程式不吃 Ctrl+V（部分終端機、遊戲）；Shift+Insert 是第二條通用貼上路徑
-      uIOhook.keyTap(INSERT, [SHIFT])
+    if (process.platform === 'darwin') {
+      // macOS 使用 Cmd+V；uiohook 失敗時退回 AppleScript System Events
+      try {
+        uIOhook.keyTap(V, [META])
+      } catch {
+        await require('../platform/darwin').runAppleScript(
+          'tell application "System Events" to keystroke "v" using command down',
+          3000
+        )
+      }
+    } else {
+      try {
+        uIOhook.keyTap(V, [CTRL])
+      } catch {
+        // 有些程式不吃 Ctrl+V（部分終端機、遊戲）；Shift+Insert 是第二條通用貼上路徑
+        uIOhook.keyTap(INSERT, [SHIFT])
+      }
     }
   } catch (err) {
-    // 不還原舊內容：UI 會請使用者自己按 Ctrl+V，剪貼簿裡要是這段文字
+    // 不還原舊內容：UI 會請使用者自己按 Ctrl+V / Cmd+V，剪貼簿裡要是這段文字
     console.error('[dictation] 模擬貼上失敗:', err?.message || err)
     return { ok: false, error: 'PASTE_FAILED' }
   }

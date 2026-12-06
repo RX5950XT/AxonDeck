@@ -103,7 +103,16 @@ function run(userData) {
     })
   })
   server.on('error', () => process.exit(1))
-  server.listen(config.pipe, idle)
+  // macOS／POSIX：殘留的 Unix socket 檔案會導致 EADDRINUSE，監聽前先安全清除
+  if (process.platform !== 'win32' && !config.pipe.startsWith('\\\\.\\pipe\\')) {
+    try { require('node:fs').unlinkSync(config.pipe) } catch { /* 不存在 */ }
+  }
+  server.listen(config.pipe, () => {
+    if (process.platform !== 'win32') {
+      try { require('node:fs').chmodSync(config.pipe, 0o600) } catch { /* 略過 */ }
+    }
+    idle()
+  })
 }
 
 if (require.main === module) {

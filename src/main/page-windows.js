@@ -210,11 +210,14 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       main.contentView.removeChildView(entry.view)
       current = null
     }
+    const macChrome = process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } }
+      : { frame: false }
     const popup = new BrowserWindow({ width: 1100, height: 760, minWidth: 900, minHeight: 600,
-      frame: false, icon, title: pageLabels.has(entry.page) ? `${pageLabels.get(entry.page)} — AxonDeck` : 'AxonDeck', backgroundColor: background(), show: false,
+      ...macChrome, icon, title: pageLabels.has(entry.page) ? `${pageLabels.get(entry.page)} — AxonDeck` : 'AxonDeck', backgroundColor: background(), show: false,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } })
     entry.popup = popup
-    popup.setMenu(null)
+    if (process.platform !== 'darwin') popup.setMenu(null)
     secure(popup)
     popup.contentView.addChildView(entry.view)
     resize(entry)
@@ -222,7 +225,9 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     onShown(entry.page)
     send(entry, 'window:maximized', false)
     popup.on('resize', () => resize(entry))
-    for (const event of ['maximize', 'unmaximize', 'restore']) popup.on(event, () => { resize(entry); send(entry, 'window:maximized', popup.isMaximized()) })
+    for (const event of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) {
+      popup.on(event, () => { resize(entry); send(entry, 'window:maximized', popup.isMaximized() || popup.isFullScreen()) })
+    }
     // 在原生最小化事件內同步 destroy 會卡住主程序，等事件結束再收回。
     popup.on('minimize', () => setImmediate(() => dock(entry)))
     popup.on('close', (event) => { if (!disposed) { event.preventDefault(); dock(entry) } })
@@ -230,11 +235,11 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   }
 
   main.on('resize', () => { if (current) resize(current) })
-  // 無邊框視窗最大化／還原時 Windows 不一定發 resize，沒跟著調會讓頁面停在舊尺寸、右側按鈕跑到視窗外
-  for (const event of ['maximize', 'unmaximize', 'restore']) main.on(event, () => {
+  // 無邊框視窗最大化／還原／全螢幕時不一定發 resize，沒跟著調會讓頁面停在舊尺寸、右側按鈕跑到視窗外
+  for (const event of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) main.on(event, () => {
     if (!current) return
     resize(current)
-    send(current, 'window:maximized', main.isMaximized())
+    send(current, 'window:maximized', main.isMaximized() || main.isFullScreen())
   })
   main.once('closed', () => {
     disposed = true

@@ -245,6 +245,20 @@ function ensureHost() {
  * @returns {{ onData: Function, onExit: Function, write: Function, resize: Function, kill: Function }}
  */
 function spawnAdmin(meta, cols, rows) {
+  // macOS／POSIX：直接透過 PTY 啟動互動式 sudo -s，支援密碼與 Touch ID（pam_tid.so）
+  if (process.platform !== 'win32') {
+    const store = require('./store')
+    const pty = require('@lydell/node-pty')
+    const shell = store.SHELLS[meta.shell] || store.SHELLS.zsh || store.SHELLS.bash
+    const shellExe = (shell && store.resolveExe(shell.exe)) || '/bin/zsh'
+    return pty.spawn('/usr/bin/sudo', ['-s'], {
+      name: 'xterm-256color',
+      cols,
+      rows,
+      cwd: store.normalizeCwd(meta.cwd),
+      env: { ...process.env, SHELL: shellExe, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+    })
+  }
   /** @type {AdminTerm} */
   const term = { onData: null, onExit: null, meta, cols, rows, spawned: false }
   terms.set(meta.id, term)

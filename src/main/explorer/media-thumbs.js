@@ -39,7 +39,15 @@ let trimScheduled = false
 
 const cacheDir = () => path.join(app.getPath('userData'), 'thumb-cache')
 const edgeOf = (size) => (Number(size) > 256 ? 512 : 256)
-const toolDir = () => path.dirname(resolveProbeExe({ folder: 'media', name: 'mpv.exe' }) || '.')
+const toolDir = () => path.dirname(resolveProbeExe({ folder: 'media', name: process.platform === 'win32' ? 'mpv.exe' : 'mpv' }) || '.')
+function resolveMediaTool(video) {
+  const name = video ? (process.platform === 'win32' ? 'mpv.exe' : 'mpv') : (process.platform === 'win32' ? 'magick.exe' : 'magick')
+  const bundled = path.join(toolDir(), name)
+  if (process.platform === 'win32') return bundled
+  const fs = require('node:fs')
+  if (fs.existsSync(bundled)) return bundled
+  return require('../platform/darwin').resolveCommand(name) || bundled
+}
 
 function keyOf(file, stat, edge) {
   return crypto.createHash('sha1').update(`${file.toLowerCase()}|${stat.size}|${stat.mtimeMs}|${edge}`).digest('hex')
@@ -87,7 +95,7 @@ async function produce(job) {
   await fsp.mkdir(work, { recursive: true })
   try {
     const video = job.kind !== 'image'
-    const exe = path.join(toolDir(), video ? 'mpv.exe' : 'magick.exe')
+    const exe = resolveMediaTool(video)
     const out = path.join(work, 'out.webp')
     const result = await runProcess({
       file: exe,
@@ -167,7 +175,9 @@ async function describe(file, size) {
 }
 
 function enqueue(job) {
-  const tool = job.kind === 'image' ? 'magick.exe' : 'mpv.exe'
+  const tool = job.kind === 'image'
+    ? (process.platform === 'win32' ? 'magick.exe' : 'magick')
+    : (process.platform === 'win32' ? 'mpv.exe' : 'mpv')
   if (!resolveProbeExe({ folder: 'media', name: tool })) return null
   queued.delete(job.key)
   queued.set(job.key, job)

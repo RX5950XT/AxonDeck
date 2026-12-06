@@ -46,9 +46,21 @@ function copySelection(term) {
  * @returns {boolean}
  */
 export function handleCopyKey(term, event) {
-  if (!event.ctrlKey || event.altKey || event.metaKey) return false
+  const isMac = window.electronAPI?.isMac === true
   const key = event.key
   const isC = key === 'c' || key === 'C'
+  // macOS 原生 Cmd+C 複製選取文字（不搶走 Ctrl+C 中斷訊號）
+  if (isMac && event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && isC) {
+    if (term.hasSelection()) {
+      if (event.type === 'keydown') {
+        copySelection(term)
+        term.clearSelection()
+      }
+      return true
+    }
+    return false
+  }
+  if (!event.ctrlKey || event.altKey || event.metaKey) return false
   if (event.shiftKey && isC) {
     if (event.type === 'keydown') copySelection(term)
     return true

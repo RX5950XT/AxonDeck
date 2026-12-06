@@ -187,13 +187,18 @@ function ensureTick() {
  * @returns {{ exe: string, args: string[], integrated: boolean }}
  */
 function shellCommand(shellKey) {
-  const shell = store.SHELLS[shellKey] || store.SHELLS.cmd
+  const fallbackKey = process.platform === 'win32' ? 'cmd' : 'zsh'
+  const shell = store.SHELLS[shellKey] || store.SHELLS[fallbackKey]
   const integrated = shellKey === 'pwsh' || shellKey === 'powershell'
-  return {
-    exe: store.resolveExe(shell.exe) || shell.exe,
-    args: integrated ? ['-NoLogo', '-NoExit', '-Command', PS_INTEGRATION] : [],
-    integrated
+  const exe = store.resolveExe(shell.exe) || shell.exe
+  if (integrated) {
+    return { exe, args: ['-NoLogo', '-NoExit', '-Command', PS_INTEGRATION], integrated: true }
   }
+  // macOS／POSIX 登入互動 shell（載入 ~/.zprofile／~/.zshrc／Homebrew PATH）
+  if (process.platform !== 'win32' && (shellKey === 'zsh' || shellKey === 'bash' || shellKey === 'fish')) {
+    return { exe, args: ['-l'], integrated: false }
+  }
+  return { exe, args: [], integrated: false }
 }
 
 /**
@@ -416,7 +421,8 @@ function opencodeCliConfig(env, pluginDir) {
 }
 
 function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
-  const env = { ...process.env, TERM: 'xterm-256color' }
+  const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+  if (process.platform !== 'win32' && !env.LANG) env.LANG = 'en_US.UTF-8'
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_NO_ASAR
   for (const name of CLAUDE_SESSION_VARS) delete env[name]
@@ -434,7 +440,7 @@ function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
   const jump = stagedNavFile(terminalId)
   if (jump) env.AXONDECK_NAV_JUMP = jump
   else delete env.AXONDECK_NAV_JUMP
-  const codex = agent === 'codex' ? codexNative(store.resolveExe('codex.cmd')) : null
+  const codex = process.platform === 'win32' && agent === 'codex' ? codexNative(store.resolveExe('codex.cmd')) : null
   if (codex) {
     prependPath(env, codex.bin)
     env.CODEX_MANAGED_PACKAGE_ROOT = codex.root
@@ -452,7 +458,8 @@ function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
   const cliConfig = opencodeCliConfig(env, path.join(__dirname, 'opencode'))
   if (cliConfig) env.OPENCODE_CLI_CONFIG_CONTENT = cliConfig
   const homeKey = agent === 'claude' ? 'CLAUDE_CONFIG_DIR' : agent === 'codex' ? 'CODEX_HOME' : ''
-  if (homeKey && typeof agentHome === 'string' && /^[A-Za-z]:[\\/]/.test(agentHome)
+  const validHome = typeof agentHome === 'string' && (process.platform === 'win32' ? /^[A-Za-z]:[\\/]/.test(agentHome) : agentHome.startsWith('/'))
+  if (homeKey && validHome
     && agentHome.length <= 1024 && !/[\u0000-\u001f]/.test(agentHome) && !agentHome.replace(/\\/g, '/').split('/').includes('..')) {
     for (const key of Object.keys(env)) if (key.toUpperCase() === homeKey) delete env[key]
     const defaultClaude = agent === 'claude' && path.resolve(agentHome).toLowerCase() === path.join(require('os').homedir(), '.claude').toLowerCase()

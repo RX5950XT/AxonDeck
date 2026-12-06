@@ -62,6 +62,7 @@ function parse(target) {
  */
 /** 「本機」底下的裝置：先問常駐殼層 sidecar（毫秒級），沒有或失敗才退回 PowerShell（冷啟約 0.8 秒） */
 async function foundDevices() {
+  if (process.platform !== 'win32') return []
   try {
     const session = await shellExt.ensure()
     const res = session ? await session.send({ op: 'devices' }, 8000) : null

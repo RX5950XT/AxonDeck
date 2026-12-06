@@ -210,18 +210,29 @@ const MODELS = {
     check: ['llama-server.exe', 'ggml-cuda.dll', OCR_OVERLAY_MARK],
     binary: 'llama-server.exe'
   },
-  /** GPU ASR 的執行檔（llama-server）；zip 內是扁平結構，解壓即用 */
-  llamaruntime: {
-    label: `llama.cpp 執行環境 · Vulkan（${LLAMA_BUILD}）`,
-    kind: 'runtime',
-    totalBytes: 37140477 + OCR_OVERLAY_BYTES,
-    base: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/`,
-    files: [`llama-${LLAMA_BUILD}-bin-win-vulkan-x64.zip`, OCR_OVERLAY],
-    ...ocrOverlay,
-    archive: true,
-    check: ['llama-server.exe', 'ggml-vulkan.dll', 'mtmd.dll', OCR_OVERLAY_MARK],
-    binary: 'llama-server.exe'
-  },
+  /** GPU ASR／Local SI 的執行檔（Windows Vulkan；macOS 內建 Metal GPU 加速） */
+  llamaruntime: process.platform === 'darwin'
+    ? {
+      label: `llama.cpp 執行環境 · Metal（${LLAMA_BUILD}）`,
+      kind: 'runtime',
+      totalBytes: 38_000_000,
+      base: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/`,
+      files: [`llama-${LLAMA_BUILD}-bin-macos-${process.arch === 'arm64' ? 'arm64' : 'x64'}.tar.gz`],
+      archive: true,
+      check: ['llama-server'],
+      binary: 'llama-server'
+    }
+    : {
+      label: `llama.cpp 執行環境 · Vulkan（${LLAMA_BUILD}）`,
+      kind: 'runtime',
+      totalBytes: 37140477 + OCR_OVERLAY_BYTES,
+      base: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/`,
+      files: [`llama-${LLAMA_BUILD}-bin-win-vulkan-x64.zip`, OCR_OVERLAY],
+      ...ocrOverlay,
+      archive: true,
+      check: ['llama-server.exe', 'ggml-vulkan.dll', 'mtmd.dll', OCR_OVERLAY_MARK],
+      binary: 'llama-server.exe'
+    },
   /** Miroxen 引擎：跟著 GitHub latest release 走（`miroxen/runtime.js` 自己裝），只給 CUDA 13 驅動的 NVIDIA 卡 */
   miroxenruntime: {
     label: 'Miroxen 圖片影像引擎',
@@ -459,6 +470,40 @@ function psQuote(s) {
  * @returns {Promise<void>}
  */
 function expandArchive(zipPath, destDir) {
+  if (process.platform !== 'win32') {
+    return new Promise((resolve, reject) => {
+      const isTar = /\.(tar\.gz|tgz)$/i.test(zipPath)
+      // macOS 官方 llama.cpp tar.gz 內含一層 build/bin/ 或 llama-bXXXX/：解壓後若主執行檔在子目錄則搬到根層
+      const cmd = isTar ? '/usr/bin/tar' : '/usr/bin/ditto'
+      const args = isTar ? ['-xzf', zipPath, '-C', destDir] : ['-x', '-k', zipPath, destDir]
+      const child = spawn(cmd, args, { stdio: 'ignore' })
+      child.on('error', reject)
+      child.on('close', (code) => {
+        if (code !== 0) return reject(new Error(`解壓失敗（結束碼 ${code}）`))
+        try {
+          // 若 tar 裡多包了一層目錄（如 llama-b11913/ 或 build/bin/），把執行檔與 dylib 平移到 destDir
+          const flattenDir = (root) => {
+            const entries = fs.readdirSync(root, { withFileTypes: true })
+            const nestedBin = entries.find((e) => e.isDirectory() && fs.existsSync(path.join(root, e.name, 'llama-server')))
+            if (nestedBin) {
+              const srcDir = path.join(root, nestedBin.name)
+              for (const item of fs.readdirSync(srcDir)) {
+                const from = path.join(srcDir, item)
+                const to = path.join(root, item)
+                if (!fs.existsSync(to)) fs.renameSync(from, to)
+              }
+            }
+            for (const name of ['llama-server', 'llama-fit-params', 'llama-bench', 'llama-cli']) {
+              const p = path.join(root, name)
+              if (fs.existsSync(p)) { try { fs.chmodSync(p, 0o755) } catch { /* ignore */ } }
+            }
+          }
+          flattenDir(destDir)
+        } catch { /* 略過 */ }
+        resolve()
+      })
+    })
+  }
   return new Promise((resolve, reject) => {
     const child = spawn(
       'powershell.exe',

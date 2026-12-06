@@ -63,24 +63,36 @@ async function rankedIndexes(signal) {
 
 function stampOf(variant) { return JSON.stringify({ python: PYTHON_VERSION, packages: packagesOf(variant) }) }
 
-function pythonExe(dir) { return path.join(dir, 'venv', 'Scripts', 'python.exe') }
+function pythonExe(dir) {
+  return process.platform === 'win32'
+    ? path.join(dir, 'venv', 'Scripts', 'python.exe')
+    : path.join(dir, 'venv', 'bin', 'python')
+}
 
 /**
  * PDF 用的 Python 程序一律帶這些：`import paddle` 會在家目錄建 .cache/paddle、paddlex 預設寫 ~/.paddlex，
- * Windows 的 Python 從 USERPROFILE 取家目錄，指到環境資料夾裡，就不會在使用者資料夾留東西。
+ * 隔離在環境資料夾裡，就不會在使用者家目錄留東西。
  */
 function isolatedEnv(dir) {
   // 家目錄不存在時 Paddle 改寫系統暫存資料夾，所以先建好
-  fs.mkdirSync(path.join(dir, 'home'), { recursive: true })
-  return { USERPROFILE: path.join(dir, 'home'), PADDLE_PDX_CACHE_HOME: path.join(dir, 'paddle-cache'),
-    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True' }
+  const home = path.join(dir, 'home')
+  fs.mkdirSync(home, { recursive: true })
+  return {
+    HOME: home,
+    USERPROFILE: home,
+    PADDLE_PDX_CACHE_HOME: path.join(dir, 'paddle-cache'),
+    PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True'
+  }
 }
 
 function isReady(dir, variant = 'cpu') {
   try {
-    return fs.readFileSync(path.join(dir, 'ready.json'), 'utf8') === stampOf(variant)
-      && fs.statSync(pythonExe(dir)).isFile()
-      && fs.existsSync(path.join(dir, 'python', `cpython-${PYTHON_VERSION}-windows-x86_64-none`, 'python.exe'))
+    if (fs.readFileSync(path.join(dir, 'ready.json'), 'utf8') !== stampOf(variant)) return false
+    if (!fs.statSync(pythonExe(dir)).isFile()) return false
+    if (process.platform === 'win32') {
+      return fs.existsSync(path.join(dir, 'python', `cpython-${PYTHON_VERSION}-windows-x86_64-none`, 'python.exe'))
+    }
+    return true
   } catch { return false }
 }
 
@@ -93,6 +105,11 @@ function run(exe, args, { dir, signal, env, stage, minutes = 45 }) {
     child.stderr.on('data', data => { stderr = (stderr + data.toString('utf8')).slice(-8192) })
     const stop = () => {
       if (!child.pid) return
+      if (process.platform !== 'win32') {
+        try { child.kill('SIGTERM') } catch { /* ignore */ }
+        setTimeout(() => { try { child.kill('SIGKILL') } catch { /* ignore */ } }, 1500).unref?.()
+        return
+      }
       const killer = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe'),
         ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
       killer.on('error', () => child.kill())
@@ -123,7 +140,41 @@ function run(exe, args, { dir, signal, env, stage, minutes = 45 }) {
   })
 }
 
-/** 所有 Python、套件與快取都在這個模型資料夾，不改 PATH 或 Windows 登錄檔。 */
+async function installMac({ dir, env, signal, report, onProgress, variant }) {
+  const archTriple = process.arch === 'arm64' ? 'aarch64-apple-darwin' : 'x86_64-apple-darwin'
+  const uvTarName = `uv-${archTriple}.tar.gz`
+  const uvTar = path.join(dir, uvTarName)
+  const uv = path.join(dir, 'uv')
+  report('下載 PDF 安裝工具 (uv)…')
+  await downloadFile({
+    url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${uvTarName}`,
+    dest: uvTar,
+    signal,
+    onProgress: ({ received, total }) => onProgress({
+      receivedBytes: received, totalBytes: total, stage: '下載 PDF 安裝工具 (uv)…', cancellable: true
+    })
+  })
+  await run('/usr/bin/tar', ['-xzf', uvTar, '-C', dir], { dir, env, signal, stage: '解壓安裝工具' })
+  await fsp.rm(uvTar, { force: true })
+  const nestedUv = path.join(dir, `uv-${archTriple}`, 'uv')
+  if (fs.existsSync(nestedUv) && !fs.existsSync(uv)) await fsp.rename(nestedUv, uv)
+  try { fs.chmodSync(uv, 0o755) } catch { /* ignore */ }
+  report('安裝 PDF 專用 Python 3.12…')
+  await run(uv, ['--no-config', 'python', 'install', PYTHON_VERSION, '--no-bin'],
+    { dir, env, signal, stage: '安裝 Python' })
+  await run(uv, ['--no-config', 'venv', '--python', PYTHON_VERSION, '--allow-existing', path.join(dir, 'venv')],
+    { dir, env, signal, stage: '建立 Python 環境' })
+  report('安裝 PaddleOCR 與 PyMuPDF…')
+  await run(uv, ['--no-config', 'pip', 'install', '--python', pythonExe(dir), ...packagesOf(variant)],
+    { dir, env, signal, stage: '安裝文件辨識套件', minutes: 45 })
+  report('檢查 PDF 執行環境…')
+  await run(pythonExe(dir), ['-I', '-c', 'import paddle, pymupdf; from paddleocr import LayoutDetection'],
+    { dir, env, signal, stage: '檢查文件辨識套件' })
+  signal?.throwIfAborted()
+  await fsp.writeFile(path.join(dir, 'ready.json'), stampOf(variant), 'utf8')
+}
+
+/** 所有 Python、套件與快取都在這個模型資料夾，不改 PATH 或系統設定。 */
 async function install({ dir, signal, onProgress = () => {}, variant = 'cpu' }) {
   const spec = VARIANTS[variant]
   if (!spec) throw new Error('未知的 PDF 執行環境')
@@ -137,6 +188,10 @@ async function install({ dir, signal, onProgress = () => {}, variant = 'cpu' }) 
     PYTHONUTF8: '1', PYTHONNOUSERSITE: '1', ...isolatedEnv(dir) })
   // 使用者既有 Python／uv 設定不參與這份隔離環境。
   const report = stage => onProgress({ stage, cancellable: true })
+  if (process.platform === 'darwin') {
+    await installMac({ dir, env, signal, report, onProgress, variant })
+    return
+  }
   const uv = path.join(dir, 'uv.exe')
   const zip = path.join(dir, 'uv.zip')
   report('下載 PDF 安裝工具…')

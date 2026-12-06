@@ -110,7 +110,8 @@ function validVersion(value) {
 async function fetchAgyLatest(options = {}) {
   const arch = options.arch || process.arch
   if (!['x64', 'arm64'].includes(arch)) return ''
-  const platform = arch === 'arm64' ? 'windows_arm64' : 'windows_amd64'
+  const osPrefix = process.platform === 'darwin' ? 'darwin' : 'windows'
+  const platform = arch === 'arm64' ? `${osPrefix}_arm64` : `${osPrefix}_amd64`
   const data = await shared.fetchJson(`${AGY_MANIFEST_BASE}/${platform}.json`, {
     label: 'Antigravity CLI', retries: 2, timeoutMs: 10000, maxBytes: 64 * 1024, fetchImpl: options.fetchImpl
   })

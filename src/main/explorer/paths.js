@@ -28,10 +28,18 @@ const IPV4 = /^(\d{1,3})(\.(\d{1,3})){3}$/
  * @param {unknown} raw
  * @returns {string}
  */
+const IS_WIN = process.platform === 'win32'
+const MAC_LOCKED = new Set(['/', '/system', '/library', '/usr', '/bin', '/sbin', '/private', '/dev', '/volumes'])
+const MAC_PROTECTED = new Set(['/', '/system', '/library', '/applications', '/users', '/volumes', '/usr', '/bin', '/sbin', '/private'])
+
 function checkName(raw) {
   const name = typeof raw === 'string' ? raw.trim() : ''
   if (!name || name.length > 255) throw fail('BAD_NAME', '名稱不合法')
   if (name === '.' || name === '..') throw fail('BAD_NAME', '名稱不合法')
+  if (!IS_WIN) {
+    if (/[\/\u0000-\u001f]/.test(name)) throw fail('BAD_NAME', '名稱不能含 / 或控制字元')
+    return name
+  }
   if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) {
     throw fail('BAD_NAME', '名稱不能含 \\ / : * ? " < > | 這些字元')
   }
@@ -125,6 +133,13 @@ function resolveUnc(s) {
  */
 function parentOf(full) {
   const value = String(full || '')
+  if (!IS_WIN) {
+    if (!value || value === '/') return ''
+    const trimmed = value.replace(/\/+$/, '')
+    if (!trimmed) return ''
+    const idx = trimmed.lastIndexOf('/')
+    return idx <= 0 ? '/' : trimmed.slice(0, idx)
+  }
   if (value.startsWith('\\\\')) {
     const parts = value.replace(/\\+$/, '').replace(/^\\\\/, '').split('\\').filter(Boolean)
     if (parts.length <= 2) return ''
@@ -142,6 +157,7 @@ function parentOf(full) {
  */
 function isAllowedAbs(full) {
   if (typeof full !== 'string' || !full) return false
+  if (!IS_WIN) return full.startsWith('/') && !full.includes('\0')
   if (full.startsWith('\\\\')) {
     try {
       return resolveUnc(full) === full || resolveUnc(full).toLowerCase() === full.toLowerCase()
@@ -153,7 +169,7 @@ function isAllowedAbs(full) {
 }
 
 /**
- * 正規化成 Windows 磁碟機絕對路徑或 UNC。不碰磁碟。
+ * 正規化成絕對路徑（Windows 磁碟機／UNC；macOS POSIX）。不碰磁碟。
  * @param {unknown} raw
  * @returns {string}
  */
@@ -161,6 +177,12 @@ function resolveAbs(raw) {
   if (typeof raw !== 'string' || !raw) throw fail('BAD_PATH', '路徑不合法')
   if (raw.includes('\0')) throw fail('BAD_PATH', '路徑不合法')
   if (raw.length > MAX_PATH) throw fail('BAD_PATH', '路徑不合法')
+  if (!IS_WIN) {
+    if (!raw.startsWith('/')) throw fail('BAD_PATH', '路徑不合法')
+    const full = path.posix.resolve(raw)
+    if (!full.startsWith('/') || full.length > MAX_PATH) throw fail('BAD_PATH', '路徑不合法')
+    return full
+  }
   const s = raw.replace(/\//g, '\\')
   if (s.startsWith('\\\\')) return resolveUnc(s)
   if (!DRIVE_ABS.test(s)) throw fail('BAD_PATH', '路徑不合法')
@@ -205,6 +227,11 @@ function resolveExisting(raw) {
  * @returns {boolean}
  */
 function isSystemLocked(full) {
+  if (!IS_WIN) {
+    const resolved = path.posix.resolve(String(full || ''))
+    const lower = resolved === '/' ? '/' : resolved.replace(/\/+$/, '').toLowerCase()
+    return MAC_LOCKED.has(lower)
+  }
   const resolved = path.resolve(full).replace(/[\\/]+$/, '')
   const lower = resolved.toLowerCase()
   if (/^[a-z]:$/i.test(lower)) return true
@@ -256,6 +283,14 @@ async function removeLinkOrTree(full) {
  * @returns {boolean}
  */
 function isProtected(full) {
+  if (!IS_WIN) {
+    const resolved = path.posix.resolve(String(full || ''))
+    const lower = resolved === '/' ? '/' : resolved.replace(/\/+$/, '').toLowerCase()
+    if (MAC_PROTECTED.has(lower)) return true
+    let home = ''
+    try { home = path.posix.resolve(os.homedir()).replace(/\/+$/, '').toLowerCase() } catch { home = '' }
+    return Boolean(home && lower === home)
+  }
   const resolved = path.resolve(full).replace(/[\\/]+$/, '')
   const lower = resolved.toLowerCase()
   if (/^[a-z]:$/i.test(lower)) return true

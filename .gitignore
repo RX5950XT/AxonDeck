@@ -9,6 +9,9 @@ dist-preview/
 out/
 build/*
 !build/installer.nsh
+!build/entitlements.mac.plist
+!build/entitlements.mac.inherit.plist
+!build/icon.icns
 release/
 
 # Vite

@@ -138,7 +138,17 @@ async function start(deps) {
   const generation = ++hookGeneration
   const onAction = typeof deps?.onAction === 'function' ? deps.onAction : () => {}
 
-  if (deps?.native !== false) {
+  if (process.platform === 'darwin') {
+    try {
+      const { systemPreferences } = require('electron')
+      if (systemPreferences && typeof systemPreferences.isTrustedAccessibilityClient === 'function'
+        && !systemPreferences.isTrustedAccessibilityClient(false)) {
+        return { ok: false, error: 'MAC_ACCESSIBILITY_REQUIRED' }
+      }
+    } catch { /* 非 Electron 測試環境略過 */ }
+  }
+
+  if (process.platform === 'win32' && deps?.native !== false) {
     const machine = createMachine({ longPressMs: deps?.longPressMs })
     const fire = (action) => {
       if (!action) return
@@ -193,7 +203,8 @@ async function start(deps) {
       if (e?.keycode === RIGHT_ALT) {
         if (!altDown) {
           altDown = true
-          neutralizeAlt(uIOhook)
+          // Windows 需要 F24 中和單獨 Alt 避免跳選單列；macOS Right Option 不會觸發選單
+          if (process.platform === 'win32') neutralizeAlt(uIOhook)
         }
         fire(machine.down(Date.now()))
       } else if (e?.keycode === ESCAPE) fire(machine.escape())

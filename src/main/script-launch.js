@@ -139,10 +139,30 @@ async function prepareLaunch(file, project, run = '') {
 
 // PowerShell 把 ‘ ’ ‚ ‛ 也當單引號，只跳脫 ' 的話路徑帶 ’ 就會斷開字串
 
+/** 單引號跳脫（POSIX sh / zsh） */
+function shQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`
+}
+
 /** 給既有終端機執行；不用改 PTY 宿主的協定，也不會影響其他終端機。 */
 async function terminalCommand(file, project, run) {
-  if (!/\.(bat|cmd|ps1|sh)$/i.test(file) || /[\r\n]/.test(file)) throw new Error('不支援的啟動腳本')
+  if (!/\.(bat|cmd|ps1|sh|zsh|command)$/i.test(file) || /[\r\n]/.test(file)) throw new Error('不支援的啟動腳本')
   const { target, env, exeArgs } = await prepareLaunch(file, project, run)
+  if (process.platform !== 'win32') {
+    const lines = [
+      '#!/bin/sh',
+      ...Object.entries(env).map(([k, v]) => `export ${k}=${shQuote(v)}`),
+      'unset ELECTRON_RUN_AS_NODE',
+      `cd ${shQuote(path.dirname(file))} || exit 1`,
+      /\.zsh$/i.test(file) ? `exec /bin/zsh ${shQuote(target)}` : `exec /bin/sh ${shQuote(target)}`
+    ]
+    await fs.promises.mkdir(TEMP_DIR, { recursive: true })
+    pruneTemp()
+    const wrapper = path.join(TEMP_DIR, `${require('crypto').randomUUID()}.sh`)
+    await fs.promises.writeFile(wrapper, `${lines.join('\n')}\n`, { encoding: 'utf8', mode: 0o700 })
+    watchServer(run, project)
+    return `/bin/sh ${shQuote(wrapper)}`
+  }
   const open = `& ${[process.execPath, ...exeArgs, START_FLAG, ''].map(psQuote).join(' ')} $FilePath`
   const source = [
     ...Object.entries(env).map(([key, value]) => `$env:${key}=${psQuote(value)}`),

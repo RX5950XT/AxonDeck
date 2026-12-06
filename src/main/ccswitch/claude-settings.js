@@ -318,10 +318,10 @@ function readManagedEnv() {
 
 // ===== Claude hooks（只動我們自己的那幾筆）=====
 
-/** command 裡有這個檔名才算我們的 hook，Orca 那些一個字都不碰。 */
-const HOOK_MARKER = 'axondeck-claude-hook.exe'
+/** command 裡有這個檔名才算我們的 hook（Windows 帶 .exe，macOS/Linux 無副檔名），Orca 那些一個字都不碰。 */
+const HOOK_MARKER = 'axondeck-claude-hook'
 /** 改名前（VoiceInk）寫進去的那幾筆也是我們的：認得才會被新的換掉，不會兩份一起跑 */
-const LEGACY_HOOK_MARKER = 'voiceink-claude-hook.exe'
+const LEGACY_HOOK_MARKER = 'voiceink-claude-hook'
 
 /**
  * 事件與 matcher。沒寫 matcher 的就是「全部」（Claude 省略 matcher ＝ 全收）。

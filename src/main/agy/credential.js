@@ -63,6 +63,13 @@ function invalidateToken() {
  * 看資料夾存在與否會誤判成已安裝（本機實測就是這個狀況）。
  */
 function detectSources(env) {
+  if (process.platform === 'darwin') {
+    const os = require('os')
+    const home = (env || process.env).HOME || os.homedir()
+    const ide = fs.existsSync('/Applications/Antigravity.app')
+      || fs.existsSync(path.join(home, 'Applications', 'Antigravity.app'))
+    return { cli: !!agyCliPath(env), ide }
+  }
   const localAppData = (env || process.env).LOCALAPPDATA || ''
   if (!localAppData) return { cli: false, ide: false }
   return {
@@ -71,8 +78,22 @@ function detectSources(env) {
   }
 }
 
-/** @returns {string} agy.exe 的完整路徑，沒裝就是空字串 */
+/** @returns {string} agy 執行檔完整路徑，沒裝就是空字串 */
 function agyCliPath(env) {
+  if (process.platform !== 'win32') {
+    const os = require('os')
+    const home = (env || process.env).HOME || os.homedir()
+    const candidates = [
+      path.join(home, '.local', 'bin', 'agy'),
+      path.join(home, '.agy', 'bin', 'agy'),
+      path.join(home, 'Library', 'Application Support', 'agy', 'bin', 'agy'),
+      '/opt/homebrew/bin/agy',
+      '/usr/local/bin/agy'
+    ]
+    const hit = candidates.find(fileExists)
+    if (hit) return hit
+    return require('../platform/darwin').resolveCommand('agy')
+  }
   const localAppData = (env || process.env).LOCALAPPDATA || ''
   if (!localAppData) return ''
   const target = path.join(localAppData, 'agy', 'bin', 'agy.exe')

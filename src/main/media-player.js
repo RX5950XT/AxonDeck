@@ -53,6 +53,7 @@ function runAssociation(exe, args) {
 
 /** 已安裝版才在背景補一次使用者關聯；開發／預覽版不碰登錄檔。 */
 async function initializeAssociations(options = {}) {
+  if (process.platform !== 'win32') return false
   const { isPackaged, isPreview, resourcesPath, userDataPath } = options
   if (!isPackaged || isPreview || !resourcesPath || !userDataPath) return false
   if (associationInitPromise) return associationInitPromise
@@ -91,6 +92,11 @@ async function openMedia(file, options = {}) {
   if (!path.isAbsolute(file) || file.includes('\0')) throw fail('媒體路徑不合法')
   const stats = await fs.stat(file).catch(() => null)
   if (!stats?.isFile()) throw fail('找不到這個媒體檔案')
+  if (process.platform === 'darwin') {
+    const err = await shell.openPath(file)
+    if (err) throw fail('無法以系統預設播放器開啟媒體檔案')
+    return true
+  }
   const exe = options.exe || resolveProbeExe({ resourcesPath: options.resourcesPath, folder: 'media', name: 'axondeck-media.exe' })
   if (!exe || !await fs.access(exe).then(() => true, () => false)) throw fail('原生播放器尚未安裝，請重新安裝 AxonDeck')
   const hidden = options.hidden || process.env.AXONDECK_MEDIA_HIDDEN === '1'
@@ -141,4 +147,5 @@ async function openSystem(target, real = target) {
 async function openPath(file) {
   return await openMedia(file) || await openEditor(file) ? '' : openSystem(file)
 }
-module.exports = { mediaKind, openMedia, openEditor, openSystem, isUnknownText, looksLikeText, openPath, setThemeGetter, setEditorOpener, initializeAssociations }
+const isMediaFile = (file) => Boolean(mediaKind(file))
+module.exports = { mediaKind, isMediaFile, openMedia, openEditor, openSystem, isUnknownText, looksLikeText, openPath, setThemeGetter, setEditorOpener, initializeAssociations }

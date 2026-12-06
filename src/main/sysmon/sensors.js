@@ -43,6 +43,7 @@ const HEALTH_MS = 5_000
 
 /** @returns {string} sidecar 執行檔位置；打包後在 resources/sensors/ */
 function resolveSensorExe(deps = {}) {
+  if (process.platform !== 'win32' && !deps.resourcesPath) return ''
   const resourcesPath = deps.resourcesPath || process.resourcesPath || ''
   const candidates = [
     resourcesPath ? path.join(resourcesPath, 'sensors', 'AxonDeckSensors.exe') : '',

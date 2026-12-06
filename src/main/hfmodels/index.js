@@ -33,8 +33,8 @@ const runtime = require('./runtime')
 const bench = require('./bench')
 const occupancy = require('./occupancy')
 
-/** Vulkan 那顆（一定有）；CUDA 是可選的加速版 */
-const RUNTIME_KEYS = Object.freeze(['llamaruntimecuda', 'llamaruntime'])
+/** macOS 使用內建 Metal 的 llamaruntime；Windows 支援 CUDA＋Vulkan */
+const RUNTIME_KEYS = Object.freeze(process.platform === 'darwin' ? ['llamaruntime'] : ['llamaruntimecuda', 'llamaruntime'])
 
 let presetPath = ''
 let defaultModelsDir = ''
@@ -135,7 +135,8 @@ function tokenStatus() {
 function runtimeReady() {
   for (const key of RUNTIME_KEYS) {
     if (models.isDownloaded(key) && models.filePath(key, 'binary')) {
-      return { ready: true, key, reason: '', backend: key === 'llamaruntimecuda' ? 'CUDA' : 'Vulkan' }
+      const defaultBackend = process.platform === 'darwin' ? 'Metal' : 'Vulkan'
+      return { ready: true, key, reason: '', backend: key === 'llamaruntimecuda' ? 'CUDA' : defaultBackend }
     }
   }
   return {
@@ -201,8 +202,10 @@ async function hardwareInfo() {
     modelsMax: Math.max(1, Math.min(8, Number(store?.get?.('hfModelsMax', 2)) || 2)),
     autoRuntime: !tempUserData,
     // PDF GPU 加速只給驅動夠新的 NVIDIA 顯示卡（cu129 要 576 版以上，cudaReady 的門檻更高）
-    installable: [...RUNTIME_KEYS, 'breezeruntime', 'pdfruntime',
-      ...(nvidia.cudaReady ? ['pdfruntimegpu', 'miroxenruntime'] : [])].map((key) => ({
+    installable: [...RUNTIME_KEYS,
+      ...(process.platform === 'win32' ? ['breezeruntime'] : []),
+      'pdfruntime',
+      ...(process.platform === 'win32' && nvidia.cudaReady ? ['pdfruntimegpu', 'miroxenruntime'] : [])].map((key) => ({
       key,
       label: models.MODELS[key]?.label || key,
       totalBytes: models.MODELS[key]?.totalBytes || 0,
@@ -507,7 +510,7 @@ async function refreshFit(id) {
   emit({ type: 'fit-start', id })
   const result = await fit.runFit({
     // 不是 runtimeExe()：那是 llama-server，會真的起服務、等到逾時也印不出 fit 參數
-    exe: path.join(path.dirname(runtimeExe()), 'llama-fit-params.exe'),
+    exe: path.join(path.dirname(runtimeExe()), process.platform === 'win32' ? 'llama-fit-params.exe' : 'llama-fit-params'),
     gguf: mainGgufOf(model),
     mmproj: mmprojOf(model),
     ctxSize: decided.ctxSize,
@@ -842,7 +845,7 @@ async function autoTune(id) {
  * @returns {string}
  */
 function benchExePath() {
-  return path.join(path.dirname(runtimeExe()), 'llama-bench.exe')
+  return path.join(path.dirname(runtimeExe()), process.platform === 'win32' ? 'llama-bench.exe' : 'llama-bench')
 }
 
 /**

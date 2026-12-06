@@ -20,19 +20,25 @@ function resolveFfmpegPath() {
   // spawn 不能執行 asar 內檔案，第一次轉錄拷到 userData。
   if (/app\.asar(?!\.unpacked)/.test(bin)) {
     const { app } = require('electron')
-    const dest = path.join(app.getPath('userData'), 'native', 'ffmpeg.exe')
+    const binName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+    const dest = path.join(app.getPath('userData'), 'native', binName)
     // 大小對不上＝上次複製到一半被砍，或 App 升級換了 ffmpeg 版本
     if (!fs.existsSync(dest) || fs.statSync(dest).size !== fs.statSync(bin).size) {
       fs.mkdirSync(path.dirname(dest), { recursive: true })
       // 不用 copyFileSync：從 asar 複製會先在 %TEMP% 解壓一份 80MB 的中繼檔，程序被強制結束就留著
       const tmp = `${dest}.tmp`
       fs.writeFileSync(tmp, fs.readFileSync(bin))
+      if (process.platform !== 'win32') fs.chmodSync(tmp, 0o755)
       fs.renameSync(tmp, dest)
     }
     return dest
   }
   bin = bin.replace(/app\.asar(?!\.unpacked)/g, 'app.asar.unpacked')
   if (!fs.existsSync(bin)) {
+    if (process.platform === 'darwin') {
+      const sys = require('./platform/darwin').resolveCommand('ffmpeg')
+      if (sys) return sys
+    }
     throw new Error(`找不到 ffmpeg 執行檔: ${bin}`)
   }
   return bin

@@ -4145,18 +4145,22 @@ function onPageKey(e) {
   if (imageViewerOpen() || previewOpen()) return
   if (document.querySelector('.ws-menu, dialog[open]')) return
   const key = e.key.toLowerCase()
-  if (e.ctrlKey && ['t', 'w', 'tab'].includes(key)) {
+  const isMac = window.electronAPI?.isMac === true
+  const mod = isMac ? e.metaKey : e.ctrlKey
+  if (mod && ['t', 'w'].includes(key)) {
     e.preventDefault()
     if (key === 't') void newTab()
     else if (key === 'w') void closeTab(activeId)
-    else {
-      const i = tabs.findIndex((t) => t.id === activeId)
-      void switchTab(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]?.id)
-    }
+    return
+  }
+  if (e.ctrlKey && key === 'tab') {
+    e.preventDefault()
+    const i = tabs.findIndex((t) => t.id === activeId)
+    void switchTab(tabs[(i + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length]?.id)
     return
   }
   const tag = /** @type {HTMLElement} */ (e.target).tagName
-  if ((e.ctrlKey && (e.key === 'l' || e.key === 'L')) || (e.altKey && (e.key === 'd' || e.key === 'D'))) {
+  if ((mod && (e.key === 'l' || e.key === 'L')) || (e.altKey && (e.key === 'd' || e.key === 'D'))) {
     if (e.target && /** @type {HTMLElement} */ (e.target).id === 'exSearch') return
     e.preventDefault()
     beginEditPath()
@@ -4166,12 +4170,12 @@ function onPageKey(e) {
   const typing = tag === 'TEXTAREA' || (tag === 'INPUT' && !['checkbox', 'radio', 'range', 'button'].includes(/** @type {HTMLInputElement} */ (e.target).type))
   if (typing) return
   if (document.querySelector('.ws-menu, dialog[open]')) return
-  if (e.key === 'F5') {
+  if (e.key === 'F5' || (isMac && e.metaKey && key === 'r')) {
     e.preventDefault()
     void refreshAfterMutate()
     return
   }
-  if (e.key === 'Enter' && e.altKey) {
+  if ((e.key === 'Enter' && e.altKey) || (isMac && e.metaKey && key === 'i')) {
     e.preventDefault()
     void showProperties(selectedEntries())
     return
@@ -4194,11 +4198,16 @@ function onPageKey(e) {
       return
     }
   }
-  if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowUp')) {
+  if (isMac && e.metaKey && e.key === 'Backspace') {
+    e.preventDefault()
+    void deleteItems(selectedEntries(), { permanent: e.shiftKey })
+    return
+  }
+  if (e.key === 'Backspace' || (e.altKey && e.key === 'ArrowUp') || (isMac && e.metaKey && e.key === 'ArrowUp')) {
     e.preventDefault()
     void goUp()
   }
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !e.altKey) {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key) && !e.altKey && !e.metaKey) {
     // moveSelection 只動左欄；右欄作用中時方向鍵歸 onSecondKey
     if (rightActive()) return
     // 清單檢視只吃上下：左右留給之後可能的水平操作，方格檢視才四個方向都走
@@ -4214,19 +4223,19 @@ function onPageKey(e) {
     if (items.length === 1 && !inRecycle()) void renameItem(items[0])
   }
   if (e.key === 'Delete') void deleteItems(selectedEntries(), { permanent: e.shiftKey })
-  if (e.ctrlKey && (e.key === 'a' || e.key === 'A')) {
+  if (mod && (e.key === 'a' || e.key === 'A')) {
     e.preventDefault()
     selected = new Set(listed().map((r) => entryId(r)))
     paintLeftSelection()
   }
-  if (e.ctrlKey && (e.key === 'z' || e.key === 'Z')) {
+  if (mod && (e.key === 'z' || e.key === 'Z')) {
     e.preventDefault()
     void undoLast()
   }
   // 用小寫比：大寫鎖定或按著 Shift 時 e.key 是 'C'／'X'／'V'，原本的比法會整個失靈
-  if (e.ctrlKey && key === 'c') void clipboard(selectedEntries(), 'copy')
-  if (e.ctrlKey && key === 'x') void clipboard(selectedEntries(), 'cut')
-  if (e.ctrlKey && key === 'v') void pasteHere()
+  if (mod && key === 'c') void clipboard(selectedEntries(), 'copy')
+  if (mod && key === 'x') void clipboard(selectedEntries(), 'cut')
+  if (mod && key === 'v') void pasteHere()
 }
 
 function paintUffs() {

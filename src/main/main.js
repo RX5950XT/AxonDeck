@@ -5,6 +5,13 @@ const {
 const path = require('path')
 const { DEV_URL } = require('./dev-url')
 const fs = require('fs')
+const platform = require('./platform')
+
+// macOS 從 Finder／Dock 啟動時 PATH 只有 /usr/bin:/bin:/usr/sbin:/sbin，
+// 先補齊 Homebrew、nvm、volta、cargo、.local/bin，所有子程序才能找到 git／brew／node／CLI。
+if (platform.isDarwin) {
+  process.env.PATH = platform.darwin.augmentedPath(process.env.PATH)
+}
 
 /**
  * 管理員終端機的提權宿主模式。
@@ -209,6 +216,24 @@ const REVEAL_FLAG = '--reveal='
 const revealArg = (argv) => argv.find((a) => typeof a === 'string' && a.startsWith(REVEAL_FLAG))?.slice(REVEAL_FLAG.length) || ''
 let startupReveal = revealArg(process.argv)
 const startHidden = process.argv.includes(HIDDEN_FLAG) || Boolean(startupFile)
+/** macOS 在 app ready 之前就可能收到 Finder 點兩下的 open-file／open-url 事件 */
+let pendingMacOpenFile = ''
+let pendingMacOpenUrl = ''
+if (platform.isDarwin) {
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault()
+    if (!filePath) return
+    if (app.isReady()) openMacFile(filePath)
+    else pendingMacOpenFile = filePath
+  })
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    if (!url) return
+    if (app.isReady()) {
+      if (isWebUrl(url)) openInProjectBrowser(url, '', 'browser')
+    } else pendingMacOpenUrl = url
+  })
+}
 
 // 預覽／CDP 會帶 --user-data-dir。Chromium 有時還沒套到 app.getPath('userData')
 // 就先跑到 requestSingleInstanceLock，會跟安裝版搶同一把鎖、視窗直接自己關掉。
@@ -238,7 +263,9 @@ else {
  *
  * 排在搶鎖之前：第一扇窗開出去時就得帶著正確的身分。
  */
-app.setAppUserModelId('com.voiceink.app')
+if (platform.isWindows) {
+  app.setAppUserModelId('com.voiceink.app')
+}
 
 /**
  * 只准跑一份。
@@ -278,6 +305,26 @@ function openFromShell(file) {
   editorWindow.open(file, { openWith: true })
     .then((opened) => { if (!opened) showMainWindow() })
     .catch((err) => { console.warn('[editor] open failed:', err?.code || 'OPEN_FAILED'); showMainWindow() })
+}
+
+/** macOS 從 Finder／Dock 開啟檔案：資料夾進檔案頁、媒體交媒體播放器、文字進編輯器 */
+function openMacFile(filePath) {
+  if (!app.isReady() || typeof filePath !== 'string' || !filePath) return
+  try {
+    const stat = fs.statSync(filePath)
+    if (stat.isDirectory()) {
+      void revealInFiles(filePath)
+      return
+    }
+  } catch {
+    showMainWindow()
+    return
+  }
+  if (mediaPlayer.isMediaFile?.(filePath)) {
+    void mediaPlayer.open(filePath).catch(() => showMainWindow())
+    return
+  }
+  openFromShell(filePath)
 }
 
 /** 用檔案頁開一個本機位置（新分頁，檔案就選起來）並叫出那扇視窗；路徑不存在就只叫出主視窗 */
@@ -961,8 +1008,9 @@ function showMainWindow() {
   mainWindow.focus()
 }
 
-/** App 圖示（系統匣、工作列、Alt+Tab 共用一份） */
-const APP_ICON = path.join(__dirname, '../../assets/icon.ico')
+/** App 圖示（系統匣、工作列、Alt+Tab 共用一份；macOS 不讀 .ico，改用 PNG） */
+const APP_ICON = path.join(__dirname, platform.isWindows ? '../../assets/icon.ico' : '../../assets/icon.png')
+const TRAY_ICON_MAC = path.join(__dirname, '../../assets/icon_32.png')
 
 /**
  * 系統匣圖示。第一次縮到背景才建立——沒有常駐需求時不該多一顆圖示。
@@ -970,7 +1018,10 @@ const APP_ICON = path.join(__dirname, '../../assets/icon.ico')
  */
 function ensureTray() {
   if (tray) return
-  const icon = nativeImage.createFromPath(APP_ICON)
+  let icon = nativeImage.createFromPath(platform.isDarwin ? TRAY_ICON_MAC : APP_ICON)
+  if (platform.isDarwin && !icon.isEmpty()) {
+    icon = icon.resize({ width: 18, height: 18 })
+  }
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
   tray.setToolTip('AxonDeck（背景執行中）')
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -978,25 +1029,28 @@ function ensureTray() {
     { type: 'separator' },
     { label: '結束 AxonDeck', click: () => app.quit() }
   ]))
-  tray.on('click', showMainWindow)
-  tray.on('double-click', showMainWindow)
+  if (!platform.isDarwin) {
+    tray.on('click', showMainWindow)
+    tray.on('double-click', showMainWindow)
+  }
 }
 
 /**
- * 建立主視窗（frameless：標題列合併進 app header）
+ * 建立主視窗（Windows frameless；macOS hiddenInset 保留原生交通燈按鈕）
  */
 function createMainWindow() {
+  const macChrome = platform.isDarwin
+    ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } }
+    : { frame: false, thickFrame: true }
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    frame: false,
+    ...macChrome,
     title: 'AxonDeck',
     // frameless 視窗沒有系統框，Windows 拿不到視窗圖示 → 工作列／Alt+Tab 會是一片白
     icon: APP_ICON,
-    // Windows：保留 thickFrame 以支援邊緣縮放與陰影（勿關）
-    thickFrame: true,
     hasShadow: true,
     transparent: false,
     webPreferences: {
@@ -1010,13 +1064,13 @@ function createMainWindow() {
       preload: path.join(__dirname, '../preload/preload.js')
     },
     backgroundColor: mainBackgroundColor(),
-    autoHideMenuBar: true,
+    autoHideMenuBar: !platform.isDarwin,
     show: !startHidden
   })
   if (startHidden) ensureTray()
 
-  // 隱藏 File/Edit/View… 系統選單列
-  mainWindow.setMenu(null)
+  // Windows 隱藏 File/Edit/View 系統選單列；macOS 改由 Application Menu 接管（支援 Cmd+C/V/Q 等）
+  if (!platform.isDarwin) mainWindow.setMenu(null)
   pageWindows = require('./page-windows').createPageWindows({
     main: mainWindow, isDev, icon: APP_ICON, background: mainBackgroundColor,
     secure: attachWindowSecurity, hidden: startHidden, onShown: rememberPageUse
@@ -1050,23 +1104,34 @@ function createMainWindow() {
 
   const sendMaximized = () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('window:maximized', mainWindow.isMaximized())
+      mainWindow.webContents.send('window:maximized', mainWindow.isMaximized() || mainWindow.isFullScreen())
     }
   }
   mainWindow.on('maximize', sendMaximized)
   mainWindow.on('unmaximize', sendMaximized)
+  mainWindow.on('enter-full-screen', sendMaximized)
+  mainWindow.on('leave-full-screen', sendMaximized)
 
   attachWindowSecurity(mainWindow)
 
-  // 插拔隨身碟／手機：Windows 把 WM_DEVICECHANGE 廣播給所有頂層視窗（藏起來的也收得到），
-  // 不用輪詢。一次插拔會連來好幾則，等 1.5 秒安靜了（手機的 MTP 也掛好了）再通知檔案頁。
+  // 插拔隨身碟／外接硬碟／手機：
+  // Windows 用 WM_DEVICECHANGE；macOS 監看 /Volumes 資料夾變動，不輪詢。
   let deviceTimer = null
-  mainWindow.hookWindowMessage(0x0219, () => {
+  const scheduleDevicesChanged = () => {
     clearTimeout(deviceTimer)
     deviceTimer = setTimeout(() => {
       sendToPages('explorer:devicesChanged')
     }, 1500)
-  })
+  }
+  let volumesWatcher = null
+  if (platform.isWindows && typeof mainWindow.hookWindowMessage === 'function') {
+    mainWindow.hookWindowMessage(0x0219, scheduleDevicesChanged)
+  } else if (platform.isDarwin) {
+    try {
+      volumesWatcher = fs.watch('/Volumes', scheduleDevicesChanged)
+      volumesWatcher.on('error', () => {})
+    } catch { /* 無權限或無 /Volumes 時安靜略過 */ }
+  }
 
   // 關視窗 ≠ 結束：藏起來讓 AGY 反代繼續服務，真正的結束走系統匣選單。
   // isQuitting 這條一定要留——before-quit 會走到 app.exit()，但 app.quit() 途中
@@ -1083,6 +1148,10 @@ function createMainWindow() {
   mainWindow.on('session-end', () => { sessionEnding = true })
 
   mainWindow.on('closed', () => {
+    if (volumesWatcher) {
+      try { volumesWatcher.close() } catch { /* ignore */ }
+      volumesWatcher = null
+    }
     mainWindow = null
     if (subtitleWindow) {
       subtitleWindow.close()
@@ -1649,7 +1718,9 @@ ipcMain.handle('pages:navigate', async (event, request, detach) => {
 // 真相在 OS（HKCU\...\Run），不進 electron-store：使用者可能在工作管理員的
 // 「開機」分頁直接停用，存一份自己的布林值只會跟系統對不上、UI 說謊。
 // 開發模式不註冊：那會把 node_modules 裡的 electron.exe 排進使用者的開機清單。
-const LOGIN_ITEM_OPTIONS = { args: [HIDDEN_FLAG] }
+const LOGIN_ITEM_OPTIONS = platform.isDarwin
+  ? { openAsHidden: true, args: [HIDDEN_FLAG] }
+  : { args: [HIDDEN_FLAG] }
 
 /**
  * 開機自啟動的登錄檔搬遷。
@@ -1667,6 +1738,7 @@ const APP_LOGIN_ITEM = 'com.voiceink.app'
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 
 function migrateLoginItemName() {
+  if (!platform.isWindows) return
   // 帶 --user-data-dir 的是預覽／沙箱／e2e：getLoginItemSettings 比對的是自己的 exe 路徑，
   // 會判成「沒開」而把使用者的開機啟動改寫成 dist 裡的預覽版（實際發生過）
   if (isDev || userDataDir) return
@@ -2938,6 +3010,15 @@ app.whenReady().then(() => {
       })
   }, { useSystemPicker: false })
 
+  if (platform.isDarwin) {
+    require('./platform/macos-menu').installMacMenu({
+      onShowMain: () => showMainWindow(),
+      onSettings: () => {
+        showMainWindow()
+        void pageWindows?.navigate({ page: 'settings' }).catch(() => {})
+      }
+    })
+  }
   createMainWindow()
   bootLog('window created')
   // 預覽／沙箱／e2e 帶 --user-data-dir：不在背景提醒或預熱（會跟正式那份重複跳通知、重複送請求）
@@ -2972,6 +3053,16 @@ app.whenReady().then(() => {
     }
   })
   if (startupFile) openFromShell(startupFile)
+  if (pendingMacOpenFile) {
+    const targetFile = pendingMacOpenFile
+    pendingMacOpenFile = ''
+    setImmediate(() => openMacFile(targetFile))
+  }
+  if (pendingMacOpenUrl) {
+    const targetUrl = pendingMacOpenUrl
+    pendingMacOpenUrl = ''
+    setImmediate(() => { if (isWebUrl(targetUrl)) openInProjectBrowser(targetUrl, '', 'browser') })
+  }
   setImmediate(() => {
     mediaPlayer.initializeAssociations({
       isPackaged: app.isPackaged,
@@ -3154,11 +3245,10 @@ app.on('before-quit', (e) => {
 })
 
 app.on('window-all-closed', () => {
+  if (platform.isDarwin && !isQuitting && closeToTrayEnabled()) return
   app.quit()
 })
 
 app.on('activate', () => {
-  if (mainWindow === null) {
-    createMainWindow()
-  }
+  showMainWindow()
 })

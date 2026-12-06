@@ -113,7 +113,7 @@ function sanitizeAll(raw) {
 
 function normalizeSetupScript(value) {
   if (typeof value !== 'string' || !value || /[\0\r\n]/.test(value)
-    || path.isAbsolute(value) || path.win32.parse(value).root || !/\.(ps1|cmd|bat)$/i.test(value)) return ''
+    || path.isAbsolute(value) || path.win32.parse(value).root || !/\.(ps1|cmd|bat|sh|zsh|command)$/i.test(value)) return ''
   const rel = value.replace(/\\/g, '/')
   return rel.split('/').includes('..') ? '' : rel
 }

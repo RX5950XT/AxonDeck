@@ -13,17 +13,18 @@ const fs = require('fs')
 const path = require('path')
 const { powershellExe } = require('./powershell')
 
-const EXE_NAME = 'axondeck-probe.exe'
+const EXE_NAME = process.platform === 'win32' ? 'axondeck-probe.exe' : 'axondeck-probe'
 
 /**
  * @param {{ resourcesPath?: string, projectRoot?: string, name?: string, folder?: string }} [deps]
- *   `name` 換成同一個 crate 的另一支（`axondeck-term.exe`＝終端機宿主）
+ *   `name` 換成同一個 crate 的另一支（`axondeck-term`＝終端機宿主）
  * @returns {string} 找不到回空字串
  */
 function resolveProbeExe(deps = {}) {
   const resourcesPath = deps.resourcesPath ?? process.resourcesPath ?? ''
   const projectRoot = deps.projectRoot ?? path.join(__dirname, '..', '..')
-  const name = deps.name || EXE_NAME
+  let name = deps.name || EXE_NAME
+  if (process.platform !== 'win32' && name.endsWith('.exe')) name = name.slice(0, -4)
   const folder = deps.folder || 'probe'
   const candidates = [
     resourcesPath ? path.join(resourcesPath, folder, name) : '',
@@ -31,7 +32,8 @@ function resolveProbeExe(deps = {}) {
   ].filter(Boolean)
   return candidates.find((candidate) => {
     try {
-      return fs.existsSync(candidate)
+      fs.accessSync(candidate, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK)
+      return true
     } catch {
       return false
     }

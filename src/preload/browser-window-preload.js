@@ -8,6 +8,8 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('browserWindowAPI', {
+  platform: process.platform,
+  isMac: process.platform === 'darwin',
   navigate: (action, url) => ipcRenderer.invoke('browserWindow:navigate', action, url),
   onState: (callback) => {
     const handler = (_event, state) => callback(state)

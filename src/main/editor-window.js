@@ -111,6 +111,7 @@ async function open(file, opts = {}) {
 
 function createWindow(file) {
   const theme = options.theme() === 'light' ? 'light' : 'dark'
+  const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1100,
     height: 780,
@@ -118,14 +119,14 @@ function createWindow(file) {
     minHeight: 360,
     title: `${path.basename(file)} — AxonDeck`,
     icon: options.icon || undefined,
-    titleBarStyle: 'hidden',
-    titleBarOverlay: overlay(theme),
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 12, y: 11 } } : { titleBarOverlay: overlay(theme) }),
     backgroundColor: overlay(theme).color,
     show: false,
-    autoHideMenuBar: true,
+    autoHideMenuBar: !isMac,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, preload: options.preload }
   })
-  win.setMenu(null)
+  if (!isMac) win.setMenu(null)
   options.secure(win)
   const id = win.webContents.id
   const entry = { win, file, dirty: false, closing: false, encoding: 'utf8', siteId: `${SITE_PREFIX}${crypto.randomBytes(8).toString('hex')}` }

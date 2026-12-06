@@ -4,15 +4,25 @@ const { spawn } = require('child_process')
 const path = require('path')
 const os = require('os')
 
-// 官方 Windows 安裝方式；renderer 只能傳工具 key，不能傳指令或 URL。
-const INSTALLERS = Object.freeze({
-  claude: "Invoke-RestMethod 'https://claude.ai/install.ps1' | Invoke-Expression",
-  codex: 'npm.cmd install --global @openai/codex@latest --no-audit --no-fund',
-  grok: "Invoke-RestMethod 'https://x.ai/cli/install.ps1' | Invoke-Expression",
-  // OpenCode 2 起改名 @opencode/cli（舊的 opencode-ai 停在 1.x）。
-  opencode: 'npm.cmd install --global @opencode/cli@latest --no-audit --no-fund',
-  agy: "Invoke-RestMethod 'https://antigravity.google/cli/install.ps1' | Invoke-Expression"
-})
+const IS_WIN = process.platform === 'win32'
+
+// 官方安裝方式；renderer 只能傳工具 key，不能傳指令或 URL。
+const INSTALLERS = Object.freeze(IS_WIN
+  ? {
+    claude: "Invoke-RestMethod 'https://claude.ai/install.ps1' | Invoke-Expression",
+    codex: 'npm.cmd install --global @openai/codex@latest --no-audit --no-fund',
+    grok: "Invoke-RestMethod 'https://x.ai/cli/install.ps1' | Invoke-Expression",
+    // OpenCode 2 起改名 @opencode/cli（舊的 opencode-ai 停在 1.x）。
+    opencode: 'npm.cmd install --global @opencode/cli@latest --no-audit --no-fund',
+    agy: "Invoke-RestMethod 'https://antigravity.google/cli/install.ps1' | Invoke-Expression"
+  }
+  : {
+    claude: 'curl -fsSL https://claude.ai/install.sh | bash',
+    codex: 'npm install --global @openai/codex@latest --no-audit --no-fund',
+    grok: 'curl -fsSL https://x.ai/cli/install.sh | bash',
+    opencode: 'npm install --global @opencode/cli@latest --no-audit --no-fund',
+    agy: 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  })
 const UPDATERS = Object.freeze({ claude: 'claude update', codex: 'codex update', grok: 'grok update', opencode: 'opencode upgrade', agy: 'agy update' })
 // OpenCode 1.x 的 `opencode upgrade` 只在 1.x 內升級；跨到 2 要加 --major（官方會一併移除 1.x）。
 const OPENCODE_MAJOR = 2
@@ -20,11 +30,19 @@ const majorOf = version => Number.parseInt(String(version).split('.')[0], 10) ||
 const updaterFor = (key, local) => key === 'opencode' && majorOf(local) < OPENCODE_MAJOR ? `${UPDATERS.opencode} --major` : UPDATERS[key]
 // 1.x 的 --major 失敗時仍以結束碼 0 收尾，只能靠升級後的版本號判斷是否成功。
 const reachedTarget = (key, installed) => key !== 'opencode' || majorOf(installed) >= OPENCODE_MAJOR
-const NODE_INSTALL = 'winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity'
+const NODE_INSTALL = IS_WIN
+  ? 'winget install --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity'
+  : 'brew install node'
 const REGISTRY_PATH = "[Environment]::GetEnvironmentVariable('Path', 'Machine'); [Environment]::GetEnvironmentVariable('Path', 'User')"
 const TIMEOUT_MS = 10 * 60_000
 
 function withPath(env, registryPath = '') {
+  if (!IS_WIN) {
+    const home = env.HOME || os.homedir()
+    const darwin = require('../platform/darwin')
+    const base = [registryPath, env.PATH || '', path.join(home, '.grok', 'bin'), path.join(home, '.agy', 'bin')].filter(Boolean).join(':')
+    return { ...env, PATH: darwin.augmentedPath(base, home) }
+  }
   const keys = Object.keys(env).filter(key => /^path$/i.test(key))
   const key = keys[0] || 'Path'
   const home = env.USERPROFILE || os.homedir()
@@ -60,6 +78,11 @@ function powershell(script, env) {
 }
 
 function stopTree(child, env, spawnImpl, done) {
+  if (!IS_WIN) {
+    try { child.kill('SIGTERM') } catch { /* ignore */ }
+    setTimeout(() => { try { child.kill('SIGKILL') } catch { /* ignore */ } done() }, 1000).unref?.()
+    return
+  }
   if (!child.pid) { child.kill(); done(); return }
   let killer
   let stopped = false
@@ -80,7 +103,9 @@ function stopTree(child, env, spawnImpl, done) {
 
 function runProcess(script, env, timeoutMs, spawnImpl = spawn) {
   return new Promise(resolve => {
-    const command = powershell(script, env)
+    const command = IS_WIN
+      ? powershell(script, env)
+      : { exe: '/bin/bash', args: ['-lc', script] }
     let child
     let output = ''
     let settled = false
@@ -117,6 +142,10 @@ function createRunner({ spawnImpl = spawn, env = process.env, timeoutMs = TIMEOU
     ? Promise.resolve({ code: 'TIMEOUT', output: '' })
     : runProcess(script, currentEnv, deadline - Date.now(), spawnImpl)
   async function refreshEnvironment(deadline = Date.now() + 10000) {
+    if (!IS_WIN) {
+      currentEnv = withPath(env)
+      return
+    }
     const result = await execute(REGISTRY_PATH, deadline)
     if (result.code !== 'OK') throw result
     currentEnv = withPath(env, result.output)
@@ -136,7 +165,10 @@ function createRunner({ spawnImpl = spawn, env = process.env, timeoutMs = TIMEOU
       const result = await execute(NODE_INSTALL, deadline)
       if (result.code !== 'OK') throw result
       await refreshEnvironment(deadline)
-      const verified = await execute('node --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --version', deadline)
+      const verifyCmd = IS_WIN
+        ? 'node --version; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --version'
+        : 'node --version && npm --version'
+      const verified = await execute(verifyCmd, deadline)
       if (verified.code !== 'OK') throw verified
     })()
     try { await nodeSetup } finally { nodeSetup = null }

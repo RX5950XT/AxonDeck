@@ -23,28 +23,37 @@ const MAX_SESSIONS = 20
 /** 標題長度上限 */
 const MAX_TITLE = 60
 
+const IS_WIN = process.platform === 'win32'
+
 /** 可用的 shell。renderer 只送 key，執行檔在這裡解析。 */
-const SHELLS = {
-  pwsh: { label: 'PowerShell 7', exe: 'pwsh.exe' },
-  powershell: { label: 'Windows PowerShell', exe: 'powershell.exe' },
-  cmd: { label: '命令提示字元', exe: 'cmd.exe' },
-  // 預設發行版的 bash；不帶參數 wsl.exe 會把目前的 Windows 資料夾換成 /mnt/<碟>/… 開在那裡。
-  // ponytail: 只看 wsl.exe 在不在，沒裝發行版的機器點下去會看到 WSL 自己的安裝說明
-  wsl: { label: 'WSL（Linux）', exe: 'wsl.exe' }
-}
+const SHELLS = IS_WIN
+  ? {
+    pwsh: { label: 'PowerShell 7', exe: 'pwsh.exe' },
+    powershell: { label: 'Windows PowerShell', exe: 'powershell.exe' },
+    cmd: { label: '命令提示字元', exe: 'cmd.exe' },
+    // 預設發行版的 bash；不帶參數 wsl.exe 會把目前的 Windows 資料夾換成 /mnt/<碟>/… 開在那裡。
+    // ponytail: 只看 wsl.exe 在不在，沒裝發行版的機器點下去會看到 WSL 自己的安裝說明
+    wsl: { label: 'WSL（Linux）', exe: 'wsl.exe' }
+  }
+  : {
+    zsh: { label: 'Zsh', exe: '/bin/zsh' },
+    bash: { label: 'Bash', exe: '/bin/bash' },
+    fish: { label: 'Fish', exe: 'fish' },
+    pwsh: { label: 'PowerShell 7', exe: 'pwsh' }
+  }
 
 /** 開好之後自動送出的第一行指令。同樣只收 key。 */
 const PRESETS = {
   shell: { label: '純 shell', command: '' },
   claude: { label: 'Claude Code', command: 'claude' },
-  // ponytail: Codex 的 Windows 背景 daemon 會彈出工具視窗；上游修好後可恢復共用 daemon。
-  codex: { label: 'Codex CLI', command: 'codex --no-daemon --no-alt-screen' },
+  // ponytail: Codex 的 Windows 背景 daemon 會彈出工具視窗；macOS 不需 --no-daemon。
+  codex: { label: 'Codex CLI', command: IS_WIN ? 'codex --no-daemon --no-alt-screen' : 'codex --no-alt-screen' },
   opencode: { label: 'OpenCode', command: 'opencode' },
   agy: { label: 'Antigravity CLI', command: 'agy' },
   grok: { label: 'Grok CLI', command: 'grok --minimal --no-alt-screen' }
 }
 
-const DEFAULT_SHELL = 'pwsh'
+const DEFAULT_SHELL = IS_WIN ? 'pwsh' : 'zsh'
 const DEFAULT_PRESET = 'shell'
 
 /** 跟宿主 `valid_id` 同一條。hook 與環境變數只收這個形狀。 */
@@ -75,7 +84,16 @@ function resolveExe(name) {
   const cached = exeCache.get(name)
   if (cached !== undefined) return cached
   let found = ''
-  for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
+  if (name.includes('/') || name.includes('\\')) {
+    try {
+      if (fs.statSync(name).isFile()) found = name
+    } catch { /* 找不到 */ }
+    exeCache.set(name, found)
+    return found
+  }
+  const extra = !IS_WIN ? ['/opt/homebrew/bin', '/usr/local/bin', '/bin', '/usr/bin'] : []
+  const dirs = [...String(process.env.PATH || '').split(path.delimiter), ...extra]
+  for (const dir of dirs) {
     if (!dir) continue
     const candidate = path.join(dir, name)
     try {
@@ -117,10 +135,11 @@ function availablePresets() {
  */
 function normalizeShell(key) {
   if (typeof key === 'string' && SHELLS[key] && resolveExe(SHELLS[key].exe)) return key
-  for (const candidate of [DEFAULT_SHELL, 'powershell', 'cmd']) {
-    if (resolveExe(SHELLS[candidate].exe)) return candidate
+  const fallbacks = IS_WIN ? [DEFAULT_SHELL, 'powershell', 'cmd'] : [DEFAULT_SHELL, 'bash', 'fish', 'pwsh']
+  for (const candidate of fallbacks) {
+    if (SHELLS[candidate] && resolveExe(SHELLS[candidate].exe)) return candidate
   }
-  return 'cmd'
+  return IS_WIN ? 'cmd' : 'zsh'
 }
 
 /**
@@ -158,7 +177,7 @@ function isClaudeTranscript(value, sessionId) {
   if (!value || value.length > MAX_CLAUDE_TRANSCRIPT) return false
   if (/[\u0000-\u001f]/.test(value)) return false
   const slash = value.replace(/\\/g, '/')
-  if (!/^[A-Za-z]:\//.test(slash)) return false
+  if (IS_WIN ? !/^[A-Za-z]:\//.test(slash) : !slash.startsWith('/')) return false
   if (slash.split('/').includes('..')) return false
   return slash.endsWith(`/${sessionId}.jsonl`)
 }
@@ -178,8 +197,11 @@ function startupCommand(preset, sessionId, agentSessionId) {
   const key = normalizePreset(preset)
   const base = PRESETS[key].command
   if (isAgentSessionId(key, agentSessionId)) {
-    const resume = { claude: 'claude --resume', codex: 'codex resume --no-daemon --no-alt-screen',
-      opencode: 'opencode --session', agy: 'agy --conversation', grok: 'grok --minimal --no-alt-screen --resume' }
+    const resume = {
+      claude: 'claude --resume',
+      codex: IS_WIN ? 'codex resume --no-daemon --no-alt-screen' : 'codex resume --no-alt-screen',
+      opencode: 'opencode --session', agy: 'agy --conversation', grok: 'grok --minimal --no-alt-screen --resume'
+    }
     return `${resume[key]} ${agentSessionId}`
   }
   if (key === 'claude' && isClaudeSessionId(sessionId)) return `claude --resume ${sessionId}`

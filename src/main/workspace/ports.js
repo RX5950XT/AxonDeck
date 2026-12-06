@@ -136,21 +136,55 @@ function isWebPage(status, contentType) {
 }
 
 /**
+ * 解析 macOS `lsof -nP -iTCP -sTCP:LISTEN` 輸出（純函式，方便單元測試）。
+ * 欄位例：`node 12345 user 22u IPv4 ... 0t0 TCP 127.0.0.1:5173 (LISTEN)`
+ * @param {string} raw
+ * @returns {Array<{ port: number, pid: number, process: string }>}
+ */
+function parseLsof(raw) {
+  const seen = new Set()
+  const out = []
+  for (const line of String(raw || '').split('\n').slice(1)) {
+    const cols = line.trim().split(/\s+/)
+    if (cols.length < 9) continue
+    const proc = cols[0].replace(/\\x20/g, ' ')
+    const pid = Number(cols[1])
+    if (!Number.isInteger(pid) || pid < 0) continue
+    const addrCol = cols[cols.length - 1] === '(LISTEN)' ? cols[cols.length - 2] : cols[cols.length - 1]
+    const normalized = addrCol.startsWith('*:') ? `0.0.0.0:${addrCol.slice(2)}` : addrCol
+    const addr = parseAddress(normalized)
+    if (!addr || !addr.local || seen.has(addr.port)) continue
+    seen.add(addr.port)
+    out.push({ port: addr.port, pid, process: proc })
+  }
+  return out
+}
+
+/**
  * 目前在聽的本機埠，依埠號小到大；`web` 是開得起來的網頁。
  * @returns {Promise<Array<{ port: number, pid: number, process: string, web: boolean }>>}
  */
 async function list() {
-  const [netstat, tasks] = await Promise.all([
-    run(path.join(SYSTEM32, 'netstat.exe'), ['-ano', '-p', 'TCP']),
-    run(path.join(SYSTEM32, 'tasklist.exe'), ['/FO', 'CSV', '/NH'])
-  ])
-  const ports = parseNetstat(netstat)
-  const names = parseTasklist(tasks)
-  const rows = [...ports.entries()]
-    .filter(([port]) => !NOISE_PORTS.has(port))
-    .sort((a, b) => a[0] - b[0])
-    .slice(0, MAX_PORTS)
-    .map(([port, pid]) => ({ port, pid, process: names.get(pid) || '' }))
+  let rows = []
+  if (process.platform === 'darwin') {
+    const raw = await run('/usr/sbin/lsof', ['-nP', '-iTCP', '-sTCP:LISTEN'])
+    rows = parseLsof(raw)
+      .filter((r) => !NOISE_PORTS.has(r.port))
+      .sort((a, b) => a.port - b.port)
+      .slice(0, MAX_PORTS)
+  } else {
+    const [netstat, tasks] = await Promise.all([
+      run(path.join(SYSTEM32, 'netstat.exe'), ['-ano', '-p', 'TCP']),
+      run(path.join(SYSTEM32, 'tasklist.exe'), ['/FO', 'CSV', '/NH'])
+    ])
+    const ports = parseNetstat(netstat)
+    const names = parseTasklist(tasks)
+    rows = [...ports.entries()]
+      .filter(([port]) => !NOISE_PORTS.has(port))
+      .sort((a, b) => a[0] - b[0])
+      .slice(0, MAX_PORTS)
+      .map(([port, pid]) => ({ port, pid, process: names.get(pid) || '' }))
+  }
   const web = await Promise.all(rows.map((row) => probeHttp(row.port)))
   return rows.map((row, i) => ({ ...row, web: web[i] }))
 }
@@ -160,6 +194,7 @@ module.exports = {
   parseAddress,
   parseNetstat,
   parseTasklist,
+  parseLsof,
   isWebPage,
   list
 }

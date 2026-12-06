@@ -64,7 +64,19 @@ function open(options) {
   }
   if (session) { session.win.showInactive(); return status() }
   if (closing) throw fail('BUSY', '取景視窗正在關閉，請稍候再開啟')
-  if (process.platform !== 'win32') throw fail('UNSUPPORTED', '螢幕翻譯目前支援 Windows')
+  if (process.platform !== 'win32' && process.platform !== 'darwin') {
+    throw fail('UNSUPPORTED', '螢幕翻譯目前支援 Windows 與 macOS')
+  }
+  if (process.platform === 'darwin') {
+    try {
+      const { systemPreferences } = require('electron')
+      if (systemPreferences?.getMediaAccessStatus?.('screen') === 'denied') {
+        throw fail('MAC_SCREEN_PERMISSION', '請至「系統設定 › 隱私權與安全性 › 螢幕錄製」允許 AxonDeck 後重試')
+      }
+    } catch (err) {
+      if (err?.code === 'MAC_SCREEN_PERMISSION') throw err
+    }
+  }
   const missing = ['unlimitedocr2q8'].filter((key) => !models.isDownloaded(key))
   if (!['llamaruntime', 'llamaruntimecuda'].some((key) => models.isDownloaded(key))) missing.push('llamaruntime')
   if (missing.length) throw fail('NOT_INSTALLED', '請先到 Local SI 安裝 Unlimited-OCR-2 與 llama.cpp 執行環境')
@@ -87,8 +99,13 @@ function createWindow(job) {
     resizable: true, maximizable: false, fullscreenable: false, minimizable: false, alwaysOnTop: true, skipTaskbar: true,
     hasShadow: false, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: config.preload } })
   job.win = win
-  win.setMenu(null)
-  win.setBackgroundMaterial('none')
+  if (process.platform !== 'darwin') win.setMenu(null)
+  if (typeof win.setBackgroundMaterial === 'function' && process.platform === 'win32') {
+    win.setBackgroundMaterial('none')
+  }
+  if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+  }
   // 用 setOpacity 做半透明：transparent + resizable 在 Windows 會殘影／失效。
   win.setOpacity(AIM_OPACITY)
   // 擷取時排除自己，才能整窗蓋在字上又讀到底下的畫面

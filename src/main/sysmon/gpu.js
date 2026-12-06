@@ -60,6 +60,7 @@ function createGpuFeed(deps = {}) {
     buf = ''
     available = false
     cards = new Map()
+    if (process.platform === 'darwin') return
     let proc
     try {
       proc = spawnFn('nvidia-smi', [

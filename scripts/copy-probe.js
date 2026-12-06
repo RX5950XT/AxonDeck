@@ -8,10 +8,15 @@ const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
 const dir = path.join(ROOT, 'resources', 'probe')
+const bins = process.platform === 'win32'
+  ? ['axondeck-probe.exe', 'axondeck-term.exe']
+  : ['axondeck-probe']
 
 fs.mkdirSync(dir, { recursive: true })
-for (const name of ['axondeck-probe.exe', 'axondeck-term.exe']) {
+for (const name of bins) {
   const from = path.join(ROOT, 'native', 'axondeck-probe', 'target', 'release', name)
-  fs.copyFileSync(from, path.join(dir, name))
+  const to = path.join(dir, name)
+  fs.copyFileSync(from, to)
+  if (process.platform !== 'win32') fs.chmodSync(to, 0o755)
   console.log(`[build:probe] ${path.join(path.relative(ROOT, dir), name)}（${fs.statSync(from).size} bytes）`)
 }

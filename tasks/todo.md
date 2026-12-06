@@ -43,6 +43,7 @@
 - Telegram：住在 SI 主區，排隊載（`loadInTurn`）、卡住 60 秒重載、閒置 1 小時第一格以外導 about:blank。webview 滑鼠按下時 main 補 `host.focus()+guest.focus()`：點訊息文字不會換焦點格、視窗回前景 Electron 把焦點給外殼，Ctrl+C／`role:'copy'` 會打錯格。
 - 狀態列：`axondeck-probe statusline`（statusline.rs）兼任 Claude／AGY／Grok 狀態列，`terminal/cli-statusline.js` 只替沒設的人裝、每家只決定一次（`claude-hook/statusline.json`）；指令不加引號（PowerShell 不認 `"x.exe" arg`）。Claude 的 `used_percentage` 分母是自動壓縮門檻 40 萬，不是 1M。
 - 更新／發版：`electron:build` 走 `pack-preview.js --release`（lint→磁碟根 NSIS→驗 asar／`app-update.yml`／latest.yml→同步回 dist）；步驟見 AGENTS「發行流程」。
+- macOS 移植（v1.90.0，支援 Apple Silicon arm64＋Intel x64、macOS 13+）：`src/main/platform/`、`explorer/*-darwin.js`、`sysmon/darwin-probe.js`、`screentime/observer-darwin.js`、`app-installer/darwin*.js`、`build/entitlements.mac*.plist`、`build/icon.icns`、`scripts/pack-macos.js`、`.github/workflows/release-macos.yml`，完整架構與實機驗收清單見 `docs/macos-port.md`；實機 DMG 打包與簽章待 macOS 機器或 GitHub Actions 跑通。
 
 ## 待辦
 

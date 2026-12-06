@@ -46,6 +46,24 @@ function resolveCredentialScriptPath(baseDir = __dirname) {
 }
 
 async function readAntigravityCredential() {
+  if (process.platform === 'darwin') {
+    const darwin = require('../platform/darwin')
+    const os = require('os')
+    const fs = require('fs')
+    // macOS：先讀 Keychain（Antigravity CLI／IDE 憑證），再查本機憑證檔退路
+    for (const service of ['gemini:antigravity', 'antigravity', 'com.google.antigravity']) {
+      const secret = darwin.keychainRead(service)
+      if (secret && parseCredential(secret)) return secret
+    }
+    const agyHome = process.env.AGY_HOME || path.join(os.homedir(), '.gemini', 'antigravity-cli')
+    for (const file of [path.join(agyHome, 'credentials.json'), path.join(os.homedir(), '.gemini', 'oauth_creds.json')]) {
+      try {
+        const raw = fs.readFileSync(file, 'utf8')
+        if (parseCredential(raw)) return raw
+      } catch { /* 略過 */ }
+    }
+    return null
+  }
   const windowsRoot = process.env.SystemRoot || 'C:\\Windows'
   const executable = path.join(
     windowsRoot,

@@ -89,10 +89,11 @@ function clientHints(userAgent) {
   // 照實報 Electron 的分頁（installChallengeFallback）不補：原版 Electron 本來就不送
   if (!major || /\sElectron\//.test(userAgent)) return null
   const brand = /\sEdg\//.test(userAgent) ? 'Microsoft Edge' : 'Google Chrome'
+  const platformName = /Macintosh|Mac OS X/i.test(userAgent) ? '"macOS"' : '"Windows"'
   return {
     'sec-ch-ua': brandList(major, String(major), brand).map((b) => `"${b.brand}";v="${b.version}"`).join(', '),
     'sec-ch-ua-mobile': '?0',
-    'sec-ch-ua-platform': '"Windows"'
+    'sec-ch-ua-platform': platformName
   }
 }
 

@@ -51,6 +51,7 @@ let installedCache = { at: 0, value: false }
 
 /** @returns {boolean} 系統裡有沒有 PawnIO（系統監控每秒問一次，同步 existsSync 偶爾要幾十 ms，快取 10 秒） */
 function isInstalled() {
+  if (process.platform !== 'win32') return false
   if (Date.now() - installedCache.at < 10000) return installedCache.value
   const value = libCandidates().some((candidate) => {
     try { return fs.existsSync(candidate) } catch { return false }

@@ -124,13 +124,13 @@ async function listSessions() {
 
 /** 刪工作樹前只讀宿主快照；不掃 AI 紀錄，也不啟動新的宿主。 */
 async function listRunningUnder(req) {
-  const path = require('path').win32
-  if (typeof req?.path !== 'string' || !path.isAbsolute(req.path) || /[\0\r\n]/.test(req.path)) {
+  const pathMod = process.platform === 'win32' ? require('path').win32 : require('path').posix
+  if (typeof req?.path !== 'string' || !pathMod.isAbsolute(req.path) || /[\0\r\n]/.test(req.path)) {
     throw Object.assign(new Error('BAD_PATH'), { code: 'BAD_PATH', userMessage: '工作樹路徑不合法' })
   }
-  const normalize = (value) => path.resolve(value).toLowerCase()
+  const normalize = (value) => (process.platform === 'win32' ? pathMod.resolve(value).toLowerCase() : pathMod.resolve(value))
   const root = normalize(req.path)
-  const prefix = root.endsWith(path.sep) ? root : root + path.sep
+  const prefix = root.endsWith(pathMod.sep) ? root : root + pathMod.sep
   const items = await store.list()
   const states = await getClient().request('list')
   if (states !== null && !Array.isArray(states)) {
@@ -140,7 +140,7 @@ async function listRunningUnder(req) {
   return (states || []).filter(state => ['running', 'idle'].includes(state?.state)).flatMap(state => {
     const meta = byId.get(state.id)
     const cwd = state.cwd || meta?.cwd
-    if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return []
+    if (typeof cwd !== 'string' || !pathMod.isAbsolute(cwd)) return []
     const target = normalize(cwd)
     if (target !== root && !target.startsWith(prefix)) return []
     return [{ id: state.id, title: meta?.renamed ? meta.title : state.title || meta?.title || '終端機', preset: meta?.preset || 'shell' }]

@@ -299,9 +299,29 @@ function createSysmonService(deps = {}) {
     async killProcess(pidOrPids, force) {
       const pids = validateKillPids(pidOrPids)
       const forced = force === true
+      const result = { pid: pids[0], pids, forced, elevated: false }
+      if (process.platform !== 'win32') {
+        const sig = forced ? 'SIGKILL' : 'SIGTERM'
+        const eperm = []
+        for (const pid of pids) {
+          try { process.kill(pid, sig) } catch (err) {
+            if (err && err.code === 'EPERM') eperm.push(pid)
+            else if (err && err.code !== 'ESRCH') throw killError('SYSMON_KILL_FAILED', '無法結束這個處理程序')
+          }
+        }
+        if (eperm.length === 0) return result
+        if (!forced) throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足，可改用「強制結束工作」以管理員權限終止')
+        if (process.platform === 'darwin') {
+          const safeList = eperm.filter((n) => Number.isInteger(n) && n > 0).join(' ')
+          const script = `do shell script "/bin/kill -9 ${safeList}" with administrator privileges`
+          const code = await runKill(spawnFn, '/usr/bin/osascript', ['-e', script], ELEVATED_KILL_TIMEOUT_MS)
+          if (code !== 0) throw killError('SYSMON_KILL_CANCELLED', '結束失敗：系統管理員授權被取消或執行失敗')
+          return { ...result, elevated: true }
+        }
+        throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足')
+      }
       const args = pids.flatMap((pid) => ['/PID', String(pid)]).concat(forced ? ['/F', '/T'] : [])
       const code = await runKill(spawnFn, 'taskkill.exe', args, KILL_TIMEOUT_MS)
-      const result = { pid: pids[0], pids, forced, elevated: false }
       if (code === 0) return result
       if (!forced) {
         throw killError('SYSMON_KILL_DENIED', '結束失敗：程式沒有回應關閉要求，可以改用「強制結束工作」')

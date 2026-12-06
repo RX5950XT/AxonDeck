@@ -45,6 +45,7 @@ let searchVersion = 0
 
 /** 保留索引快取，下次搜尋由 UFFS 自動載回。從未使用過的外部 daemon 不碰。 */
 async function releaseMemory() {
+  if (process.platform !== 'win32') return false
   if (!hasUsedDaemon || activeSearches.size) return false
   if (releasing) return releasing
   const exe = findUffs()
@@ -212,6 +213,7 @@ function run(exe, args, opts = {}) {
 }
 
 function cancelSearch(keepVersion = false) {
+  if (process.platform === 'darwin') require('./darwin-search').cancelSearch()
   if (!keepVersion) searchVersion += 1
   if (!searchChild) return
   try { searchChild.kill() } catch { /* 已經停了 */ }
@@ -372,6 +374,15 @@ function searchFilterArgs(rawFilters) {
  * }>}
  */
 async function status() {
+  if (process.platform === 'darwin') {
+    const st = require('./darwin-search').status()
+    return {
+      installed: true,
+      version: 'macOS Spotlight (mdfind)',
+      daemon: { running: true, warming: false, drives: 1, records: 0 },
+      broker: st.broker
+    }
+  }
   const exe = findUffs()
   const empty = {
     installed: false,
@@ -405,7 +416,11 @@ async function status() {
  * @returns {Promise<{ hits: object[], truncated: boolean, warming: boolean }>}
  */
 async function search(raw, rawFilters) {
-  sanitizePattern(raw)
+  const pattern = sanitizePattern(raw)
+  if (process.platform === 'darwin') {
+    const res = await require('./darwin-search').search(pattern, rawFilters)
+    return { hits: res.hits, truncated: res.truncated, warming: false }
+  }
   const version = ++searchVersion
   const deadline = Date.now() + SEARCH_TIMEOUT_MS
   while (version === searchVersion && Date.now() < deadline) {
@@ -604,6 +619,7 @@ async function startDaemon(opts = {}) {
  * @param {{ auto?: boolean, onProgress?: (info: { received: number, total: number }) => void }} [opts]
  */
 async function ensureReady(opts = {}) {
+  if (process.platform === 'darwin') return status()
   if (opts.auto === false) return status()
   if (ensureInflight) return ensureInflight
   ensureInflight = runEnsure(opts).finally(() => { ensureInflight = null })

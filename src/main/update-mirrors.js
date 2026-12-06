@@ -15,8 +15,8 @@ const MIRRORS = [
   'https://ghfast.top/',
   'https://gh-proxy.com/'
 ]
-const ASSET_EXE = new RegExp(
-  `^https://github\\.com/${OWNER}/${REPO}/releases/download/[^/]+/[^/]+\\.exe$`,
+const ASSET_RELEASE = new RegExp(
+  `^https://github\\.com/${OWNER}/${REPO}/releases/download/[^/]+/[^/]+\\.(?:exe|dmg|zip)$`,
   'i'
 )
 
@@ -37,7 +37,7 @@ function toUrl(url) {
  */
 function downloadUrls(url) {
   const href = hrefOf(url)
-  if (!ASSET_EXE.test(href.split('?')[0])) return [toUrl(href || url)]
+  if (!ASSET_RELEASE.test(href.split('?')[0])) return [toUrl(href || url)]
   return [...MIRRORS.map((prefix) => new URL(prefix + href)), new URL(href)]
 }
 

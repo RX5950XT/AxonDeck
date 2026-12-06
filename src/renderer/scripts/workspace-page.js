@@ -1881,7 +1881,7 @@ async function pasteInto(project, toDir, systemPaths) {
  */
 function onTreeClipboardKey(event) {
   const key = event.key.toLowerCase()
-  if (!event.ctrlKey || event.altKey || event.shiftKey || !['c', 'x', 'v'].includes(key)) return false
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !['c', 'x', 'v'].includes(key)) return false
   const target = /** @type {HTMLElement} */ (event.target)
   if (target.closest?.('input, textarea, [contenteditable="true"]')) return false
   const project = currentProject()

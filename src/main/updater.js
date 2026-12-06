@@ -48,6 +48,10 @@ function get() {
   if (app.isPackaged && process.env.LOCALAPPDATA) {
     require('fs').rm(require('path').join(process.env.LOCALAPPDATA, 'voiceink-updater'), { recursive: true, force: true }, () => {})
   }
+  if (app.isPackaged && process.platform === 'darwin') {
+    const cacheDir = require('path').join(require('os').homedir(), 'Library', 'Caches', 'voiceink-updater')
+    require('fs').rm(cacheDir, { recursive: true, force: true }, () => {})
+  }
   const { autoUpdater } = require('electron-updater')
   autoUpdater.autoDownload = autoEnabled
   // 差分下載在這個 App 上是**反向優化**，一定要關（實測 v1.22.0 → v1.23.0）：

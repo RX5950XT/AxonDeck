@@ -1,0 +1,262 @@
+'use strict'
+
+/**
+ * macOS 實機／CI 整合冒煙測試（只在 macOS runner 上跑）。
+ *
+ * 驗證項目：
+ *  1. 原生 Rust `axondeck-probe` Mach-O 執行檔（list-dir / dir-size / disk-tree / search / statusline）
+ *  2. macOS 平台層（PATH、listVolumes、JXA）
+ *  3. 系統監控 `darwin-probe`（真實取樣回傳 CPU/RAM/程序＋靜態硬體資訊）
+ *  4. 使用時長 `observer-darwin`（真實 HIDIdleTime / 前景 App 取樣）
+ *  5. Apple Silicon / Intel `gpu-capability` 真實偵測
+ *  6. 檔案總管：paths、drives、Spotlight `mdfind`、Quick Look 縮圖、Finder 選單
+ *  7. 終端機：macOS shell 清單（zsh 預設）與真實 `@lydell/node-pty` 啟動 `/bin/zsh` 讀回輸出
+ *  8. 工作區 `ports.list()`（真實 `lsof`）與 `app-installer/darwin`（真實 `/Applications` 掃描）
+ *  9. 打包後的 `AxonDeck.app`：`codesign --verify --deep --strict` + 真實啟動 6 秒無崩潰
+ */
+
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { execFileSync, spawn } = require('node:child_process')
+const { tempDir, removeTree } = require('./lib/test-temp')
+
+const ROOT = path.join(__dirname, '..')
+
+function parseArch(argv) {
+  const idx = argv.indexOf('--arch')
+  if (idx >= 0 && argv[idx + 1]) return argv[idx + 1]
+  return process.arch === 'arm64' ? 'arm64' : 'x64'
+}
+
+function step(name, fn) {
+  return Promise.resolve()
+    .then(fn)
+    .then(() => console.log(`[smoke-macos] PASS  ${name}`))
+    .catch((err) => {
+      console.error(`[smoke-macos] FAIL  ${name}:`, err?.stack || err)
+      throw err
+    })
+}
+
+async function run() {
+  if (process.platform !== 'darwin') {
+    console.error('[smoke-macos] 此腳本僅能在 macOS 執行')
+    process.exit(1)
+  }
+  const arch = parseArch(process.argv.slice(2))
+  console.log(`[smoke-macos] 開始 macOS 實機驗證（arch=${arch}, node=${process.version}, os=${os.release()}）`)
+
+  const tmp = tempDir('macos-smoke-')
+  try {
+    fs.writeFileSync(path.join(tmp, 'hello.txt'), 'AxonDeck macOS smoke test\nhello world\n', 'utf8')
+    fs.mkdirSync(path.join(tmp, 'sub'))
+    fs.writeFileSync(path.join(tmp, 'sub', 'data.json'), '{"ok":true}\n', 'utf8')
+
+    await step('1. 原生 Rust axondeck-probe 子指令', () => {
+      const probe = path.join(ROOT, 'resources', 'probe', 'axondeck-probe')
+      assert.ok(fs.existsSync(probe), `找不到 ${probe}`)
+      const fileOut = execFileSync('/usr/bin/file', [probe], { encoding: 'utf8' })
+      const wantMach = arch === 'arm64' ? 'arm64' : 'x86_64'
+      assert.ok(fileOut.includes(wantMach), `Mach-O 架構錯誤：${fileOut}`)
+
+      const listRaw = execFileSync(probe, ['list-dir', tmp], { encoding: 'utf8' })
+      const list = JSON.parse(listRaw)
+      assert.ok(Array.isArray(list.entries) && list.entries.length >= 2, 'list-dir 應回傳至少 2 筆')
+
+      const sizeRaw = execFileSync(probe, ['dir-size', tmp], { encoding: 'utf8' })
+      assert.ok(sizeRaw.includes('"bytes"'), `dir-size 輸出異常：${sizeRaw}`)
+
+      const treeRaw = execFileSync(probe, ['disk-tree', tmp, '--max-depth', '2'], { encoding: 'utf8' })
+      const tree = JSON.parse(treeRaw)
+      assert.ok(tree && typeof tree.size === 'number' && tree.size > 0, 'disk-tree size 應大於 0')
+
+      const searchRaw = execFileSync(probe, ['search', tmp, 'AxonDeck'], { encoding: 'utf8' })
+      assert.ok(searchRaw.includes('hello.txt'), `search 未找到 hello.txt：${searchRaw}`)
+
+      const statusRaw = execFileSync(probe, ['statusline'], {
+        encoding: 'utf8',
+        input: JSON.stringify({
+          model: { display_name: 'Claude' },
+          context_window: { total_input_tokens: 1000, context_window_size: 200000 }
+        })
+      })
+      assert.ok(statusRaw.trim().length > 0, 'statusline 應有輸出')
+    })
+
+    await step('2. 平台層 platform/darwin（PATH、磁碟、JXA）', async () => {
+      const darwin = require('../src/main/platform/darwin')
+      const aug = darwin.augmentedPath()
+      assert.ok(aug.includes('/usr/bin'), 'augmentedPath 應包含 /usr/bin')
+      const vols = await darwin.listVolumes()
+      assert.ok(Array.isArray(vols) && vols.length >= 1, 'listVolumes 至少應有根磁碟 /')
+      assert.ok(vols.some((v) => v.mount === '/'), 'listVolumes 應含 /')
+      const jxa = await darwin.runJxa('JSON.stringify({ ok: 1 + 1 })', 5000)
+      assert.equal(JSON.parse(jxa).ok, 2)
+    })
+
+    await step('3. 系統監控 sysmon/darwin-probe（真實系統取樣）', async () => {
+      const { createDarwinSampler } = require('../src/main/sysmon/darwin-probe')
+      const sampler = createDarwinSampler()
+      const snap = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          sampler.stop()
+          reject(new Error('darwin-probe 取樣逾時'))
+        }, 12000)
+        sampler.setErrorHandler((err) => {
+          clearTimeout(timer)
+          sampler.stop()
+          reject(err instanceof Error ? err : new Error(String(err)))
+        })
+        sampler.setSampleHandler((sample) => {
+          clearTimeout(timer)
+          sampler.stop()
+          resolve(sample)
+        })
+        sampler.start()
+      })
+      assert.ok(snap && typeof snap === 'object', '應回傳取樣物件')
+      assert.ok(snap.mem && snap.mem.totalBytes > 0, 'mem.totalBytes 應 > 0')
+      const hw = await sampler.getStatic()
+      assert.ok(hw && typeof hw === 'object', 'getStatic 應回傳硬體資訊')
+      console.log('  [sysmon]', JSON.stringify({ cpu: snap.cpu?.total, memUsed: snap.mem?.usedBytes, procs: snap.processes?.length }))
+    })
+
+    await step('4. 使用時長 screentime/observer-darwin', async () => {
+      const { createDarwinObserver } = require('../src/main/screentime/observer-darwin')
+      const obs = createDarwinObserver()
+      const sample = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          obs.stop()
+          reject(new Error('observer-darwin 逾時'))
+        }, 8000)
+        obs.start((ev) => {
+          clearTimeout(timer)
+          obs.stop()
+          resolve(ev)
+        })
+      })
+      assert.ok(sample && typeof sample === 'object', 'observer 應回傳狀態事件')
+      console.log('  [observer]', JSON.stringify(sample))
+    })
+
+    await step('5. GPU 偵測 gpu-capability（Metal / 統一記憶體）', async () => {
+      const gpu = require('../src/main/gpu-capability')
+      const info = await gpu.detectGpuCapability()
+      assert.ok(info && Array.isArray(info.devices), 'detectGpuCapability 應回傳 devices 陣列')
+      console.log('  [gpu]', JSON.stringify({
+        backend: info.backend,
+        supported: info.supported,
+        count: info.devices.length,
+        first: info.devices[0]?.name
+      }))
+      if (arch === 'arm64') {
+        assert.ok(info.devices.length >= 1, 'Apple Silicon 應偵測到 Apple GPU')
+      }
+    })
+
+    await step('6. 檔案總管（paths / drives / Spotlight / Finder 選單）', async () => {
+      const paths = require('../src/main/explorer/paths')
+      assert.equal(paths.resolveAbs('/tmp'), '/tmp')
+      const drives = require('../src/main/explorer/drives')
+      const list = await drives.listDrives()
+      assert.ok(Array.isArray(list) && list.length >= 1, 'listDrives 應回傳至少一個磁碟')
+      const places = await drives.listPlaces()
+      assert.ok(places.some((p) => p.path === '/Applications'), '常用位置應包含 /Applications')
+      const search = require('../src/main/explorer/darwin-search')
+      assert.equal(search.status().available, true)
+      const shellDarwin = require('../src/main/explorer/shell-darwin')
+      const menu = await shellDarwin.menu({ paths: [path.join(tmp, 'hello.txt')] })
+      assert.ok(menu.token && Array.isArray(menu.items) && menu.items.length >= 4, 'Finder 選單應含基本項目')
+      shellDarwin.release(menu.token)
+    })
+
+    await step('7. 終端機（macOS shells + 真實 node-pty /bin/zsh）', async () => {
+      const termStore = require('../src/main/terminal/store')
+      const shells = termStore.listShells()
+      assert.ok(shells.some((s) => s.key === 'zsh' && s.available), 'zsh 應可用')
+      assert.equal(termStore.resolveShell(''), 'zsh')
+      const pty = require('@lydell/node-pty')
+      const term = pty.spawn('/bin/zsh', ['-c', 'echo AXONDECK_PTY_OK'], {
+        name: 'xterm-256color',
+        cols: 80,
+        rows: 24,
+        cwd: tmp,
+        env: process.env
+      })
+      const output = await new Promise((resolve, reject) => {
+        let buf = ''
+        const timer = setTimeout(() => {
+          try { term.kill() } catch { /* ignore */ }
+          reject(new Error(`PTY 逾時，已收內容：${JSON.stringify(buf)}`))
+        }, 10000)
+        term.onData((chunk) => { buf += chunk })
+        term.onExit(() => { clearTimeout(timer); resolve(buf) })
+      })
+      assert.ok(output.includes('AXONDECK_PTY_OK'), `PTY 輸出缺少標記：${JSON.stringify(output)}`)
+    })
+
+    await step('8. 工作區 ports（lsof）與軟體安裝器（/Applications）', async () => {
+      const ports = require('../src/main/workspace/ports')
+      const listening = await ports.list()
+      assert.ok(Array.isArray(listening), 'lsof 應回傳陣列')
+      const { createDarwinInstaller } = require('../src/main/app-installer/darwin')
+      const installer = createDarwinInstaller()
+      const snap = await installer.refresh()
+      assert.ok(snap && Array.isArray(snap.installed), '應掃描到系統已安裝 App 清單')
+      console.log('  [installer]', JSON.stringify({ installedCount: snap.installed.length, catalogCount: snap.catalog?.length }))
+    })
+
+    await step('9. 打包後的 AxonDeck.app 簽章與真實啟動驗證', async () => {
+      const appDir = path.join(ROOT, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'AxonDeck.app')
+      assert.ok(fs.existsSync(appDir), `找不到打包好的 ${appDir}`)
+      execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', appDir], { stdio: 'inherit' })
+
+      const bin = path.join(appDir, 'Contents', 'MacOS', 'AxonDeck')
+      const userData = path.join(tmp, 'userdata')
+      fs.mkdirSync(userData, { recursive: true })
+      const child = spawn(bin, [`--user-data-dir=${userData}`, '--no-sandbox'], {
+        env: { ...process.env, AXONDECK_NO_HOOKS: '1' },
+        stdio: ['ignore', 'pipe', 'pipe']
+      })
+      let stderr = ''
+      let stdout = ''
+      child.stdout.on('data', (d) => { stdout += d.toString('utf8') })
+      child.stderr.on('data', (d) => { stderr += d.toString('utf8') })
+
+      const result = await new Promise((resolve) => {
+        let exited = false
+        child.once('exit', (code, signal) => {
+          exited = true
+          resolve({ exited: true, code, signal })
+        })
+        setTimeout(() => {
+          if (!exited) {
+            try { child.kill('SIGTERM') } catch { /* ignore */ }
+            setTimeout(() => {
+              if (!exited) {
+                try { child.kill('SIGKILL') } catch { /* ignore */ }
+              }
+              resolve({ exited: false, code: 0, signal: null })
+            }, 1500)
+          }
+        }, 6000)
+      })
+
+      if (result.exited) {
+        throw new Error(`AxonDeck.app 啟動後 6 秒內異常退出（code=${result.code}, signal=${result.signal}）\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
+      }
+      if (/Uncaught Exception|SyntaxError|ReferenceError|Cannot find module/i.test(stderr + stdout)) {
+        throw new Error(`AxonDeck.app 啟動過程出現 JS 例外：\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
+      }
+      console.log('  [app-boot] AxonDeck.app 真實啟動 6 秒無崩潰、無主程序 JS 例外')
+    })
+
+    console.log('\n[smoke-macos] 全部 9 項實機驗證通過！')
+  } finally {
+    removeTree(tmp)
+  }
+}
+
+run().catch(() => process.exit(1))

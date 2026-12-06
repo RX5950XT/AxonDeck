@@ -63,7 +63,11 @@ function connection(userData, create = false) {
   const config = JSON.parse(fs.readFileSync(file, 'utf8'))
   if (config.protocol !== PROTOCOL || !/^[a-f0-9]{64}$/.test(config.token)) throw hostError('HOST_CONFIG')
   const name = crypto.createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 24)
-  return { root, token: config.token, protocol: PROTOCOL, pipe: `\\\\.\\pipe\\${HOST_PIPE_PREFIX}${PROTOCOL}-${name}` }
+  // macOS 的 Unix socket 路徑上限只有 104 bytes；改放系統暫存目錄（$TMPDIR 本身是 per-user 0700）
+  const pipe = process.platform === 'win32'
+    ? `\\\\.\\pipe\\${HOST_PIPE_PREFIX}${PROTOCOL}-${name}`
+    : path.join(require('node:os').tmpdir(), `ad-term-${PROTOCOL}-${name.slice(0, 12)}.sock`)
+  return { root, token: config.token, protocol: PROTOCOL, pipe }
 }
 
 /**
@@ -105,6 +109,43 @@ function nativeHostExe() {
 
 /** 原生檔案不能鎖住安裝目錄；執行環境按內容分版，運行中的版本永不覆寫。 */
 function stageRuntime(root, execPath = process.execPath) {
+  // macOS／POSIX：OS 不鎖定執行中的 Mach-O／ELF 檔案，且複製 .app 內的 Mach-O 執行檔到外部會破壞
+  // Apple Silicon 程式碼簽章（AMFI SIGKILL）。直接用原本的 Electron 二進位檔（ELECTRON_RUN_AS_NODE=1）
+  // 跑 staged JS 腳本與 unpacked node-pty 即可，省 250MB 複製也不破簽章。
+  if (process.platform !== 'win32') {
+    const { name, version, ptyRoot } = runtimeName(execPath)
+    const dir = path.join(root, name)
+    if (!fs.existsSync(path.join(dir, 'ready'))) {
+      if (fs.existsSync(dir)) require('../safe-rm').removeTreeSync(dir)
+      const staging = fs.mkdtempSync(path.join(root, 'runtime-building-'))
+      try {
+        fs.mkdirSync(path.join(staging, 'opencode'))
+        fs.writeFileSync(path.join(staging, NAV_FILE), fs.readFileSync(path.join(__dirname, NAV_FILE)))
+        fs.writeFileSync(path.join(staging, 'opencode/tui.json'), JSON.stringify({
+          plugin: [require('node:url').pathToFileURL(path.join(dir, NAV_FILE)).href]
+        }))
+        fs.writeFileSync(path.join(staging, 'opencode/package.json'), JSON.stringify({
+          name: 'axondeck-navigation', version: '0.0.0', type: 'module', exports: { './tui': `./${path.basename(NAV_FILE)}` }
+        }))
+        for (const file of HOST_FILES) fs.writeFileSync(path.join(staging, file), fs.readFileSync(path.join(__dirname, file)))
+        const modules = path.join(staging, 'node_modules/@lydell')
+        fs.mkdirSync(modules, { recursive: true })
+        fs.cpSync(ptyRoot, path.join(modules, 'node-pty'), { recursive: true })
+        const platPkg = `@lydell/node-pty-${process.platform}-${process.arch}`
+        try {
+          const nativeRoot = unpacked(path.resolve(path.dirname(require.resolve(platPkg)), '..'))
+          fs.cpSync(nativeRoot, path.join(modules, path.basename(platPkg)), { recursive: true })
+        } catch { /* fallback: prebuilt inside node-pty */ }
+        fs.writeFileSync(path.join(staging, 'ready'), version)
+        fs.renameSync(staging, dir)
+      } catch (error) {
+        require('../safe-rm').removeTreeSync(staging)
+        throw error
+      }
+    }
+    if (fs.lstatSync(dir).isSymbolicLink() || fs.realpathSync.native(dir) !== dir) throw hostError('HOST_PATH')
+    return { exe: execPath, entry: path.join(dir, 'host.js'), dir, native: false }
+  }
   const { name, version, ptyRoot, native } = runtimeName(execPath)
   const dir = path.join(root, name)
   if (!fs.existsSync(path.join(dir, 'ready'))) {

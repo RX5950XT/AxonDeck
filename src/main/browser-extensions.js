@@ -81,7 +81,9 @@ function parseCrx(crx, id) {
 }
 
 function unzip(zipFile, dest) {
-  const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+  const tar = process.platform === 'win32'
+    ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+    : '/usr/bin/tar'
   return new Promise((resolve, reject) => {
     execFile(tar, ['-xf', zipFile, '-C', dest], { windowsHide: true }, (error, _out, stderr) => {
       if (error) reject(new Error(`解壓失敗：${String(stderr || error.message).trim()}`))

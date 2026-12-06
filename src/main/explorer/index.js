@@ -12,6 +12,8 @@ const fs = require('../raw-fs')
 const path = require('path')
 const { execFile } = require('../proc-broker')
 const paths = require('./paths')
+const clipFmt = require('./clipboard-formats')
+const platform = require('../platform')
 const store = require('./store')
 const files = require('./fs')
 const drives = require('./drives')
@@ -68,21 +70,17 @@ async function listPlaces() {
 
 async function bootstrap() {
   const state = await store.readState()
-  const [listed, disks] = await Promise.all([listPlaces(), drives.listDrives()])
-  // 沒存過就落在「本機」首頁（＝Windows 檔案總管的預設畫面）。
-  let cwd = state.lastPath || drives.THIS_PC
-  if (!recycle.isRecyclePath(cwd) && !drives.isThisPc(cwd)) {
-    // 先非同步問一次：上次停在睡著的網路磁碟時，同步的 resolveExisting 會把整個 App 卡住。
-    // 太慢就照原路徑交給 renderer（listDir 是非同步的，慢也只慢那一格）
-    const reachable = await drives.isDirSoon(cwd).catch(() => false)
-    try {
-      if (!reachable) throw new Error('gone')
-      paths.resolveAbs(cwd)
-    } catch {
-      cwd = listed[0] ? listed[0].path : (disks[0] ? disks[0].path : 'C:\\')
-    }
-  }
-  return { ...state, lastPath: cwd, places: listed, drives: disks }
+  const [listed, disks, mtpInfo] = await Promise.all([
+    listPlaces(),
+    drives.listDrives(),
+    platform.isWindows ? Promise.resolve({ mode: 'windows', note: '', supported: true }) : mtp.supportInfo()
+  ])
+  const { sessionFallback, restoreBrowseSession } = require('./restore-session')
+  // 沒存過、或上次停的資料夾已經沒了：落在「本機」首頁（＝Windows 檔案總管的預設畫面）。
+  // 分頁路徑也要一起改，否則 renderer 還是會去開那個已消失的 cwd，跳出「讀不到這個資料夾」。
+  const fallback = sessionFallback(listed, disks, platform.fallbackRoot())
+  const restored = await restoreBrowseSession(state, { fallback })
+  return { ...state, lastPath: restored.lastPath, tabs: restored.tabs, places: listed, drives: disks, mtp: mtpInfo }
 }
 
 function saveState(patch) {
@@ -92,7 +90,7 @@ function saveState(patch) {
 }
 const listDrives = () => drives.listDrives()
 const driveInfo = () => drives.driveInfo()
-// 手機（MTP）：路徑是 `mtp:裝置名稱\…`，每個入口先問 `mtp.isMtp`（跟壓縮檔同一招）
+// 手機（MTP）：Windows＝`mtp:`＋殼層 COM；Linux＝同一套 `mtp:` 路徑走 gio／jmtpfs（見 mtp-linux）
 const listDevices = () => mtp.listDevices()
 const listDir = async (dirPath, opts) => {
   // 「本機」是虛擬位置，沒有檔案清單（renderer 自己畫首頁）。
@@ -565,6 +563,41 @@ function shellRelease(token) {
   return shellExt.release(token)
 }
 
+function linuxOnly() {
+  if (platform.isWindows) throw paths.fail('UNSUPPORTED', '這個功能只在 Linux 上提供')
+}
+
+/** Linux 右鍵「解壓縮到這裡」遇到同名項目：使用者確認（或取消）之後回來 */
+function linuxShellConfirm(id, accept) {
+  linuxOnly()
+  return require('./shell-linux').confirm(id, accept)
+}
+
+/** Linux 的「內容」視窗：名稱、類型、時間、擁有者、權限、連結目標 */
+function linuxProperties(list) {
+  linuxOnly()
+  return require('./properties-linux').infoMany(list)
+}
+
+/** Linux 的「內容」視窗：遞迴算大小（可取消，進度走 explorer:linuxPropertiesSize） */
+function linuxPropertiesSize(list, token) {
+  linuxOnly()
+  return require('./properties-linux').totalSize(list, token, {
+    onProgress: (info) => emit('explorer:linuxPropertiesSize', info)
+  })
+}
+
+function linuxPropertiesCancel(token) {
+  linuxOnly()
+  return require('./properties-linux').cancelSize(token)
+}
+
+/** Linux 的「內容」視窗改權限（只收 0～7777 八進位） */
+function linuxChmod(target, mode) {
+  linuxOnly()
+  return require('./properties-linux').chmod(target, mode)
+}
+
 function folderSize(dirPath, token) {
   return size.folderSize(dirPath, token, {
     exe: nativeProbe.resolveProbeExe(),
@@ -593,6 +626,8 @@ function shutdown() {
   dirSizes.cancel('second')
   watch.stop()
   shellExt.shutdown()
+  // Linux 退路（jmtpfs／simple-mtpfs）：只卸掉我們自己掛的 FUSE
+  if (platform.isLinux) void mtp.shutdown?.()
   return uffs.shutdown()
 }
 
@@ -735,7 +770,7 @@ async function paste(toDir) {
 
 // ===== 系統剪貼簿（Windows 檔案總管複製／剪下的檔案）=====
 // Electron 讀不到 CF_HDROP 整份清單：清單由 renderer 的 paste 事件給（`clipboardData.files`），
-// main 這邊只用 FileNameW（第一個檔）判斷「有沒有檔案」、Preferred DropEffect 判斷剪下還是複製。
+// main 這邊用 FileNameW（Windows）或 GNOME／text/uri-list（Linux）判斷「有沒有檔案」，再用 Preferred DropEffect 或 cut 標記判斷剪下還是複製。
 
 function systemClipboard() {
   // require 寫在函式裡：單元測試用 Module._load mock electron
@@ -747,29 +782,33 @@ function systemClipSig() {
   const cb = systemClipboard()
   if (!cb) return ''
   try {
-    return [cb.availableFormats().join(','), cb.readBuffer('FileNameW').toString('hex'), cb.readText()].join('|')
+    let win = ''
+    try { win = cb.readBuffer('FileNameW').toString('hex') } catch { /* Linux 沒有這個格式 */ }
+    return [cb.availableFormats().join(','), win, clipFmt.linuxClipSig(cb), cb.readText()].join('|')
   } catch {
     return ''
   }
 }
 
 function systemHasFiles() {
+  const cb = systemClipboard()
+  if (!cb) return false
   try {
-    return systemClipboard().readBuffer('FileNameW').length > 0
-  } catch {
-    return false
-  }
+    if (cb.readBuffer('FileNameW').length > 0) return true
+  } catch { /* 不是 Windows 檔案總管那份 */ }
+  return clipFmt.linuxHasFiles(cb)
 }
 
-/** Preferred DropEffect：2＝剪下（DROPEFFECT_MOVE），5／1＝複製；讀不到當複製 */
+/** Preferred DropEffect：2＝剪下（DROPEFFECT_MOVE），5／1＝複製；讀不到再看 Linux 的 cut 標記 */
 function systemClipMode() {
   try {
     const buf = systemClipboard().readBuffer('Preferred DropEffect')
-    const effect = buf.length >= 4 ? buf.readUInt32LE(0) : 0
-    return (effect & 2) && !(effect & 1) ? 'cut' : 'copy'
-  } catch {
-    return 'copy'
-  }
+    if (buf.length >= 4) {
+      const effect = buf.readUInt32LE(0)
+      return (effect & 2) && !(effect & 1) ? 'cut' : 'copy'
+    }
+  } catch { /* Linux 沒有這個格式 */ }
+  return clipFmt.linuxClipMode(systemClipboard())
 }
 
 /** 系統剪貼簿是不是比 App 自己那份新 */
@@ -798,9 +837,7 @@ async function pasteAny(toDir, systemPaths) {
   const sources = []
   for (const item of list.slice(0, 50)) {
     const full = paths.resolveExisting(item)
-    const a = full.toLowerCase()
-    const b = destination.toLowerCase()
-    if (b === a || b.startsWith(a + path.sep)) throw paths.fail('BAD_PATH', '不能把資料夾貼進它自己底下')
+    if (clipFmt.pathContains(full, destination)) throw paths.fail('BAD_PATH', '不能把資料夾貼進它自己底下')
     sources.push(full)
   }
   const mode = systemClipMode()
@@ -938,6 +975,11 @@ module.exports = {
   shellMenu,
   shellInvoke,
   shellRelease,
+  linuxShellConfirm,
+  linuxProperties,
+  linuxPropertiesSize,
+  linuxPropertiesCancel,
+  linuxChmod,
   shutdown,
   copyImage,
   setClipboard,

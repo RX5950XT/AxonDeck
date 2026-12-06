@@ -476,11 +476,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('workspace:renameEntry', id, relPath, name)
     ),
     removeEntry: (id, relPath) => ipcRenderer.invoke('workspace:removeEntry', id, relPath),
-    /** 專案內全文搜尋（純字串比對，main 不收 regex） */
+    /** 專案內搜尋：mode='name' 檔名／'content' 內容（純字串，main 不收 regex） */
     /** 快速開檔（Ctrl+P）用的檔案清單，只有相對路徑 */
     listFiles: (id) => ipcRenderer.invoke('workspace:listFiles', id),
-    search: (id, query, caseSensitive) => (
-      ipcRenderer.invoke('workspace:search', id, query, caseSensitive)
+    search: (id, query, caseSensitive, mode) => (
+      ipcRenderer.invoke('workspace:search', id, query, caseSensitive, mode)
     ),
     /** 這台機器正在聽的本機 TCP 埠（跟專案無關） */
     listPorts: () => ipcRenderer.invoke('workspace:listPorts'),
@@ -694,7 +694,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     fanTaskInstall: () => ipcRenderer.invoke('sysmon:fanTaskInstall'),
     ocStatus: () => ipcRenderer.invoke('sysmon:ocStatus'),
     ocSetDraft: (patch) => ipcRenderer.invoke('sysmon:ocSetDraft', patch || {}),
-    ocApply: () => ipcRenderer.invoke('sysmon:ocApply'),
+    ocApply: (opts) => ipcRenderer.invoke('sysmon:ocApply', { confirmed: opts?.confirmed === true }),
+    ocAuthorize: () => ipcRenderer.invoke('sysmon:ocAuthorize'),
     ocReset: () => ipcRenderer.invoke('sysmon:ocReset'),
 
     /** @param {(payload: { type: string, data: any }) => void} callback */
@@ -968,6 +969,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     shellMenu: (spec) => ipcRenderer.invoke('explorer:shellMenu', spec),
     shellInvoke: (token, cmd, dir) => ipcRenderer.invoke('explorer:shellInvoke', token, cmd, dir),
     shellRelease: (token) => ipcRenderer.invoke('explorer:shellRelease', token),
+    /** Linux 限定：右鍵「解壓縮到這裡」同名確認、內容視窗、改權限（Windows 回 UNSUPPORTED） */
+    linuxShellConfirm: (id, accept) => ipcRenderer.invoke('explorer:linuxShellConfirm', id, accept),
+    linuxProperties: (list) => ipcRenderer.invoke('explorer:linuxProperties', list),
+    linuxPropertiesSize: (list, token) => ipcRenderer.invoke('explorer:linuxPropertiesSize', list, token),
+    linuxPropertiesCancel: (token) => ipcRenderer.invoke('explorer:linuxPropertiesCancel', token),
+    linuxChmod: (target, mode) => ipcRenderer.invoke('explorer:linuxChmod', target, mode),
+    onLinuxPropertiesSize: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('explorer:linuxPropertiesSize', handler)
+      return () => ipcRenderer.removeListener('explorer:linuxPropertiesSize', handler)
+    },
     copyImage: (filePath) => ipcRenderer.invoke('explorer:copyImage', filePath),
     setClipboard: (items, mode) => ipcRenderer.invoke('explorer:setClipboard', items, mode),
     clipboardState: () => ipcRenderer.invoke('explorer:clipboardState'),

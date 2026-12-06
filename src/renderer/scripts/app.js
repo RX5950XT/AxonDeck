@@ -12,6 +12,7 @@ import {
 } from './chat-page.js'
 import { DEFAULT_ASR_API_URL, DEFAULT_ASR_MODEL } from './api.js'
 import { initResizer } from './pane-resize.js'
+import { applyPlatformTexts } from './platform-texts.js'
 import { syncSiLayout, setSiHeaderVisible } from './si-layout.js'
 import { initCustomSelects, syncCustomSelects } from './custom-select.js'
 import { toolIcon } from './ws-tool-icons.js'
@@ -20,6 +21,8 @@ import { initNavHistory, noteLocation } from './nav-history.js'
 import { refreshTermAppearancePreview } from './term-appearance-preview.js'
 import { TERM_THEMES, DEFAULT_TERM_THEME, DEFAULT_TERM_BG_OPACITY, MIN_TERM_BG_OPACITY } from './term-themes.js'
 import { initPageWindows, navigateToPage, pageOwner, isPageHost, notifyPageSettings } from './page-windows.js'
+
+applyPlatformTexts()
 
 /** @type {typeof import('./live-caption.js') | null} */
 let liveCaption = null
@@ -734,7 +737,8 @@ function renderUpdateStatus(st) {
   statusEl.textContent = st?.message || ''
   const busy = st?.state === 'checking' || st?.state === 'downloading'
   checkBtn.disabled = busy || st?.state === 'unsupported'
-  checkBtn.textContent = st?.state === 'checking' ? '檢查中…' : st?.state === 'available' ? '下載更新' : '檢查更新'
+  // Linux 目錄版／沒有 pkexec 的 deb、rpm 不能在 App 內套用：按鈕改成開下載頁（Windows 沒有 manual，行為不變）
+  checkBtn.textContent = st?.state === 'checking' ? '檢查中…' : st?.state === 'available' ? (st?.manual ? '前往下載頁' : '下載更新') : '檢查更新'
   installBtn.classList.toggle('hidden', st?.state !== 'downloaded')
   if (autoInput) autoInput.disabled = st?.state === 'unsupported'
 }

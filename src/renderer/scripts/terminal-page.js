@@ -1,3 +1,4 @@
+import { setAdminCopy, adminCopy } from './terminal-admin-copy.js'
 import { electronAPI, showToast, setChatPaneMode } from './app.js'
 import { terminalStatusLabel, setTerminalStatuses } from './ws-terminal-status.js'
 import { registerTermLinks, oscLinkHandler } from './term-links.js'
@@ -59,7 +60,7 @@ let rendererUse = 0
 /** @type {Array<{ id: string, title: string, shell: string, preset: string, cwd: string, state: string, exitCode: number | null }>} */
 let items = []
 let currentId = ''
-let catalog = { shells: [], presets: [], maxSessions: 20 }
+let catalog = { shells: [], presets: [], maxSessions: 20, supportsAdmin: true, defaultShell: '' }
 
 /**
  * @typedef {{
@@ -167,6 +168,8 @@ function pushTabState(id) {
     state: viewOf(item),
     stateLabel: stateLabel(item),
     admin: Boolean(item.admin),
+    // Linux 的 root 分頁要看得出來（Windows 沒有 badge，維持原樣）
+    badge: item.admin ? adminCopy().badge : '',
     // 前景 shell 報到哪就顯示哪（OSC 7）；沒報過才退回開起來時的那個目錄
     cwd: item.liveCwd || item.cwd || '',
     split: isTerminalSplit(id),
@@ -526,8 +529,24 @@ function initTerminalDrop(pane, term, id) {
  */
 const webglTries = new WeakMap()
 
+/** WebGL 探測結果（整頁一次）；null＝還沒探 */
+let webglUsable = null
+function canUseWebgl() {
+  if (webglUsable !== null) return webglUsable
+  // Linux／遠端／軟體渲染常把 WebGL2 拉進 blocklist；先探一下，失敗就留 DOM renderer。
+  // 探一次就記住：每次重建畫布都開一個 canvas context 也是成本。沒有 canvas 可探（測試環境）就照常嘗試。
+  try {
+    const probe = document.createElement('canvas')
+    webglUsable = Boolean(probe.getContext('webgl2') || probe.getContext('webgl'))
+  } catch {
+    webglUsable = true
+  }
+  return webglUsable
+}
+
 function attachRenderer(term) {
   if ((webglTries.get(term) || 0) > 3) return null
+  if (!canUseWebgl()) return null
   try {
     const webgl = new WebglAddon()
     webgl.onContextLoss(() => {
@@ -1452,6 +1471,7 @@ function initTerminalPage() {
       // 字級要在第一個分頁開起來之前讀好，不然會先用預設值畫一次再跳大小
       applyFontSize(await electronAPI.store.get('termFontSize', FONT_DEFAULT), false)
       catalog = await call(electronAPI.terminal.catalog(), '讀取設定失敗')
+      setAdminCopy(catalog)
       await reloadList()
       await restorePreviousTerminals()
     } catch {

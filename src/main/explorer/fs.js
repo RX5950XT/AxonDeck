@@ -63,7 +63,7 @@ const listCache = new Map()
  * @returns {Promise<T>}
  */
 function queueWrite(full, task) {
-  const key = full.toLowerCase()
+  const key = paths.cacheKey(full)
   const prev = writeChains.get(key) || Promise.resolve()
   const next = prev.then(task, task)
   writeChains.set(key, next)
@@ -92,6 +92,16 @@ function imageMime(full) {
  * @param {unknown} name
  * @returns {boolean}
  */
+/**
+ * Linux／macOS 的隱藏慣例：點開頭的名字（`.config`、`.bashrc`）。檔案頁一律列出隱藏項目，
+ * 這裡只決定要不要畫淡；Windows 照舊只看屬性與 HIDDEN_NAMES（`.git` 在 Windows 不算隱藏）。
+ * @param {string} name
+ * @param {string} [platformName]
+ */
+function isDotHidden(name, platformName = process.platform) {
+  return platformName !== 'win32' && String(name || '').startsWith('.')
+}
+
 function isHiddenName(name) {
   const s = String(name || '')
   if (!s) return false
@@ -191,8 +201,13 @@ async function statEntry(dirent, full, hidden) {
  * @param {string} dir
  */
 function isIntoSelf(from, dir) {
-  const a = String(from || '').toLowerCase()
-  const b = String(dir || '').toLowerCase()
+  if (process.platform === 'win32') {
+    const a = String(from || '').toLowerCase()
+    const b = String(dir || '').toLowerCase()
+    return b === a || b.startsWith(a + require('path').sep)
+  }
+  const a = String(from || '')
+  const b = String(dir || '')
   return Boolean(a) && (b === a || b.startsWith(a + path.sep))
 }
 
@@ -285,7 +300,7 @@ async function resolveCollision(dir, from, next, options) {
   if (!fs.existsSync(next)) return { dest: next }
   const mode = options && options.collision
   if (mode === 'skip') return { skipped: true }
-  if (mode === 'overwrite' && next.toLowerCase() !== String(from).toLowerCase()) {
+  if (mode === 'overwrite' && !paths.samePath(next, String(from))) {
     paths.assertMutable(next)
     try {
       await recycle.trash(next)
@@ -434,7 +449,7 @@ function rememberList(key, next) {
 }
 
 function listCacheKey(full, opts) {
-  return `${full.toLowerCase()}|${opts.showHidden ? '1' : '0'}`
+  return `${paths.cacheKey(full)}|${opts.showHidden ? '1' : '0'}`
 }
 
 async function readDirectoryEntries(full, opts) {
@@ -459,7 +474,7 @@ async function readDirectoryEntries(full, opts) {
         size: Number(row.size) || 0,
         mtimeMs: Number(row.mtimeMs) || 0,
         ext: row.dir === true ? '' : path.extname(row.name).slice(1).toLowerCase(),
-        hidden: row.hidden === true || isHiddenName(row.name)
+        hidden: row.hidden === true || isHiddenName(row.name) || isDotHidden(row.name)
       }))
       .filter((entry) => opts.showHidden || !entry.hidden)
     const next = { createdAt: Date.now(), entries, sorted: new Map() }
@@ -469,7 +484,7 @@ async function readDirectoryEntries(full, opts) {
   const attrMap = await readAttrs(full)
   const flagged = dirents.map((d) => {
     const attr = attrMap ? attrMap.get(d.name.toLowerCase()) : null
-    return { dirent: d, hidden: Boolean(attr && attr.hidden) || isHiddenName(d.name) }
+    return { dirent: d, hidden: Boolean(attr && attr.hidden) || isHiddenName(d.name) || isDotHidden(d.name) }
   })
   const visible = opts.showHidden ? flagged : flagged.filter((item) => !item.hidden)
   const entries = await mapLimit(visible, STAT_CONCURRENCY, (item) => (
@@ -525,7 +540,7 @@ function invalidateListCache(dirPath) {
     return
   }
   let full
-  try { full = paths.resolveAbs(dirPath).toLowerCase() } catch { return }
+  try { full = paths.cacheKey(paths.resolveAbs(dirPath)) } catch { return }
   for (const key of listCache.keys()) {
     if (key.startsWith(`${full}|`)) listCache.delete(key)
   }
@@ -799,7 +814,7 @@ async function renameEntry(target, rawName) {
   paths.resolveAbs(next)
   if (next === full) return { path: full }
   // 大小寫別名可以改；若目錄區分大小寫、確實有另一筆同名項目，仍拒絕覆蓋。
-  if (fs.existsSync(next) && (next.toLowerCase() !== full.toLowerCase()
+  if (fs.existsSync(next) && (!paths.samePath(next, full)
     || fs.readdirSync(path.dirname(full)).includes(name))) throw paths.fail('EXISTS', '這個名字已經有東西了')
   try {
     await fsp.rename(full, next)
@@ -868,7 +883,7 @@ async function moveEntry(fromPath, toDir, rawOptions) {
   return queueWrite(dir, async () => {
     let next = path.join(dir, path.basename(from))
     paths.resolveAbs(next)
-    if (next.toLowerCase() === from.toLowerCase()) return { path: from }
+    if (paths.samePath(next, from)) return { path: from }
     const decided = await resolveCollision(dir, from, next, options)
     if (decided.skipped) return { path: next, skipped: true }
     next = decided.dest
@@ -953,6 +968,7 @@ module.exports = {
   IMAGE_MIME,
   SORT_KEYS,
   isHiddenName,
+  isDotHidden,
   sanitizeSort,
   sortEntries,
   uniqueDest,

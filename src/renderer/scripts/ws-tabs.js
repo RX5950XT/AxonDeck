@@ -1,3 +1,4 @@
+import { adminCopy, setAdminCopy } from './terminal-admin-copy.js'
 import { electronAPI, showToast, hideToast, setChatPaneMode, openInFilesPage } from './app.js'
 import { initBrowserActions, refreshBrowserActions } from './browser-actions.js'
 import { showGuest } from './webview-warm.js'
@@ -70,6 +71,7 @@ const MAX_TAB_TITLE = 28
  *   state?: string,
  *   stateLabel?: string,
  *   admin?: boolean,
+ *   badge?: string,
  *   cwd?: string,
  *   unread?: boolean,
  *   context?: { used: number, max: number | null } | null,
@@ -394,6 +396,13 @@ function renderTabs() {
       led.setAttribute('aria-hidden', 'true')
       open.appendChild(led)
     }
+    // Linux root 分頁：紅底「root」標記（Windows 不帶 badge，不顯示）
+    if (tab.kind === 'terminal' && tab.admin && tab.badge) {
+      const badge = document.createElement('span')
+      badge.className = 'ws-tab-root'
+      badge.textContent = tab.badge
+      open.appendChild(badge)
+    }
     const label = document.createElement('span')
     label.className = 'ws-tab-label'
     label.textContent = tab.kind === 'terminal' ? terminalLabel(tab.title, MAX_TAB_TITLE) : shortTitle(tab.title)
@@ -461,7 +470,7 @@ function tabTooltip(tab) {
   if (tab.kind !== 'terminal') return tab.title
   const parts = [tab.title]
   if (tab.stateLabel) parts.push(tab.stateLabel)
-  if (tab.admin) parts.push('管理員')
+  if (tab.admin) parts.push(tab.badge ? `${tab.badge}（系統管理員權限）` : '管理員')
   if (tab.context) {
     const { used, max } = tab.context
     parts.push(`上下文 ${used.toLocaleString()}${max ? ` / ${max.toLocaleString()}` : ''} tokens`)
@@ -1045,7 +1054,7 @@ export function ensureLiveTerminalTabs(sessions) {
 /**
  * 把終端機現在的樣子畫到分頁上（`terminal-page.js` 每次狀態變動都會推過來）。
  * @param {string} id
- * @param {{ title: string, state: string, stateLabel: string, admin: boolean, cwd: string, split: boolean, unread: boolean }} meta
+ * @param {{ title: string, state: string, stateLabel: string, admin: boolean, badge?: string, cwd: string, split: boolean, unread: boolean }} meta
  */
 export function paintTerminalTab(id, meta) {
   const tab = findTab(id)
@@ -1053,13 +1062,20 @@ export function paintTerminalTab(id, meta) {
   // 有沒有在並排顯示只影響右鍵選單那一行字，不必重畫分頁
   tab.split = meta.split === true
   const before = `${tab.title}|${tab.state}|${tab.unread}|${tab.stateLabel}|${contextText(tab.context)}`
+  const badgeBefore = tab.badge || ''
   tab.title = meta.title || tab.title
   tab.state = meta.state
   tab.stateLabel = meta.stateLabel
   tab.admin = meta.admin
+  tab.badge = meta.badge || ''
   tab.cwd = meta.cwd
   tab.unread = meta.unread
   tab.context = meta.context || null
+  // root 標記是新元素，不是改字：有變就整列重畫（Windows 永遠沒有 badge，不會走到）
+  if (badgeBefore !== tab.badge) {
+    renderTabs()
+    return
+  }
   if (before === `${tab.title}|${tab.state}|${tab.unread}|${tab.stateLabel}|${contextText(tab.context)}`) return
   const row = el.strip?.querySelector(`.ws-tab[data-id="${CSS.escape(id)}"]`)
   const open = row?.querySelector('.ws-tab-open')
@@ -3341,10 +3357,18 @@ function onMenuEnter() {
 }
 
 /** 裝了哪些 shell（PowerShell 7／Windows PowerShell／命令提示字元），開過一次就記著 */
+let supportsAdmin = false
 function loadShells() {
   shellsPromise ||= electronAPI.terminal.catalog()
-    .then((res) => (res?.ok && Array.isArray(res.data?.shells) ? res.data.shells.filter((s) => s.available) : []))
-    .catch(() => [])
+    .then((res) => {
+      supportsAdmin = Boolean(res?.ok && res.data?.supportsAdmin)
+      if (res?.ok) setAdminCopy(res.data)
+      return res?.ok && Array.isArray(res.data?.shells) ? res.data.shells.filter((s) => s.available) : []
+    })
+    .catch(() => {
+      supportsAdmin = false
+      return []
+    })
   return shellsPromise
 }
 
@@ -3388,19 +3412,23 @@ async function openShellSubmenu(row) {
       closeMenu()
       void newTerminal('shell', false, undefined, shell.key)
     })
-    const admin = document.createElement('button')
-    admin.type = 'button'
-    admin.className = 'ws-new-admin-btn'
-    admin.dataset.shell = shell.key
-    const shield = toolIcon('shield')
-    if (shield) admin.appendChild(shield)
-    admin.title = `以系統管理員身分開 ${shell.label}（會跳一次 UAC）`
-    admin.setAttribute('aria-label', `以系統管理員身分開 ${shell.label}`)
-    admin.addEventListener('click', () => {
-      closeMenu()
-      void newTerminal('shell', true, undefined, shell.key)
-    })
-    line.append(open, admin)
+    if (supportsAdmin) {
+      const admin = document.createElement('button')
+      admin.type = 'button'
+      admin.className = 'ws-new-admin-btn'
+      admin.dataset.shell = shell.key
+      const shield = toolIcon('shield')
+      if (shield) admin.appendChild(shield)
+      admin.title = `${adminCopy().menu}（${shell.label}）`
+      admin.setAttribute('aria-label', `${adminCopy().menu}（${shell.label}）`)
+      admin.addEventListener('click', () => {
+        closeMenu()
+        void newTerminal('shell', true, undefined, shell.key)
+      })
+      line.append(open, admin)
+    } else {
+      line.append(open)
+    }
     sub.appendChild(line)
   }
   owner.appendChild(sub)
@@ -4225,7 +4253,9 @@ export function initWsTabs() {
     const main = document.getElementById('termMain')
     if (!main || main.offsetParent === null || document.querySelector('dialog[open]')) return
     const tab = findTab(activeId)
-    if (!tab || tab.kind !== 'browser' || activeGuestId() !== target) return
+    // target 可能是分頁 webview，或選項頁裡的 iframe。主行程會改成外層 id；
+    // 對不上也不擋：焦點只會在作用中的分頁，背景分頁不會送快捷鍵進來。
+    if (!tab || tab.kind !== 'browser') return
     handleWorkspaceBrowserShortcut(action)
   })
   // 瀏覽器的快捷鍵。**只在瀏覽器分頁、而且工作區真的看得見時**才收，

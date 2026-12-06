@@ -26,6 +26,8 @@ const MAX_PENDING_WEB = 500
  */
 function createScreentimeService(deps = {}) {
   const userDataPath = deps.userDataPath
+  /** 測試 vm 沙盒沒有 process 時維持原本 Windows 行為 */
+  const hostPlatform = deps.platform || ((typeof process === 'object' && process) ? process.platform : 'win32')
   const nowFn = deps.now || (() => new Date())
   let db = null
   let importInfo = { imported: false, reason: 'idle', dest: '', source: '' }
@@ -43,6 +45,10 @@ function createScreentimeService(deps = {}) {
   let pendingWeb = []
 
   const observer = createObserver({ onTick: handleTick, spawnFn: deps.spawnFn })
+  // Linux：X11 xprop／Wayland 各家合成器的前景 PID（observer-linux.js）；Windows 不載入
+  const linuxObserver = hostPlatform === 'linux'
+    ? (deps.linuxObserver || require('./observer-linux').createLinuxObserver)({ onTick: handleTick })
+    : null
   const web = createWebServer({
     onNotify: handleWeb,
     port: deps.port,
@@ -165,7 +171,8 @@ function createScreentimeService(deps = {}) {
     applyConfig()
     running = true
     generation++
-    observer.start()
+    if (hostPlatform === 'win32') observer.start()
+    else if (linuxObserver) linuxObserver.start()
     startWeb()
     watchPower()
     return status()
@@ -188,6 +195,7 @@ function createScreentimeService(deps = {}) {
     generation++
     flushApp()
     observer.stop()
+    if (linuxObserver) linuxObserver.stop()
     if (retryTimer) { clearTimeout(retryTimer); retryTimer = null }
     return web.stop()
   }
@@ -199,10 +207,17 @@ function createScreentimeService(deps = {}) {
   }
 
   function status() {
+    // Linux：偵測完才知道支不支援（偵測中先當支援、recording=false）；macOS 沒有 observer，勿假裝在記錄
+    const linuxSupport = linuxObserver ? linuxObserver.support : null
+    const supported = hostPlatform === 'win32' || Boolean(linuxSupport && linuxSupport.supported !== false)
+    const watching = hostPlatform === 'win32' ? observer.running : Boolean(linuxObserver && linuxObserver.running)
     return {
+      supported,
+      note: supported ? '' : (linuxSupport?.note || '此平台尚未支援前景視窗時長觀測（使用時長圖表不會自動累積）。'),
+      observerBackend: linuxSupport?.backend || '',
       webEnabled,
-      recording: observer.running,
-      observer: observer.running,
+      recording: supported && watching,
+      observer: supported && watching,
       webListening: web.listening,
       webClients: web.clients,
       webError: web.lastError,

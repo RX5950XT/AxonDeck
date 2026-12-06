@@ -56,7 +56,9 @@ const { registerWorkspaceIpc } = require('./workspace/ipc')
 const workspaceMedia = require('./workspace/media')
 const extensionManager = require('./browser-extension-manager')
 // 自訂協定的權限只能在 app ready 之前宣告
-protocol.registerSchemesAsPrivileged([workspaceMedia.PRIVILEGES, workspaceMedia.PREVIEW_PRIVILEGES, extensionManager.PRIVILEGES])
+// Linux 播放視窗另有自己的協定（只送播放清單裡的檔案，見 media-linux/protocol.js）；Windows 不註冊
+const linuxPlayerProtocol = process.platform === 'linux' ? require('./media-linux/protocol') : null
+protocol.registerSchemesAsPrivileged([workspaceMedia.PRIVILEGES, workspaceMedia.PREVIEW_PRIVILEGES, extensionManager.PRIVILEGES, ...(linuxPlayerProtocol ? [linuxPlayerProtocol.PRIVILEGES] : [])])
 const { registerSysmonIpc } = require('./sysmon/ipc')
 const { registerHfModelsIpc } = require('./hfmodels/ipc')
 const { registerCloudTtsIpc } = require('./cloud-tts/ipc')
@@ -1060,13 +1062,16 @@ function createMainWindow() {
 
   // 插拔隨身碟／手機：Windows 把 WM_DEVICECHANGE 廣播給所有頂層視窗（藏起來的也收得到），
   // 不用輪詢。一次插拔會連來好幾則，等 1.5 秒安靜了（手機的 MTP 也掛好了）再通知檔案頁。
-  let deviceTimer = null
-  mainWindow.hookWindowMessage(0x0219, () => {
-    clearTimeout(deviceTimer)
-    deviceTimer = setTimeout(() => {
-      sendToPages('explorer:devicesChanged')
-    }, 1500)
-  })
+  // hookWindowMessage 是 Windows-only；Linux／macOS 沒有這個 API。
+  if (process.platform === 'win32' && typeof mainWindow.hookWindowMessage === 'function') {
+    let deviceTimer = null
+    mainWindow.hookWindowMessage(0x0219, () => {
+      clearTimeout(deviceTimer)
+      deviceTimer = setTimeout(() => {
+        sendToPages('explorer:devicesChanged')
+      }, 1500)
+    })
+  }
 
   // 關視窗 ≠ 結束：藏起來讓 AGY 反代繼續服務，真正的結束走系統匣選單。
   // isQuitting 這條一定要留——before-quit 會走到 app.exit()，但 app.quit() 途中
@@ -1669,6 +1674,7 @@ const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
 function migrateLoginItemName() {
   // 帶 --user-data-dir 的是預覽／沙箱／e2e：getLoginItemSettings 比對的是自己的 exe 路徑，
   // 會判成「沒開」而把使用者的開機啟動改寫成 dist 裡的預覽版（實際發生過）
+  if (process.platform !== 'win32') return
   if (isDev || userDataDir) return
   try {
     if (app.getLoginItemSettings(LOGIN_ITEM_OPTIONS).openAtLogin) return
@@ -1686,15 +1692,25 @@ function migrateLoginItemName() {
   }
 }
 
+function linuxStartup() {
+  return require('./linux-autostart')
+}
+
 ipcMain.handle('system:getStartup', (event) => {
   if (!assertMainWindowSender(event)) return { openAtLogin: false, supported: false }
   if (isDev || userDataDir) return { openAtLogin: false, supported: false }
+  if (process.platform === 'linux') {
+    return { openAtLogin: linuxStartup().isEnabled(), supported: true }
+  }
   return { openAtLogin: app.getLoginItemSettings(LOGIN_ITEM_OPTIONS).openAtLogin === true, supported: true }
 })
 
 ipcMain.handle('system:setStartup', (event, enabled) => {
   if (!assertMainWindowSender(event)) return { openAtLogin: false, supported: false }
   if (isDev || userDataDir) return { openAtLogin: false, supported: false }
+  if (process.platform === 'linux') {
+    return linuxStartup().setEnabled(enabled === true, { args: [HIDDEN_FLAG] })
+  }
   app.setLoginItemSettings({ ...LOGIN_ITEM_OPTIONS, openAtLogin: enabled === true })
   return { openAtLogin: app.getLoginItemSettings(LOGIN_ITEM_OPTIONS).openAtLogin === true, supported: true }
 })
@@ -2301,6 +2317,11 @@ registerExplorerIpc({
     shellMenu: (...args) => loadExplorer().shellMenu(...args),
     shellInvoke: (...args) => loadExplorer().shellInvoke(...args),
     shellRelease: (...args) => loadExplorer().shellRelease(...args),
+    linuxShellConfirm: (...args) => loadExplorer().linuxShellConfirm(...args),
+    linuxProperties: (...args) => loadExplorer().linuxProperties(...args),
+    linuxPropertiesSize: (...args) => loadExplorer().linuxPropertiesSize(...args),
+    linuxPropertiesCancel: (...args) => loadExplorer().linuxPropertiesCancel(...args),
+    linuxChmod: (...args) => loadExplorer().linuxChmod(...args),
     copyImage: (...args) => loadExplorer().copyImage(...args),
     setClipboard: (...args) => loadExplorer().setClipboard(...args),
     clipboardState: (...args) => loadExplorer().clipboardState(...args),
@@ -2373,8 +2394,27 @@ registerHfModelsIpc({
   isMainSender: assertMainWindowSender
 })
 
+/**
+ * Linux：「安裝」分頁走發行版套件管理員與 Flatpak（見 app-installer/linux.js）。
+ * macOS 仍顯示說明。Windows 行為不變。
+ */
+const APP_INSTALLER_UNSUPPORTED = '此平台暫不支援「安裝」分頁：常用程式的安裝、更新與解除安裝目前提供 Windows（WinGet）與 Linux（apt／dnf／pacman／zypper／Flatpak）。'
+function unsupportedAppInstaller() {
+  const failNow = () => { throw Object.assign(new Error('UNSUPPORTED_PLATFORM'), { code: 'UNSUPPORTED_PLATFORM', userMessage: APP_INSTALLER_UNSUPPORTED }) }
+  return {
+    snapshot: () => ({ categories: [], checkedAt: null, scanning: false, scanError: APP_INSTALLER_UNSUPPORTED, busy: false, iconsStamp: 0,
+      batch: null, jobs: [], installed: [], catalog: [], unsupported: true }),
+    refresh: failNow, start: failNow, upgradeAll: failNow, icons: async () => ({})
+  }
+}
 let appInstaller = null
 function loadAppInstaller() {
+  if (!appInstaller && process.platform === 'linux') {
+    appInstaller = require('./app-installer/linux').createLinuxInstaller({
+      notify: (state) => sendToPages('appInstaller:state', state)
+    })
+  }
+  if (!appInstaller && process.platform !== 'win32') appInstaller = unsupportedAppInstaller()
   if (!appInstaller) appInstaller = require('./app-installer').createInstaller({
     cacheDir: path.join(app.getPath('userData'), 'app-installers'),
     notify: (state) => sendToPages('appInstaller:state', state)
@@ -2426,30 +2466,51 @@ registerBreezeIpc({
   isMainSender: assertMainWindowSender
 })
 
+/** Miroxen：Windows 與 Linux 都走引擎模組；沒有 Linux 發行檔時由 runtime 回中文說明。macOS 仍不支援。 */
+const MIROXEN_UNSUPPORTED = '此平台暫不支援「生成圖片影像」：Miroxen 引擎目前提供 Windows 與 Linux（需 Linux 發行檔或本機以 build.sh 編譯，CUDA ≥ 13.3）。聊天裡的雲端生圖模型不受影響。'
+const MIROXEN_SUPPORTED = process.platform === 'win32' || process.platform === 'linux'
+const miroxenUnsupported = () => Object.assign(new Error('UNSUPPORTED_PLATFORM'), { code: 'UNSUPPORTED_PLATFORM', userMessage: MIROXEN_UNSUPPORTED })
+/** 非 Windows：status 照實回「不支援」，其他動作直接回中文錯誤，不載入引擎 */
+async function loadMiroxenChecked() {
+  if (!MIROXEN_SUPPORTED) throw miroxenUnsupported()
+  return loadMiroxen()
+}
 registerMiroxenIpc({
   ipcMain,
   service: {
-    status: (options) => loadMiroxen().status(options),
-    start: () => loadMiroxen().start(),
-    stop: () => loadMiroxen().stop(),
-    openOutput: () => loadMiroxen().openOutput(),
-    api: () => loadMiroxen().api(),
-    setLan: (enabled) => loadMiroxen().setLan(enabled)
+    status: async (options) => MIROXEN_SUPPORTED
+      ? loadMiroxen().status(options)
+      : { supported: false, message: MIROXEN_UNSUPPORTED, gpuReady: false, hasNvidia: false, installed: false,
+          version: '', latest: '', update: false, models: [], running: false, starting: false, url: '' },
+    start: async () => (await loadMiroxenChecked()).start(),
+    stop: async () => MIROXEN_SUPPORTED ? loadMiroxen().stop() : true,
+    openOutput: async () => (await loadMiroxenChecked()).openOutput(),
+    api: async () => (await loadMiroxenChecked()).api(),
+    setLan: async (enabled) => (await loadMiroxenChecked()).setLan(enabled)
   },
   isMainSender: assertMainWindowSender
 })
 
+/** PDF 版面翻譯的 Python 執行環境：Windows 用官方 win_amd64 wheel，Linux 用 manylinux／官方 linux wheel；其他平台回固定中文說明。 */
+const PDF_TRANSLATE_SUPPORTED = process.platform === 'win32' || process.platform === 'linux'
+const PDF_TRANSLATE_UNSUPPORTED = '此平台暫不支援 PDF／圖片保留版面翻譯：版面辨識的 Python 執行環境目前提供 Windows 與 Linux。一般文字翻譯不受影響。'
+async function loadPdfTranslateChecked() {
+  if (!PDF_TRANSLATE_SUPPORTED) {
+    throw Object.assign(new Error('UNSUPPORTED_PLATFORM'), { code: 'UNSUPPORTED_PLATFORM', userMessage: PDF_TRANSLATE_UNSUPPORTED })
+  }
+  return loadPdfTranslate()
+}
 registerPdfTranslateIpc({
   ipcMain,
   service: {
-    pick: async () => (await loadPdfTranslate()).pick(),
-    inspect: async (filename) => (await loadPdfTranslate()).inspect(filename),
-    pasteImage: async (payload) => (await loadPdfTranslate()).pasteImage(payload),
-    start: async (options) => (await loadPdfTranslate()).start(options),
-    cancel: async (jobId) => (await loadPdfTranslate()).cancel(jobId),
-    status: async () => (await loadPdfTranslate()).status(),
-    save: async (jobId) => (await loadPdfTranslate()).save(jobId),
-    clearCache: async () => (await loadPdfTranslate()).clearCache()
+    pick: async () => (await loadPdfTranslateChecked()).pick(),
+    inspect: async (filename) => (await loadPdfTranslateChecked()).inspect(filename),
+    pasteImage: async (payload) => (await loadPdfTranslateChecked()).pasteImage(payload),
+    start: async (options) => (await loadPdfTranslateChecked()).start(options),
+    cancel: async (jobId) => (await loadPdfTranslateChecked()).cancel(jobId),
+    status: async () => (await loadPdfTranslateChecked()).status(),
+    save: async (jobId) => (await loadPdfTranslateChecked()).save(jobId),
+    clearCache: async () => (await loadPdfTranslateChecked()).clearCache()
   },
   isMainSender: assertMainWindowSender
 })
@@ -2505,6 +2566,7 @@ registerSysmonIpc({
     ocSetDraft: (...args) => loadSysmon().ocSetDraft(...args),
     ocApply: (...args) => loadSysmon().ocApply(...args),
     ocReset: (...args) => loadSysmon().ocReset(...args),
+    ocAuthorize: (...args) => loadSysmon().ocAuthorize(...args),
     // GPU 壓力測試期間把 renderer 的背景節流關掉，測完立刻打開。
     //
     // 視窗被別的視窗遮住時，Chromium 會把這個 renderer 降級——GPU 指令跟著被降優先，
@@ -2687,6 +2749,9 @@ ipcMain.handle('workspace:browserPopout', async (event, url, title, guestId, slo
 
 // 彈出視窗的工具列：只能操作自己那扇窗的網頁
 ipcMain.handle('browserWindow:navigate', (event, action, url) => browserWindow.navigate(event.sender, action, url))
+ipcMain.handle('browserWindow:setFindOpen', (event, open) => browserWindow.setFindOpen(event.sender, open))
+ipcMain.handle('browserWindow:findInPage', (event, query, options) => browserWindow.findInPage(event.sender, query, options))
+ipcMain.handle('browserWindow:stopFindInPage', (event) => browserWindow.stopFindInPage(event.sender))
 ipcMain.handle('browserWindow:extensionActions', (event) => {
   const page = browserWindow.pageOf(event.sender)
   return page && browserExtensions ? browserExtensions.actions(page.id) : []
@@ -2757,19 +2822,20 @@ function attachWebMenu(contents, hostWindow, isBrowser) {
   if (!isBrowser) return
   const { isExtensionShortcutsUrl } = require('../shared/browser-url.mjs')
   const { shortcutFromInput } = require('./crx-commands')
-  require('./browser-shortcuts').attachBrowserShortcuts(contents, {
+  const { attachBrowserShortcuts, resolveShortcutHost, resolveShortcutGuest, resolveShortcutGuestId } = require('./browser-shortcuts')
+  attachBrowserShortcuts(contents, {
     shouldSkip: (input, url) => (
       (isExtensionShortcutsUrl(url) && Boolean(shortcutFromInput(input)))
       || Boolean(browserExtensions?.hasCommandShortcut(input, url))
     ),
     onHostAction: (matched, tab) => {
-      const host = tab.hostWebContents
+      const host = resolveShortcutHost(tab)
       if (host && !host.isDestroyed()) {
         if (matched.focusHost) host.focus()
-        host.send('workspace:browserShortcut', matched.action, tab.id)
+        host.send('workspace:browserShortcut', matched.action, resolveShortcutGuestId(tab))
         return
       }
-      const bar = browserWindow.barOf(tab)
+      const bar = browserWindow.barOf(tab) || browserWindow.barOf(resolveShortcutGuest(tab))
       if (!bar || bar.isDestroyed()) return
       if (matched.focusHost) bar.focus()
       bar.send('browserWindow:shortcut', matched.action)
@@ -2793,6 +2859,14 @@ app.on('web-contents-created', (_event, contents) => {
     }
     attachWebMenu(contents, hostWindow, isBrowser)
     if (!isBrowser) require('./ai-web').installRenderBoost(contents, aiWebPartitions.get(contents.session).slice('persist:ai-'.length))
+  } else if (aiWebPartitions.get(contents.session) === 'persist:wsbrowser') {
+    // 擴充功能選項頁的 sandbox iframe 是獨立 webContents，焦點在裡面時按鍵
+    // 不會冒泡到外層 webview，要自己接快捷鍵，再交給最外層分頁的宿主。
+    const { resolveShortcutHost } = require('./browser-shortcuts')
+    attachWebMenu(contents, () => {
+      const host = resolveShortcutHost(contents)
+      return host && !host.isDestroyed() ? BrowserWindow.fromWebContents(host) : null
+    }, true)
   }
   // Telegram：訊息上的右鍵 Web A 自己接（複製所選文字等）；其他地方（輸入框、標題、連結、反白的字）沒選單，補上同一套
   if (contents.getType() === 'webview' && contents.session === session.fromPartition('persist:telegram')) {
@@ -2922,6 +2996,7 @@ app.whenReady().then(() => {
     // 獨立編輯視窗開的是任意檔案（下載資料夾的 HTML 也算）：預覽走不開 CORS 的 vi-preview，腳本讀不到同資料夾的檔案
     (projectId) => projectId.startsWith(editorWindow.SITE_PREFIX)
   )
+  if (linuxPlayerProtocol) linuxPlayerProtocol.register(protocol)
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     desktopCapturer.getSources({ types: ['screen'] })
       .then((sources) => {
@@ -3118,6 +3193,8 @@ app.on('before-quit', (e) => {
   try { if (hfService) hfService.shutdown() } catch (err) { console.error('[hfmodels] shutdown failed:', err) }
   // 指示器是 alwaysOnTop 的獨立視窗：留著就會浮在桌面上關不掉
   dictationHud.close()
+  // Linux 播放視窗開的 mpv 跟著 App 結束（Windows 的原生播放器是獨立程序，這裡是 no-op）
+  mediaPlayer.shutdown()
   // 反代先關：留著監聽的 socket 會讓下次啟動撞到 EADDRINUSE
   // Claude Code 的轉換閘道同理（跟 AGY 是兩個不同的埠）
   const stopGateway = ccSwitchMod

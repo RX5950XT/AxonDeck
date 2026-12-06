@@ -1,5 +1,5 @@
 /**
- * AxonDeck — 「檔案」分頁：本機檔案總管 + UFFS 整機檔名搜尋。
+ * AxonDeck — 「檔案」分頁：本機檔案總管 + 檔名搜尋（Windows UFFS／Linux 資料夾樹）。
  *
  * DOM 一律 createElement + textContent（零 innerHTML）。路徑是外部輸入。
  */
@@ -16,6 +16,7 @@ import { clearFileIconWork, paintFileIcons, paintDefaultFileIcon } from './explo
 import { openImageViewer, imageViewerOpen } from './image-viewer.js'
 import { openPreview as openFilePreview, closePreview as closeFilePreview, previewKind, previewOpen } from './explorer-preview.js'
 import { mountExplorerOperations } from './explorer-operations.js'
+import { handleLinuxShellResult, isLinuxShellResult } from './explorer-linux.js'
 import { nextZoomState } from './explorer-zoom.js'
 import { initResizer } from './pane-resize.js'
 import { syncCustomSelects } from './custom-select.js'
@@ -46,6 +47,22 @@ import {
 const SEARCH_DEBOUNCE_MS = 180
 /** 虛擬位置：Windows 那樣的「本機」首頁（跟 recyclebin 同一種，不是真路徑）。 */
 const THIS_PC = 'thispc'
+
+/** 側欄／雙欄磁碟標籤：POSIX 掛載顯示路徑短名，Windows 仍用 `C:` */
+function driveSideLabel(disk) {
+  if (disk && typeof disk.path === 'string' && disk.path.startsWith('/')) {
+    return disk.path === '/' ? '/' : (disk.label || disk.path)
+  }
+  return `${disk.letter}:`
+}
+
+function pathUnder(child, parent) {
+  const here = pathKey(child)
+  const root = pathKey(parent)
+  if (!root) return false
+  if (here === root) return true
+  return here.startsWith(root + '/') || here.startsWith(root + '\\')
+}
 const TILE_SIZES = [48, 64, 96, 128, 180, 256, 360, 512]
 const DEFAULT_TILE = 96
 const BROWSE_PAGE_SIZE = typeof BROWSE_PAGE_SIZE_IMPORT === 'number' ? BROWSE_PAGE_SIZE_IMPORT : 500
@@ -300,6 +317,8 @@ let disks = []
 let diskInfo = []
 /** 插著的手機／相機（MTP，沒有磁碟代號） @type {Array<{ name: string, path: string, type: string }>} */
 let devices = []
+/** Linux MTP 說明（無裝置時顯示） */
+let mtpHint = ''
 /** 分頁：一頁一條路徑與自己的上／下一頁歷史。切 nav 分頁回來要留著。 */
 /** @type {Array<{ id: string, cwd: string, history: string[], histIndex: number }>} */
 let tabs = []
@@ -456,11 +475,23 @@ function paintSortControls(select, dirBtn, { searching, key, desc, disabled = fa
  * @param {HTMLElement | null} btn
  * @param {boolean} global
  */
+function folderSearchMode() {
+  return Boolean(uffs && uffs.mode === 'folder')
+}
+
 function paintScopeButton(btn, global) {
   if (!btn) return
-  btn.textContent = global ? '🌐' : '📁'
-  btn.title = global ? '搜尋整機檔案（按一下改成只篩這個資料夾）' : '只篩這個資料夾（按一下改成搜尋整機）'
-  btn.setAttribute('aria-label', `搜尋範圍：${global ? '整機' : '這個資料夾'}`)
+  const folder = folderSearchMode()
+  btn.textContent = global ? (folder ? '📂' : '🌐') : '📁'
+  if (folder) {
+    btn.title = global
+      ? '搜尋目前資料夾樹（按一下改成只篩這一層）'
+      : '只篩這一層（按一下改成搜尋資料夾樹）'
+    btn.setAttribute('aria-label', `搜尋範圍：${global ? '資料夾樹' : '這一層'}`)
+  } else {
+    btn.title = global ? '搜尋整機檔案（按一下改成只篩這個資料夾）' : '只篩這個資料夾（按一下改成搜尋整機）'
+    btn.setAttribute('aria-label', `搜尋範圍：${global ? '整機' : '這個資料夾'}`)
+  }
   btn.setAttribute('aria-pressed', global ? 'true' : 'false')
 }
 
@@ -804,6 +835,16 @@ function bindOnce() {
     if (!info) return
     const text = $('exUffsText')
     if (!text) return
+    // Linux 整機索引的建置進度／完成（Windows 的下載進度沒有 kind）
+    if (info.kind === 'index') {
+      if (info.done && info.status) {
+        uffs = info.status
+        paintUffs()
+      } else if (!ensuring) {
+        text.textContent = `索引建置中 · ${Number(info.records || 0).toLocaleString('zh-TW')} 筆`
+      }
+      return
+    }
     const total = Number(info.total) || 0
     const received = Number(info.received) || 0
     text.textContent = total
@@ -1034,10 +1075,10 @@ function paintSidebar(nextPlaces, nextDisks) {
   })))
   paintSideList($('exDrives'), (nextDisks || []).map((d) => ({
     id: `drive-${d.letter}`,
-    label: `${d.letter}:`,
+    label: driveSideLabel(d),
     path: d.path,
     meta: d.total ? `${Math.round(((d.total - d.free) / d.total) * 100)}%` : '',
-    active: here === pathKey(d.path) || here.startsWith(pathKey(d.path) + '\\'),
+    active: pathUnder(cwd, d.path),
     reorder: false,
     custom: false
   })))
@@ -1495,7 +1536,11 @@ function setSecondScope(mode) {
   secondPane.searchMode = mode === 'global' ? 'global' : 'filter'
   const input = /** @type {HTMLInputElement | null} */ ($('exSecondSearch'))
   if (input) {
-    input.placeholder = secondPane.searchMode === 'global' ? '搜尋整機檔案…' : '篩選目前資料夾…'
+    if (secondPane.searchMode === 'global' && folderSearchMode()) {
+      input.placeholder = '搜尋目前資料夾樹…'
+    } else {
+      input.placeholder = secondPane.searchMode === 'global' ? '搜尋整機檔案…' : '篩選目前資料夾…'
+    }
   }
   secondPane.hits = []
   secondPane.searchSeq += 1
@@ -1906,18 +1951,16 @@ async function loadSecond(dirPath, opts = {}) {
 function paintSecondDrives() {
   const host = $('exSecondDrives')
   if (!host) return
-  const here = pathKey(secondPane.cwd)
   host.replaceChildren()
   for (const disk of disks) {
-    const key = pathKey(disk.path)
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.className = 'btn-icon ex-second-drive'
     btn.dataset.path = disk.path
-    btn.textContent = `${disk.letter}:`
-    btn.title = `右欄切到 ${disk.letter}:`
+    btn.textContent = driveSideLabel(disk)
+    btn.title = `右欄切到 ${driveSideLabel(disk)}`
     btn.setAttribute('aria-label', btn.title)
-    btn.setAttribute('aria-pressed', here === key || here.startsWith(`${key}\\`) ? 'true' : 'false')
+    btn.setAttribute('aria-pressed', pathUnder(secondPane.cwd, disk.path) ? 'true' : 'false')
     btn.addEventListener('click', () => {
       setActivePane('right')
       void secondNavigate(disk.path)
@@ -2596,6 +2639,7 @@ function paintHome() {
     }),
     disks: diskInfo.length ? diskInfo : fallback,
     devices,
+    mtpHint,
     formatSize,
     onOpen: (target, newPage) => void (newPage ? newTab(target) : navigate(target)),
     onMenu: (e, target, name) => {
@@ -2671,7 +2715,9 @@ async function loadDir(dirPath, opts = {}) {
   if (seq !== navSeq) return false
   if (!data) {
     navTarget = cwd
-    showToast('讀不到這個資料夾', 'error')
+    // 啟動還原用 silent：資料夾已消失時不要跳出紅字，必要時改回「本機」
+    if (!opts.silent) showToast('讀不到這個資料夾', 'error')
+    if (opts.fallbackHome && pathKey(dirPath) !== THIS_PC) return loadHome({ ...opts, fallbackHome: false })
     return false
   }
   cwd = data.path
@@ -2806,8 +2852,14 @@ function paintSortHead() {
   paintScopeButton($('exScopeBtn'), global)
   const input = /** @type {HTMLInputElement | null} */ ($('exSearch'))
   if (input) {
-    input.placeholder = global ? '搜尋整機檔案…' : '篩選目前資料夾…'
-    input.setAttribute('aria-label', global ? '搜尋整機檔案' : '篩選目前資料夾')
+    const folder = folderSearchMode()
+    if (global && folder) {
+      input.placeholder = '搜尋目前資料夾樹…'
+      input.setAttribute('aria-label', '搜尋目前資料夾樹')
+    } else {
+      input.placeholder = global ? '搜尋整機檔案…' : '篩選目前資料夾…'
+      input.setAttribute('aria-label', global ? '搜尋整機檔案' : '篩選目前資料夾')
+    }
   }
   // 篩選條件只有整機搜尋用得到
   const filters = /** @type {HTMLDetailsElement | null} */ ($('exSearchFilters'))
@@ -2913,13 +2965,21 @@ function searchFilters(which = 'left') {
     const value = Date.parse(`${raw}${end ? 'T23:59:59.999' : 'T00:00:00.000'}`)
     return Number.isFinite(value) ? value : null
   }
+  const paneDir = which === 'right' ? secondPane.cwd : cwd
+  const root = (typeof paneDir === 'string'
+    && paneDir
+    && pathKey(paneDir) !== THIS_PC
+    && (paneDir.startsWith('/') || /^[A-Za-z]:/.test(paneDir)))
+    ? paneDir
+    : ''
   return {
     type: ['file', 'folder', 'image', 'video', 'audio', 'document'].includes(type) ? type : 'all',
     minSize: number('MinSize'),
     maxSize: number('MaxSize'),
     fromMs: date('From'),
     toMs: date('To', true),
-    location: String(at('Location')?.value || '').trim()
+    location: String(at('Location')?.value || '').trim(),
+    root
   }
 }
 
@@ -3177,15 +3237,22 @@ async function showProperties(items) {
     token = Number(res && res.ok && res.data && res.data.token) || 0
     const node = token ? findShellVerb(res.data.items, 'properties') : null
     if (!node) {
-      showToast(token ? '這個項目沒有「內容」' : '叫不出內容視窗（殼層元件沒有建置）', 'error')
+      showToast(token ? '這個項目沒有「內容」' : '叫不出內容視窗', 'error')
       return
     }
-    await electronAPI.explorer.shellInvoke(token, node.cmd, folder)
+    const result = await electronAPI.explorer.shellInvoke(token, node.cmd, folder)
+    // Linux：main 回 `linuxProperties`，開 App 內的內容視窗（Windows 已經叫出原生視窗，不會符合）
+    if (isLinuxShellResult(result)) void handleLinuxShellResult(result, linuxShellContext())
   } catch {
     showToast('叫不出內容視窗', 'error')
   } finally {
     if (token) void electronAPI.explorer.shellRelease(token)
   }
+}
+
+/** Linux 殼層右鍵結果要用的東西（吐司、重讀資料夾） */
+function linuxShellContext() {
+  return { api: electronAPI.explorer, toast: showToast, refresh: () => refreshAfterMutate() }
 }
 
 async function refreshAfterMutate() {
@@ -3624,7 +3691,11 @@ function openContextMenu(e, items, dir) {
       shell: shellItems,
       invokeShell: (cmd) => {
         if (!token) return Promise.resolve()
-        return electronAPI.explorer.shellInvoke(token, cmd, folder)
+        return electronAPI.explorer.shellInvoke(token, cmd, folder).then((result) => {
+          // Linux 的壓縮／解壓縮／內容／錯誤由 explorer-linux.js 接手；Windows 只回 { invoked }，不會進去
+          if (isLinuxShellResult(result)) void handleLinuxShellResult(result, linuxShellContext())
+          return result
+        })
       },
       onClose: () => {
         if (token) void electronAPI.explorer.shellRelease(token)
@@ -4245,6 +4316,25 @@ function paintUffs() {
     dot.classList.remove('is-on')
     return
   }
+  // Linux 整機索引（plocate／App 自建）：狀態字由 main 組好
+  if (uffs && uffs.mode === 'index') {
+    text.textContent = uffs.message || '整機搜尋'
+    dot.classList.toggle('is-on', Boolean(uffs.daemon && uffs.daemon.running))
+    if (enableBtn) enableBtn.hidden = true
+    return
+  }
+  if (uffs && uffs.mode === 'folder') {
+    text.textContent = uffs.message || '資料夾樹搜尋就緒'
+    dot.classList.add('is-on')
+    if (enableBtn) enableBtn.hidden = true
+    return
+  }
+  if (uffs && uffs.unsupported) {
+    text.textContent = uffs.message || '整機搜尋尚未就緒'
+    dot.classList.remove('is-on')
+    if (enableBtn) enableBtn.hidden = true
+    return
+  }
   if (!uffs || !uffs.installed) {
     text.textContent = '尚未啟用快速搜尋'
     dot.classList.remove('is-on')
@@ -4363,6 +4453,7 @@ export async function refreshExplorerPage() {
     dualPane = boot.dualPane === true
     places = boot.places || []
     disks = boot.drives || []
+    mtpHint = (boot.mtp && boot.mtp.note) ? String(boot.mtp.note) : ''
     if (!tabs.length && Array.isArray(boot.tabs) && boot.tabs.length) {
       tabs = boot.tabs.map((tab, index) => normalizeBrowseTab(tab, `t${index + 1}`))
       const ids = new Set(tabs.map((tab) => tab.id))
@@ -4382,7 +4473,7 @@ export async function refreshExplorerPage() {
     showView(view)
     paintSidebar(places, disks)
     if (!tabs.length && !job) await newTab(boot.lastPath || THIS_PC)
-    else if (!job) await loadDir(cwd, { silent: true, keepSelection: true })
+    else if (!job) await loadDir(cwd, { silent: true, keepSelection: true, fallbackHome: true })
     if (dualPane && !job) {
       const restored = restoreSecondPaneState()
       ensureSecondTabs()

@@ -305,6 +305,13 @@
                   <button type="button" id="browserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能">🧩</button>
                   <button type="button" id="browserExternalBtn" class="btn-icon" title="用系統瀏覽器開" aria-label="用系統瀏覽器開"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg></button>
                 </div>
+                <div class="ws-browser-find" id="browserFind" hidden role="search">
+                  <input type="text" class="input input-sm ws-browser-find-input" id="browserFindInput" placeholder="在網頁中尋找" aria-label="在網頁中尋找" maxlength="200" />
+                  <span class="ws-browser-find-count" id="browserFindCount" aria-live="polite"></span>
+                  <button type="button" id="browserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個">↑</button>
+                  <button type="button" id="browserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個">↓</button>
+                  <button type="button" id="browserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找">✕</button>
+                </div>
                 <div id="browserFrame" class="ws-browser-frame"></div>
               </div>
 
@@ -1454,6 +1461,7 @@
                 <div class="oc-bar">
                   <span id="ocStatus" class="oc-status" role="status" aria-live="polite"></span>
                   <span class="oc-bar-spacer"></span>
+                  <button type="button" id="ocAuthBtn" class="btn btn-secondary btn-sm" hidden>授權效能調整（pkexec）</button>
                   <button type="button" id="ocResetBtn" class="btn btn-secondary btn-sm">還原出廠</button>
                   <button type="button" id="ocApplyBtn" class="btn btn-primary btn-sm">套用</button>
                 </div>
@@ -1559,7 +1567,7 @@
                     <div id="sysmonBenchResult" class="sysmon-bench-result" role="status" aria-live="polite"></div>
                   </section>
                 </div>
-                <p class="oc-hint">PBO／Curve Optimizer／功耗與時脈牆；只這次開機有效，過熱即還原。</p>
+                <p class="oc-hint" id="ocHint">PBO／Curve Optimizer／功耗與時脈牆；只這次開機有效，過熱即還原。</p>
                 <div class="oc-layout">
                   <section class="oc-card" id="ocCpuCard">
                     <header class="oc-card-head">
@@ -1852,6 +1860,10 @@
                     <p class="setting-hint">
                       按住右 <kbd>Alt</kbd> 講話，放開自動貼上；快速點一下＝開始／結束，錄音中 <kbd>Esc</kbd> 取消。
                     </p>
+                    <p id="dictationHotkeyTipLinux" class="setting-hint dict-hotkey-note" hidden>
+                      <strong>X11：</strong>只能監聽右 Alt、無法攔截，前景程式也會收到這顆鍵。<strong>Wayland：</strong>只在 XWayland 視窗位於前景時有效。
+                    </p>
+                    <p id="dictationHotkeyNote" class="setting-hint dict-hotkey-note" hidden></p>
                   </div>
                   <div class="dict-state">
                     <div id="dictationStatus" class="dict-status" role="status" aria-live="polite">
@@ -2464,7 +2476,7 @@
                     <p class="install-error" id="installError" role="alert" hidden></p>
                     <div id="installJobs" class="install-jobs" aria-label="安裝工作" hidden></div>
                     <div id="installList" class="install-list" aria-label="應用程式"></div>
-                    <p class="setting-hint">操作會在背景執行，可以切換到其他頁面。需要管理員權限時，Windows 仍會要求授權；不支援靜默操作的程式會回報失敗。可更新清單只包含來源能確認的新版本。</p>
+                    <p class="setting-hint" id="installFootHint">操作會在背景執行，可以切換到其他頁面。需要管理員權限時，Windows 仍會要求授權；不支援靜默操作的程式會回報失敗。可更新清單只包含來源能確認的新版本。</p>
                   </section>
                   <section class="settings-section" id="set-cli" data-section="cli">
                     <header class="settings-section-head">
@@ -2476,7 +2488,7 @@
                         <span class="settings-subsection-title">已安裝版本</span>
                         <button type="button" id="ccCheckVersionBtn" class="btn btn-secondary btn-sm">重新檢查</button>
                       </div>
-                      <p class="setting-hint">安裝與更新會在背景執行；缺少必要環境時會自動安裝。</p>
+                      <p class="setting-hint" id="ccCliInstallHint">安裝與更新會在背景執行；缺少必要環境時會自動安裝。</p>
                       <div id="ccVersionList" class="cc-list" role="list" aria-live="polite"></div>
                     </div>
                   </section>

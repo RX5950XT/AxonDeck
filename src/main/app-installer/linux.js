@@ -10,7 +10,11 @@ function identityOf(row) {
 }
 
 function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, search, runCommand, spawnCommand } = {}) {
-  const info = () => detectInfo || backend.detect()
+  let cachedInfo = detectInfo || null
+  const info = () => {
+    if (!cachedInfo) cachedInfo = backend.detect()
+    return cachedInfo
+  }
   let installed = [], checkedAt = null, scan = null, jobs = [], scanError = '', batch = null, lastSearch = []
   const active = (job) => !['done', 'failed'].includes(job.phase)
   const busy = () => !!batch || jobs.some(active)
@@ -50,21 +54,24 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
     }
   }
 
-  function matchCatalog(row) {
-    const byId = CATALOG.find((entry) => {
-      const src = sourceFor(entry, info().native, info().flatpak)
-      return src.package && (src.package === row.id || src.package === row.name)
-    })
-    return byId || catalogFor(row)
+  function buildPackageIndex(current) {
+    const map = new Map()
+    for (const entry of CATALOG) {
+      const src = sourceFor(entry, current.native, current.flatpak)
+      if (src.package && !map.has(src.package)) map.set(src.package, entry)
+    }
+    return map
   }
 
   async function refresh() {
     if (scan) { await scan; return snapshot() }
     scanError = ''
     scan = (async () => {
-      const rows = await (list || backend.listInstalled)({ detect: info() })
+      const current = info()
+      const byPkg = buildPackageIndex(current)
+      const rows = await (list || backend.listInstalled)({ detect: current })
       installed = rows.map((row) => {
-        const entry = matchCatalog(row)
+        const entry = byPkg.get(row.id) || byPkg.get(row.name) || catalogFor(row)
         return {
           ...row,
           catalogKey: entry?.key || '',

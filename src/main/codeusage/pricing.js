@@ -227,7 +227,8 @@ function normalizeModel(raw) {
   if (!id) return 'unknown'
   // 供應商前綴：`anthropic/claude-opus-5`、`openai/gpt-5.6-sol`
   const slash = id.lastIndexOf('/')
-  if (slash >= 0) id = id.slice(slash + 1)
+  // 切完再 trim 一次：`anthropic/ claude-opus-5` 留下的前導空格會對不到單價
+  if (slash >= 0) id = id.slice(slash + 1).trim()
   // 日期後綴：`claude-opus-5-20260101`
   id = id.replace(/-\d{8}$/, '')
   // 通道與標籤後綴（如 :cloud / :latest）

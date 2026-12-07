@@ -75,5 +75,75 @@ try {
   console.log(`INFO  rmSync 對照組（node ${process.version}）丟錯：${error.code}`)
 }
 
+// ===== 性質測試：亂數產生的情境下規則都要成立 =====
+const fc = require('fast-check')
+const { resolveIn } = require('../src/main/workspace/files')
+
+/** 跑一組性質；失敗時 fast-check 會縮到最小反例印出來 */
+function property(name, prop, runs) {
+  try {
+    fc.assert(prop, { numRuns: runs })
+    ok(name, true)
+  } catch (error) {
+    ok(name, false, String(error.message).split('\n').slice(0, 6).join(' | '))
+  }
+}
+
+// 任意形狀的樹（檔案、唯讀檔、資料夾連結任意深度混搭）：刪完樹不見、連結對面一個都沒少
+const SEG = fc.constantFrom('a', 'b', 'c')
+const ENTRY = fc.record({ dir: fc.array(SEG, { maxLength: 3 }), name: fc.constantFrom('f1', 'f2', 'j1', 'j2'), kind: fc.constantFrom('file', 'readonly', 'junction') })
+property('任意樹：刪完自己不見、連結對面的真資料不少', fc.property(fc.array(ENTRY, { maxLength: 12 }), (entries) => {
+  const t = fixture()
+  for (const { dir, name, kind } of entries) {
+    const parent = path.join(t.victim, 'gen', ...dir)
+    const target = path.join(parent, name)
+    try {
+      fs.mkdirSync(parent, { recursive: true })
+      if (fs.existsSync(target)) continue
+      if (kind === 'junction') fs.symlinkSync(t.outside, target, 'junction')
+      else {
+        fs.writeFileSync(target, 'x')
+        if (kind === 'readonly') fs.chmodSync(target, 0o444)
+      }
+    } catch {
+      // 前面的項目已經把路徑上某段做成檔案或連結：這一筆建不起來就略過
+    }
+  }
+  removeTreeSync(t.victim)
+  return !fs.existsSync(t.victim) && t.intact()
+}), 25)
+
+// 工作區的路徑關卡：亂組的相對／絕對路徑，放行的一定在專案裡且沒穿過連結；該放行的不能誤擋
+{
+  const base = tempDir('resolve-in-')
+  const root = path.join(base, 'proj')
+  const outside = path.join(base, 'outside')
+  fs.mkdirSync(path.join(root, 'a', 'b'), { recursive: true })
+  fs.mkdirSync(path.join(`${root}-evil`), { recursive: true })
+  fs.mkdirSync(outside, { recursive: true })
+  fs.symlinkSync(outside, path.join(root, 'link'), 'junction')
+  // 不分大小寫的檔案系統（Windows、macOS 預設）上 `LINK` 也是那個連結
+  const foldCase = fs.existsSync(path.join(root, 'LINK'))
+  const PART = fc.constantFrom('..', '.', 'a', 'b', 'x', 'link', 'Link', 'proj', 'proj-evil', '')
+  const HEAD = fc.constantFrom('', root, `${root}-evil`, outside, base, path.parse(root).root)
+  const REL = fc.tuple(HEAD, fc.array(PART, { maxLength: 6 }), fc.constantFrom('/', '\\'))
+    .map(([head, parts, sep]) => (head ? [head, ...parts] : parts).join(sep))
+
+  property('resolveIn：放行⇔在專案裡且沒穿過連結', fc.property(REL, (rel) => {
+    const lexical = path.resolve(root, rel)
+    const inside = path.relative(root, lexical)
+    const parts = inside.split(path.sep).map((p) => (foldCase ? p.toLowerCase() : p))
+    const escapes = inside === '..' || inside.startsWith(`..${path.sep}`)
+    const expectOk = !escapes && !path.isAbsolute(inside) && parts[0] !== 'link'
+    let got
+    try {
+      got = resolveIn(root, rel)
+    } catch (error) {
+      return !expectOk && error.code === 'BAD_PATH'
+    }
+    return expectOk && got === lexical
+  }), 500)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

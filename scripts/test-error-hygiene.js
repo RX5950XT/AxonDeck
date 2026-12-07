@@ -393,6 +393,51 @@ async function testHfHub() {
     const p = hub.isRepoPath(bad)
     ok(`格式正規化擋下 ${JSON.stringify(bad)}（repo=${id} path=${p}）`, !id && !p)
   }
+
+  // ===== 性質測試：亂數狀態碼與上游內容、亂組的 repo 名與路徑 =====
+  const fc = require('fast-check')
+  const property = async (name, prop, runs) => {
+    try {
+      await fc.assert(prop, { numRuns: runs })
+      ok(name, true)
+    } catch (error) {
+      ok(name, false, String(error.message).split('\n').slice(0, 6).join(' | '))
+    }
+  }
+  hub.setToken(KEY)
+  const original = globalThis.fetch
+  try {
+    await property('任意錯誤狀態碼＋任意上游內容：訊息不帶上游原文也不帶 token', fc.asyncProperty(
+      fc.integer({ min: 400, max: 599 }), fc.string({ minLength: 1 }), fc.string(),
+      async (status, before, after) => {
+        const echo = `${before}<<echo>>${KEY}${after}`
+        globalThis.fetch = async () => new Response(echo, { status })
+        let message = ''
+        try {
+          await hub.peekFile('owner/repo', 'model.gguf')
+        } catch (error) {
+          message = String(error?.message || error)
+        }
+        return message.trim().length > 0 && !message.includes(KEY) && !message.includes('<<echo>>')
+      }), 200)
+  } finally {
+    globalThis.fetch = original
+    hub.setToken('')
+  }
+
+  const PIECE = fc.constantFrom('a', 'B9', '.', '..', '/', '_', '-', '?', '#', '%2e', '\\', ' ', '@', ':')
+  const RAW = fc.oneof(fc.array(PIECE, { maxLength: 8 }).map((p) => p.join('')), fc.string())
+  await property('repo 名／檔案路徑：放行的接進網址後一定還在 huggingface.co 的那個 repo 底下', fc.property(RAW, RAW, (id, file) => {
+    if (hub.isRepoId(id)) {
+      const url = new URL(`https://huggingface.co/api/models/${id}`)
+      if (url.host !== 'huggingface.co' || url.pathname !== `/api/models/${id}` || id.split('/').length !== 2) return false
+    }
+    if (hub.isRepoPath(file)) {
+      const url = new URL(`https://huggingface.co/owner/repo/resolve/main/${file}`)
+      if (url.host !== 'huggingface.co' || !url.pathname.startsWith('/owner/repo/resolve/main/') || url.search || url.hash) return false
+    }
+    return true
+  }), 2000)
   for (const good of ['unsloth/Qwen3.5-4B-GGUF', 'a/b.c_d-e']) {
     ok(`格式正規化放行 ${JSON.stringify(good)}`, hub.isRepoId(good))
   }

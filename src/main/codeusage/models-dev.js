@@ -59,7 +59,7 @@ function extractPrices(api, normalize) {
     for (const [rawId, model] of Object.entries(models)) {
       const price = toPrice(model?.cost, provider)
       const id = price && normalize(rawId)
-      if (!id || id === 'unknown' || out[id]) continue
+      if (!id || id === 'unknown' || id === '__proto__' || Object.hasOwn(out, id)) continue
       const longContext = longContextOf(model.cost, provider)
       out[id] = longContext ? { ...price, longContext } : price
     }
@@ -107,7 +107,7 @@ function createModelsDev({ file, normalize, fetchImpl = fetch, now = Date.now })
         .catch((error) => console.warn(`[models.dev] refresh failed: ${error.status ? `HTTP ${error.status}` : error.code || error.name}`))
         .finally(() => { refreshing = null })
     },
-    priceOf: (model) => prices[model] || null,
+    priceOf: (model) => (Object.hasOwn(prices, model) && prices[model]) || null,
     /** 最後一次抓到的時間（0＝還沒抓過，用的是內建表） */
     fetchedAt: () => fetchedAt
   }

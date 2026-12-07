@@ -129,6 +129,69 @@ async function main() {
     assert.deepStrictEqual(request.reasoning, { effort: 'low' }, '模型名的強度優先')
   })
 
+  await test('性質：任意訊息串轉 Responses／Chat，工具呼叫一個不漏、順序不變、thinking 不外送、只送 data 圖', () => {
+    const fc = require('fast-check')
+    const convert = require(path.join(ROOT, '..', 'ccswitch', 'gateway', 'convert'))
+    const THINK = '§THINK§'
+    const text = fc.string().filter((s) => !s.includes('§'))
+    const BLOCK = fc.oneof(
+      text.map((t) => ({ type: 'text', text: t })),
+      text.map((t) => ({ type: 'thinking', thinking: THINK + t, signature: 's' })),
+      fc.record({ type: fc.constant('tool_use'), id: fc.string(), name: fc.string(), input: fc.jsonValue() }),
+      fc.record({ type: fc.constant('tool_result'), tool_use_id: fc.string(), content: fc.oneof(text, fc.array(text.map((t) => ({ type: 'text', text: t })), { maxLength: 3 })) }),
+      fc.constant({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }),
+      fc.constant({ type: 'image', source: { type: 'url', url: 'http://evil.example/x.png' } })
+    )
+    const MESSAGE = fc.record({ role: fc.constantFrom('user', 'assistant'), content: fc.oneof(text, fc.array(BLOCK, { maxLength: 6 })) })
+    const blocksOf = (messages, type) => messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === type)
+    const texts = (messages) => messages.flatMap((m) => (typeof m.content === 'string' ? [m.content] : m.content.filter((b) => b.type === 'text').map((b) => b.text))).filter(Boolean)
+
+    fc.assert(fc.property(fc.array(MESSAGE, { maxLength: 6 }), (messages) => {
+      const useIds = blocksOf(messages, 'tool_use').map((b) => b.id)
+      const resultIds = blocksOf(messages, 'tool_result').map((b) => b.tool_use_id)
+
+      const responses = convert.toResponsesRequest({ messages }, 'm')
+      const items = responses.input
+      assert.deepStrictEqual(items.filter((i) => i.type === 'function_call').map((i) => i.call_id), useIds)
+      assert.deepStrictEqual(items.filter((i) => i.type === 'function_call_output').map((i) => i.call_id), resultIds)
+      const parts = items.flatMap((i) => i.content || [])
+      assert.deepStrictEqual(parts.filter((p) => p.text !== undefined).map((p) => p.text), texts(messages))
+      assert.ok(parts.filter((p) => p.type === 'input_image').every((p) => p.image_url.startsWith('data:')))
+
+      const chat = convert.toChatRequest({ messages }, 'm')
+      assert.deepStrictEqual(chat.messages.flatMap((m) => m.tool_calls || []).map((c) => c.id), useIds)
+      assert.deepStrictEqual(chat.messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id), resultIds)
+
+      for (const out of [responses, chat]) {
+        const json = JSON.stringify(out)
+        assert.ok(!json.includes(THINK), 'thinking 不可送上游')
+        assert.ok(!json.includes('http://evil.example'), '不可替客戶端去抓 http 圖片')
+      }
+    }), { numRuns: 300 })
+  })
+
+  await test('性質：任意工具 schema 清洗後每一層只剩白名單欄位、一定有 type、洗兩次跟一次一樣', () => {
+    const fc = require('fast-check')
+    const { sanitizeSchema, SCHEMA_KEYS } = require(path.join(ROOT, '..', 'ccswitch', 'gateway', 'convert'))
+    const KEY = fc.oneof(fc.constantFrom(...SCHEMA_KEYS, '$schema', 'oneOf', 'anyOf', '__proto__', 'constructor'), fc.string())
+    const { schema } = fc.letrec((tie) => ({
+      schema: fc.oneof({ depthSize: 'small' }, fc.jsonValue({ maxDepth: 1 }),
+        fc.dictionary(KEY, fc.oneof(tie('schema'), fc.dictionary(fc.string(), tie('schema'), { maxKeys: 3 })), { maxKeys: 6 }))
+    }))
+    const check = (node) => {
+      assert.ok(node && typeof node === 'object' && !Array.isArray(node) && node.type, `少了 type：${JSON.stringify(node)}`)
+      for (const key of Object.keys(node)) assert.ok(SCHEMA_KEYS.has(key), `漏過非白名單欄位 ${key}`)
+      if (node.items !== undefined) check(node.items)
+      if (node.properties && typeof node.properties === 'object') Object.values(node.properties).forEach(check)
+    }
+    // IPC／HTTP 進來的都是 JSON：先過一次 JSON 讓 `__proto__` 變成真的自有 key
+    fc.assert(fc.property(schema.map((s) => JSON.parse(JSON.stringify(s ?? null))), (raw) => {
+      const once = sanitizeSchema(raw)
+      check(once)
+      assert.deepStrictEqual(sanitizeSchema(JSON.parse(JSON.stringify(once))), once)
+    }), { numRuns: 500 })
+  })
+
   await test('模型名解析：本體、強度別名、未知 grok、非 grok 換預設', () => {
     const models = catalog.parseModels(MODELS)
     assert.deepStrictEqual(catalog.resolveModel('grok-4.7', models), { model: 'grok-4.7', mapped: 'grok-4.7', effort: '' })

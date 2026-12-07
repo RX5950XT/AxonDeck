@@ -150,6 +150,70 @@ console.log('\n[A] 模型正規化與單價')
   ok('版本落後要整份重讀', pricing.needsFullRescan(pricing.RULES_VERSION - 1) === true)
 }
 
+// ===== 性質測試：亂數產生的模型名、用量、單價下規則都要成立 =====
+console.log('\n[A2] 單價與正規化的性質')
+{
+  const fc = require('fast-check')
+  const property = (name, prop, runs = 300) => {
+    try {
+      fc.assert(prop, { numRuns: runs })
+      ok(name, true)
+    } catch (error) {
+      ok(name, false, String(error.message).split('\n').slice(0, 6).join(' | '))
+    }
+  }
+
+  const BASE = fc.constantFrom('claude-opus-4-6', 'claude-haiku-4-5', 'claude-sonnet-5', 'claude-3-7-sonnet', 'gpt-5.6-sol',
+    'grok-4.7', 'gemini-3.8-flash', 'gemini-4-pro', 'gemini-3.1-flash-lite', 'kimi-k3', 'deepseek-v4-pro', 'o1')
+  const SUFFIX = fc.constantFrom('', '-high', '-low', '-medium', '-xhigh', '-thinking', '-latest', '-preview', '-build', '-tiered-high', '-sonar')
+  const MODEL = fc.tuple(BASE, SUFFIX).map(([b, s]) => b + s)
+  const norm = pricing.normalizeModel
+  property('模型名：大小寫、供應商前綴、日期後綴都不影響結果', fc.property(MODEL, (id) => {
+    const n = norm(id)
+    return norm(id.toUpperCase()) === n && norm(`openrouter/anthropic/${id}`) === n && norm(`${id}-20260101`) === n
+  }))
+  // 碰得到 Object 原型的名字（`constructor`、`__proto__`）曾經回傳函式／物件，價錢算成 NaN
+  const PROTO_KEY = fc.constantFrom('__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf')
+  const ANY_ID = fc.oneof(MODEL, PROTO_KEY, fc.string())
+  property('模型名：結果一定是字串，正規化兩次跟一次一樣', fc.property(ANY_ID, (id) => typeof norm(id) === 'string' && norm(norm(id)) === norm(id)))
+  property('模型名：查不到單價就是 null，不會拿到原型上的東西', fc.property(ANY_ID, (id) => {
+    const price = pricing.priceFor(norm(id))
+    return price === null || (Number.isFinite(price.input) && Number.isFinite(price.output))
+  }))
+
+  const PRICE_NUM = fc.double({ min: 0, max: 1000, noNaN: true })
+  const BASE_PRICE = fc.record({ input: PRICE_NUM, output: PRICE_NUM, cacheRead: PRICE_NUM, cacheWrite: PRICE_NUM, cacheWrite1h: PRICE_NUM },
+    { requiredKeys: ['input', 'output'] })
+  const PRICE = fc.tuple(BASE_PRICE, fc.option(BASE_PRICE, { nil: undefined }))
+    .map(([p, longContext]) => (longContext ? { ...p, longContext } : p))
+  const TOKENS = fc.nat({ max: 5_000_000 })
+  const USAGE = fc.record({ input: TOKENS, output: TOKENS, cacheRead: TOKENS, cacheWrite: TOKENS, cacheWrite1h: TOKENS })
+  const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+  property('花費：不會是負數或 NaN，拆帳加總等於總額', fc.property(USAGE, PRICE, fc.boolean(), (u, price, longContext) => {
+    const usage = { ...u, longContext }
+    const cost = pricing.costOf(usage, price)
+    const p = pricing.costParts(usage, price)
+    return Number.isFinite(cost) && cost >= 0 && near(cost, p.input + p.output + p.cacheRead + p.cacheWrite)
+  }))
+  property('花費：兩筆分開算加起來等於合起來算（多用不會變便宜）', fc.property(USAGE, USAGE, PRICE, fc.boolean(), (a, b, price, longContext) => {
+    const sum = Object.fromEntries(Object.keys(a).map((k) => [k, a[k] + b[k]]))
+    const whole = pricing.costOf({ ...sum, longContext }, price)
+    return near(whole, pricing.costOf({ ...a, longContext }, price) + pricing.costOf({ ...b, longContext }, price))
+  }))
+  property('花費：沒有單價一律 null（不當成免費）', fc.property(USAGE, (u) => pricing.costOf(u, null) === null && pricing.costParts(u, null) === null), 50)
+
+  property('自訂單價（IPC 傳進來的任意值）：不丟錯、只留合法數字、最多 200 筆、key 已正規化', fc.property(fc.oneof(
+    fc.anything(),
+    // IPC 收到的是 JSON 形狀：`__proto__` 會是真的自有 key，要用 JSON.parse 造
+    fc.dictionary(fc.oneof(PROTO_KEY, MODEL, fc.string()), fc.oneof(BASE_PRICE, fc.anything()), { maxKeys: 30 }).map((o) => JSON.parse(JSON.stringify(o)))
+  ), (raw) => {
+    const out = pricing.sanitizeCustomPrices(raw)
+    const entries = Object.entries(out)
+    return Object.getPrototypeOf(out) === Object.prototype && entries.length <= 200 && entries.every(([key, price]) => norm(key) === key
+      && Object.values(price).every((n) => Number.isFinite(n) && n >= 0 && n <= 10000))
+  }), 500)
+}
+
 // ===== Claude =====
 console.log('\n[B] Claude Code 解析')
 {

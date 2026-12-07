@@ -178,11 +178,11 @@ async function searchOnce(root, query, rawCaseSensitive, version) {
   const needle = caseSensitive ? query : query.toLowerCase()
 
   const base = files.resolveIn(root, '')
-  if (version !== searchVersion) return { query, hits: [], truncated: false, scanned: 0, cancelled: true }
+  if (version !== searchVersion) return { query, mode: 'content', hits: [], truncated: false, scanned: 0, cancelled: true }
   const exe = resolveProbeExe()
   const native = exe ? await searchNative(exe, base, query, caseSensitive) : null
-  if (version !== searchVersion) return { query, hits: [], truncated: false, scanned: 0, cancelled: true }
-  if (native) return { query, ...native }
+  if (version !== searchVersion) return { query, mode: 'content', hits: [], truncated: false, scanned: 0, cancelled: true }
+  if (native) return { query, mode: 'content', ...native }
 
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS, version }
   /** @type {string[]} */

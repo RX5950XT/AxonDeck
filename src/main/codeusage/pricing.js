@@ -246,7 +246,8 @@ function normalizeModel(raw) {
   // 但公開報價與別的來源都寫 `claude-haiku-4.5`、`claude-3.7-sonnet`，不轉的話這顆永遠對不到單價
   id = id.replace(/-(\d+)-(\d+)-/g, '-$1.$2-')
   id = id.replace(/-(\d+)-(\d+)$/, '-$1.$2')
-  return ALIASES[id] || id || 'unknown'
+  // 只認自己的 key：`constructor`、`__proto__` 這類名字會摸到 Object 原型，回傳函式／物件而不是字串
+  return (Object.hasOwn(ALIASES, id) ? ALIASES[id] : id) || 'unknown'
 }
 
 /**
@@ -276,8 +277,8 @@ function isJunkModel(model) {
 function priceFor(model, custom = {}) {
   const live = livePrice(model)
   if (live) return live
-  if (BUILTIN_PRICES[model]) return BUILTIN_PRICES[model]
-  const own = custom && custom[model]
+  if (Object.hasOwn(BUILTIN_PRICES, model)) return BUILTIN_PRICES[model]
+  const own = custom && Object.hasOwn(custom, model) && custom[model]
   return own && Number.isFinite(own.input) && Number.isFinite(own.output) ? own : null
 }
 
@@ -344,7 +345,8 @@ function sanitizeCustomPrices(raw) {
   for (const [key, value] of Object.entries(raw)) {
     if (count >= 200) break
     const model = normalizeModel(key)
-    if (model === 'unknown' || !value || typeof value !== 'object') continue
+    // `__proto__` 當 key 指定下去會換掉 out 的原型，不是新增一筆
+    if (model === 'unknown' || model === '__proto__' || !value || typeof value !== 'object') continue
     const num = (field) => {
       const n = Number(value[field])
       return Number.isFinite(n) && n >= 0 && n <= 10000 ? n : undefined

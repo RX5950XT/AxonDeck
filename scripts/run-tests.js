@@ -47,7 +47,9 @@ for (const name of files) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${seconds}s`)
   if (!ok) {
     failed.push(name)
-    const tail = `${result.stdout || ''}${result.stderr || ''}`.trim().split('\n').slice(-8).join('\n')
+    // 失敗那幾行常在中段，只印結尾會看不到是哪一項壞（CI 上更沒得重跑看）
+    const failLines = (result.stdout || '').split('\n').filter((line) => /^\s*FAIL\b/.test(line)).slice(0, 20)
+    const tail = [...failLines, ...`${result.stdout || ''}${result.stderr || ''}`.trim().split('\n').slice(-8)].join('\n')
     console.log(result.error?.code === 'ETIMEDOUT' ? '      逾時' : tail.replace(/^/gm, '      '))
   }
 }

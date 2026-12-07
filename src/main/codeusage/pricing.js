@@ -8,7 +8,8 @@
  * `grok-4.5-build`、有些還帶日期後綴 `-20260101`。不合併的話統計會把同一顆模型
  * 拆成好幾條，金額也各算各的。
  *
- * **單價只放我們真的查證過的**。查不到的一律 `null`，UI 顯示「未設單價」讓使用者自己填，
+ * 單價以 models.dev 自動更新的原廠報價為準（`models-dev.js`），這張內建表是離線時的底。
+ * **內建表只放我們真的查證過的**，查不到的一律 `null`（UI 顯示「未設單價」），
  * **不要隨便填一個數字**：那會算出一個看起來很像真的、但完全錯的金額，比空著更糟。
  * Grok 與 OpenCode 的記錄本來就自帶花費，那兩家不靠這張表。
  */
@@ -85,7 +86,9 @@ const RULES_VERSION = 17
  * @type {Record<string, Price | null>}
  */
 const BUILTIN_PRICES = {
-  // Anthropic 官方公開報價（2026-09 查證）
+  // Anthropic 官方公開報價（2026-09 查證；Fable 5.1／5.2 與 Sonnet 5.5 快取讀 2026-12-07 對過 models.dev）
+  'claude-fable-5.2': { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16 },
+  'claude-fable-5.1': { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5, cacheWrite1h: 20 },
   'claude-fable-5': { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5, cacheWrite1h: 20 },
   // Opus 5.5（2026-09 上線）：$4／$20、快取讀 $0.20；寫入照 Anthropic 規則 5m ×1.25、1h ×2
   'claude-opus-5.5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 },
@@ -94,7 +97,7 @@ const BUILTIN_PRICES = {
   'claude-opus-4.7': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
   'claude-opus-4.6': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
   // Sonnet 5.5（2026-10 查證）：與 Sonnet 5 同價
-  'claude-sonnet-5.5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 4 },
+  'claude-sonnet-5.5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 4 },
   'claude-sonnet-4.6': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, cacheWrite1h: 6 },
   'claude-sonnet-4.5': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, cacheWrite1h: 6 },
@@ -116,11 +119,15 @@ const BUILTIN_PRICES = {
   // （留 0 等於說「1 小時快取寫入免費」，空著又會被 costOf 推成 1.6 倍）。
   // gpt-6 系列（2026-09-23 查證，標準長度；長上下文另有加價，這張表只收一檔）
   // gpt-6.1-sol（2026-10-06 查證）：cached input 比 gpt-6-sol 便宜一半
+  // 2026-12-07 對過 models.dev：gpt-6.2 系列、6.1-terra 新增；5.6-sol 漲到 $5／$30
+  'gpt-6.2-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 2.5 },
+  'gpt-6.2-astra': { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10, cacheWrite1h: 10 },
+  'gpt-6.1-terra': { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25, cacheWrite1h: 1.25 },
   'gpt-6.1-sol': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 2.5 },
   'gpt-6-sol': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 2.5 },
   'gpt-6-luna': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWrite1h: 0.125 },
   'gpt-6-astra': { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5, cacheWrite1h: 12.5 },
-  'gpt-5.6-sol': { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5, cacheWrite1h: 5 },
+  'gpt-5.6-sol': { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 6.25 },
   'gpt-5.6-terra': { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2.5, cacheWrite1h: 2.5 },
   'gpt-5.6-luna': { input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite: 0.25, cacheWrite1h: 0.25 },
   // 5.5 及更舊官方表上沒有 cache writes 那一格 → 0 是「不收費」不是「沒填」
@@ -133,9 +140,10 @@ const BUILTIN_PRICES = {
   'o1-mini': { input: 1.1, output: 4.4, cacheRead: 0.55, cacheWrite: 0, cacheWrite1h: 0 },
   'o3-mini': { input: 1.1, output: 4.4, cacheRead: 0.55, cacheWrite: 0, cacheWrite1h: 0 },
   // xAI（Grok CLI 的記錄自帶花費，這裡只給沒帶的那些路徑用）。同樣是自動快取，無寫入費
+  'grok-4.7': { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0, cacheWrite1h: 0 },
   'grok-4.6': { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0, cacheWrite1h: 0 },
   'grok-4.5': { input: 2, output: 6, cacheRead: 0.3, cacheWrite: 0, cacheWrite1h: 0 },
-  'grok-4.3': { input: 1.25, output: 2.5, cacheRead: 0.125, cacheWrite: 0, cacheWrite1h: 0 },
+  'grok-4.3': { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0, cacheWrite1h: 0 },
   // Google（ai.google.dev/gemini-api/docs/pricing，2026-09 查證；
   // 3.8／3.7／3.6 Flash 現在是 introductory 價，2027-01-01 起翻倍）。
   // 顯式快取是按「存多久」收錢、不是按寫入 token，所以這裡的寫入價是 0
@@ -145,19 +153,21 @@ const BUILTIN_PRICES = {
   'gemini-3.5-flash': { input: 1.5, output: 9, cacheRead: 0.15, cacheWrite: 0, cacheWrite1h: 0 },
   'gemini-3.1-flash-lite': { input: 0.25, output: 1.5, cacheRead: 0.025, cacheWrite: 0, cacheWrite1h: 0 },
   'gemini-3.1-pro': { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 0, cacheWrite1h: 0 },
-  // ai.google.dev 官方價目表的限時價（到 2026-11-30）。
-  // shortcut: 單價表不分日期，2026-12-01 起漲成 4／20／0.2，到時改這列（之前的用量也會照新價算）
-  'gemini-4-argon': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0, cacheWrite1h: 0 },
+  // 限時價 2026-11-30 結束，12-01 起 $4／$20（Carbon 同價）
+  'gemini-4-carbon': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0, cacheWrite1h: 0 },
+  'gemini-4-argon': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 0, cacheWrite1h: 0 },
   // 2026-11-19 查證（Hydrogen 11-12 上市、Neon 11-19 上市；目前只有第三方轉述官方價目表）：
   // 1M context 內不分段、thinking 算輸出、只有隱式快取（讀取打 95 折→0.05 倍）
   'gemini-4-neon': { input: 3, output: 15, cacheRead: 0.15, cacheWrite: 0, cacheWrite1h: 0 },
   'gemini-4-hydrogen': { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0, cacheWrite1h: 0 },
   // Z.ai（docs.z.ai/guides/overview/pricing，2026-09 查證）。快取只收讀取（cached input），
   // 寫入不另外計費 → 0 不是「沒填」。經 Claude Code 打的話 id 是 `z-ai/glm-5.3`，前綴會被剝掉
+  'glm-5.4': { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0, cacheWrite1h: 0 },
   'glm-5.3': { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0, cacheWrite1h: 0 },
   'glm-5.3-flash': { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0, cacheWrite1h: 0 },
-  // DeepSeek 官方報價（api-docs.deepseek.com）
-  'deepseek-v4-pro': { input: 0.27, output: 1.1, cacheRead: 0.07, cacheWrite: 0, cacheWrite1h: 0 },
+  // DeepSeek 官方報價（api-docs.deepseek.com；V4 兩顆 2026-12-07 對過 models.dev）
+  'deepseek-v4-pro': { input: 0.66, output: 1.98, cacheRead: 0.022, cacheWrite: 0, cacheWrite1h: 0 },
+  'deepseek-v4-flash': { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0, cacheWrite1h: 0 },
   'deepseek-chat': { input: 0.14, output: 0.28, cacheRead: 0.014, cacheWrite: 0, cacheWrite1h: 0 },
   'deepseek-reasoner': { input: 0.55, output: 2.19, cacheRead: 0.14, cacheWrite: 0, cacheWrite1h: 0 },
   'deepseek-r1': { input: 0.55, output: 2.19, cacheRead: 0.14, cacheWrite: 0, cacheWrite1h: 0 },
@@ -165,12 +175,13 @@ const BUILTIN_PRICES = {
   // K3 的 5 分鐘快取寫入＝input（不是 Anthropic 的 ×1.25），1 小時＝input × 2；
   // 不寫死的話 costOf 會用 Anthropic 規則把 5m 寫入灌成 $3.75。
   'kimi-k3': { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3, cacheWrite1h: 6 },
-  'kimi-k2.6': { input: 0.6, output: 2.4, cacheRead: 0.15, cacheWrite: 0, cacheWrite1h: 0 },
+  'kimi-k3.1-pro': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2, cacheWrite1h: 4 },
+  'kimi-k2.6': { input: 0.95, output: 4, cacheRead: 0.16, cacheWrite: 0, cacheWrite1h: 0 },
   // 阿里雲通義千問 Qwen 官方公開報價
   'qwen-2.5-coder-32b': { input: 0.2, output: 0.6, cacheRead: 0.02, cacheWrite: 0, cacheWrite1h: 0 },
   'qwen-2.5-72b': { input: 0.35, output: 1.2, cacheRead: 0.035, cacheWrite: 0, cacheWrite1h: 0 },
-  'qwen-max': { input: 2.8, output: 8.4, cacheRead: 0.7, cacheWrite: 0, cacheWrite1h: 0 },
-  'qwen-plus': { input: 0.56, output: 1.68, cacheRead: 0.14, cacheWrite: 0, cacheWrite1h: 0 },
+  'qwen-max': { input: 1.6, output: 6.4, cacheRead: 0.32, cacheWrite: 0, cacheWrite1h: 0 },
+  'qwen-plus': { input: 0.4, output: 1.2, cacheRead: 0.08, cacheWrite: 0, cacheWrite1h: 0 },
   'qwen-turbo': { input: 0.042, output: 0.112, cacheRead: 0.01, cacheWrite: 0, cacheWrite1h: 0 },
   // Antigravity 的 `gemini-pro-agent` 就是 Gemini 3.1 Pro 的 agent 檔位，
   // 沒有另外的公開報價 → 直接套 3.1 Pro 的價
@@ -256,23 +267,26 @@ function isJunkModel(model) {
 }
 
 /**
- * 取單價：使用者自訂優先，其次內建表，最後 models.dev。
+ * 取單價：models.dev 自動更新的原廠報價優先，其次內建表，最後是舊版手填的單價
+ * （單價設定已拿掉，只用來補兩邊都沒有的模型）。
  * @param {string} model 已正規化的 id
- * @param {Record<string, Price>} [custom] 使用者自訂單價
+ * @param {Record<string, Price>} [custom] 舊版手填的單價
  * @returns {Price | null}
  */
 function priceFor(model, custom = {}) {
+  const live = livePrice(model)
+  if (live) return live
+  if (BUILTIN_PRICES[model]) return BUILTIN_PRICES[model]
   const own = custom && custom[model]
-  if (own && Number.isFinite(own.input) && Number.isFinite(own.output)) return own
-  return BUILTIN_PRICES[model] || fallbackPrice(model) || null
+  return own && Number.isFinite(own.input) && Number.isFinite(own.output) ? own : null
 }
 
-/** 第三順位：內建表沒有的模型（`models-dev.js` 的原廠公開報價）。只補不蓋 */
-let fallbackPrice = () => null
+/** 第一順位：`models-dev.js` 的原廠公開報價（main 啟動後才接上；測試與離線時是空的） */
+let livePrice = () => null
 
 /** @param {(model: string) => Price | null} fn */
-function setFallbackPrice(fn) {
-  fallbackPrice = typeof fn === 'function' ? fn : () => null
+function setLivePrice(fn) {
+  livePrice = typeof fn === 'function' ? fn : () => null
 }
 
 /**
@@ -353,21 +367,6 @@ function sanitizeCustomPrices(raw) {
 }
 
 /**
- * 給 UI 列「哪些模型有單價、哪些還沒填」。
- * @param {Record<string, Price>} [custom]
- * @returns {Array<{ model: string, price: Price | null, source: 'custom' | 'builtin' | 'none' }>}
- */
-function priceList(custom = {}, extraModels = []) {
-  const extras = Array.isArray(extraModels) ? extraModels.filter((m) => m && typeof m === 'string') : []
-  const models = new Set([...Object.keys(BUILTIN_PRICES), ...Object.keys(custom), ...extras])
-  return [...models].sort().map((model) => {
-    if (custom[model]) return { model, price: custom[model], source: 'custom' }
-    const builtin = BUILTIN_PRICES[model]
-    return { model, price: builtin || null, source: builtin ? 'builtin' : 'none' }
-  })
-}
-
-/**
  * 存在檔案裡的規則版本跟現在的對不上嗎（對不上就要整份重讀）。
  * @param {unknown} storedVersion
  * @returns {boolean}
@@ -382,9 +381,8 @@ module.exports = {
   normalizeModel,
   isJunkModel,
   priceFor,
-  setFallbackPrice,
+  setLivePrice,
   costOf,
   costParts,
-  sanitizeCustomPrices,
-  priceList
+  sanitizeCustomPrices
 }

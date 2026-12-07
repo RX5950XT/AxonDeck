@@ -26,8 +26,6 @@ const HOUR_MS = 3600_000
 const DAY_MS = 24 * HOUR_MS
 /** 一次 stats 最多回幾格序列 */
 const MAX_SERIES_POINTS = 96
-/** 模型分佈最多回幾筆 */
-const MAX_MODEL_ROWS = 12
 
 /**
  * 五家供應商。`key` 同時是桶子的欄位值與 UI 的識別。
@@ -478,14 +476,28 @@ function emptyTotals() {
  * @returns {object}
  */
 function addTotals(item, row) {
-  const cacheWrite = (row.cacheWrite || 0) + (row.cacheWrite1h || 0)
   item.requests += row.requests || 0
   item.input += row.input || 0
   item.output += row.output || 0
   item.cacheRead += row.cacheRead || 0
-  item.cacheWrite += cacheWrite
-  item.tokens += (row.input || 0) + (row.output || 0) + (row.cacheRead || 0) + cacheWrite
+  item.cacheWrite += (row.cacheWrite || 0) + (row.cacheWrite1h || 0)
+  item.tokens += rowTokens(row)
   return item
+}
+
+/** 一個桶子的 token 總量（快取寫入 5m＋1h 合成一項） */
+function rowTokens(row) {
+  return (row.input || 0) + (row.output || 0) + (row.cacheRead || 0) + (row.cacheWrite || 0) + (row.cacheWrite1h || 0)
+}
+
+/**
+ * 每格各模型的 token，順序跟「依模型」一樣（token 多的在前）。
+ * @param {Record<string, number>} perModel
+ * @param {string[]} keys
+ * @returns {number[]}
+ */
+function modelMix(perModel, keys) {
+  return keys.map((key) => perModel[key] || 0)
 }
 
 /**
@@ -514,6 +526,10 @@ function fillSeries(rows, from, to, bucket) {
     const slot = slotOf(row.ts)
     const item = byTs.get(slot) || { ts: slot, ...emptyTotals() }
     addTotals(item, row)
+    if (row.model) {
+      item.byModel ||= {}
+      item.byModel[row.model] = (item.byModel[row.model] || 0) + rowTokens(row)
+    }
     item.costUsd += row.costUsd || 0
     // 沒有單價的不是 0 元：記下來，浮動提示才不會寫成 $0
     if (row.costUsd === null) item.uncosted = true
@@ -555,14 +571,14 @@ function withCost(bucket, custom) {
  * @returns {Promise<object>}
  */
 let modelsDevPrices = null
-/** 內建表沒有的模型用 models.dev 補；沒設 userData（測試）就不連網 */
+/** 單價以 models.dev 自動更新的原廠報價為準（內建表是離線時的底）；沒設 userData（測試）就不連網 */
 function modelsDev() {
   if (!modelsDevPrices && paths.userDataPath) {
     modelsDevPrices = require('./models-dev').createModelsDev({
       file: path.join(paths.userDataPath, 'models-dev-prices.json'),
       normalize: pricing.normalizeModel
     })
-    pricing.setFallbackPrice(modelsDevPrices.priceOf)
+    pricing.setLivePrice(modelsDevPrices.priceOf)
   }
   return modelsDevPrices
 }
@@ -668,6 +684,8 @@ async function stats(query = {}) {
   // 「全部」超過圖表格數上限就改成一週一格，不然最早那段會被切掉
   const bucket = rangeBucket === 'day' && (to - seriesFrom) / DAY_MS >= MAX_SERIES_POINTS ? 'week' : rangeBucket
   const uncostedList = [...uncosted].sort()
+  const models = [...byModel.values()].sort((a, b) => b.tokens - a.tokens)
+  const mixModels = models.map((item) => item.key)
   return {
     range: rangeKey,
     bucket,
@@ -677,8 +695,11 @@ async function stats(query = {}) {
     needsRescan: pricing.needsFullRescan(s.get('rulesVersion', 0)),
     summary,
     // 自訂範圍的 to 是隔天零點（不含），序列只畫到前一刻
-    series: fillSeries(rows, seriesFrom, to - 1, bucket),
-    models: [...byModel.values()].sort((a, b) => b.tokens - a.tokens).slice(0, MAX_MODEL_ROWS),
+    series: fillSeries(rows, seriesFrom, to - 1, bucket)
+      .map(({ byModel: perModel = {}, ...item }) => ({ ...item, mix: modelMix(perModel, mixModels) })),
+    // 每格 `mix` 依序對應這幾顆模型
+    mixModels,
+    models,
     providers: PROVIDERS.map((item) => ({
       key: item.key,
       label: item.label,
@@ -686,19 +707,9 @@ async function stats(query = {}) {
       ...(byProvider.get(item.key) || { ...emptyTotals(), uncosted: false })
     })),
     uncostedModels: uncostedList,
-    prices: pricing.priceList(custom, uncostedList)
+    // 單價最後一次從 models.dev 更新的時間（0＝還沒抓到，用內建表）
+    pricesUpdatedAt: modelsDev()?.fetchedAt() || 0
   }
-}
-
-/**
- * 存使用者自訂單價。
- * @param {unknown} raw
- */
-async function savePrices(raw) {
-  const s = await getStore()
-  const clean = pricing.sanitizeCustomPrices(raw)
-  s.set('customPrices', clean)
-  return pricing.priceList(clean)
 }
 
 /**
@@ -786,6 +797,5 @@ module.exports = {
   withCost,
   sync,
   stats,
-  savePrices,
   reset
 }

@@ -1,12 +1,12 @@
 # AxonDeck todo
-最後更新：2026-12-06
+最後更新：2026-12-07
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.90.0（2026-12-06）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
-- 九頁 `data-page`：`chat`（SI：Agent／Chat／Browser，主區 `setChatPaneMode('chat'|'workspace'|'web'|'browser'|'telegram'|'tools')`）、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、四顆入口 `#quotaDock` 搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／Skills 是 `tools` 主畫面、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.91.0（2026-12-07）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
+- 九頁 `data-page`：`chat`（SI：Agent／Chat／Browser，主區 `setChatPaneMode('chat'|'workspace'|'web'|'browser'|'telegram'|'tools')`）、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、四顆入口 `#quotaDock` 搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／Skills 是 `tools` 主畫面、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
 - 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。
 
@@ -16,25 +16,25 @@
 - 跨頁動作一律 `openInFilesPage`／`openUrlInApp`／`switchPage`；main 推送用 `sendToPages` 廣播給每個 `index.html`。滑鼠側鍵 `nav-history.js`＋main `pages.history`（回歸 `e2e-side-nav-cdp.js`）。
 - 子程序（git、worktree、procs-json）走 utilityProcess `proc-broker.js`；IPC 外殼 `ipc-invoke.js`（`{ ok, data|error }`），`lint-ipc.js` 擋三清單對不上。
 - CDP 測試三坑：切頁獨立一個 eval（`scripts/lib/page-cdp.js`）；模擬推送要廣播每個 `index.html`；`--hidden` 視窗不畫，量測先 `showInactive()`。
-- 設定頁雲端分區把整份 `providerDraft` 寫回 `cloudProviders`：頁面 hidden 時有未存修改要立刻存，否則舊草稿蓋掉別頁寫入。
+- 設定頁「模型設定」區把整份 `providerDraft` 寫回 `cloudProviders`：頁面 hidden 時有未存修改要立刻存，否則舊草稿蓋掉別頁寫入。
 - 共用小工具（新寫的別再抄一份）：獨立 electron-store 檔用 `serial-store.js`（懶載入＋排隊寫）；帶 `code`／`userMessage` 的錯誤用 `user-error.js` 的 `fail`；PowerShell 路徑與單引號跳脫用 `powershell.js`；本機反代的鑑權／啟停／SSE／自我測試在 `local-proxy-http.js`（`createProxyServer` 路由表）；AGY／Grok 設定頁骨架是 renderer `proxy-page.js`。
 
 ### 模組地圖（`src/main/` 除非註明）
 - 聊天／網頁 AI／瀏覽器：`chat*.js`、`ai-web.js`（`SITES`／`CHAT_PATHS`）、`grok-clearance.js`、`browser-*.js`、`crx-*.js`、`web-context-menu.js`；renderer `chat-*.js`、`ai-web-page.js`、`browser-page.js`、`webview-warm.js`。
 - 工作區與終端機：`workspace/`（files `resolveIn`、git、agents、agent-context、worktree、media `vi-media://`、office-convert）、`terminal/`（service 門面→獨立宿主／Rust `axondeck-term`）。
 - 檔案頁：`explorer/`（fs、recycle、uffs、zip、mtp、dir-sizes、media-thumbs、shell sidecar）；Windows 檔案總管縮圖 `native/axondeck-thumbs`；編輯器 `editor-window.js`／`big-text.js`；原生播放器 `native/axondeck-probe/src/bin/axondeck-media/`。
-- 額度與供應商：`usage/`（七家額度、claude-accounts、quota-watch／alerts／warmup）、`codeusage/`（Rust `usage-scan`、parsers、pricing `RULES_VERSION = 16`）、`ccswitch/`（providers、mcp、toml-edit、gateway）、`agy/`（設定頁「反向代理」，埠 8788；`server.js` 依模型名分流，`grok-*` 交給 `grokproxy/server.js` 的處理函式，日誌兩家各一份由 `merged-logs.js` 合併顯示）。
+- 額度與供應商：`usage/`（七家額度、claude-accounts、quota-watch／alerts／warmup）、`codeusage/`（Rust `usage-scan`、parsers、pricing `RULES_VERSION = 17`；單價以 `models-dev.js` 每 12 小時抓的原廠報價為準（含長上下文級距），內建表是離線底，單價按鈕已拿掉）、`ccswitch/`（providers、mcp、toml-edit、gateway）、`agy/`（設定頁「反向代理」，埠 8788；`server.js` 依模型名分流：`grok-*`→`grokproxy/`、`gpt-*`／`codex-*`（gpt-oss 除外）→`gptproxy/`（讀 `~/.codex/auth.json` 的 ChatGPT OAuth，打 `chatgpt.com/backend-api/codex`，只列 `visibility: list`），兩家共用 `agy/responses-proxy.js` 管線；日誌三家各一份由 `merged-logs.js` 合併）。供應商抽屜 2026-12-07 拿掉 Codex／Grok 兩筆（閘道仍支援 `cli` 路由），改走「反向代理」那筆（preset `agy`，一律播種）。
 - 本地推論：`hfmodels/`（hub、gguf、fit、download、presets、runtime router、archs）、`models.js`（固定版本＋SHA-256）、`local-llm-router.js`、`asr-select`。
 - 翻譯：`glossary.js`、`screen-translate/`、`pdf-translate/`（worker.py 隔離 Python）；語音：`breeze-tts/`、`cloud-tts/`、`dictation/`、`file-transcribe`、`live-pipeline.js`（renderer）。
 - 其他：`miroxen/`、`sysmon/`（Rust 取樣器＋LHM 提權 sidecar）、`screentime/`、`app-installer/`、`updater.js`。原生：`native/axondeck-probe`（Rust）、`explorer-shell`／`sysmon-sensors`（.NET）、`dictation-hook`。
 
 ### 各模組重點決策（細節查 git log 與 AGENTS 地雷）
-- 網頁版 AI：分區 `persist:ai-<site>`，`setupSession` 偽裝 Chrome；Grok 借 Edge／Chrome 拿 `cf_clearance`，其他看到 challenge 改回原 UA 重載。閒置 1 小時釋放 webview（有草稿／生成中／上翻／出聲不收）；`pollAiWebStatus` 抓停止鈕；`installRenderBoost` 先量高度再加 `content-visibility`。
+- 網頁版 AI：分區 `persist:ai-<site>`（`SITES[].partition` 可借別家：Notebook／Flow／Flow Music／Antigravity 遠端共用 Gemini 的 Google 登入，對話路徑是推測的），`setupSession` 偽裝 Chrome；Grok 借 Edge／Chrome 拿 `cf_clearance`，其他看到 challenge 改回原 UA 重載。閒置 1 小時釋放 webview（有草稿／生成中／上翻／出聲不收）；`pollAiWebStatus` 抓停止鈕；`installRenderBoost` 先量高度再加 `content-visibility`。
 - 內建瀏覽器：最近 2 顆 `.webview-warm` 透明疊放（display:none 丟圖塊），背景 1 小時 `sleepIdle`。擴充功能只限 `persist:wsbrowser`，商店頁自補 `webstorePrivate`／`management`（要定義成不可改）；擴充快速鍵 `crx-commands.js`、網頁與外殼快捷鍵 `browser-shortcuts.js`（含頁內尋找／縮放）；管理頁 `axon-extensions://`（「我的擴充功能」與「鍵盤快速鍵」獨立兩頁）。
-- 工作區：檔案樹與檔案頁共用剪貼簿（`pasteAny` 比系統剪貼簿簽章），拖曳走 `explorer.startDrag`。AI 記錄五家（OpenCode 2 讀 `session_v2`，用量兩表合讀）。終端機 PTY 在獨立宿主，重開只斷線；WebGL 最多 8 個，不可切走就 dispose。
+- 工作區：檔案樹與檔案頁共用剪貼簿（`pasteAny` 比系統剪貼簿簽章），拖曳走 `explorer.startDrag`。AI 記錄五家（OpenCode 2 讀 `session_v2`，用量兩表合讀）。終端機 PTY 在獨立宿主，重開只斷線；AI 預設免批准（Claude、agy 另開 `--remote-control`；Codex 遙控要 daemon、OpenCode 走 `pair`，不加），旗標集中在 `terminal/store.js` 的 `AUTO`，`agents.js` 的 resume 字串只當 writeSession 的辨識記號；WebGL 最多 8 個，不可切走就 dispose。
 - 編輯器：一檔一窗、存檔帶 mtime、暫存檔再 rename；>256MB 唯讀分段；HTML 預覽走不開 CORS 的 `vi-preview://`；改 `editor-formats.json` 要重編 `axondeck-media.exe` 並升 marker（現在 '4'）。
 - 檔案頁：>300 項改 Rust `list-dir`；縮圖 mpv／magick＋`thumb-cache`（512 MB）；預設關聯寫 UserChoice＋Latest Hash，備份在 `association-backups/`。
-- 額度／用量：quota-watch 5 分鐘 tick、30 分鐘同步；記憶體一律算獨占量。用量游標記 `contrib`、刪檔進 `archive`；三份 SQLite 來源走 worker（`readAllInWorker`，AGY CLI 對話檔 27GB 在主程序讀會凍住 App）；Grok 子代理預設跳過（`resolveSubagents`），Claude resume／fork 跨檔去重。AGY：歷史工具呼叫附 `thoughtSignature`；生圖不可帶 `maxOutputTokens`；`USER_AGENT` 須報 `antigravity/cli/x.y.z`。Gemini 池（Neon／Carbon／Argon／Hydrogen／3.8 Flash，2026-11-24 起 Argon 不再獨立）與 Claude 池各有 5h＋週兩道，額度說明照抄上游 group description（介面不出現 GPT：池名寫 Claude、GPT-OSS 從說明濾掉）；隱藏 3.1-flash-lite／3-flash／2.5-flash 整條線（`isHiddenModel`）；Argon／3.8 Flash／GPT-OSS 上游預告 11/30 下架；單模型 quotaInfo 是「卡住它的那道」，靠重置時間分 5h／週；prod 端點是另一組舊額度，以 sandbox／daily 為準；連線測試用 hydrogen-low。 Grok（同一個反代端點）：上游 `cli-chat-proxy.grok.com` 只收 Responses 串流（chat/completions 403），Chat／Anthropic 本機轉換；憑證讀 `~/.grok/auth.json`；`<模型>-<強度>` 別名對 `reasoning.effort`；402＝週額度用完；日誌 `grok-proxy-logs.db`（`agy/logs.js` 的 `createLogStore`）；測試 `test-grok-proxy.js`。
+- 額度／用量：額度顯示設定是額度條 ⚙ 的抽屜（`DRAWERS.settings`，change 就自動存、點外面收）；quota-watch 5 分鐘 tick、30 分鐘同步；預熱時間固定 06／11／16／21（`warmup.js` 的 `WARM_TIMES`），設定只存每家布林（舊版時間清單非空＝開），AGY 兩池各一個窗口、直接打上游（Gemini 用 hydrogen-low、Claude 池用 sonnet-low）；記憶體一律算獨占量。用量游標記 `contrib`、刪檔進 `archive`；三份 SQLite 來源走 worker（`readAllInWorker`，AGY CLI 對話檔 27GB 在主程序讀會凍住 App）；Grok 子代理預設跳過（`resolveSubagents`），Claude resume／fork 跨檔去重。AGY：歷史工具呼叫附 `thoughtSignature`；生圖不可帶 `maxOutputTokens`；`USER_AGENT` 須報 `antigravity/cli/x.y.z`。Gemini 池（Neon／Carbon／Hydrogen；Argon 11/30 已下架，舊名導到同檔 Hydrogen）與 Claude 池各有 5h＋週兩道，額度說明照抄上游 group description（介面不出現 GPT：池名寫 Claude、GPT-OSS 從說明濾掉）；隱藏 3.8／3.5 Flash、3.1-flash-lite／3-flash／2.5-flash 整條線（`isHiddenModel`），預設與退路改 Gemini 4；設定頁「模型設定」的內建「反向代理」供應商（id `builtin_antigravity`）在反代啟動／查型錄時自動換成可用模型、掃描也回同一份（含生圖與 Grok 本體，`syncCloudProvider`／`cloudProviderModels`，寫回走 main 的 `saveCloudProviders` 收斂選用）；單模型 quotaInfo 是「卡住它的那道」，靠重置時間分 5h／週；prod 端點是另一組舊額度，以 sandbox／daily 為準；連線測試用 hydrogen-low。 Grok（同一個反代端點）：上游 `cli-chat-proxy.grok.com` 只收 Responses 串流（chat/completions 403），Chat／Anthropic 本機轉換；憑證讀 `~/.grok/auth.json`；`<模型>-<強度>` 別名對 `reasoning.effort`；402＝週額度用完；日誌 `grok-proxy-logs.db`（`agy/logs.js` 的 `createLogStore`）；測試 `test-grok-proxy.js`。
 - Local SI：llama.cpp 固定 b11913＋Unlimited-OCR-2 疊加包（HF `RX5950XT/Unlimited-OCR-2-GGUF` 的 `llama.cpp-bin/`）；推論一律 llama-server router；NVIDIA ≥8184 MiB 用 GPU；`archs.js` 升 llama 要重抄；`MOE_ARCHS` 新架構要補。
 - 翻譯：PDF worker 逐頁 PP-DocLayoutV3→翻譯→替換；OCR 只能單序列（`parallel = 1`、`special = on`）；掃描擦字用蓋色矩形；`pdfruntime` 固定 Python 3.12.12／Paddle 3.3.1／PyMuPDF 1.28.2，`--require-hashes`。`node-edge-tts` 固定 1.2.11。
 - 文字轉語音：Breeze 只聽 loopback 隨機埠、不進 router；每句過 `audio-clean.js`（runaway 換種子重做 ≤2 次）；串流 `speech-stream.js`；版本最多 50。

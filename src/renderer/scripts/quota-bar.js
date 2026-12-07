@@ -53,17 +53,24 @@ const RESET_OUTCOMES = {
 /** 條上的短名：寬度只有一點點 */
 const WINDOW_SHORT = { 'rolling-5h': '5h', weekly: '週', monthly: '月' }
 
-/** 「每一家顯示」的勾選項：key 對應 settings.bar 的欄位 */
+/** 「條上顯示」的選項：key 對應 settings.bar 的欄位 */
 const BAR_TOGGLES = [
-  ['kind:rolling-5h', '5 小時視窗'],
-  ['kind:weekly', '每週視窗'],
-  ['kind:monthly', '每月視窗'],
+  ['kind:rolling-5h', '5 小時'],
+  ['kind:weekly', '每週'],
+  ['kind:monthly', '每月'],
   ['showReset', '重置倒數'],
   ['showPlan', '方案名稱'],
-  ['compact', '只顯示用得最多的那一條'],
-  ['hideDisconnected', '隱藏從未連線的工具'],
-  ['showLastSync', '上次同步時間']
+  ['showLastSync', '上次同步時間'],
+  ['compact', '只顯示用得最多的一條'],
+  ['hideDisconnected', '隱藏從未連線的工具']
 ]
+/** 預熱開關：key 對應 settings.warmup（main 的 warmup.js 固定時間點） */
+const WARM_TOGGLES = [
+  ['claude', 'Claude Code', '官方 CLI 目前登入的帳號'],
+  ['codex', 'Codex', '官方 CLI 目前登入的帳號'],
+  ['antigravity', 'Antigravity', 'Gemini、Claude 兩池各送一次']
+]
+const WARM_TIMES = ['06:00', '11:00', '16:00', '21:00']
 const DEFAULT_BAR = Object.freeze({
   kinds: ['rolling-5h', 'weekly', 'monthly'],
   showReset: true,
@@ -632,8 +639,11 @@ const DRAWERS = {
   providers: { button: 'quotaProviderBtn', panel: 'quotaDrawerProviders' },
   stats: { button: 'quotaStatsBtn', panel: 'quotaDrawerStats' },
   ports: { button: 'quotaPortsBtn', panel: 'quotaDrawerPorts' },
-  resources: { button: 'quotaResBtn', panel: 'quotaDrawerResources' }
+  resources: { button: 'quotaResBtn', panel: 'quotaDrawerResources' },
+  settings: { button: 'quotaSettingsBtn', panel: 'quotaDrawerSettings' }
 }
+/** 小面板：高度跟著內容走、對齊自己那顆按鈕（其他抽屜蓋滿上面那一塊） */
+const FIT_DRAWERS = new Set(['providers', 'settings'])
 /** @type {'' | keyof typeof DRAWERS} */
 let drawerOpen = ''
 
@@ -644,6 +654,10 @@ function setDrawer(name) {
   if (drawer) {
     drawer.hidden = !name
     drawer.classList.toggle('is-narrow', name === 'ports' || name === 'resources')
+    // 供應商、額度設定：對齊按鈕的小面板，高度跟著內容走（fitDrawer 只給上限）
+    drawer.classList.toggle('is-fit', FIT_DRAWERS.has(name))
+    drawer.classList.toggle('is-settings', name === 'settings')
+    if (name === 'settings') populateSettingsDialog()
     fitDrawer()
   }
   for (const [key, ids] of Object.entries(DRAWERS)) {
@@ -671,7 +685,18 @@ function fitDrawer() {
   const gap = parseFloat(style.rowGap) || 0
   const top = area.getBoundingClientRect().top + (parseFloat(style.paddingTop) || 0)
   drawer.style.bottom = `calc(100% + ${gap}px)`
-  drawer.style.height = `${Math.max(120, Math.round(bar.getBoundingClientRect().top - gap - top))}px`
+  const room = `${Math.max(120, Math.round(bar.getBoundingClientRect().top - gap - top))}px`
+  const fit = drawer.classList.contains('is-fit')
+  drawer.style.height = fit ? '' : room
+  drawer.style.maxHeight = fit ? room : ''
+  // 小面板對齊自己那顆按鈕的左緣，右邊放不下就往左縮
+  const btn = fit && drawerOpen ? byId(DRAWERS[drawerOpen].button) : null
+  const parent = drawer.offsetParent
+  if (btn && parent) {
+    const base = parent.getBoundingClientRect()
+    const x = btn.getBoundingClientRect().left - base.left
+    drawer.style.left = `${Math.round(Math.max(0, Math.min(x, base.width - drawer.offsetWidth)))}px`
+  } else drawer.style.left = ''
 }
 
 /** 點條以外的地方就收起來；彈窗、選單裡的點擊不算（編輯供應商、改單價都會開彈窗） */
@@ -705,76 +730,63 @@ function bindDrawer() {
 
 // ===== 設定 =====
 
+/** 一顆可切換的小膠囊（裡面是 checkbox，送出時照樣讀 :checked） */
+function chip(value, label, checked) {
+  const row = createElement('label', 'usage-chip')
+  const checkbox = document.createElement('input')
+  checkbox.type = 'checkbox'
+  checkbox.value = value
+  checkbox.checked = checked
+  row.append(checkbox, createElement('span', '', label))
+  return row
+}
+
+/** 開關列：左邊名字＋說明，右邊開關 */
+function switchRow(value, title, desc, checked) {
+  const row = createElement('label', 'setting-row usage-row')
+  const text = createElement('span', 'setting-row-text')
+  text.append(createElement('span', 'setting-row-title', title), createElement('span', 'setting-row-desc', desc))
+  const input = document.createElement('input')
+  input.type = 'checkbox'
+  input.className = 'switch'
+  input.value = value
+  input.checked = checked
+  row.append(text, input)
+  return row
+}
+
 function populateSettingsDialog() {
   const visible = new Set(state.settings.visibleProviders)
-  const fragment = document.createDocumentFragment()
-  for (const [provider, label] of PROVIDERS) {
-    const row = createElement('label', 'usage-provider-toggle')
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-    checkbox.value = provider
-    checkbox.checked = visible.has(provider)
-    row.append(checkbox, createElement('span', '', label))
-    fragment.appendChild(row)
-  }
-  byId('usageProviderToggles').replaceChildren(fragment)
-
+  byId('usageProviderToggles').replaceChildren(...PROVIDERS.map(([provider, label]) => chip(provider, label, visible.has(provider))))
   const bar = barSettings()
-  const barFragment = document.createDocumentFragment()
-  for (const [key, label] of BAR_TOGGLES) {
-    const row = createElement('label', 'usage-provider-toggle')
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-    checkbox.value = key
-    checkbox.checked = key.startsWith('kind:') ? bar.kinds.includes(key.slice(5)) : Boolean(bar[key])
-    row.append(checkbox, createElement('span', '', label))
-    barFragment.appendChild(row)
-  }
-  byId('usageBarToggles').replaceChildren(barFragment)
+  byId('usageBarToggles').replaceChildren(...BAR_TOGGLES.map(([key, label]) => (
+    chip(key, label, key.startsWith('kind:') ? bar.kinds.includes(key.slice(5)) : Boolean(bar[key])))))
   byId('usageAgyPools').value = bar.agyPools
   byId('usageResetReminder').checked = state.settings.alerts?.resetReminder !== false
-  byId('usageWarmClaude').value = (state.settings.warmup?.claude || []).join(', ')
-  byId('usageWarmCodex').value = (state.settings.warmup?.codex || []).join(', ')
+  byId('usageWarmTimes').textContent = WARM_TIMES.join('、')
+  const warm = state.settings.warmup || {}
+  byId('usageWarmToggles').replaceChildren(...WARM_TOGGLES.map(([key, title, desc]) => switchRow(key, title, desc, warm[key] === true)))
 }
 
-/**
- * 「06:00, 11:30」→ ['06:00', '11:30']；`6:00` 補零。有一個看不懂就回 null（整份不存）。
- * @param {string} text
- * @returns {string[] | null}
- */
-function parseWarmTimes(text) {
-  const parts = String(text || '').split(/[,，、\s]+/).filter(Boolean)
-  const out = []
-  for (const part of parts) {
-    const match = /^(\d{1,2}):(\d{2})$/.exec(part)
-    if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null
-    out.push(`${match[1].padStart(2, '0')}:${match[2]}`)
-  }
-  return [...new Set(out)].sort().slice(0, 4)
-}
+const checkedValues = (id) => new Set([...byId(id).querySelectorAll('input:checked')].map((input) => input.value))
 
 function readDialogSettings() {
-  const visibleProviders = [...byId('usageProviderToggles').querySelectorAll('input:checked')]
-    .map((input) => input.value)
-  const checked = new Set([...byId('usageBarToggles').querySelectorAll('input:checked')].map((input) => input.value))
-  const bar = {
-    kinds: ['rolling-5h', 'weekly', 'monthly'].filter((kind) => checked.has(`kind:${kind}`)),
-    showReset: checked.has('showReset'),
-    showPlan: checked.has('showPlan'),
-    compact: checked.has('compact'),
-    hideDisconnected: checked.has('hideDisconnected'),
-    showLastSync: checked.has('showLastSync'),
-    agyPools: byId('usageAgyPools').value
-  }
-  const claude = parseWarmTimes(byId('usageWarmClaude').value)
-  const codex = parseWarmTimes(byId('usageWarmCodex').value)
-  if (!claude || !codex) return null
+  const checked = checkedValues('usageBarToggles')
+  const warm = checkedValues('usageWarmToggles')
   return {
     ...state.settings,
-    visibleProviders,
-    bar,
+    visibleProviders: [...checkedValues('usageProviderToggles')],
+    bar: {
+      kinds: ['rolling-5h', 'weekly', 'monthly'].filter((kind) => checked.has(`kind:${kind}`)),
+      showReset: checked.has('showReset'),
+      showPlan: checked.has('showPlan'),
+      compact: checked.has('compact'),
+      hideDisconnected: checked.has('hideDisconnected'),
+      showLastSync: checked.has('showLastSync'),
+      agyPools: byId('usageAgyPools').value
+    },
     alerts: { resetReminder: byId('usageResetReminder').checked },
-    warmup: { claude, codex }
+    warmup: Object.fromEntries(WARM_TOGGLES.map(([key]) => [key, warm.has(key)]))
   }
 }
 
@@ -789,22 +801,29 @@ async function saveUsageSettings(settings) {
   }
 }
 
+/** 面板上任何一個開關一動就存（連點幾下只存最後一次），右上角短暫顯示「已儲存」 */
+let autosaveTimer = 0
+let savedHintTimer = 0
+function scheduleAutosave() {
+  window.clearTimeout(autosaveTimer)
+  autosaveTimer = window.setTimeout(async () => {
+    if (!(await saveUsageSettings(readDialogSettings()))) return
+    const hint = byId('usageSettingsState')
+    if (!hint) return
+    hint.textContent = '已儲存'
+    hint.classList.add('is-saved')
+    window.clearTimeout(savedHintTimer)
+    savedHintTimer = window.setTimeout(() => {
+      hint.textContent = '改了自動儲存・順序在額度條上拖曳'
+      hint.classList.remove('is-saved')
+    }, 1600)
+  }, 250)
+}
+
 function bindControls() {
   byId('quotaSyncBtn')?.addEventListener('click', () => void runSync({ manual: true }))
-  const settingsDialog = byId('usageSettingsDialog')
-  byId('quotaSettingsBtn')?.addEventListener('click', () => {
-    populateSettingsDialog()
-    settingsDialog.showModal()
-  })
-  byId('usageSettingsCancel')?.addEventListener('click', () => settingsDialog.close())
-  byId('usageSettingsSave')?.addEventListener('click', async () => {
-    const settings = readDialogSettings()
-    if (!settings) {
-      showToast('預熱時間要寫成 06:00 這種格式，多個用逗號隔開', 'error')
-      return
-    }
-    if (await saveUsageSettings(settings)) settingsDialog.close()
-  })
+  // ⚙ 的開關由抽屜管（DRAWERS.settings）；這裡只管自動儲存
+  byId('quotaDrawerSettings')?.addEventListener('change', scheduleAutosave)
 
   // 條很窄、顆數多時會超出去：直向滾輪也拿來左右捲
   byId('quotaItems')?.addEventListener('wheel', (event) => {

@@ -4,9 +4,9 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v1.90.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v1.91.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v1.90.0**：Claude Code、Antigravity CLI、Grok 沒有設定狀態列的話，App 會自動裝上一條：模型與思考強度｜資料夾｜上下文用量｜快取命中率與到期時間。已經有自己狀態列的不會被動到。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v1.91.0**：反向代理多了 GPT／Codex 模型（沿用 Codex CLI 的 ChatGPT 登入）；額度快重置提醒與 5 小時窗口預熱；用量統計改版（按模型、時段占比，單價自動跟原廠同步）；網頁版 AI 加入 Notebook、Flow、Flow Music、Antigravity 遠端；設定頁合成一整頁。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 
@@ -55,7 +55,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 - **AI 對話**：OpenAI 相容端點、多組供應商、逐字串流、圖片輸入、生圖模型、思考強度、重新生成與分叉；側欄一鍵開 ChatGPT、Gemini、Claude、Grok、DeepSeek、Meta AI 網頁版。
 - **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄、MCP／Skills。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態與上下文用量，可一鍵建 worktree 並開 agent。
-- **額度條**：集中看 Claude Code、Codex、Antigravity、OpenCode Go、Grok、Ollama Cloud、Command Code 的已用額度與重置倒數；切換 Claude Code 供應商（含官方訂閱多帳號）、掃本機紀錄算實際 token 與花費。
+- **額度條**：集中看 Claude Code、Codex、Antigravity、OpenCode Go、Grok、Ollama Cloud、Command Code 的已用額度與重置倒數；額度快重置提醒、5 小時窗口預熱（Claude Code／Codex／Antigravity 各自開關，每天 06／11／16／21 點）；切換 Claude Code 供應商（含官方訂閱多帳號）、掃本機紀錄算實際 token 與花費。
 - **原生媒體播放器**：圖片、動畫、影片、音樂用獨立視窗開，支援動態 WebP、HEIC、JXL、PSD 與常見影音格式；Windows 上設為預設程式後檔案總管也顯示真縮圖。
 - **語音轉文字**：檔案轉錄（最長 4 小時）、錄音機（麥克風／系統聲音混音）、即時字幕（邊聽邊修正、可翻譯）、任何程式裡按住熱鍵講話放開就貼上整理好的文字。
 - **翻譯**：不限字數文字翻譯、臺灣譯名術語表（約 21 萬條）、螢幕取景框自動 OCR 翻譯、PDF／圖片保留版面翻譯並輸出新 PDF。

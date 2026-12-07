@@ -1,18 +1,18 @@
 'use strict'
 
 /**
- * 內建單價表沒有的模型，用 models.dev 的公開報價補（參考 magpie 用 models.dev 補模型資訊）。
+ * 單價自動更新：抓 models.dev 的公開報價（參考 magpie 用 models.dev 補模型資訊）。
  *
- * 優先序：使用者自訂 → 內建表（人工查證過）→ 這裡。**只補不蓋**，而且只收原廠那一家的價：
- * 同一顆模型在 models.dev 會掛在幾十家轉售商底下，價錢各不相同，拿錯一家就差好幾倍。
- * 一天最多抓一次（整包約 6MB），只把原廠模型的單價存一份小檔在 userData。
+ * 優先序：這裡（半天自動更新一次）→ 內建表（離線時的底，也補 models.dev 沒收的舊模型）。
+ * 只收原廠那一家的價：同一顆模型在 models.dev 會掛在幾十家轉售商底下，價錢各不相同，拿錯一家就差好幾倍。
+ * 半天最多抓一次（整包約 6MB），只把原廠模型的單價存一份小檔在 userData。
  */
 
 const fsp = require('fs').promises
 const path = require('path')
 
 const API_URL = 'https://models.dev/api.json'
-const REFRESH_MS = 24 * 3600_000
+const REFRESH_MS = 12 * 3600_000
 const FETCH_TIMEOUT_MS = 30_000
 /** 原廠（models.dev 的 provider id）；轉售商一律不收 */
 const FIRST_PARTY = ['anthropic', 'openai', 'google', 'xai', 'deepseek', 'moonshotai', 'zai', 'zhipuai', 'alibaba', 'mistral', 'minimax']
@@ -20,8 +20,34 @@ const FIRST_PARTY = ['anthropic', 'openai', 'google', 'xai', 'deepseek', 'moonsh
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
 
 /**
- * models.dev 的 api.json → `{ 正規化 id: Price }`。
+ * models.dev 的一格 cost → Price 的四個欄位。
  * 沒給快取寫入價的當成不收（只有 Anthropic 系列收寫入費，其他家寫 0 才不會被推成 ×1.25）。
+ */
+function toPrice(cost, provider) {
+  const input = num(cost?.input)
+  const output = num(cost?.output)
+  if (input === undefined || output === undefined || input + output === 0) return null
+  const cacheWrite = num(cost.cache_write) ?? 0
+  return {
+    input,
+    output,
+    ...(num(cost.cache_read) !== undefined ? { cacheRead: num(cost.cache_read) } : {}),
+    cacheWrite,
+    // Anthropic 的 1 小時快取是 5 分鐘的 1.6 倍（交給 costParts 推）；其他家沒有兩檔
+    ...(provider === 'anthropic' ? {} : { cacheWrite1h: cacheWrite })
+  }
+}
+
+/** 長上下文加價（`tiers` 裡依輸入長度分級的那一格）→ `longContext` */
+function longContextOf(cost, provider) {
+  const tier = (Array.isArray(cost?.tiers) ? cost.tiers : [])
+    .find((item) => item?.tier?.type === 'context' && Number(item.tier.size) > 0)
+  const price = tier && toPrice(tier, provider)
+  return price ? { ...price, threshold: Number(tier.tier.size) } : null
+}
+
+/**
+ * models.dev 的 api.json → `{ 正規化 id: Price }`。
  * @param {unknown} api
  * @param {(id: string) => string} normalize `pricing.normalizeModel`
  */
@@ -31,21 +57,11 @@ function extractPrices(api, normalize) {
     const models = api?.[provider]?.models
     if (!models || typeof models !== 'object') continue
     for (const [rawId, model] of Object.entries(models)) {
-      const cost = model?.cost
-      const input = num(cost?.input)
-      const output = num(cost?.output)
-      if (input === undefined || output === undefined || input + output === 0) continue
-      const id = normalize(rawId)
+      const price = toPrice(model?.cost, provider)
+      const id = price && normalize(rawId)
       if (!id || id === 'unknown' || out[id]) continue
-      const cacheWrite = num(cost.cache_write) ?? 0
-      out[id] = {
-        input,
-        output,
-        ...(num(cost.cache_read) !== undefined ? { cacheRead: num(cost.cache_read) } : {}),
-        cacheWrite,
-        // Anthropic 的 1 小時快取是 5 分鐘的 1.6 倍（交給 costParts 推）；其他家沒有兩檔
-        ...(provider === 'anthropic' ? {} : { cacheWrite1h: cacheWrite })
-      }
+      const longContext = longContextOf(model.cost, provider)
+      out[id] = longContext ? { ...price, longContext } : price
     }
   }
   return out
@@ -91,7 +107,9 @@ function createModelsDev({ file, normalize, fetchImpl = fetch, now = Date.now })
         .catch((error) => console.warn(`[models.dev] refresh failed: ${error.status ? `HTTP ${error.status}` : error.code || error.name}`))
         .finally(() => { refreshing = null })
     },
-    priceOf: (model) => prices[model] || null
+    priceOf: (model) => prices[model] || null,
+    /** 最後一次抓到的時間（0＝還沒抓過，用的是內建表） */
+    fetchedAt: () => fetchedAt
   }
 }
 

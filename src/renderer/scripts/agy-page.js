@@ -1,8 +1,8 @@
 import { createElement, copyModelId, createProxyPage, formatPercent, formatReset } from './proxy-page.js'
 
 /**
- * 反向代理頁（Antigravity＋Grok 共用一個端點）：骨架在 proxy-page.js，這裡只有憑證指引與模型型錄。
- * 維護 token 的是 Antigravity CLI／IDE 與 Grok CLI（誰在跑誰續期），AxonDeck 只讀不寫，
+ * 反向代理頁（Antigravity＋Grok＋ChatGPT 共用一個端點）：骨架在 proxy-page.js，這裡只有憑證指引與模型型錄。
+ * 維護 token 的是 Antigravity CLI／IDE、Grok CLI 與 Codex CLI（ChatGPT OAuth；誰在跑誰續期），AxonDeck 只讀，
  * 所以指引能做的就是把使用者導回那些工具。
  */
 
@@ -43,36 +43,44 @@ function agyGuidance(info) {
 }
 
 /**
- * 兩家都沒登入時才會出現（登入任一家就能用）：Antigravity 的指引，再補一行 Grok 的登入方式。
+ * 全部都沒登入時才會出現（登入任一家就能用）：Antigravity 的指引，再補 Grok、ChatGPT 的登入方式。
  * @param {object} info
  */
 function credentialGuidance(info) {
   const agy = agyGuidance(info)
-  const grokStep = info?.grok?.sources?.cli === false
-    ? { text: '要用 Grok 模型：到設定頁「CLI 版本」安裝 Grok CLI，再執行 ', code: 'grok', tail: ' 登入 SuperGrok 帳號' }
-    : { text: '要用 Grok 模型：開終端機執行 ', code: 'grok', tail: ' 登入 SuperGrok 帳號' }
-  return { title: agy.title, steps: [...agy.steps.slice(0, -1), grokStep, agy.steps[agy.steps.length - 1]] }
+  const cliStep = (who, cli, account, installed) => (installed === false
+    ? { text: `要用 ${who} 模型：到設定頁「CLI 版本」安裝 ${cli === 'grok' ? 'Grok' : 'Codex'} CLI，再執行 `, code: cli, tail: ` 登入 ${account}` }
+    : { text: `要用 ${who} 模型：開終端機執行 `, code: cli, tail: ` 登入 ${account}` })
+  const grokStep = cliStep('Grok', 'grok', 'SuperGrok 帳號', info?.grok?.sources?.cli)
+  const gptStep = cliStep('ChatGPT', 'codex', 'ChatGPT 帳號（OAuth）', info?.gpt?.sources?.cli)
+  return { title: agy.title, steps: [...agy.steps.slice(0, -1), grokStep, gptStep, agy.steps[agy.steps.length - 1]] }
 }
 
-/** 狀態列：兩家各自的登入狀態；任一家可用就算正常 */
+/** 狀態列：各家各自的登入狀態；任一家可用就算正常 */
 function credentialSummary(info) {
   const agy = info?.agy || info
-  const grok = info?.grok
   const agyText = agy?.connected ? `已連線${agy.tier ? ` · ${agy.tier}` : ''}` : '未登入'
-  const grokText = grok?.connected ? '已連線' : '未登入'
-  return { text: `Antigravity ${agyText}／Grok ${grokText}`, ok: Boolean(agy?.connected || grok?.connected) }
+  const state = (item) => (item?.connected ? '已連線' : '未登入')
+  return {
+    text: `Antigravity ${agyText}／Grok ${state(info?.grok)}／ChatGPT ${state(info?.gpt)}`,
+    ok: Boolean(agy?.connected || info?.grok?.connected || info?.gpt?.connected)
+  }
 }
 
-// ===== Grok（SuperGrok 訂閱；模型名一律 grok-*，同一個端點轉過去） =====
+// ===== Grok／ChatGPT（訂閱制；模型名 grok-*／gpt-*，同一個端點轉過去） =====
 
-/** 每週額度標籤：billing 的已用百分比與這一期結束時間 */
-function grokQuotaTag(quota) {
+/**
+ * 額度標籤：已用百分比與這一期結束時間。
+ * @param {{ usedPercent: number, resetAt: string } | null} quota
+ * @param {{ prefix: string, label: string }} text
+ */
+function subscriptionQuotaTag(quota, text) {
   if (!quota) return null
   const left = Math.max(0, 100 - quota.usedPercent)
   const reset = formatReset(quota.resetAt)
-  const tag = createElement('span', 'agy-model-tag is-quota', `週 剩 ${formatPercent(left)}`)
+  const tag = createElement('span', 'agy-model-tag is-quota', `${text.prefix}剩 ${formatPercent(left)}`)
   if (left < 10) tag.classList.add('is-low')
-  tag.title = `SuperGrok 每週額度${reset ? `，${reset} 重置` : ''}；所有模型共用`
+  tag.title = `${text.label}${reset ? `，${reset} 重置` : ''}；所有模型共用`
   return tag
 }
 
@@ -111,18 +119,23 @@ function buildGrokModelLine(model) {
   return row
 }
 
-const grokModelsOf = (data) => (Array.isArray(data?.grok?.models) ? data.grok.models : [])
+const SUBSCRIPTIONS = Object.freeze([
+  { key: 'grok', title: 'Grok（SuperGrok）', quota: { prefix: '週 ', label: 'SuperGrok 每週額度' } },
+  { key: 'gpt', title: 'ChatGPT（Codex OAuth）', quota: { prefix: '', label: 'ChatGPT 訂閱額度（用得較兇的那道）' } }
+])
+
+const subModelsOf = (data, key) => (Array.isArray(data?.[key]?.models) ? data[key].models : [])
 
 /** @returns {HTMLElement | null} */
-function buildGrokGroup(data) {
-  const models = grokModelsOf(data)
+function buildSubscriptionGroup(data, sub) {
+  const models = subModelsOf(data, sub.key)
   if (!models.length) return null
   const section = createElement('section', 'agy-model-group')
   const head = createElement('div', 'agy-model-group-head')
-  const title = createElement('h3', 'agy-model-group-title', 'Grok（SuperGrok）')
-  title.title = '所有模型共用同一份每週額度；強度 chip 會帶 -<強度> 後綴'
+  const title = createElement('h3', 'agy-model-group-title', sub.title)
+  title.title = '所有模型共用同一份額度；強度 chip 會帶 -<強度> 後綴'
   head.appendChild(title)
-  const tag = grokQuotaTag(data.grok.quota)
+  const tag = subscriptionQuotaTag(data[sub.key].quota, sub.quota)
   if (tag) head.appendChild(tag)
   section.appendChild(head)
   for (const model of models) section.appendChild(buildGrokModelLine(model))
@@ -240,14 +253,14 @@ function renderModels(data) {
     .map((group) => ({ ...group, models: rows.filter((model) => modelGroupOf(model) === group.key) }))
     .filter((group) => group.models.length)
     .map(buildModelGroup)
-  const grok = buildGrokGroup(data)
-  return grok ? [...groups, grok] : groups
+  return [...groups, ...SUBSCRIPTIONS.map((sub) => buildSubscriptionGroup(data, sub)).filter(Boolean)]
 }
 
 function modelsMeta(data) {
   const agy = modelsOf(data)
   const parts = agy.length ? [`Antigravity ${agy.length} 個（對話可用 ${agy.filter(isUsable).length}）`] : []
-  if (grokModelsOf(data).length) parts.push(`Grok ${grokModelsOf(data).length} 個`)
+  if (subModelsOf(data, 'grok').length) parts.push(`Grok ${subModelsOf(data, 'grok').length} 個`)
+  if (subModelsOf(data, 'gpt').length) parts.push(`ChatGPT ${subModelsOf(data, 'gpt').length} 個`)
   return parts.length ? parts.join('、') : '沒有已登入的上游'
 }
 

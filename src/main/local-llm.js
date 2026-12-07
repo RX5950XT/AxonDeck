@@ -800,7 +800,7 @@ async function translateLocal(text, targetLang, context = {}, options = {}) {
 }
 
 async function translateCloud(text, targetLang, cfg, context = {}, options = {}) {
-  if (!cfg.apiUrl || !cfg.apiKey) throw new Error('尚未設定雲端供應商，請到設定 → 雲端模型新增一組')
+  if (!cfg.apiUrl || !cfg.apiKey) throw new Error('尚未設定雲端供應商，請到設定 → 模型設定新增一組')
   if (!cfg.modelId) throw new Error('尚未選擇雲端翻譯模型，請在翻譯頁上方選一顆')
   // 雲端無 modelKey（非 LinguaForge 訓練格式）→ 傳 null 走通用指令
   const messages = [{ role: 'system', content: buildSystemPrompt(null, targetLang, options.mode) }]
@@ -971,7 +971,7 @@ async function translate(store, text, targetLang, opts = {}) {
     if (translator === 'local') {
       result = await translateLocal(text, targetLang, context, options)
     } else if (translator === 'cloud') {
-      // 端點與金鑰跟聊天共用同一份供應商清單（設定→雲端模型），
+      // 端點與金鑰跟聊天共用同一份供應商清單（設定 → 模型設定），
       // 用哪一顆在翻譯頁上方選
       result = await translateCloud(
         text,

@@ -9,7 +9,7 @@ const {
   createInitialAccounts,
   normalizeAccount
 } = require('./shared')
-const { sanitizeTimes } = require('./warmup')
+const { WARM_SETTINGS } = require('./warmup')
 
 const WINDOW_KINDS = ['rolling-5h', 'weekly', 'monthly']
 
@@ -21,7 +21,7 @@ function cloneDefaults() {
     providerOrder: [...DEFAULT_USAGE_SETTINGS.providerOrder],
     bar: { ...DEFAULT_USAGE_SETTINGS.bar, kinds: [...DEFAULT_USAGE_SETTINGS.bar.kinds] },
     alerts: { ...DEFAULT_USAGE_SETTINGS.alerts },
-    warmup: { claude: [], codex: [] }
+    warmup: { ...DEFAULT_USAGE_SETTINGS.warmup }
   }
 }
 
@@ -50,6 +50,18 @@ function sanitizeBar(raw) {
   }
 }
 
+/**
+ * 預熱：每家一個開關（時間點固定，見 warmup.js）。舊版存的是時間清單，有填任何時間就當作打開。
+ * @param {unknown} raw
+ */
+function sanitizeWarmup(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  return Object.fromEntries(WARM_SETTINGS.map((key) => {
+    const value = source[key]
+    return [key, typeof value === 'boolean' ? value : Array.isArray(value) ? value.length > 0 : DEFAULT_USAGE_SETTINGS.warmup[key] === true]
+  }))
+}
+
 function uniqueProviders(raw) {
   if (!Array.isArray(raw)) return null
   const seen = new Set()
@@ -72,7 +84,7 @@ function sanitizeSettings(raw) {
     providerOrder,
     bar: sanitizeBar(raw?.bar),
     alerts: { resetReminder: typeof raw?.alerts?.resetReminder === 'boolean' ? raw.alerts.resetReminder : defaults.alerts.resetReminder },
-    warmup: { claude: sanitizeTimes(raw?.warmup?.claude), codex: sanitizeTimes(raw?.warmup?.codex) }
+    warmup: sanitizeWarmup(raw?.warmup)
   }
 }
 

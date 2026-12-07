@@ -1188,7 +1188,7 @@ body.is-maximized .win-btn#winMax {
   min-height: 0;
 }
 
-/* 左側分類 rail：一次只顯示一區，取代原本 640px 單欄長捲 */
+/* 左側導航：設定是一整頁，點了捲到那一區、捲動時跟著亮 */
 .settings-nav {
   display: flex;
   flex-direction: column;
@@ -1228,6 +1228,18 @@ body.is-maximized .win-btn#winMax {
   background-color: var(--accent-soft);
   color: var(--accent-primary);
   font-weight: 600;
+}
+
+.settings-nav-group {
+  margin: 14px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+
+.settings-nav-group:first-child {
+  margin-top: 0;
 }
 
 .settings-nav-item .nav-icon {
@@ -1585,15 +1597,16 @@ option:disabled:checked {
    （改版前標題 13px 灰、label 14px 白，權重是反的，整頁看起來一樣大） */
 
 .settings-section {
-  display: none;
-  padding: 0;
-  margin: 0;
+  display: block;
+  padding: 0 0 36px;
+  margin: 0 0 36px;
   border: none;
+  border-bottom: 1px solid var(--border-light);
 }
 
-.settings-section.active {
-  display: block;
-  animation: fadeIn 0.18s ease;
+.settings-section:last-child {
+  margin-bottom: 0;
+  border-bottom: none;
 }
 
 .settings-section-head {
@@ -2145,9 +2158,10 @@ option:disabled:checked {
   color: var(--danger);
 }
 
-/* ── 側欄：一排「新增對話」（Local＋四家網頁版）、搜尋列帶資料夾與顯示選擇鈕、Arena／Telegram 釘選列 ── */
+/* ── 側欄：「新增對話」鈕（Local＋各家網頁版，放不下自動換行、每格等寬）、搜尋列帶資料夾與顯示選擇鈕、Arena／Telegram 釘選列 ── */
 .chat-panel-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
   gap: 6px;
   flex-shrink: 0;
 }
@@ -7227,59 +7241,108 @@ body.is-col-resizing webview {
 }
 
 .usage-dialog {
-  width: min(620px, 92vw);
+  width: min(560px, 92vw);
 }
 
 .usage-dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  max-height: 58vh;
-  padding: 6px 24px;
+  max-height: 64vh;
+  padding: 4px 24px 8px;
   overflow-y: auto;
 }
 
-.usage-settings-group {
-  padding: 15px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  background-color: var(--bg-secondary);
-}
-
-.usage-settings-group legend {
-  padding: 0 6px;
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.usage-provider-toggles {
+/* 分區之間只靠留白與細線，不再一塊一塊框起來 */
+.usage-section {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-color);
 }
 
-.usage-provider-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
+.usage-section:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.usage-section-title {
+  margin: 0;
   color: var(--text-secondary);
-  background-color: var(--bg-tertiary);
   font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.usage-section-desc {
+  margin: -2px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.usage-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 膠囊：checkbox 藏起來（還在、還能用鍵盤），選到的整顆換成主色 */
+.usage-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.usage-chip input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
   cursor: pointer;
 }
 
-.usage-provider-toggle input {
-  accent-color: var(--accent-primary);
+.usage-chip:hover {
+  border-color: var(--glass-border-strong);
+  color: var(--text-primary);
 }
 
+.usage-chip:has(input:checked) {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+}
 
-@media (max-width: 780px) {
-  .usage-provider-toggles {
-    grid-template-columns: 1fr;
-  }
+.usage-chip:active {
+  transform: scale(.97);
+}
+
+.usage-row {
+  min-height: 44px;
+  padding: 6px 0;
+}
+
+.usage-section > .usage-row {
+  border-top: 0;
+}
+
+.usage-row .setting-row-title {
+  font-size: 13px;
+}
+
+.usage-select {
+  width: auto;
+  min-width: 148px;
+  min-height: 34px;
+  padding-block: 4px;
 }
 
 /* ===== 焦點與動態偏好 ===== */
@@ -7298,7 +7361,7 @@ body.is-col-resizing webview {
 .prompt-list-item:focus-visible,
 .chat-msg-action:focus-visible,
 .usage-card:focus-visible,
-.usage-provider-toggle:has(input:focus-visible),
+.usage-chip:has(input:focus-visible),
 .model-chip-select:focus-visible {
   outline: 2px solid var(--focus-ring-color, var(--accent-primary));
   outline-offset: var(--focus-ring-offset, 2px);
@@ -7868,13 +7931,6 @@ h6.md-h { font-size: 14px; }
   background: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
-.usage-settings-group,
-.usage-provider-toggle {
-  border-color: var(--glass-border);
-  border-radius: var(--radius-control);
-  background: var(--surface-subtle);
-}
-
 /* Transcribe / Live */
 .drop-zone {
   border: 1px dashed var(--glass-border-strong);
@@ -7939,10 +7995,6 @@ h6.md-h { font-size: 14px; }
 
 .settings-card {
   padding: 20px 22px;
-}
-
-.settings-section.active {
-  animation: pageFade 120ms var(--ease-out);
 }
 
 .segmented {
@@ -8157,6 +8209,10 @@ h6.md-h { font-size: 14px; }
     white-space: nowrap;
   }
 
+  .settings-nav-group {
+    display: none;
+  }
+
   .settings-scroll {
     padding: 12px 8px 18px;
   }
@@ -8185,14 +8241,15 @@ h6.md-h { font-size: 14px; }
   gap: 18px;
   width: 100%;
   max-width: 1180px;
-  margin: 0 auto;
+  /* 跟設定頁其他區塊一樣貼左，不置中 */
+  margin: 0;
   padding: 4px 0 32px;
 }
 
 .agy-header {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 20px;
   flex-wrap: wrap;
 }
@@ -8915,7 +8972,7 @@ h6.md-h { font-size: 14px; }
   color: var(--text-secondary);
   font-size: 12px;
   line-height: 1.7;
-  text-align: center;
+  text-align: left;
 }
 
 .agy-empty-inline {
@@ -9011,7 +9068,7 @@ h6.md-h { font-size: 14px; }
   padding: 18px 4px;
   color: var(--text-secondary);
   font-size: 12px;
-  text-align: center;
+  text-align: left;
 }
 
 /* 依額度池分組，一顆模型一列、檔位收成 chip：同一顆模型四個檔位不再佔四張卡 */
@@ -12211,16 +12268,55 @@ h6.md-h { font-size: 14px; }
 
 /* ===== 用量統計（額度條的抽屜） ===== */
 
+/* 四種 token 的顏色（dataviz 參考色盤前四格，依深淺主題各一組，已驗過色盲區分）。
+   淺色主題下快取兩色對比不到 3:1，靠圖例的文字與數字補足 */
+[data-theme="light"] .cu-root {
+  --cu-input: #2a78d6;
+  --cu-output: #eb6834;
+  --cu-cacheRead: #1baf7a;
+  --cu-cacheWrite: #eda100;
+  --cu-m0: #2a78d6;
+  --cu-m1: #eb6834;
+  --cu-m2: #1baf7a;
+  --cu-m3: #eda100;
+  --cu-m4: #e87ba4;
+  --cu-m5: #008300;
+  --cu-m6: #6250d6;
+  --cu-m7: #e34948;
+}
+
+.cu-root {
+  --cu-input: #3987e5;
+  --cu-output: #d95926;
+  --cu-cacheRead: #199e70;
+  --cu-cacheWrite: #c98500;
+  /* 模型占比：同一張色盤的 8 格依序給，模型更多時 JS 再調淡／調深（`mixColor`） */
+  --cu-m0: #3987e5;
+  --cu-m1: #d95926;
+  --cu-m2: #199e70;
+  --cu-m3: #c98500;
+  --cu-m4: #d55181;
+  --cu-m5: #008300;
+  --cu-m6: #9085e9;
+  --cu-m7: #e66767;
+}
+
+.quota-drawer-panel.cu-root {
+  gap: 10px;
+  /* 抽屜量好高度時，三欄往下長滿，不在底下留一大塊空白 */
+  min-height: 100%;
+}
+
 .cu-dash-head {
   display: flex;
   align-items: center;
-  gap: 6px 12px;
+  gap: 6px 10px;
   flex-wrap: wrap;
 }
 
 .cu-synced {
   color: var(--text-tertiary);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .cu-head-actions {
@@ -12250,166 +12346,244 @@ h6.md-h { font-size: 14px; }
 
 .cu-custom-range .input {
   width: auto;
-  padding: 5px 10px;
+  padding: 4px 8px;
   font-size: 12px;
-}
-
-/* 左：總計在上、趨勢填滿剩下的高度；右：分佈。整塊固定高度，
-   分佈再長也只在自己那欄捲——不然右邊撐高、左下角空一大塊。
-   抽屜窄了（container query）改成一欄往下疊，高度跟著內容走 */
-.cu-dash {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  height: clamp(300px, 52vh, 460px);
-}
-
-#quotaDrawerStats .cu-dash > .cc-panel {
-  min-height: 0;
-  padding: 0;
-  border-top: 0;
-}
-
-#quotaDrawerStats .cu-dash > .cu-trend {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 16px 0 0;
-  border-top: 1px solid var(--border-light);
-}
-
-#quotaDrawerStats .cu-dash > .cu-breakdown {
-  grid-column: 2;
-  grid-row: 1 / -1;
-  padding-left: 16px;
-  border-left: 1px solid var(--border-light);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-#quotaDrawerStats .cu-chart {
-  flex: 1 1 0;
-  height: auto;
-  min-height: 100px;
-}
-
-.cu-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-
-.cu-section-head .cu-dist-title { margin: 0; }
-
-/* 花費在左，四種 token 在右邊排成一列（名稱在上、數字在下） */
-.cu-summary {
-  display: grid;
-  grid-template-columns: auto repeat(4, minmax(0, 1fr));
-  align-items: end;
-  gap: 10px 16px;
-  padding: 0 16px 12px 0;
-}
-
-.cu-hero {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-right: 12px;
-}
-
-.cu-hero-value {
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.cu-hero-sub {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.cu-stat {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 2px 6px;
-  font-size: 12px;
-}
-
-.cu-stat-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.cu-stat-value {
-  grid-column: 1 / -1;
-  font-size: 16px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.cu-footnote {
-  margin: 0;
-  color: var(--text-tertiary);
-  font-size: 11px;
-}
-
-@container quota-drawer (max-width: 760px) {
-  .cu-dash {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: none;
-    height: auto;
-  }
-
-  #quotaDrawerStats .cu-dash > .cu-trend {
-    padding-right: 0;
-  }
-
-  #quotaDrawerStats .cu-dash > .cu-breakdown {
-    grid-column: auto;
-    grid-row: auto;
-    margin-top: 14px;
-    padding: 14px 0 0;
-    border-top: 1px solid var(--border-light);
-    border-left: 0;
-    overflow: visible;
-  }
-
-  #quotaDrawerStats .cu-chart {
-    flex: none;
-    height: 150px;
-  }
-
-  .cu-summary {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    padding-right: 0;
-  }
-
-  .cu-hero { grid-column: 1 / -1; }
 }
 
 /* 沒有單價的模型不算進總花費，這一行要講清楚少算了什麼 */
 .cu-note {
   margin: 0;
-  padding: 8px 12px;
+  padding: 6px 10px;
   border: 1px solid var(--warning);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
+  font-size: 11px;
+}
+
+/* --- KPI 一列 --- */
+
+.cu-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cu-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding: 8px 10px 6px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
+  overflow: hidden;
+}
+
+.cu-kpi-label {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.cu-kpi-value {
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-kpi-sub {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-spark {
+  width: 100%;
+  height: 18px;
+  margin-top: 3px;
+}
+
+.cu-spark-line {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.cu-spark-area { fill: color-mix(in srgb, var(--accent-primary) 16%, transparent); }
+
+.cu-meter {
+  height: 4px;
+  margin: 10px 0 4px;
+  border-radius: 2px;
+  background-color: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.cu-meter-fill {
+  height: 100%;
+  border-radius: 2px;
+  background-color: var(--cu-cacheRead);
+}
+
+/* --- token 組成條 --- */
+
+.cu-mix {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cu-mix-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--bg-tertiary);
+  overflow: hidden;
+}
+
+.cu-mix-seg { flex: 1 1 0; min-width: 2px; }
+
+.cu-mix-legend {
+  display: flex;
+  gap: 3px 12px;
+  max-height: 46px;
+  overflow-y: auto;
+  flex-wrap: wrap;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.cu-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cu-legend-value {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cu-legend-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.cu-bar-seg.is-input,
+.cu-mix-seg.is-input,
+.cu-legend-dot.is-input,
+.cu-rank-fill.is-input { background-color: var(--cu-input); }
+
+.cu-bar-seg.is-output,
+.cu-mix-seg.is-output,
+.cu-legend-dot.is-output,
+.cu-rank-fill.is-output { background-color: var(--cu-output); }
+
+.cu-bar-seg.is-cacheRead,
+.cu-mix-seg.is-cacheRead,
+.cu-legend-dot.is-cacheRead,
+.cu-rank-fill.is-cacheRead { background-color: var(--cu-cacheRead); }
+
+.cu-bar-seg.is-cacheWrite,
+.cu-mix-seg.is-cacheWrite,
+.cu-legend-dot.is-cacheWrite,
+.cu-rank-fill.is-cacheWrite { background-color: var(--cu-cacheWrite); }
+
+/* --- 三欄：趨勢／依工具／依模型。整塊固定高度，排行再長也只在自己那欄捲 --- */
+
+.cu-grid {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 8px;
+  min-height: clamp(220px, 38vh, 340px);
+}
+
+/* 右欄：依工具只有五家，貼內容高；依模型吃剩下的高度、列完整自己捲 */
+.cu-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cu-card.is-tools { flex: none; }
+.cu-card.is-models { flex: 1 1 0; }
+
+.cu-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+}
+
+.cu-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cu-card-title {
+  margin: 0;
+  color: var(--text-secondary);
   font-size: 12px;
+  font-weight: 600;
+}
+
+.cu-card-meta {
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 兩張圖共用時間軸、上下各半：token 堆疊在上、各模型占比（每格 100%）在下 */
+.cu-plot {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cu-bar.is-mix { border-radius: 0; }
+
+.cu-plot-label {
+  position: absolute;
+  top: 0;
+  left: 2px;
+  z-index: 1;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  pointer-events: none;
 }
 
 .cu-chart {
   display: flex;
+  flex: 1 1 auto;
   align-items: flex-end;
   gap: 2px;
-  height: 150px;
-  padding: 4px;
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-tertiary);
+  min-width: 0;
+  padding: 15px 0 0;
+  border-bottom: 1px solid var(--border-light);
   /* 浮出的數字要能超出圖表框（否則最高那幾根的提示會被裁掉） */
   overflow: visible;
 }
@@ -12420,40 +12594,32 @@ h6.md-h { font-size: 14px; }
   align-items: flex-end;
   flex: 1 1 0;
   height: 100%;
-  min-width: 2px;
+  min-width: 1px;
 }
 
-/* 一根長條＝由下往上堆疊的四段（輸入／輸出／快取讀／快取寫），
-   段高用 flex-grow 給比例，整根的高度才是「這格總共多少 token」 */
+.cu-bar-col:hover { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+
+/* 一根長條＝由下往上堆疊的四段，段高用 flex-grow 給比例，整根的高度才是「這格總共多少 token」 */
 .cu-bar {
   display: flex;
   flex-direction: column-reverse;
+  gap: 1px;
   width: 100%;
   min-height: 1px;
   border-radius: 2px 2px 0 0;
   overflow: hidden;
-  background: linear-gradient(180deg, var(--accent-primary), var(--accent-hover));
 }
+
 
 .cu-bar-seg { flex: 1 1 0; min-height: 0; }
 
-/* 四種 token 的顏色：實心＝真的在打模型，越淡＝越接近快取（也越便宜）。
-   圖例 `.cu-legend-dot` 與分佈長條 `.cu-dist-fill` 共用同一組 */
-.cu-bar-seg.is-input,
-.cu-legend-dot.is-input,
-.cu-dist-fill.is-input { background-color: var(--accent-primary); }
-
-.cu-bar-seg.is-output,
-.cu-legend-dot.is-output,
-.cu-dist-fill.is-output { background-color: var(--success); }
-
-.cu-bar-seg.is-cacheRead,
-.cu-legend-dot.is-cacheRead,
-.cu-dist-fill.is-cacheRead { background-color: color-mix(in srgb, var(--accent-primary) 42%, transparent); }
-
-.cu-bar-seg.is-cacheWrite,
-.cu-legend-dot.is-cacheWrite,
-.cu-dist-fill.is-cacheWrite { background-color: var(--warning); }
+.cu-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
 
 /* 滑鼠移上去才浮出來的數字。純 CSS 顯隱：原生 title 要等一秒、也排不了多行 */
 .cu-bar-tip {
@@ -12479,176 +12645,112 @@ h6.md-h { font-size: 14px; }
   transition: opacity 0.12s ease;
 }
 
-.cu-bar-col:hover .cu-bar-tip,
-.cu-bar-col:focus-visible .cu-bar-tip { opacity: 1; }
-
-/* 最左／最右那幾根的提示會被視窗裁掉，改成貼齊自己那一側 */
-.cu-bar-col:first-child .cu-bar-tip { left: 0; transform: none; }
-.cu-bar-col:last-child .cu-bar-tip { left: auto; right: 0; transform: none; }
-
-.cu-bar-tip-time { color: var(--text-secondary); }
-.cu-bar-tip-main { font-weight: 600; }
-.cu-bar-tip-parts { color: var(--text-secondary); }
-
-.cu-legend {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.cu-legend-item {
+.cu-bar-tip-mix {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
-.cu-legend-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-}
+.cu-bar-col:hover .cu-bar-tip { opacity: 1; }
 
-.cu-breakdown {
+/* 最左／最右那幾根的提示會被視窗裁掉，改成貼齊自己那一側 */
+.cu-bar-col:nth-child(-n + 3) .cu-bar-tip { left: 0; transform: none; }
+.cu-bar-col:nth-last-child(-n + 3) .cu-bar-tip { left: auto; right: 0; transform: none; }
+
+.cu-bar-tip-time { color: var(--text-secondary); }
+.cu-bar-tip-main { font-weight: 600; }
+.cu-bar-tip-parts { color: var(--text-secondary); }
+
+/* --- 排行：一列一行（名稱｜長條｜量與錢｜占比），明細放 title --- */
+
+.cu-rank {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content 30px;
   align-content: start;
-  gap: 16px;
+  column-gap: 8px;
+  row-gap: 1px;
+  min-height: 0;
+  margin-right: -6px;
+  padding-right: 6px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 
-.cu-dist .cc-list { gap: 12px; }
-
-.cu-dist-title {
-  margin: 0 0 8px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+.cu-rank-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
 }
 
-.cu-dist-row {
+.cu-rank-row:hover { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+
+.cu-rank-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-rank-track {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.cu-dist-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.cu-dist-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.cu-dist-value {
-  flex: 0 0 auto;
-  color: var(--text-secondary);
-}
-
-/* 分段長條：同一列裡看得出這些 token 有多少是快取 */
-.cu-dist-track {
-  display: flex;
+  gap: 1px;
   height: 6px;
   border-radius: 3px;
   background-color: var(--bg-tertiary);
   overflow: hidden;
 }
 
-.cu-dist-fill {
+.cu-rank-fill {
   height: 100%;
   min-width: 0;
-  background-color: var(--accent-primary);
 }
 
-.cu-dist-parts {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  /* 數字被截成「…」等於沒有那筆資料 */
-  overflow-wrap: anywhere;
-}
+.cu-rank-fill.is-share { background-color: var(--accent-primary); }
 
-/* 四種 token 各一格：色點（跟長條同色）、名稱、量、錢；欄寬夠就排成一列，不夠就 2×2 */
-.cu-parts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 2px 14px;
-  font-size: 11px;
-}
-
-.cu-part {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.cu-part .cu-legend-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-}
-
-.cu-part-label { color: var(--text-tertiary); }
-
-.cu-part-tokens {
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.cu-part-cost {
-  margin-left: auto;
+.cu-rank-value {
   color: var(--text-secondary);
+  text-align: right;
   font-variant-numeric: tabular-nums;
-}
-
-/* --- 單價彈窗 --- */
-
-/* 四格數字：輸入／輸出／快取讀取／快取寫入。長對話有九成 token 走快取，
-   只給輸入輸出兩格等於算不出真正的錢 */
-.cu-price-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 84px 84px 84px 84px 44px;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-}
-
-/* 欄位在上、名稱那格空著（跟資料列的欄位對齊） */
-.cu-price-head {
-  color: var(--text-tertiary);
-  text-align: center;
-  font-size: 11px;
-}
-
-.cu-price-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono);
 }
 
-.cu-price-input {
-  width: 100%;
-}
-
-.cu-price-source {
-  color: var(--text-secondary);
+.cu-rank-share {
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
-@media (max-width: 640px) {
-  .cu-price-row {
-    grid-template-columns: minmax(0, 1fr) 1fr 1fr;
+.cu-footnote {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+/* 抽屜窄了改成往下疊，高度跟著內容走 */
+@container quota-drawer (max-width: 860px) {
+  .cu-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  .cu-grid {
+    flex: none;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
   }
 
-  .cu-price-source,
-  .cu-price-head { display: none; }
+  .cu-trend { height: 260px; }
+
+  .cu-rank { max-height: 220px; }
+}
+
+@container quota-drawer (max-width: 560px) {
+  .cu-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cu-bar-tip { transition: none; }
 }
 
 /* 轉換閘道：跟著供應商自動開關，這裡只顯示狀態 */
@@ -16348,6 +16450,172 @@ body.is-col-resizing { user-select: none; cursor: col-resize; }
 .quota-drawer.is-narrow {
   left: auto;
   width: min(420px, 100%);
+}
+
+/* 供應商：貼左邊的小面板，高度跟內容（上限由 fitDrawer 給），一家一列 */
+.quota-drawer.is-fit {
+  right: auto;
+  width: min(540px, 100%);
+  padding: 10px;
+}
+
+/* 額度顯示設定：⚙ 打開的小面板（對齊按鈕、右邊放不下就往左縮），改了就存 */
+.quota-drawer.is-settings {
+  width: min(420px, 100%);
+  padding: 12px 14px;
+}
+
+.usage-panel {
+  gap: 0;
+}
+
+.usage-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.usage-panel-hint {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  transition: color 140ms var(--ease-out);
+}
+
+.usage-panel-hint.is-saved {
+  color: var(--success);
+}
+
+.usage-panel .usage-section {
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.usage-panel .usage-chip {
+  min-height: 26px;
+  padding: 0 10px;
+}
+
+.usage-panel .usage-row {
+  min-height: 36px;
+  padding: 4px 0;
+}
+
+#quotaDrawerProviders .cc-panel-desc {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  word-break: normal;
+}
+
+#quotaDrawerProviders .cc-gateway {
+  margin: 0;
+  min-height: 0;
+}
+
+#quotaDrawerProviders .cc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#quotaDrawerProviders .cc-tiles {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 0;
+  padding: 7px 8px 7px 12px;
+  border-color: transparent;
+  background-color: var(--surface-subtle);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile:hover {
+  border-color: var(--border-light);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.is-active {
+  border-color: var(--border-light);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-body {
+  grid-column: 1;
+  grid-row: 1;
+  gap: 1px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-name {
+  flex: 0 1 auto;
+  font-size: 13px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-meta {
+  overflow: hidden;
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-actions {
+  grid-column: 2;
+  grid-row: 1;
+  gap: 4px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-actions .btn-sm,
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-acct-switch {
+  flex: none;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-acct-list {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-acct-row {
+  min-height: 30px;
+  padding: 2px 4px 2px 10px;
+  border-color: transparent;
+  background-color: var(--bg-secondary);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.is-add {
+  padding: 0;
+  border: 1px dashed var(--border-light);
+  background: none;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.is-add .cc-tile-main {
+  grid-column: 1 / -1;
+  min-height: 32px;
+  font-size: 12px;
+}
+
+/* 拖曳中跟手的複本掛在 body 上（抽屜有 container 會吃掉 fixed），
+   `grid-reorder.js` 用 .cc-drag-host 包一層，補回抽屜給的字級與不透明底 */
+.cc-drag-host {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.reorder-overlay {
+  border-color: var(--border-light);
+  background: linear-gradient(var(--surface-subtle), var(--surface-subtle)), var(--surface-solid);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.3);
 }
 
 /* 資源：部分｜程序數｜CPU｜記憶體，記憶體佔比條排在該列下面 */

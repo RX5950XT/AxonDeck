@@ -10,6 +10,9 @@ const upstream = require('./upstream')
 const grok = require('../grokproxy/server')
 const grokCatalog = require('../grokproxy/catalog')
 const grokUpstream = require('../grokproxy/upstream')
+const gpt = require('../gptproxy/server')
+const gptCatalog = require('../gptproxy/catalog')
+const gptUpstream = require('../gptproxy/upstream')
 const { firstCandidate, splitParts, unwrapEnvelope } = require('./gemini')
 const { DEFAULT_IMAGE_MODEL, isImageModel, listModels, resolveModel } = require('./model-map')
 
@@ -50,7 +53,8 @@ function statusFor(error, code) {
 // ===== 請求管線 =====
 
 /**
- * 同一個埠與金鑰同時服務 Antigravity 與 Grok：模型名是 `grok-*` 的交給 Grok 那邊，其餘照舊走 AGY。
+ * 同一個埠與金鑰同時服務 Antigravity、Grok 與 ChatGPT：模型名是 `grok-*` 的交給 Grok、
+ * `gpt-*`／`codex-*`（gpt-oss 除外）交給 ChatGPT，其餘照舊走 AGY。
  * @param {unknown} model
  * @returns {boolean}
  */
@@ -77,8 +81,9 @@ async function readRequest(req) {
  * @param {'openai'|'anthropic'} protocol
  * @param {(req: object, res: object, request: object) => unknown} agyHandler
  * @param {(req: object, res: object, request: object) => unknown} grokHandler
+ * @param {(req: object, res: object, request: object) => unknown} gptHandler
  */
-function byModel(protocol, agyHandler, grokHandler) {
+function byModel(protocol, agyHandler, grokHandler, gptHandler) {
   return async (req, res) => {
     let request
     try {
@@ -88,7 +93,10 @@ function byModel(protocol, agyHandler, grokHandler) {
       sendError(res, protocol, tooLarge ? 413 : 400, error?.code || 'BODY_READ_FAILED', tooLarge ? '請求太大' : '讀取請求失敗')
       return
     }
-    return isGrokModel(request.body?.model) ? grokHandler(req, res, request) : agyHandler(req, res, request)
+    const model = request.body?.model
+    if (isGrokModel(model)) return grokHandler(req, res, request)
+    if (gptCatalog.isGptModel(model)) return gptHandler(req, res, request)
+    return agyHandler(req, res, request)
   }
 }
 
@@ -312,30 +320,43 @@ async function grokModelRows() {
   return grokCatalog.listForApi({ options }).catch(() => [])
 }
 
-/** 客戶端拿這份填下拉選單：只列有登入的那幾家 */
-async function handleModels(req, res) {
-  const [agyRows, grokRows] = await Promise.all([agyModelRows(), grokModelRows().catch(() => [])])
-  sendJson(res, 200, { object: 'list', data: [...agyRows, ...grokRows] })
+/** ChatGPT 這半邊：沒登入就不列 */
+async function gptModelRows() {
+  const options = gpt.getUpstreamOptions()
+  if (!(await gptUpstream.credentialStatus(options)).connected) return []
+  return gptCatalog.listForApi({ options }).catch(() => [])
 }
 
-/** Responses 只有 Grok 那邊有（Codex 之類的客戶端）：不分模型一律給 Grok，非 grok 名字由它換成預設模型 */
+/** 客戶端拿這份填下拉選單：只列有登入的那幾家 */
+async function handleModels(req, res) {
+  const [agyRows, grokRows, gptRows] = await Promise.all([
+    agyModelRows(), grokModelRows().catch(() => []), gptModelRows().catch(() => [])
+  ])
+  sendJson(res, 200, { object: 'list', data: [...agyRows, ...grokRows, ...gptRows] })
+}
+
+/** Responses 只有 Grok／ChatGPT 有（Codex 之類的客戶端）：gpt-* 給 ChatGPT，其餘給 Grok（非 grok 名字由它換成預設模型） */
 const toGrokResponses = (req, res, request) => grok.handleCompletion(req, res, 'responses', request)
-const handleResponses = byModel('openai', toGrokResponses, toGrokResponses)
+const toGptResponses = (req, res, request) => gpt.handleCompletion(req, res, 'responses', request)
+const handleResponses = byModel('openai', toGrokResponses, toGrokResponses, toGptResponses)
 
 const proxy = createProxyServer({
   'GET /v1/models': handleModels,
   'GET /v1/models/claude': handleModels,
   'POST /v1/chat/completions': byModel('openai',
     (req, res, request) => handleCompletion(req, res, ADAPTERS.openai, request),
-    (req, res, request) => grok.handleCompletion(req, res, 'openai', request)),
+    (req, res, request) => grok.handleCompletion(req, res, 'openai', request),
+    (req, res, request) => gpt.handleCompletion(req, res, 'openai', request)),
   'POST /v1/images/generations': handleImages,
   'POST /v1/messages': byModel('anthropic',
     (req, res, request) => handleCompletion(req, res, ADAPTERS.anthropic, request),
-    (req, res, request) => grok.handleCompletion(req, res, 'anthropic', request)),
-  'POST /v1/messages/count_tokens': byModel('anthropic', handleCountTokens, grok.handleCountTokens),
+    (req, res, request) => grok.handleCompletion(req, res, 'anthropic', request),
+    (req, res, request) => gpt.handleCompletion(req, res, 'anthropic', request)),
+  'POST /v1/messages/count_tokens': byModel('anthropic', handleCountTokens, grok.handleCountTokens, gpt.handleCountTokens),
   'POST /v1/responses': handleResponses
 })
 grok.bindSettings(() => proxy.getSettings())
+gpt.bindSettings(() => proxy.getSettings())
 
 /** e2e 注入的上游設定；型錄也要走同一份，否則測試會打到真實上游 */
 function getUpstreamOptions() {

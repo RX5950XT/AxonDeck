@@ -21,9 +21,6 @@ function registerCodeUsageIpc({ ipcMain, service, isMainSender }) {
     invoke(event, () => service.stats(query || {}))
   ))
   ipcMain.handle('codeusage:sync', (event) => invoke(event, () => service.sync()))
-  ipcMain.handle('codeusage:savePrices', (event, prices) => (
-    invoke(event, () => service.savePrices(prices))
-  ))
 }
 
 module.exports = { registerCodeUsageIpc }

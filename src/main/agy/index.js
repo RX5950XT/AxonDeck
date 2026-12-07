@@ -11,6 +11,10 @@ const grokCatalog = require('../grokproxy/catalog')
 const grokLogs = require('../grokproxy/logs')
 const grokServer = require('../grokproxy/server')
 const grokUpstream = require('../grokproxy/upstream')
+const gptCatalog = require('../gptproxy/catalog')
+const gptLogs = require('../gptproxy/logs')
+const gptServer = require('../gptproxy/server')
+const gptUpstream = require('../gptproxy/upstream')
 
 /**
  * 反代的服務門面：一個本機服務（同一個埠與金鑰）同時轉 Antigravity 與 Grok（`grok-*` 模型），
@@ -27,6 +31,8 @@ const DEFAULTS = Object.freeze({
 
 let store = null
 let ready = false
+/** 寫回雲端供應商清單（main 注入，會順便收斂各頁選用的模型）；沒注入就直接寫 */
+let saveCloudProviders
 
 function generateApiKey() {
   return `agy-${randomBytes(24).toString('base64url')}`
@@ -56,12 +62,17 @@ function ensureApiKey() {
   return key
 }
 
-/** @param {{ userDataPath: string, store: { get: Function, set: Function } }} options */
+/**
+ * @param {{ userDataPath: string, store: { get: Function, set: Function },
+ *   saveCloudProviders?: (list: Array<object>) => unknown }} options
+ */
 function configure(options) {
   store = options.store
+  saveCloudProviders = options.saveCloudProviders
   // 日誌不自動刪：用量統計整份重讀時要靠它，刪掉的那段就永遠算不回來（只留手動「清空日誌」）
   ready = logs.init({ userDataPath: options.userDataPath })
   grokLogs.init({ userDataPath: options.userDataPath })
+  gptLogs.init({ userDataPath: options.userDataPath })
   return ready
 }
 
@@ -74,9 +85,33 @@ async function start() {
   })
   if (result.ok) {
     store?.set('agyEnabled', true)
-    require('../cloud-providers').syncAntigravity(store, endpoint())
+    syncCloudProvider(null)
+    // 模型清單要查上游，不擋啟動
+    listModels().catch((error) => console.warn(`[agy] 型錄查詢失敗，雲端供應商模型沿用舊的：${error?.code || 'UNKNOWN'}`))
   }
   return result
+}
+
+/**
+ * 設定頁「模型設定」裡的反向代理供應商跟著反代走：網址、金鑰，以及反代當下可用的模型
+ * （Antigravity 能對話的＋生圖，Grok、ChatGPT 有登入就加上它們的模型）。
+ * @param {Array<{ id: string, type: string }> | null} models null＝只更新網址與金鑰
+ */
+function syncCloudProvider(models) {
+  require('../cloud-providers').syncAntigravity(store, endpoint(), models, saveCloudProviders)
+}
+
+/**
+ * 型錄 → 雲端供應商的模型列；被停用、已淘汰的不列，額度暫時用完的照列。
+ * Gemini 排最前：原本選的模型不見時各頁會退回第一顆，不該退到吃 Claude 池的 Opus。
+ */
+function providerModels(agyModels, grokData, gptData) {
+  const usable = agyModels.filter((model) => !model.deprecated && !model.disabled && (model.chatCapable || model.image))
+  const agy = [...usable.filter((model) => model.pool === 'gemini'), ...usable.filter((model) => model.pool !== 'gemini')]
+    .map((model) => ({ id: model.id, type: model.image ? 'image' : 'chat' }))
+  const grok = (grokData?.models || []).map((model) => ({ id: model.id, type: 'chat' }))
+  const gpt = (gptData?.models || []).map((model) => ({ id: model.id, type: 'chat' }))
+  return [...agy, ...grok, ...gpt]
 }
 
 async function stop() {
@@ -106,6 +141,10 @@ async function status() {
   const grokCredential = serverStatus.running
     ? await grokUpstream.credentialStatus(grokServer.getUpstreamOptions())
     : { connected: false, code: 'NOT_RUNNING', message: '', sources: { cli: require('../ccswitch/gateway/credential').detect().grok } }
+  // ChatGPT 讀 Codex CLI 的登入檔（~/.codex/auth.json），停止中同樣只回有沒有登入檔
+  const gptCredential = serverStatus.running
+    ? await gptUpstream.credentialStatus(gptServer.getUpstreamOptions())
+    : { connected: false, code: 'NOT_RUNNING', message: '', sources: { cli: require('../ccswitch/gateway/credential').detect().codex } }
 
   return {
     ...serverStatus,
@@ -119,9 +158,10 @@ async function status() {
     // 頂層沿用 Antigravity 的欄位（指引靠 sources／code）；connected＝任一家可用
     credential: {
       ...credentialStatus,
-      connected: credentialStatus.connected || grokCredential.connected,
+      connected: credentialStatus.connected || grokCredential.connected || gptCredential.connected,
       agy: credentialStatus,
-      grok: grokCredential
+      grok: grokCredential,
+      gpt: gptCredential
     },
     db: logs.health()
   }
@@ -172,17 +212,18 @@ async function regenerateApiKey() {
 
 function getLogs(query = {}) {
   const limit = Math.max(1, Math.min(500, Number(query?.limit) || 200))
-  return mergeLogs(logs.list(query), grokLogs.list(query), limit)
+  return mergeLogs([logs.list(query), grokLogs.list(query), gptLogs.list(query)], limit)
 }
 
 function getStats(query) {
-  return mergeStats(logs.stats(query), grokLogs.stats(query))
+  return mergeStats([logs.stats(query), grokLogs.stats(query), gptLogs.stats(query)])
 }
 
 function clearLogs() {
   const agyCleared = logs.clear()
   const grokCleared = grokLogs.clear()
-  return { ok: agyCleared && grokCleared }
+  const gptCleared = gptLogs.clear()
+  return { ok: agyCleared && grokCleared && gptCleared }
 }
 
 /**
@@ -193,6 +234,7 @@ async function shutdown() {
   await server.stop()
   logs.close()
   grokLogs.close()
+  gptLogs.close()
   credential.reset()
 }
 
@@ -203,20 +245,48 @@ async function grokModels(force) {
   return grokCatalog.list({ force, options })
 }
 
+/** ChatGPT 型錄：沒登入回 null（不打上游） */
+async function gptModels(force) {
+  const options = gptServer.getUpstreamOptions()
+  if (!(await gptUpstream.credentialStatus(options)).connected) return null
+  return gptCatalog.list({ force, options })
+}
+
 /**
- * 上游模型型錄（Antigravity＋Grok 的 `grok` 欄）。走 server 的上游設定，e2e 注入 mock 時才不會打到真實上游。
- * 只登入其中一家是正常用法：另一家查不到就不列，兩家都查不到才回 Antigravity 的錯誤（給登入指引）。
+ * 上游模型型錄（Antigravity＋`grok`、`gpt` 兩欄）。走 server 的上游設定，e2e 注入 mock 時才不會打到真實上游。
+ * 只登入其中一家是正常用法：其他家查不到就不列，全部查不到才回 Antigravity 的錯誤（給登入指引）。
  * @param {{ force?: boolean }} [params]
  */
 async function listModels({ force = false } = {}) {
-  const [agy, grok] = await Promise.allSettled([
+  const [agy, grok, gpt] = await Promise.allSettled([
     catalog.list({ force, options: server.getUpstreamOptions() }),
-    grokModels(force)
+    grokModels(force),
+    gptModels(force)
   ])
   const grokData = grok.status === 'fulfilled' ? grok.value : null
-  if (agy.status === 'fulfilled') return { ...agy.value, grok: grokData }
-  if (!grokData) throw agy.reason
-  return { models: [], defaultModelId: '', cached: grokData.cached, fetchedAt: grokData.fetchedAt, grok: grokData }
+  const gptData = gpt.status === 'fulfilled' ? gpt.value : null
+  // 每家都查得到（沒登入回 null 也算）才換模型清單：只查到一部分會把別家的模型洗掉
+  if ([agy, grok, gpt].every((item) => item.status === 'fulfilled') && server.status().running) {
+    try {
+      syncCloudProvider(providerModels(agy.value.models, grokData, gptData))
+    } catch (error) {
+      console.warn(`[agy] 雲端供應商模型更新失敗：${error?.message || 'UNKNOWN'}`)
+    }
+  }
+  if (agy.status === 'fulfilled') return { ...agy.value, grok: grokData, gpt: gptData }
+  const other = grokData || gptData
+  if (!other) throw agy.reason
+  return { models: [], defaultModelId: '', cached: other.cached, fetchedAt: other.fetchedAt, grok: grokData, gpt: gptData }
+}
+
+/**
+ * 設定頁「掃描模型」用：跟反代頁模型表同一份（隱藏的不列，Grok 只列本體、不列 `-high` 這類強度別名），
+ * 順便把供應商的模型清單更新成這份。
+ * @returns {Promise<Array<{ id: string, type: string }>>}
+ */
+async function cloudProviderModels() {
+  const data = await listModels({ force: true })
+  return providerModels(data.models, data.grok, data.gpt)
 }
 
 /**
@@ -244,7 +314,16 @@ async function grokTestModel() {
   return first.efforts.includes('low') ? `${first.id}-low` : first.id
 }
 
-/** 兩家各一個結果合成一行：都通才算通，失敗的那家放前面 */
+/** ChatGPT 試打用：第一顆模型的 low 檔；沒登入回空字串 */
+async function gptTestModel() {
+  const options = gptServer.getUpstreamOptions()
+  if (!(await gptUpstream.credentialStatus(options)).connected) return ''
+  const first = (await gptCatalog.snapshot({ options }))[0]
+  if (!first) return `${gptCatalog.DEFAULT_MODEL}-low`
+  return first.efforts.includes('low') ? `${first.id}-low` : first.id
+}
+
+/** 各家一個結果合成一行：都通才算通，失敗的那家放前面 */
 function combineResults(results) {
   if (results.length === 1) return results[0]
   const failed = results.find((result) => !result.ok)
@@ -267,11 +346,12 @@ async function selfTest(options = {}) {
     return { ok: false, code: 'NOT_RUNNING', message: '服務尚未啟動，請先按「啟動服務」。' }
   }
 
-  const [agy, grok] = await Promise.allSettled([
+  const [agy, grok, gpt] = await Promise.allSettled([
     catalog.list({ options: server.getUpstreamOptions() }).then(({ models }) => pickTestModel(models)),
-    grokTestModel()
+    grokTestModel(),
+    gptTestModel()
   ])
-  const models = [agy.status === 'fulfilled' ? agy.value : '', grok.status === 'fulfilled' ? grok.value : ''].filter(Boolean)
+  const models = [agy, grok, gpt].map((item) => (item.status === 'fulfilled' ? item.value : '')).filter(Boolean)
   if (!models.length) {
     // Antigravity 憑證錯誤照原樣丟出去，畫面才會跳登入指引
     if (agy.status === 'rejected') throw agy.reason
@@ -287,6 +367,7 @@ module.exports = {
   listModels,
   autoStart,
   clearLogs,
+  cloudProviderModels,
   configure,
   endpoint,
   getLogs,

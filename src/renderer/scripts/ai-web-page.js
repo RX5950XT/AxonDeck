@@ -1,10 +1,10 @@
 import { electronAPI, setChatPaneMode } from './app.js'
 
 /**
- * 網頁版 AI 對話（ChatGPT／Gemini／Claude／Grok／DeepSeek／Meta AI）：官方網頁放進 <webview>（比照 Telegram 頁）。
+ * 網頁版 AI 對話（ChatGPT／Gemini／Claude／Grok／DeepSeek／Meta AI／Notebook／Flow／Flow Music／Antigravity 遠端）：官方網頁放進 <webview>（比照 Telegram 頁）。
  *
  * - 每一則就是側欄裡的一個對話（chats.json 的 `web`），跟 Local 一樣能多開、改名、搬資料夾。
- * - 同一家共用 `persist:ai-<site>` 登入分區：登入一次，該家每一則都是登入狀態。
+ * - 同一家共用 `persist:ai-<site>` 登入分區：登入一次，該家每一則都是登入狀態（Notebook／Flow／Flow Music／Antigravity 用 Gemini 那個）。
  * - webview 換頁就回報 main 存成這則的網址（main 擋登入頁與別的網域），下次點、App 重開都回到原本那頁；
  *   分頁標題也回報，使用者沒改過名就拿來當側欄標題。
  * - 第一次打開才建；切換時保留頁面，關閉對話、當機、或閒置超過 1 小時（`sleepIdleAiWeb`）才收掉，點回來照網址重建。
@@ -18,8 +18,14 @@ const HOMES = /** @type {Record<string, string>} */ ({
   grok: 'https://grok.com/',
   deepseek: 'https://chat.deepseek.com/',
   meta: 'https://www.meta.ai/',
+  notebook: 'https://notebook.google.com/',
+  flow: 'https://flow.google.com/',
+  flowmusic: 'https://www.flowmusic.app/',
+  antigravity: 'https://antigravity.google.com/remote',
   arena: 'https://llm-arena-opal.vercel.app/'
 })
+// 借用 Gemini 的登入分區：Google 帳號登入一次，這幾家都是登入狀態（main 的 ai-web.js SITES 也寫了同一份）
+const SHARED_LOGIN = /** @type {Record<string, string>} */ ({ notebook: 'gemini', flow: 'gemini', flowmusic: 'gemini', antigravity: 'gemini' })
 // Arena 只有一個（不像四家網頁版每按一次多一則）、不進對話清單，網址與標題不存
 const ARENA_ID = '__arena'
 // ponytail: 靠 Gemini 頁面的 class／屬性抓對話標題，改版就抓不到（退回不取標題，不會出錯）
@@ -76,7 +82,7 @@ function build({ id, site, url }) {
   const view = /** @type {any} */ (document.createElement('webview'))
   // partition 建了就不能改，插入前設好。UA、權限、瀏覽器特徵在 main 依分區設（ai-web.js 的 setupSession）；
   // popup：登入小視窗留在 App，其他外部連結由 main 轉系統瀏覽器
-  view.setAttribute('partition', `persist:ai-${site}`)
+  view.setAttribute('partition', `persist:ai-${SHARED_LOGIN[site] || site}`)
   view.setAttribute('allowpopups', '')
   const remember = (event) => {
     if (id === ARENA_ID) return

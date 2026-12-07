@@ -331,7 +331,7 @@ function classifyHttpError(status, modelId = '') {
   }
   if (status === 403) {
     return new Error(`雲端語音辨識模型${named}無法使用（HTTP 403）。金鑰本身沒問題，`
-      + '請到設定→雲端模型換一個轉錄模型，或先到供應商後台開通這一顆')
+      + '請到設定 → 模型設定換一個轉錄模型，或先到供應商後台開通這一顆')
   }
   if (status === 404) {
     return new Error(`找不到雲端語音辨識端點或模型${named}，請檢查 API URL 與模型 ID`)

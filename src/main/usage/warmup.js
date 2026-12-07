@@ -4,9 +4,11 @@
  * 5 小時窗口預熱（參考 magpie `provider/warmup_daily.go`、`gateway/claude_warmup.go`）。
  *
  * 5 小時窗口從「第一個請求」才開始算：早上 9 點才開工，一天只塞得下兩輪；6 點先送一句，
- * 11 點就重置，一天多一輪。到了使用者設定的時間點、這個帳號的 5 小時窗口沒在跑，就用官方 CLI
- * 送一句最小的「hi」。每個時間點一天只送一次（記號存檔，重開 App 不會再送）；電腦睡過頭
- * 超過 `SLACK_MS` 就放掉，晚好幾小時才開的窗口不是使用者要的。
+ * 11 點就重置，一天多一輪。時間點固定 `WARM_TIMES`（06／11／16／21 點，剛好一窗接一窗），
+ * 使用者只開關每一家。到了時間點、那個 5 小時窗口沒在跑，就送一句最小的「hi」：
+ * Claude／Codex 用官方 CLI，Antigravity 直接打上游（Gemini、Claude 兩池各自一個窗口，各送一次）。
+ * 每個時間點一天只送一次（記號存檔，重開 App 不會再送）；電腦睡過頭超過 `SLACK_MS` 就放掉，
+ * 晚好幾小時才開的窗口不是使用者要的。
  *
  * 只預熱 CLI 目前登入的那個帳號（Claude 多帳號的其他帳號不碰，換帳號要動憑證檔）。
  */
@@ -14,25 +16,31 @@
 const { spawn } = require('child_process')
 const fsp = require('fs').promises
 
-const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
-const MAX_TIMES = 4
+/** 固定的預熱時間點：間隔剛好 5 小時，前一窗重置那一刻接著開下一窗 */
+const WARM_TIMES = Object.freeze(['06:00', '11:00', '16:00', '21:00'])
 const SLACK_MS = 3600_000
 const WINDOW_MS = 5 * 3600_000
 const RUN_TIMEOUT_MS = 120_000
 
-/** 設定裡的時間清單：`HH:MM`、去重、排序、最多四個 */
-function sanitizeTimes(raw) {
-  if (!Array.isArray(raw)) return []
-  return [...new Set(raw.filter((t) => typeof t === 'string' && TIME_RE.test(t)))].sort().slice(0, MAX_TIMES)
-}
+/**
+ * 要預熱的窗口：`setting` 是設定裡的開關（settings.warmup.<setting>），`key` 是記號。
+ * Antigravity 兩池各一個窗口，共用一個開關。
+ */
+const WARM_TARGETS = Object.freeze([
+  { key: 'claude', setting: 'claude', provider: 'claude-code', windowId: 'claude-5h' },
+  { key: 'codex', setting: 'codex', provider: 'codex', windowId: 'codex-5h' },
+  { key: 'antigravity-gemini', setting: 'antigravity', provider: 'antigravity', windowId: 'antigravity-gemini-5h', pool: 'gemini' },
+  { key: 'antigravity-claude', setting: 'antigravity', provider: 'antigravity', windowId: 'antigravity-claude-5h', pool: 'claude' }
+].map(Object.freeze))
+const WARM_SETTINGS = Object.freeze([...new Set(WARM_TARGETS.map((t) => t.setting))])
 
 /**
  * 最近一個已經到了的時間點（今天或昨天的同一時刻），晚超過 `SLACK_MS` 就不算。
  * @returns {number | null}
  */
-function dueSlot(times, nowMs) {
+function dueSlot(nowMs, times = WARM_TIMES) {
   let latest = null
-  for (const t of sanitizeTimes(times)) {
+  for (const t of times) {
     const [h, m] = t.split(':').map(Number)
     const at = new Date(nowMs)
     at.setHours(h, m, 0, 0)
@@ -72,6 +80,35 @@ const COMMANDS = Object.freeze({
     '-c', 'mcp_servers={}', 'hi'], input: '' }
 })
 
+/** Antigravity 先試的便宜模型；Gemini 池用 Hydrogen low（跟連線測試同一顆） */
+const AGY_PREFERENCE = Object.freeze({ gemini: ['gemini-4-hydrogen-low', 'gemini-4-hydrogen-medium'] })
+const AGY_VARIANT_RANK = ['low', '', 'medium']
+
+/**
+ * 某一池拿來送 hi 的模型：可對話、沒淘汰、額度沒歸零；Claude 池挑不思考的 Sonnet、檔位越低越好。
+ * @param {Array<object>} models catalog.js 的 models
+ * @param {'gemini' | 'claude'} pool
+ */
+function pickAgyModel(models, pool) {
+  const usable = (models || []).filter((m) => m.pool === pool && m.chatCapable && !m.deprecated && !m.image && m.remainingFraction !== 0)
+  const preferred = (AGY_PREFERENCE[pool] || []).map((id) => usable.find((m) => m.id === id)).find(Boolean)
+  if (preferred) return preferred.id
+  const rank = (m) => (AGY_VARIANT_RANK.includes(m.variant) ? AGY_VARIANT_RANK.indexOf(m.variant) : 9) + (/sonnet/i.test(m.id) ? 0 : 10)
+  return [...usable].sort((a, b) => rank(a) - rank(b))[0]?.id || ''
+}
+
+/**
+ * Antigravity：用 CLI 的登入憑證直接打上游送一句 hi（不需要開反向代理）。
+ * @param {'gemini' | 'claude'} pool
+ */
+async function warmAgy(pool, { catalog = require('../agy/catalog'), upstream = require('../agy/upstream') } = {}) {
+  const { models } = await catalog.list({})
+  const model = pickAgyModel(models, pool)
+  if (!model) throw new Error('WARM_NO_MODEL')
+  await upstream.once({ inner: { contents: [{ role: 'user', parts: [{ text: 'hi' }] }] }, model,
+    signal: AbortSignal.timeout(RUN_TIMEOUT_MS), options: {} })
+}
+
 /**
  * 用官方 CLI 送一句 hi。成功＝程序 0 結束；失敗只回固定代碼（輸出可能帶帳號資訊，不外傳）。
  * 工作目錄固定一個：Claude 就算不留紀錄，也會替每個新目錄建 `projects/<目錄>/memory/`，
@@ -96,4 +133,4 @@ async function warm(agent, { launch, withPath, cwd, spawnImpl = spawn }) {
   })
 }
 
-module.exports = { sanitizeTimes, dueSlot, slotKey, windowIdle, warm, COMMANDS }
+module.exports = { WARM_TIMES, WARM_TARGETS, WARM_SETTINGS, dueSlot, slotKey, windowIdle, warm, warmAgy, pickAgyModel, COMMANDS }

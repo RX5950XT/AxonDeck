@@ -232,7 +232,8 @@ function sanitizeAll(raw) {
     out.push({
       id,
       presetId: preset.id,
-      name: text(item.name, MAX_NAME) || preset.name,
+      // 反向代理那筆舊名叫 Antigravity（2026-12-07 改名），沒被使用者改過的跟著換
+      name: (preset.id === 'agy' && item.name === 'Antigravity' ? '' : text(item.name, MAX_NAME)) || preset.name,
       baseUrl: allowsCustomUrl(preset) ? url(item.baseUrl) : '',
       apiFormat: migrateBuiltinFormat ? preset.apiFormat : apiFormatFor(item, preset),
       formatVersion: FORMAT_VERSION,
@@ -286,7 +287,7 @@ function resolveEnv(provider, gateway, agy) {
     if (!base || !agy?.running || !agy?.apiKey) {
       const error = new Error('AGY_OFFLINE')
       error.code = 'AGY_OFFLINE'
-      error.userMessage = 'AGY 反代沒有啟動，請到「AGY 反代」分頁啟動服務'
+      error.userMessage = '反向代理沒有啟動，請到設定頁「反向代理」啟動服務'
       throw error
     }
     env.ANTHROPIC_BASE_URL = base
@@ -431,16 +432,14 @@ async function readCurrentId() {
  * 內建各家至少一筆：清單裡缺哪一家就補一筆空殼（冪等，有就不動）。
  * 這是 UI 那一排 tile 的資料來源——被下架的舊預設會在 `sanitizeAll` 丟掉，
  * 新錶上線或清單被清空時靠這裡補齊。
- * AGY 那家只在反代啟動中才播種（使用者沒在用 AGY 就不塞一張用不了的卡片）。
+ * 反向代理那筆一律播種（Codex、Grok 都改走它；啟用時反代沒開會自動開）。
  * @param {Array<object>} items 正規化過的清單
- * @param {{ agyRunning?: boolean }} [options]
  * @returns {Promise<Array<object>>}
  */
-async function seedBuiltins(items, options = {}) {
+async function seedBuiltins(items) {
   let seeded = false
   for (const preset of presets.PRESETS) {
     if (preset.id === 'custom') continue
-    if (preset.auth === 'agy' && !options.agyRunning) continue
     if (items.some((item) => item.presetId === preset.id)) continue
     if (items.length >= MAX_PROVIDERS) break
     items.push({
@@ -483,7 +482,7 @@ function getRaw(id) {
  */
 function list(options = {}) {
   return withStore(async () => {
-    const items = await seedBuiltins(await readAll(), { agyRunning: options.agy?.running === true })
+    const items = await seedBuiltins(await readAll())
     // currentId 指向已不存在的實例（預設被下架、清單被手改）就清掉，
     // 不然 `detectActiveId` 永遠回空，UI 會一直顯示誤導的「被外部修改」
     const s = await getStore()

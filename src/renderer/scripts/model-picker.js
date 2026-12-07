@@ -280,7 +280,7 @@ export function readinessHint(select, options) {
   const chosen = options.find((o) => o.value === select?.value)
   if (!chosen || chosen.ready) return ''
   return chosen.value.startsWith(CLOUD_VALUE)
-    ? '供應商未設好，請到設定 → 雲端模型補上。'
+    ? '供應商未設好，請到設定 → 模型設定補上。'
     : '模型未安裝，請到 Local SI → 推薦下載。'
 }
 

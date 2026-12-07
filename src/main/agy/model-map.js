@@ -10,7 +10,7 @@
 
 /** 上游實際存在的模型；也是 /v1/models 回傳的清單 */
 const UPSTREAM_MODELS = Object.freeze([
-  // 取自上游 fetchAvailableModels（只留對話可用、未淘汰的），不是手寫的。2026-10-19 Google AI Pro 實測。
+  // 取自上游 fetchAvailableModels（只留對話可用、未淘汰、沒隱藏的），不是手寫的。2026-12-07 Google AI Pro 實測。
   // 這份會過期——以上游 fetchAvailableModels 當下的回應為準。
   'claude-opus-5-5-high',
   'claude-opus-5-5-medium',
@@ -18,29 +18,22 @@ const UPSTREAM_MODELS = Object.freeze([
   'claude-sonnet-5-5-high',
   'claude-sonnet-5-5-medium',
   'claude-sonnet-5-5-low',
-  // 2026-11-19 實測（sandbox 200）：Neon 是上游預設 agent 模型，Neon／Hydrogen 都在 Gemini 池
+  // Neon 是上游預設 agent 模型；Neon／Carbon／Hydrogen 都在 Gemini 池（Argon 2026-11-30 下架）
   'gemini-4-neon-xhigh',
   'gemini-4-neon-high',
   'gemini-4-neon-medium',
   'gemini-4-neon-low',
-  'gemini-4-hydrogen-xhigh',
-  'gemini-4-hydrogen-high',
-  'gemini-4-hydrogen-medium',
-  'gemini-4-hydrogen-low',
-  // 2026-11-24 實測：Carbon 開放給 Pro、Argon 併進 Gemini 池；要報 agy CLI 的 User-Agent 才給（見 usage/antigravity.js）
+  // 要報 agy CLI 的 User-Agent 才給（見 usage/antigravity.js）
   'gemini-4-carbon-high',
   'gemini-4-carbon-medium',
   'gemini-4-carbon-low',
-  'gemini-4-argon-high',
-  'gemini-4-argon-medium',
-  'gemini-4-argon-low',
-  'gemini-3.8-flash-high',
-  'gemini-3.8-flash-medium',
-  'gemini-3.8-flash-low',
-  'gemini-3.8-flash-tiered',
-  'gemini-3.5-flash-low',
-  'gemini-3.5-flash-extra-low',
-  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen-xhigh',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-medium',
+  'gemini-4-hydrogen-tiered-high',
+  'gemini-4-hydrogen-tiered-xhigh',
+  'gemini-4-hydrogen-low',
+  'gemini-4-hydrogen-sonar',
   // 生圖；聊天端點回 markdown 圖片，另有 /v1/images/generations
   'gemini-3.1-flash-image'
 ])
@@ -52,10 +45,11 @@ const UPSTREAM_MODELS = Object.freeze([
 const HIDDEN_MODELS = Object.freeze(new Set(['gemini-2.5-pro', 'gpt-oss-120b-medium']))
 
 /**
- * 整條模型線連同所有檔位都不列（使用者要求，2026-11-27）：舊世代 flash，有新的 3.5／3.8 可用。
- * 有人指名照樣能打（resolveModel 走前綴規則或原樣透傳），只是不出現在清單。
+ * 整條模型線連同所有檔位都不列（使用者要求）：舊世代 flash（2026-11-27），
+ * 3.8 Flash／3.5 Flash（含 -lite，2026-12-07）。Gemini 4 系列都比它們好。
+ * 有人指名照樣能打（型錄還有就原樣送），只是不出現在清單。
  */
-const HIDDEN_LINES = /^(gemini-3\.1-flash-lite|gemini-3-flash|gemini-2\.5-flash)(-[a-z-]+)?$/
+const HIDDEN_LINES = /^(gemini-3\.1-flash-lite|gemini-3-flash|gemini-2\.5-flash|gemini-3\.8-flash|gemini-3\.5-flash)(-[a-z-]+)?$/
 
 /** @param {string} id */
 function isHiddenModel(id) {
@@ -71,22 +65,26 @@ function isImageModel(id) {
 }
 
 /** 最強、實測可用的 Gemini；pro 級名字（上游的 pro 都下架了）也導到這裡 */
-const BEST_GEMINI = 'gemini-3.8-flash-high'
+const BEST_GEMINI = 'gemini-4-neon-high'
 
 /**
- * 型錄還列著、生成卻回 404 的模型（2026-10-19 daily／sandbox 實測），→ 同檔位的 3.8。
+ * 型錄還列著、生成卻回 404 的模型（2026-10-19 daily／sandbox 實測）或已下架的，→ 同檔位的 Hydrogen。
  * 上游自己的 deprecatedModelIds 把 3.1-pro-high 導到 gemini-pro-agent，但它也 404 了，
  * 所以這張表優先於上游的替代對應（`catalog.parseCatalog` 會套上）。
  */
 const RETIRED_MODELS = Object.freeze({
-  'gemini-3.7-flash-high': 'gemini-3.8-flash-high',
-  'gemini-3.7-flash-medium': 'gemini-3.8-flash-medium',
-  'gemini-3.7-flash-low': 'gemini-3.8-flash-low',
-  'gemini-3.7-flash-tiered': 'gemini-3.8-flash-tiered',
-  'gemini-3.6-flash-high': 'gemini-3.8-flash-high',
-  'gemini-3.6-flash-medium': 'gemini-3.8-flash-medium',
-  'gemini-3.6-flash-low': 'gemini-3.8-flash-low',
-  'gemini-3.6-flash-tiered': 'gemini-3.8-flash-tiered',
+  'gemini-3.7-flash-high': 'gemini-4-hydrogen-high',
+  'gemini-3.7-flash-medium': 'gemini-4-hydrogen-medium',
+  'gemini-3.7-flash-low': 'gemini-4-hydrogen-low',
+  'gemini-3.7-flash-tiered': 'gemini-4-hydrogen-tiered-high',
+  'gemini-3.6-flash-high': 'gemini-4-hydrogen-high',
+  'gemini-3.6-flash-medium': 'gemini-4-hydrogen-medium',
+  'gemini-3.6-flash-low': 'gemini-4-hydrogen-low',
+  'gemini-3.6-flash-tiered': 'gemini-4-hydrogen-tiered-high',
+  // Argon 2026-11-30 下架（型錄已沒有）：舊設定指名它的導到同檔位 Hydrogen
+  'gemini-4-argon-high': 'gemini-4-hydrogen-high',
+  'gemini-4-argon-medium': 'gemini-4-hydrogen-medium',
+  'gemini-4-argon-low': 'gemini-4-hydrogen-low',
   'gemini-3.1-pro-high': BEST_GEMINI,
   'gemini-3.1-pro-low': BEST_GEMINI,
   'gemini-pro-agent': BEST_GEMINI
@@ -97,7 +95,7 @@ const RETIRED_MODELS = Object.freeze({
  * 原本是 gemini-3-pro-preview，但它回 404 Requested entity was not found，
  * 等於「不認得的模型一律掛掉」。
  */
-const DEFAULT_MODEL = 'gemini-3.8-flash-medium'
+const DEFAULT_MODEL = 'gemini-4-hydrogen-medium'
 
 const SONNET = 'claude-sonnet-5-5-medium'
 const OPUS = 'claude-opus-5-5-medium'
@@ -122,7 +120,7 @@ const EXACT_MAP = Object.freeze({
   'claude-opus-4-6-thinking': 'claude-opus-5-5-high',
   'claude-sonnet-5-5': SONNET,
   'claude-opus-5-5': OPUS,
-  'gemini-4-argon': 'gemini-4-argon-medium',
+  'gemini-4-argon': 'gemini-4-hydrogen-medium',
   'gemini-4-neon': 'gemini-4-neon-medium',
   'gemini-4-hydrogen': 'gemini-4-hydrogen-medium',
   // Claude Haiku（上游沒有對應的小模型，一律走 Sonnet）
@@ -159,7 +157,7 @@ const PREFIX_RULES = Object.freeze([
   ['gemini-2.5-pro', BEST_GEMINI],
   ['gpt-5', BEST_GEMINI],
   ['gpt-4', BEST_GEMINI],
-  ['gpt-3.5', 'gemini-3.8-flash-low'],
+  ['gpt-3.5', 'gemini-4-hydrogen-low'],
   ['o1', BEST_GEMINI],
   ['o3', BEST_GEMINI],
   ['o4', BEST_GEMINI]

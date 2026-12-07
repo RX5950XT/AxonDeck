@@ -1,6 +1,8 @@
 /**
- * 網頁版 AI 對話（ChatGPT／Gemini／Claude／Grok／DeepSeek／Meta AI）存在 chats.json 的 `web: { site, url, title }`。
+ * 網頁版 AI 對話（ChatGPT／Gemini／Claude／Grok／DeepSeek／Meta AI，加上 Google 的 Notebook、Flow、Flow Music 與 Antigravity 遠端）
+ * 存在 chats.json 的 `web: { site, url, title }`。
  * 這裡只管把關：網址只收該站自己的網域，登入／OAuth 轉址與授權碼不當成對話記錄保存。
+ * `partition` 有寫的站借用那一家的登入分區（Notebook／Flow／Flow Music／Antigravity 跟 Gemini 同一個 Google 登入）。
  */
 const SITES = Object.freeze({
   chatgpt: { name: 'ChatGPT', home: 'https://chatgpt.com/' },
@@ -8,7 +10,11 @@ const SITES = Object.freeze({
   claude: { name: 'Claude', home: 'https://claude.ai/new' },
   grok: { name: 'Grok', home: 'https://grok.com/' },
   deepseek: { name: 'DeepSeek', home: 'https://chat.deepseek.com/' },
-  meta: { name: 'Meta AI', home: 'https://www.meta.ai/' }
+  meta: { name: 'Meta AI', home: 'https://www.meta.ai/' },
+  notebook: { name: 'Notebook', home: 'https://notebook.google.com/', partition: 'gemini' },
+  flow: { name: 'Flow', home: 'https://flow.google.com/', partition: 'gemini' },
+  flowmusic: { name: 'Flow Music', home: 'https://www.flowmusic.app/', partition: 'gemini' },
+  antigravity: { name: 'Antigravity', home: 'https://antigravity.google.com/remote', partition: 'gemini' }
 })
 
 /** 真正的對話頁（首頁、登入、Cloudflare 驗證頁的分頁標題都不拿來當對話標題） */
@@ -18,11 +24,26 @@ const CHAT_PATHS = Object.freeze({
   claude: /^\/chat\/[\w-]+/,
   grok: /^\/(c|chat)\/[\w-]+/,
   deepseek: /^\/a\/chat\/s\/[\w-]+/,
-  meta: /^\/(c|prompt|chat)\/[\w-]+/
+  meta: /^\/(c|prompt|chat)\/[\w-]+/,
+  // ponytail: 下面四家的路徑是照網站目前的連結推的，對不到只是不拿分頁標題當側欄標題
+  notebook: /^\/notebook\/[\w-]+/,
+  flow: /\/project\/[\w-]+/,
+  flowmusic: /^\/(session|song|track)\/[\w-]+/,
+  antigravity: /^\/remote\/[\w-]+/
 })
 
 function isSite(site) {
   return typeof site === 'string' && Object.hasOwn(SITES, site)
+}
+
+/** 這家用哪個登入分區（webview 的 partition） */
+function partitionOf(site) {
+  return isSite(site) ? `persist:ai-${SITES[site].partition || site}` : ''
+}
+
+/** 所有登入分區（共用的只算一次） */
+function partitions() {
+  return [...new Set(Object.keys(SITES).map(partitionOf))]
 }
 
 function safeUrl(site, value) {
@@ -194,10 +215,12 @@ const BOOSTED = 'axd-cv'
  * 在網頁裡跑：訊息先照常排版，量到真實高度寫進 contain-intrinsic-size 後才標記（才套 content-visibility）。
  * 直接套的話沒畫過的舊訊息先當 400px，往上捲到時才長回真實高度，畫面被往回推（2026-11-18 Gemini 實測一路跳 800～1500px）。
  * @param {string} selector
+ * @param {string} hostname 只在這個網域套（共用分區的別家網站不套）
  */
-function boostScript(selector) {
+function boostScript(selector, hostname) {
   return `(() => {
-  if (window.__axdRenderBoost) return
+  // 共用登入分區的別家網站（例如 Gemini 分區裡的 Notebook）不套
+  if (window.__axdRenderBoost || location.hostname !== ${JSON.stringify(hostname)}) return
   window.__axdRenderBoost = true
   const selector = ${JSON.stringify(`${selector}:not(.${BOOSTED})`)}
   let timer = 0
@@ -228,7 +251,7 @@ function installRenderBoost(contents, site) {
   const selector = RENDER_BOOST_CSS[site]
   if (!selector) return
   const css = `${selector}.${BOOSTED}{content-visibility:auto}`
-  const script = boostScript(selector)
+  const script = boostScript(selector, new URL(SITES[site].home).hostname)
   contents.on('dom-ready', () => {
     contents.insertCSS(css).catch((error) => console.error('[ai-web] 加速樣式插不進去:', error))
     contents.executeJavaScript(script).catch((error) => console.error('[ai-web] 加速標記裝不上:', error))
@@ -250,7 +273,7 @@ function setupSession(ses, { userAgent, shimPath, languages }) {
 }
 
 module.exports = {
-  SITES, isSite, safeUrl, isChatUrl, sanitizeWeb, titleFromPage, installGoogleLoginFix, isLoginPopup,
+  SITES, isSite, partitionOf, partitions, safeUrl, isChatUrl, sanitizeWeb, titleFromPage, installGoogleLoginFix, isLoginPopup,
   chromeUserAgent, electronUserAgent, installChallengeFallback, allowPermission, setupSession, brandList, clientHints,
   installRenderBoost
 }

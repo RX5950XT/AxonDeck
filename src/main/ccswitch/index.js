@@ -209,11 +209,15 @@ function reorderProviders(ids) {
   return providers.reorder(ids)
 }
 
-/** @returns {Promise<string[] | null>} */
+/** 反向代理能對話的模型：Antigravity＋有登入的 Grok／ChatGPT @returns {Promise<string[] | null>} */
 async function agyModels() {
   try {
-    const { models } = await (await loadAgy()).listModels()
-    return models.filter((model) => model.chatCapable && !model.deprecated).map((model) => model.id)
+    const { models, grok, gpt } = await (await loadAgy()).listModels()
+    return [
+      ...models.filter((model) => model.chatCapable && !model.deprecated).map((model) => model.id),
+      ...(grok?.models || []).map((model) => model.id),
+      ...(gpt?.models || []).map((model) => model.id)
+    ]
   } catch {
     return null
   }
@@ -234,7 +238,7 @@ async function activateProvider(id) {
     if (!started?.ok) {
       const error = new Error('AGY_START_FAILED')
       error.code = 'AGY_START_FAILED'
-      error.userMessage = 'AGY 反代啟動失敗，請到「AGY 反代」分頁查看'
+      error.userMessage = '反向代理啟動失敗，請到設定頁「反向代理」查看'
       throw error
     }
   }
@@ -280,7 +284,7 @@ async function testProvider(id) {
 /** AGY 那家借反代自己的端到端自我測試，回成跟 `modelsScan.testProvider` 一樣的形狀 */
 async function testAgy() {
   const agy = await agyInfo()
-  if (!agy?.running) return { responded: false, ok: false, format: 'anthropic', error: 'AGY 反代沒有啟動' }
+  if (!agy?.running) return { responded: false, ok: false, format: 'anthropic', error: '反向代理沒有啟動' }
   const result = await (await loadAgy()).selfTest()
   return {
     responded: Boolean(result?.status),

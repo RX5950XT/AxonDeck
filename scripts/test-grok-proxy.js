@@ -145,6 +145,11 @@ async function main() {
   grokServer.configureUpstream({ baseUrl: `http://127.0.0.1:${mock.address().port}`, credential: fakeCredential })
   // Antigravity 沒登入：讀不到憑證，連上游都不會打
   server.configureUpstream({ baseUrl: 'http://127.0.0.1:9/v1internal', readCredential: async () => '' })
+  // ChatGPT 那邊注入成沒登入（不然會讀這台真的 ~/.codex/auth.json 去打真上游）
+  require(path.join(ROOT, '..', 'gptproxy', 'server')).configureUpstream({
+    baseUrl: 'http://127.0.0.1:9',
+    credential: { acquire: async () => { throw Object.assign(new Error('NO_CREDENTIAL'), { code: 'NO_CREDENTIAL' }) }, invalidate: () => {} }
+  })
   catalog.reset()
   const started = await server.start({ port: 0, apiKey: API_KEY, logBodies: false })
   assert.ok(started.ok)

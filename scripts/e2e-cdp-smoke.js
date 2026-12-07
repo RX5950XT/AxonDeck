@@ -193,9 +193,9 @@ async function main() {
         noUsagePage: !document.getElementById('page-usage'),
         barInStage: !!bar && bar.closest('.chat-stage') !== null,
         hasSync: !!document.getElementById('quotaSyncBtn'),
-        hasSettings: !!document.getElementById('usageSettingsDialog'),
+        hasSettings: !!document.getElementById('quotaDrawerSettings'),
         noDiagnostics: !document.getElementById('usageDiagnosticsDialog') && !document.getElementById('quotaDiagnosticsBtn'),
-        statsInBar: !!document.querySelector('#quotaBar #quotaDrawerStats #cuSummary'),
+        statsInBar: !!document.querySelector('#quotaBar #quotaDrawerStats #cuKpis'),
         providersInBar: !!document.querySelector('#quotaBar #quotaDrawerProviders #ccProviderList'),
         noCcPage: !document.getElementById('page-ccswitch'),
         accounts: usageState.data.accounts.length,
@@ -374,7 +374,8 @@ async function main() {
           hasModelList: !!document.getElementById('modelList'),
           navSections: [...document.querySelectorAll('#settingsNav .settings-nav-item')]
             .map((b) => b.dataset.section),
-          activeSections: document.querySelectorAll('#page-settings .settings-section.active').length,
+          // 一頁式：每一區都顯示，導航只亮一個
+          activeSections: document.querySelectorAll('#settingsNav .settings-nav-item.active').length,
           // 改成自動儲存，底部儲存列已移除
           noFooterSave: !document.getElementById('saveSettingsBtn'),
           textHasModels: /模型/.test(text)
@@ -392,7 +393,7 @@ async function main() {
         settingsUi?.noTtsInSettings &&
         settingsUi?.translateNav === '翻譯' &&
         JSON.stringify(settingsUi?.navSections) ===
-          JSON.stringify(['cloud', 'basic', 'appearance', 'agy', 'install', 'cli']) &&
+          JSON.stringify(['basic', 'appearance', 'cloud', 'agy', 'cli', 'install']) &&
         settingsUi?.activeSections === 1 &&
         settingsUi?.noFooterSave,
       JSON.stringify(settingsUi)
@@ -450,18 +451,19 @@ async function main() {
       JSON.stringify(modelItems)
     )
 
-    // 分類 rail：一次只顯示一區；字級階層 標題 > 欄位 label > 說明
+    // 一頁式導航：點了亮起那一區；字級階層 標題 > 欄位 label > 說明
     await cdp.eval(`document.querySelector('[data-page=settings]')?.click()`)
     const settingsNav = await cdp.eval(`(() => {
       document.querySelector('#settingsNav [data-section="cloud"]')?.click()
-      const active = document.querySelector('#page-settings .settings-section.active')
+      const navOn = document.querySelector('#settingsNav .settings-nav-item.active')
+      const active = navOn && document.getElementById('set-' + navOn.dataset.section)
       const title = document.querySelector('#set-cloud .settings-section-title')
       const label = document.querySelector('#set-cloud .setting-group label')
       const hint = document.querySelector('#set-cloud .setting-hint')
       const px = (el) => (el ? parseFloat(getComputedStyle(el).fontSize) : 0)
       return {
         activeId: active?.id || '',
-        activeCount: document.querySelectorAll('#page-settings .settings-section.active').length,
+        activeCount: document.querySelectorAll('#settingsNav .settings-nav-item.active').length,
         titlePx: px(title),
         labelPx: px(label),
         hintPx: px(hint),
@@ -496,7 +498,7 @@ async function main() {
         noPromptField: !document.getElementById('chatSystemPromptInput'),
         modelRows: document.querySelectorAll('#chatModelList .chat-model-row').length,
         hasAddBtn: !!document.getElementById('chatAddModelBtn'),
-        titled: section?.classList.contains('active') === true,
+        titled: section?.querySelector('.settings-section-title')?.textContent === '模型設定',
         separateFromTranslate:
           document.getElementById('chatApiUrlInput') !== document.getElementById('apiUrlInput')
       }

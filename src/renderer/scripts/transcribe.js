@@ -365,7 +365,7 @@ async function startTranscription() {
       }
     }
     if (useCloudAsr && !asrOptions(status.models, settings).find((o) => o.value === scope.asr)?.ready) {
-      throw new Error('目前選用的雲端轉錄設定缺少 API URL 或 API Key，請到設定 → 雲端模型確認')
+      throw new Error('目前選用的雲端轉錄設定缺少 API URL 或 API Key，請到設定 → 模型設定確認')
     }
 
     const language = sharedLanguage()

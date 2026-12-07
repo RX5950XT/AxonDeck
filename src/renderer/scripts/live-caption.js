@@ -281,7 +281,7 @@ async function startCapture() {
       }
     }
     if (asrChoice.engine === 'cloud' && !asrOptions(status.models, settings).find((o) => o.value === scope.asr)?.ready) {
-      showToast('目前選用的雲端轉錄設定缺少 API URL 或 API Key，請到設定 → 雲端模型確認', 'error')
+      showToast('目前選用的雲端轉錄設定缺少 API URL 或 API Key，請到設定 → 模型設定確認', 'error')
       return
     }
     if (needsTranslationBackend && llmChoice.mode === 'local') {

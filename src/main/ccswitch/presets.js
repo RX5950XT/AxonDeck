@@ -17,8 +17,8 @@
  *
  * `auth` 決定金鑰從哪來：
  * - `key`：使用者自己貼的 API key，寫進 `keyField` 指定的那個 env 鍵。
- * - `cli`：沿用已登入的 CLI 憑證（`~/.codex/auth.json`、`~/.grok/auth.json`），
- *   使用者不必貼任何東西；閘道自己去讀，過期時自動換一顆。
+ * - `cli`：沿用已登入的 CLI 憑證（閘道仍支援；Codex／Grok 兩筆已下架，2026-12-07 改走反向代理那筆）。
+ * - `agy`：本機反向代理（Antigravity＋Grok＋ChatGPT 同一個端點），位址與金鑰由 main 帶入。
  * - `none`：**官方訂閱**。它不是「另一家上游」，而是「把我們寫進去的東西拿掉」——
  *   env 一個鍵都不留，Claude Code 就回去用自己的 OAuth 登入（`~/.claude/.credentials.json`）。
  *   少了這一筆，切過一次供應商之後就再也切不回官方了（要自己去手改 settings.json）。
@@ -59,49 +59,6 @@ const PRESETS = [
     baseUrl: '',
     env: {},
     hint: '把本工作台寫進 settings.json 的那幾個 env 鍵清掉，回到你原本的 Claude 官方登入。'
-  },
-  {
-    id: 'grok-build',
-    name: 'Grok',
-    route: 'gateway',
-    auth: 'cli',
-    keyField: '',
-    apiFormat: 'openai_responses',
-    // CLI 的 OAuth token 打 api.x.ai 一律 403 spending-limit（那條是給 API 金鑰用的、
-    // 看的是儲值餘額）；訂閱制的 Grok CLI 走 cli-chat-proxy.grok.com（實測 200）
-    baseUrl: 'https://cli-chat-proxy.grok.com/v1',
-    wireBaseUrl: 'https://cli-chat-proxy.grok.com/v1',
-    modelsUrl: 'https://cli-chat-proxy.grok.com/v1/models',
-    modelsAuth: 'cli',
-    env: {
-      ANTHROPIC_DEFAULT_OPUS_MODEL: 'grok-4.7',
-      ANTHROPIC_DEFAULT_SONNET_MODEL: 'grok-4.7',
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'grok-4.7'
-    },
-    hint: 'xAI 訂閱（Grok Build），用已登入的 CLI 憑證經本機閘道轉換。'
-  },
-  {
-    id: 'codex',
-    name: 'Codex',
-    route: 'gateway',
-    auth: 'cli',
-    keyField: '',
-    apiFormat: 'openai_responses',
-    baseUrl: 'https://chatgpt.com/backend-api/codex',
-    wireBaseUrl: 'https://chatgpt.com/backend-api/codex',
-    // 沒帶 client_version 會回 400 missing field；帶舊版（0.55.0）會拿到空清單
-    modelsUrl: 'https://chatgpt.com/backend-api/codex/models?client_version=0.160.0',
-    modelsAuth: 'cli',
-    env: {
-      ANTHROPIC_DEFAULT_OPUS_MODEL: 'gpt-6-astra',
-      ANTHROPIC_DEFAULT_SONNET_MODEL: 'gpt-6.1-sol',
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: 'gpt-6-luna',
-      // Claude Code 遇到不認得的非 Claude 模型 id 會退回 200K 窗口；
-      // ChatGPT Codex 後端登記 gpt-5.6-sol 是 372K，兩個鍵一起釘住才不會被遠端實驗改掉。
-      CLAUDE_CODE_MAX_CONTEXT_TOKENS: '372000',
-      CLAUDE_CODE_AUTO_COMPACT_WINDOW: '372000'
-    },
-    hint: 'ChatGPT 訂閱，用已登入的 Codex CLI 憑證經本機閘道轉換。'
   },
   {
     id: 'ollama-cloud',
@@ -181,10 +138,10 @@ const PRESETS = [
     hint: '原生支援 Anthropic 協議，直連。金鑰在 openrouter.ai/keys 拿。'
   },
   {
-    // 本機 AGY 反代：講 Anthropic Messages、直連；位址與金鑰是 AGY 自己的設定（埠可改），
-    // 由 main 在切換當下帶進來（`auth: 'agy'`），不寫死在這張表。反代啟動中才會自動播種。
+    // 本機反向代理：講 Anthropic Messages、直連；位址與金鑰是反代自己的設定（埠可改），
+    // 由 main 在切換當下帶進來（`auth: 'agy'`），不寫死在這張表。Codex、Grok 也改走這一筆。
     id: 'agy',
-    name: 'Antigravity',
+    name: '反向代理',
     route: 'direct',
     auth: 'agy',
     keyField: 'ANTHROPIC_AUTH_TOKEN',
@@ -192,7 +149,7 @@ const PRESETS = [
     baseUrl: '',
     wireBaseUrl: '',
     env: {},
-    hint: '本機 AGY 反代（Antigravity 額度）。位址與金鑰自動帶入；啟用時反代沒開會自動開。模型留空＝Claude Code 預設，由反代對到帳號裡最新的 Claude。'
+    hint: '本機反向代理（Antigravity、Grok、ChatGPT 額度）。位址與金鑰自動帶入；啟用時反代沒開會自動開。模型填 grok-*／gpt-* 就走 Grok／ChatGPT；留空＝Claude Code 預設，由反代對到 Antigravity 裡最新的 Claude。'
   },
   {
     id: 'custom',

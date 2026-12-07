@@ -1,21 +1,25 @@
 'use strict'
 
 /**
- * 反代頁的日誌與統計：Antigravity 與 Grok 共用一個服務，但日誌各存一份 SQLite
- * （`agy-logs.db` 是用量統計的 Antigravity 來源，混進 Grok 會算錯家），畫面上合起來看。
+ * 反代頁的日誌與統計：Antigravity、Grok、ChatGPT 共用一個服務，但日誌各存一份 SQLite
+ * （`agy-logs.db` 是用量統計的 Antigravity 來源，混進別家會算錯家），畫面上合起來看。
  */
 
 const MAX_MODEL_ROWS = 8
 
 /**
- * 兩份 `list()` 結果依時間合併，取最新的 `limit` 筆。
- * @param {{ logs: object[], total: number }} a
- * @param {{ logs: object[], total: number }} b
+ * 各家 `list()` 結果依時間合併，取最新的 `limit` 筆。
+ * @param {Array<{ logs: object[], total: number }>} parts
  * @param {number} limit
  */
-function mergeLogs(a, b, limit) {
-  const logs = [...a.logs, ...b.logs].sort((x, y) => y.ts - x.ts).slice(0, limit)
-  return { logs, total: (a.total || 0) + (b.total || 0) }
+function mergeLogs(parts, limit) {
+  const logs = parts.flatMap((part) => part.logs).sort((x, y) => y.ts - x.ts).slice(0, limit)
+  return { logs, total: parts.reduce((sum, part) => sum + (part.total || 0), 0) }
+}
+
+/** 各家 `stats()` 結果相加（兩兩合併） */
+function mergeStats(parts) {
+  return parts.reduce((a, b) => mergePair(a, b))
 }
 
 /**
@@ -24,7 +28,7 @@ function mergeLogs(a, b, limit) {
  * @param {object} a
  * @param {object} b
  */
-function mergeStats(a, b) {
+function mergePair(a, b) {
   const summary = { ...a.summary }
   for (const [key, value] of Object.entries(b.summary || {})) summary[key] = (Number(summary[key]) || 0) + (Number(value) || 0)
 

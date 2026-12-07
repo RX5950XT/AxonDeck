@@ -71,8 +71,8 @@ const DEFAULT_USAGE_SETTINGS = Object.freeze({
   }),
   // 週額度快重置還沒用完、Codex 重置次數快過期時跳通知（quota-alerts.js）
   alerts: Object.freeze({ resetReminder: true }),
-  // 5 小時窗口預熱時間（`HH:MM`，空＝不預熱；warmup.js）
-  warmup: Object.freeze({ claude: Object.freeze([]), codex: Object.freeze([]) })
+  // 5 小時窗口預熱：每家一個開關，時間點固定（warmup.js 的 WARM_TIMES）
+  warmup: Object.freeze({ claude: false, codex: false, antigravity: false })
 })
 
 const ENDPOINTS = Object.freeze({

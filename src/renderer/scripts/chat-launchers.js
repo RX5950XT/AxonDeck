@@ -15,6 +15,10 @@ const LAUNCHERS = Object.freeze([
   { id: 'grok', label: 'Grok', selector: '.ai-web-btn[data-ai-web="grok"]' },
   { id: 'deepseek', label: 'DeepSeek', selector: '.ai-web-btn[data-ai-web="deepseek"]' },
   { id: 'meta', label: 'Meta AI', selector: '.ai-web-btn[data-ai-web="meta"]' },
+  { id: 'notebook', label: 'Notebook', selector: '.ai-web-btn[data-ai-web="notebook"]' },
+  { id: 'flow', label: 'Flow', selector: '.ai-web-btn[data-ai-web="flow"]' },
+  { id: 'flowmusic', label: 'Flow Music', selector: '.ai-web-btn[data-ai-web="flowmusic"]' },
+  { id: 'antigravity', label: 'Antigravity', selector: '.ai-web-btn[data-ai-web="antigravity"]' },
   { id: 'arena', label: 'Arena', selector: '#chatArenaBtn' },
   { id: 'telegram', label: 'Telegram', selector: '#chatTelegramBtn' }
 ])

@@ -3,7 +3,9 @@
 const { MODEL_TYPES } = require('../shared/cloud-model-types.mjs')
 const KEY = 'cloudProviders'
 const AGY_ID = 'builtin_antigravity'
-const AGY_MODELS = ['gemini-3.8-flash-high', 'gemini-3.5-flash-lite']
+const AGY_NAME = '反向代理'
+/** 型錄還沒查到前的起始清單；查到後整份換成反代當下可用的模型（`agy/index.js` 的 `syncCloudProvider`） */
+const AGY_MODELS = Object.freeze([{ id: 'gemini-4-hydrogen-medium', type: 'chat' }, { id: 'gemini-3.1-flash-image', type: 'image' }])
 const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id) && id !== '__local'
 
 function sanitize(raw) {
@@ -31,7 +33,9 @@ function sanitize(raw) {
       seen.add(id)
       return { id, type: Object.hasOwn(MODEL_TYPES, m.type) ? m.type : 'unknown' }
     })
-    return { id: p.id, chatId, asrId, name: typeof p.name === 'string' ? p.name.trim().slice(0, 40) || '未命名供應商' : '未命名供應商',
+    const name = typeof p.name === 'string' ? p.name.trim().slice(0, 40) || '未命名供應商' : '未命名供應商'
+    // 內建反代供應商舊版叫 Antigravity；反代不必啟動就改成新名字（使用者自己取的名字不動）
+    return { id: p.id, chatId, asrId, name: p.id === AGY_ID && name === 'Antigravity' ? AGY_NAME : name,
       apiUrl, apiKey: typeof p.apiKey === 'string' ? p.apiKey.trim() : '', models }
   })
 }
@@ -80,14 +84,23 @@ function write(store, raw) {
   return { list, chatProviders, asrClouds }
 }
 
-function syncAntigravity(store, endpoint) {
+/**
+ * 內建的「反向代理」供應商（id 沿用舊名）跟著本機反代走：名稱、網址、金鑰，以及（有給 models 時）模型清單。
+ * @param {object} store
+ * @param {{ running: boolean, baseUrl: string, apiKey: string }} endpoint
+ * @param {Array<{ id: string, type: string }> | null} [models] 反代當下可用的模型；null＝不動模型
+ * @param {(list: Array<object>) => unknown} [save] 寫回整份清單（main 給的會順便收斂各頁選用的模型）
+ */
+function syncAntigravity(store, endpoint, models = null, save = (list) => write(store, list)) {
   if (!store || !endpoint?.running) return
   const list = read(store)
   const old = list.find((p) => p.id === AGY_ID)
-  const entry = { ...(old || { id: AGY_ID, models: AGY_MODELS.map((id) => ({ id, type: 'chat' })) }),
-    name: 'Antigravity', apiUrl: `${endpoint.baseUrl.replace(/\/+$/, '')}/v1`, apiKey: endpoint.apiKey }
-  if (old && old.apiUrl === entry.apiUrl && old.apiKey === entry.apiKey) return
-  write(store, old ? list.map((p) => p.id === AGY_ID ? entry : p) : [...list, entry])
+  const entry = { ...(old || { id: AGY_ID, models: AGY_MODELS.map((m) => ({ ...m })) }),
+    name: AGY_NAME, apiUrl: `${endpoint.baseUrl.replace(/\/+$/, '')}/v1`, apiKey: endpoint.apiKey }
+  if (Array.isArray(models) && models.length) entry.models = models.slice(0, 120)
+  if (old && old.name === entry.name && old.apiUrl === entry.apiUrl && old.apiKey === entry.apiKey
+    && JSON.stringify(old.models) === JSON.stringify(entry.models)) return
+  save(old ? list.map((p) => p.id === AGY_ID ? entry : p) : [...list, entry])
 }
 
-module.exports = { KEY, read, write, sanitize, syncAntigravity }
+module.exports = { AGY_ID, KEY, read, write, sanitize, syncAntigravity }

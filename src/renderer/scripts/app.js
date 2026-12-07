@@ -391,7 +391,7 @@ const SETTING_DEFAULTS = {
   translator: 'local',
   /** 即時字幕：bilingual 雙語｜translation 僅翻譯 */
   captionDisplayMode: 'bilingual',
-  /** 雲端翻譯＝聊天供應商清單裡的一組（設定→雲端模型），模型在翻譯頁上方選 */
+  /** 雲端翻譯＝聊天供應商清單裡的一組（設定 → 模型設定），模型在翻譯頁上方選 */
   chatProviders: [],
   translateProviderId: '',
   translateModelId: '',
@@ -1158,8 +1158,6 @@ export function switchPage(pageName, subtab = '') {
   if (pageName === 'settings') {
     // 有沒存的修改就不重灌草稿（切頁回來、再點一次「設定」都不能把剛打的字洗掉）
     loadSettingsForm({ keepDraft: settingsDirty })
-    // 上次停在 AGY 反代那一區，回來要接著輪詢
-    if (document.querySelector('#set-agy.active')) void loadAgyPage().then((m) => m.refreshAgyPage())
   }
   cooldownPage(pageName)
   noteLocation()
@@ -1188,43 +1186,78 @@ export function openSettingsPage(section = 'cloud') {
   activateSettingsSection(section)
 }
 
-/**
- * 顯示指定設定分類。CLI 版本第一次點進去才查；AGY 反代只在看得到時輪詢。
- * @param {string} target
- */
-function activateSettingsSection(target) {
-  const nav = document.getElementById('settingsNav')
-  const item = nav?.querySelector(`.settings-nav-item[data-section="${target}"]`)
-  if (!nav || !item) return
-  const items = [...nav.querySelectorAll('.settings-nav-item')]
-  const sections = [...document.querySelectorAll('#page-settings .settings-section')]
-  items.forEach((candidate) => {
-    candidate.classList.toggle('active', candidate === item)
-    if (candidate === item) candidate.setAttribute('aria-current', 'page')
-    else candidate.removeAttribute('aria-current')
+/** 點導航捲動中，別讓捲動時亮燈跳過中間每一區 */
+let settingsSpyLock = 0
+
+/** 導航亮起目前看到的那一區 */
+function markSettingsNav(target) {
+  document.querySelectorAll('#settingsNav .settings-nav-item').forEach((item) => {
+    const on = item.dataset.section === target
+    item.classList.toggle('active', on)
+    if (on) item.setAttribute('aria-current', 'location')
+    else item.removeAttribute('aria-current')
   })
-  sections.forEach((section) => section.classList.toggle('active', section.dataset.section === target))
-  const scroll = document.getElementById('settingsScroll')
-  if (scroll) scroll.scrollTop = 0
-  if (target === 'appearance') void refreshTermAppearancePreview()
-  if (target === 'install') void import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
-  if (target === 'cli') void loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
-  if (target === 'agy') void loadAgyPage().then((mod) => mod.refreshAgyPage())
-  else agyPage?.cooldownAgyPage()
 }
 
 /**
- * 設定頁左側分類：一次只顯示一區（原本全部堆在同一欄捲到底）
+ * 設定是一整頁：捲到指定那一區，導航跟著亮
+ * @param {string} target
+ * @param {boolean} [smooth]
+ */
+function activateSettingsSection(target, smooth = false) {
+  const scroll = document.getElementById('settingsScroll')
+  const section = document.getElementById(`set-${target}`)
+  if (!scroll || !section) return
+  markSettingsNav(target)
+  clearTimeout(settingsSpyLock)
+  settingsSpyLock = setTimeout(() => { settingsSpyLock = 0 }, smooth ? 900 : 50)
+  const top = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
+  scroll.scrollTo({ top: Math.max(0, top - 12), behavior: smooth ? 'smooth' : 'auto' })
+}
+
+/** 捲動時：最後一個頂端已經過了視窗上緣的那一區算「目前這區」；捲到底就是最後一區 */
+function spySettingsSection(scroll, sections) {
+  if (settingsSpyLock || !sections.length) return
+  const edge = scroll.getBoundingClientRect().top + 96
+  const atBottom = scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 2
+  const current = atBottom ? sections.at(-1) : sections.filter((s) => s.getBoundingClientRect().top <= edge).at(-1) || sections[0]
+  markSettingsNav(current.dataset.section)
+}
+
+/** 某一區捲進畫面才載入：CLI 版本、安裝清單第一次看到才查；AGY 反代只在看得到時輪詢 */
+function onSettingsSectionVisible(target, visible) {
+  if (target === 'agy') {
+    if (visible) void loadAgyPage().then((mod) => mod.refreshAgyPage())
+    else agyPage?.cooldownAgyPage()
+  }
+  if (!visible) return
+  if (target === 'appearance') void refreshTermAppearancePreview()
+  if (target === 'install') void import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
+  if (target === 'cli') void loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
+}
+
+/**
+ * 設定頁左側導航：點了捲過去、捲動時跟著亮；各區進畫面才載入
  */
 function initSettingsNav() {
   const nav = document.getElementById('settingsNav')
-  if (!nav) return
-  const items = [...nav.querySelectorAll('.settings-nav-item')]
-  items.forEach((item) => {
-    item.addEventListener('click', () => {
-      activateSettingsSection(item.dataset.section)
-    })
+  const scroll = document.getElementById('settingsScroll')
+  if (!nav || !scroll) return
+  const sections = [...scroll.querySelectorAll('.settings-section')]
+  nav.querySelectorAll('.settings-nav-item').forEach((item) => {
+    item.addEventListener('click', () => activateSettingsSection(item.dataset.section, true))
   })
+  let frame = 0
+  scroll.addEventListener('scroll', () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => { frame = 0; spySettingsSection(scroll, sections) })
+  }, { passive: true })
+  // 頁面藏起來（display:none）也算離開畫面：離開設定頁 AGY 自己收輪詢，回來再接上
+  const seen = new IntersectionObserver((entries) => {
+    for (const entry of entries) onSettingsSectionVisible(entry.target.dataset.section, entry.isIntersecting)
+  }, { root: scroll })
+  sections.forEach((section) => seen.observe(section))
+  markSettingsNav(sections[0]?.dataset.section)
 }
 
 // ===== 設定管理 =====

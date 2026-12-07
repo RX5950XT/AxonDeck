@@ -111,15 +111,15 @@ console.log('\n[A] 模型正規化與單價')
   })
   ok('自訂單價會正規化 key', Boolean(custom['gpt-5.6-sol']))
   ok('壞掉的自訂單價丟掉', Object.keys(custom).length === 1, Object.keys(custom).join(','))
-  ok('自訂單價蓋過內建', pricing.priceFor('gpt-5.6-sol', custom).input === 1.25)
+  ok('舊版手填單價不蓋內建', pricing.priceFor('gpt-5.6-sol', custom).input === 5)
 
   // 新增主流模型單價與收斂規則
   ok('kimi-k2.6:cloud 收斂成 kimi-k2.6', pricing.normalizeModel('kimi-k2.6:cloud') === 'kimi-k2.6')
   ok('claude-3-7-sonnet 收斂成 claude-3.7-sonnet', pricing.normalizeModel('claude-3-7-sonnet') === 'claude-3.7-sonnet')
   ok('gpt-5.4 內建單價正確', pricing.priceFor('gpt-5.4')?.input === 2.5 && pricing.priceFor('gpt-5.4')?.output === 15)
   ok('claude-3.7-sonnet 內建單價正確', pricing.priceFor('claude-3.7-sonnet')?.input === 3)
-  ok('deepseek-v4-pro 內建單價正確', pricing.priceFor('deepseek-v4-pro')?.input === 0.27)
-  ok('kimi-k2.6 內建單價正確', pricing.priceFor('kimi-k2.6')?.input === 0.6)
+  ok('deepseek-v4-pro 內建單價正確', pricing.priceFor('deepseek-v4-pro')?.input === 0.66)
+  ok('kimi-k2.6 內建單價正確', pricing.priceFor('kimi-k2.6')?.input === 0.95)
   const g38 = pricing.priceFor('gemini-3.8-flash')
   ok('gemini-3.8-flash 內建單價（introductory）', g38?.input === 0.75 && g38?.output === 3.75 && g38?.cacheRead === 0.075)
   ok('gemini-3.8-flash 顯式快取不收寫入費', g38?.cacheWrite === 0 && g38?.cacheWrite1h === 0)
@@ -142,7 +142,6 @@ console.log('\n[A] 模型正規化與單價')
     Boolean(opusParts) && Math.abs(opusSum - pricing.costOf(opusTurn, opus)) < 1e-9,
     String(opusSum))
   ok('沒有單價時拆帳也是 null', pricing.costParts(opusTurn, null) === null)
-  ok('priceList 支援 extraModels', pricing.priceList({}, ['custom-model-x']).some((m) => m.model === 'custom-model-x' && m.source === 'none'))
 
   // 桶子存的是正規化後的名字，規則改過的話舊桶子掛在舊 key 上、增量掃描碰不到，
   // 所以要靠版本戳自己整份重讀一次（使用者不必去按「全部重讀」）
@@ -456,8 +455,6 @@ console.log('\n[E] 桶子與統計')
   ok('多筆短請求加總超過 10 萬仍用短價',
     Math.abs(rows.reduce((sum, row) => sum + codeusage.withCost(row, {}).costUsd, 0) - 0.2242255) < 1e-12)
   const long = rows.find((row) => row.longContext)
-  ok('自訂固定單價仍優先於內建級距',
-    Math.abs(codeusage.withCost(long, { 'claude-haiku-5.5': { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 } }).costUsd - 0.010201) < 1e-12)
   ok('來源自帶金額仍優先', codeusage.withCost({ ...long, reportedCost: 0.3 }, {}).costUsd === 0.3)
   ok('舊桶版本會重掃分級', pricing.needsFullRescan(10))
 }

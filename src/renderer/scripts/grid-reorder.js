@@ -22,12 +22,13 @@ const DRAG_THRESHOLD_PX = 4
  *   getList: () => HTMLElement | null,
  *   itemSelector: string,
  *   ignoreSelector: string,
+ *   overlayHostClass?: string,
  *   onCommit: (ids: string[]) => void
  * }} config
  * @returns {{ onPointerDown: (event: PointerEvent) => void, onKeydown: (event: KeyboardEvent) => void }}
  */
-export function createGridReorder({ getList, itemSelector, ignoreSelector, onCommit }) {
-  /** @type {{ el: HTMLElement, id: string, pointerId: number, startX: number, startY: number, offsetX: number, offsetY: number, active: boolean } | null} */
+export function createGridReorder({ getList, itemSelector, ignoreSelector, overlayHostClass, onCommit }) {
+  /** @type {{ el: HTMLElement, id: string, pointerId: number, startX: number, startY: number, offsetX: number, offsetY: number, lockLeft: number | null, active: boolean } | null} */
   let grab = null
   /** @type {{ el: HTMLElement, id: string, order: string[], homes: Map<string, DOMRect>, slots: DOMRect[], overlay: HTMLElement } | null} */
   let session = null
@@ -45,12 +46,18 @@ export function createGridReorder({ getList, itemSelector, ignoreSelector, onCom
     overlay.style.left = '0px'
     overlay.style.top = '0px'
     placeOverlay(overlay, event)
-    document.body.appendChild(overlay)
+    // 複本掛在 body 上：清單的樣式若掛在某個容器底下（例如抽屜）就吃不到，
+    // 用 overlayHostClass 包一層讓 CSS 把那組樣式也套給它
+    const host = overlayHostClass ? document.createElement('div') : null
+    host?.classList.add(overlayHostClass)
+    host?.appendChild(overlay)
+    document.body.appendChild(host || overlay)
     return overlay
   }
 
   const placeOverlay = (overlay, event) => {
-    const x = Math.round(event.clientX - grab.offsetX)
+    // 只有一欄時左右拖沒有意義，鎖在原本那一欄，不讓複本被拖出清單外
+    const x = Math.round(grab.lockLeft ?? event.clientX - grab.offsetX)
     const y = Math.round(event.clientY - grab.offsetY)
     overlay.style.transform = `translate3d(${x}px, ${y}px, 0)`
   }
@@ -92,8 +99,8 @@ export function createGridReorder({ getList, itemSelector, ignoreSelector, onCom
     const rect = grab.el.getBoundingClientRect()
     grab.offsetX = event.clientX - rect.left
     grab.offsetY = event.clientY - rect.top
+    grab.lockLeft = slots.every((slot) => Math.abs(slot.left - rect.left) < 1) ? rect.left : null
     list.classList.add('is-sorting')
-    grab.el.classList.add('is-ghost')
     session = {
       el: grab.el,
       id: grab.id,
@@ -102,11 +109,15 @@ export function createGridReorder({ getList, itemSelector, ignoreSelector, onCom
       slots,
       overlay: mountOverlay(grab.el, event)
     }
+    // 先記位置與複本再變成鬼影，複本才不會連半透明一起抄走
+    grab.el.classList.add('is-ghost')
     return true
   }
 
   const finish = () => {
-    session?.overlay.remove()
+    // 有包一層 host 的話連 host 一起拿掉
+    const overlay = session?.overlay
+    ;(overlay?.parentElement === document.body ? overlay : overlay?.parentElement)?.remove()
     clearTransforms()
     getList()?.classList.remove('is-sorting')
     for (const el of itemsOf()) {
@@ -190,6 +201,7 @@ export function createGridReorder({ getList, itemSelector, ignoreSelector, onCom
         startY: event.clientY,
         offsetX: 0,
         offsetY: 0,
+        lockLeft: null,
         active: false
       }
       window.addEventListener('pointermove', onMove)

@@ -59,15 +59,29 @@ const MAC_SHELLS = {
 
 const SHELLS = IS_WIN ? WINDOWS_SHELLS : IS_MAC ? MAC_SHELLS : LINUX_SHELLS
 
+/**
+ * 應用內終端機的 AI 一律免逐項批准；Claude、agy 另外開 Remote Control（手機／網頁可接手）。
+ * Codex 的遙控要背景 daemon（跟 --no-daemon 衝突）、OpenCode 是另外 `opencode pair`，都不是啟動旗標；Grok 沒有。
+ * 新開與接續對話都從這裡組；旗標放在 resume／session 旗標前面（agent-processes 從指令列抓 id）。
+ */
+const AUTO = {
+  claude: 'claude --dangerously-skip-permissions --remote-control',
+  codex: 'codex --dangerously-bypass-approvals-and-sandbox',
+  opencode: 'opencode --auto',
+  agy: 'agy --dangerously-skip-permissions --remote-control',
+  grok: 'grok --permission-mode bypassPermissions --minimal --no-alt-screen'
+}
+// ponytail: Codex 的 Windows 背景 daemon 會彈出工具視窗；macOS 不需 --no-daemon。
+const CODEX_UI = IS_WIN ? '--no-daemon --no-alt-screen' : '--no-alt-screen'
+
 /** 開好之後自動送出的第一行指令。同樣只收 key。 */
 const PRESETS = {
   shell: { label: '純 shell', command: '' },
-  claude: { label: 'Claude Code', command: 'claude' },
-  // ponytail: Codex 的 Windows 背景 daemon 會彈出工具視窗；macOS 不需 --no-daemon。
-  codex: { label: 'Codex CLI', command: IS_WIN ? 'codex --no-daemon --no-alt-screen' : 'codex --no-alt-screen' },
-  opencode: { label: 'OpenCode', command: 'opencode' },
-  agy: { label: 'Antigravity CLI', command: 'agy' },
-  grok: { label: 'Grok CLI', command: 'grok --minimal --no-alt-screen' }
+  claude: { label: 'Claude Code', command: AUTO.claude },
+  codex: { label: 'Codex CLI', command: `${AUTO.codex} ${CODEX_UI}` },
+  opencode: { label: 'OpenCode', command: AUTO.opencode },
+  agy: { label: 'Antigravity CLI', command: AUTO.agy },
+  grok: { label: 'Grok CLI', command: AUTO.grok }
 }
 
 const DEFAULT_SHELL = IS_WIN ? 'pwsh' : IS_MAC ? 'zsh' : 'bash'
@@ -266,13 +280,13 @@ function startupCommand(preset, sessionId, agentSessionId) {
   const base = PRESETS[key].command
   if (isAgentSessionId(key, agentSessionId)) {
     const resume = {
-      claude: 'claude --resume',
-      codex: IS_WIN ? 'codex resume --no-daemon --no-alt-screen' : 'codex resume --no-alt-screen',
-      opencode: 'opencode --session', agy: 'agy --conversation', grok: 'grok --minimal --no-alt-screen --resume'
+      claude: `${AUTO.claude} --resume`,
+      codex: `codex resume ${CODEX_UI} --dangerously-bypass-approvals-and-sandbox`,
+      opencode: `${AUTO.opencode} --session`, agy: `${AUTO.agy} --conversation`, grok: `${AUTO.grok} --resume`
     }
     return `${resume[key]} ${agentSessionId}`
   }
-  if (key === 'claude' && isClaudeSessionId(sessionId)) return `claude --resume ${sessionId}`
+  if (key === 'claude' && isClaudeSessionId(sessionId)) return `${AUTO.claude} --resume ${sessionId}`
   return base
 }
 

@@ -643,14 +643,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ===== 本機 token 用量統計 =====
-  // 記錄檔路徑、SQL 與時間範圍都固定在 main；這裡只送得出 range key 與單價表。
+  // 記錄檔路徑、SQL 與時間範圍都固定在 main；這裡只送得出 range key（單價由 main 自動更新）。
   codeusage: {
     /** @param {{ range?: string, provider?: string }} query range 是 main 的白名單 */
     stats: (query) => ipcRenderer.invoke('codeusage:stats', query || {}),
     /** 掃描本機 session 記錄（第一次很久，之後只讀新增的部分） */
-    sync: () => ipcRenderer.invoke('codeusage:sync'),
-    /** @param {Record<string, { input: number, output: number }>} prices 每 1M token 的美金價 */
-    savePrices: (prices) => ipcRenderer.invoke('codeusage:savePrices', prices)
+    sync: () => ipcRenderer.invoke('codeusage:sync')
   },
 
   // ===== 系統監控 =====

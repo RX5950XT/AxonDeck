@@ -506,7 +506,7 @@ async function loadAgy() {
   await initStore()
   if (!agyMod) {
     agyMod = require('./agy')
-    agyMod.configure({ userDataPath: app.getPath('userData'), store })
+    agyMod.configure({ userDataPath: app.getPath('userData'), store, saveCloudProviders })
   }
   return agyMod
 }
@@ -952,6 +952,19 @@ function translateProviderModels() {
   const list = chat.textProviders()
   const wanted = String(store.get('translateProviderId', '') || '')
   return (list.find((p) => p.id === wanted) || list[0])?.models || []
+}
+
+/**
+ * 寫回整份雲端供應商清單，再把各頁選用的供應商／模型收斂回合法值
+ * @param {Array<object>} value
+ */
+function saveCloudProviders(value) {
+  const { chatProviders, asrClouds } = require('./cloud-providers').write(store, value)
+  reconcileProviderSelection(chatProviders, 'chatProviderId', 'chatModelId')
+  reconcileProviderSelection(chat.textProviders(chatProviders), 'translateProviderId', 'translateModelId')
+  const activeAsr = store.get('asrCloudId', '')
+  store.set('asrCloudId', asrClouds.some((p) => p.id === activeAsr) ? activeAsr : (asrClouds[0]?.id || ''))
+  modelScope.reconcileAll(store)
 }
 
 /**
@@ -1426,12 +1439,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
   }
   if (!store) await initStore()
   if (key === 'cloudProviders') {
-    const { chatProviders, asrClouds } = require('./cloud-providers').write(store, value)
-    reconcileProviderSelection(chatProviders, 'chatProviderId', 'chatModelId')
-    reconcileProviderSelection(chat.textProviders(chatProviders), 'translateProviderId', 'translateModelId')
-    const activeAsr = store.get('asrCloudId', '')
-    store.set('asrCloudId', asrClouds.some((p) => p.id === activeAsr) ? activeAsr : (asrClouds[0]?.id || ''))
-    modelScope.reconcileAll(store)
+    saveCloudProviders(value)
     return true
   }
   // ttsVoices 深度校驗（五語 + allowlist shortName）
@@ -2096,6 +2104,18 @@ ipcMain.handle('chat:providerOptions', async () => {
   }
 })
 
+/** 內建反向代理供應商的掃描結果＝反代頁模型表那份（不走 /v1/models：那份含 Grok 強度別名） */
+async function scanProxyModels() {
+  try {
+    const rows = await (await loadAgy()).cloudProviderModels()
+    if (!rows.length) return { ok: false, code: 'EMPTY', error: '反向代理目前沒有可用的模型' }
+    return { ok: true, models: rows.map((row) => row.id), types: Object.fromEntries(rows.map((row) => [row.id, row.type])) }
+  } catch (error) {
+    console.warn('[chat] scan proxy models failed:', error?.code || 'unknown')
+    return { ok: false, code: error?.code || 'AGY_CATALOG', error: '反向代理的模型清單讀取失敗，請到設定 → 反向代理確認已登入' }
+  }
+}
+
 /**
  * 掃描某個供應商的模型清單。
  *
@@ -2107,6 +2127,7 @@ ipcMain.handle('chat:scanModels', async (event, providerId) => {
   const providers = require('./cloud-providers').read(store)
   const provider = providers.find((p) => p.id === providerId)
   if (!provider) return { ok: false, code: 'NO_PROVIDER', error: '找不到這個供應商' }
+  if (provider.id === require('./cloud-providers').AGY_ID) return scanProxyModels()
   return loadChatModels().fetchModels({ apiUrl: provider.apiUrl, apiKey: provider.apiKey, includeTypes: true })
 })
 ipcMain.handle('chat:send', async (event, req) => {
@@ -2735,8 +2756,7 @@ registerCodeUsageIpc({
   ipcMain,
   service: {
     stats: (...args) => loadCodeUsage().stats(...args),
-    sync: (...args) => loadCodeUsage().sync(...args),
-    savePrices: (...args) => loadCodeUsage().savePrices(...args)
+    sync: (...args) => loadCodeUsage().sync(...args)
   },
   isMainSender: assertMainWindowSender
 })
@@ -3006,7 +3026,7 @@ app.whenReady().then(() => {
   const aiWeb = require('./ai-web')
   // 跟 navigator.languages 同一份（Electron 用 App 語系＋系統偏好語言排出來的）
   const languages = [...new Set([app.getLocale(), ...app.getPreferredSystemLanguages()].filter(Boolean))].join(',')
-  for (const partition of [...Object.keys(aiWeb.SITES).map((site) => `persist:ai-${site}`), 'persist:wsbrowser', 'persist:wsbrowser-clean']) {
+  for (const partition of [...aiWeb.partitions(), 'persist:wsbrowser', 'persist:wsbrowser-clean']) {
     const ses = session.fromPartition(partition)
     aiWeb.setupSession(ses, { userAgent: app.userAgentFallback, shimPath: path.join(__dirname, '../preload/ai-web-shim.js'), languages })
     // 被 Cloudflare 擋的分頁改回 Electron 識別重新載入；Grok 另有 grok-clearance（借 Edge 過驗證）

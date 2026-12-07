@@ -12,7 +12,6 @@ const warmup = require('./warmup')
 
 const TICK_MS = 5 * 60_000
 const SYNC_EVERY_MS = 30 * 60_000
-const WARM_TARGETS = Object.freeze({ claude: ['claude-code', 'claude-5h'], codex: ['codex', 'codex-5h'] })
 
 /**
  * @param {{ usage: { load: Function, sync: Function }, notify: (title: string, body: string) => void,
@@ -38,21 +37,27 @@ function createQuotaWatch({ usage, notify, file, warmDeps, now = Date.now }) {
     await fsp.rename(tmp, file)
   }
 
-  /** 到了預熱時間的那幾家：每個時間點只輪一次，不管窗口在不在跑都記上 */
+  /** 打開預熱、到了時間點還沒輪過的窗口 */
+  function dueTargets(state, marks, nowMs) {
+    const slot = warmup.dueSlot(nowMs)
+    if (slot === null) return []
+    const enabled = state.settings?.warmup || {}
+    return warmup.WARM_TARGETS.filter((t) => enabled[t.setting] === true && marks.warm[t.key] !== warmup.slotKey(slot))
+      .map((target) => ({ target, slot }))
+  }
+
+  /** 每個時間點只輪一次，不管窗口在不在跑都記上 */
   async function warmDue(state, marks, nowMs) {
-    const times = state.settings?.warmup || {}
-    for (const [agent, [provider, windowId]] of Object.entries(WARM_TARGETS)) {
-      const slot = warmup.dueSlot(times[agent], nowMs)
-      if (slot === null || marks.warm[agent] === warmup.slotKey(slot)) continue
-      const idle = warmup.windowIdle(state.accounts.find((a) => a.provider === provider), windowId, nowMs)
+    for (const { target, slot } of dueTargets(state, marks, nowMs)) {
+      const idle = warmup.windowIdle(state.accounts.find((a) => a.provider === target.provider), target.windowId, nowMs)
       if (idle === null) continue // 這輪讀不到額度：下一個 tick 再試，還在寬限時間內
-      marks.warm[agent] = warmup.slotKey(slot)
+      marks.warm[target.key] = warmup.slotKey(slot)
       if (!idle) continue
       try {
-        await warmup.warm(agent, warmDeps)
-        console.log(`[quota-watch] warmed ${agent}`)
+        await (target.pool ? warmup.warmAgy(target.pool) : warmup.warm(target.key, warmDeps))
+        console.log(`[quota-watch] warmed ${target.key}`)
       } catch (error) {
-        console.warn(`[quota-watch] warm ${agent} failed: ${error?.message || 'WARM_FAILED'}`)
+        console.warn(`[quota-watch] warm ${target.key} failed: ${error?.code || error?.message || 'WARM_FAILED'}`)
       }
     }
   }
@@ -63,10 +68,7 @@ function createQuotaWatch({ usage, notify, file, warmDeps, now = Date.now }) {
     const marks = await readMarks()
     const before = JSON.stringify(marks)
     // 到了還沒輪過的預熱時間點：要剛讀的額度才判斷得了窗口在不在跑
-    const wantsWarm = Object.keys(WARM_TARGETS).some((agent) => {
-      const slot = warmup.dueSlot(state.settings?.warmup?.[agent], nowMs)
-      return slot !== null && marks.warm[agent] !== warmup.slotKey(slot)
-    })
+    const wantsWarm = dueTargets(state, marks, nowMs).length > 0
     if (wantsWarm || !(nowMs - (state.lastSyncedAt || 0) < SYNC_EVERY_MS)) state = await usage.sync()
     if (state.settings?.alerts?.resetReminder !== false) {
       const due = dueReminders(state.accounts, marks.alerts, nowMs)

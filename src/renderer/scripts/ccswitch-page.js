@@ -211,13 +211,9 @@ async function reloadGateway() {
   if (dot) dot.className = `agy-dot ${gateway.running ? 'is-running' : 'is-stopped'}`
   const text = document.getElementById('ccGatewayText')
   if (!text) return
-  const missing = []
-  // 在 App 裡登入並綁定的帳號閘道也會用（優先於 CLI 憑證），有的話就不算缺
-  const hasAccount = (provider) => accounts.some((a) => a.provider === provider)
-  if (!gateway.credentials?.codex && !hasAccount('codex')) missing.push('Codex')
-  if (!gateway.credentials?.grok && !hasAccount('grok-build')) missing.push('Grok')
+  // Codex／Grok 改走反向代理那筆（2026-12-07），閘道只剩 API 金鑰那幾家，不用再提示 CLI 登入
   text.textContent = gateway.running
-    ? `執行中 · ${gateway.baseUrl}${missing.length ? ` · ${missing.join('、')} 尚未登入` : ''}`
+    ? `執行中 · ${gateway.baseUrl}`
     : '未使用 · 切到要轉換格式的供應商時會自動開啟'
 }
 
@@ -234,6 +230,7 @@ async function reloadProviders() {
     pathEl.textContent = data?.settingsExists
       ? `設定檔：${data.settingsPath}`
       : `設定檔尚未建立，第一次切換時會產生：${data?.settingsPath || ''}`
+    pathEl.title = pathEl.textContent
   }
   renderProviders()
   await reloadGateway()
@@ -296,6 +293,7 @@ const tileReorder = createGridReorder({
   getList: () => document.getElementById('ccProviderList'),
   itemSelector: '.cc-tile:not(.is-add)',
   ignoreSelector: 'button, input, a',
+  overlayHostClass: 'cc-drag-host',
   onCommit: (ids) => {
     if (!ids.length) return
     // 本地先跟上，避免下一次 render 用舊順序把畫面彈回去
@@ -423,7 +421,7 @@ function providerTile(item) {
 function addTile() {
   const tile = el('div', 'cc-tile is-add')
   tile.setAttribute('role', 'listitem')
-  const main = /** @type {HTMLButtonElement} */ (el('button', 'cc-tile-main', '＋'))
+  const main = /** @type {HTMLButtonElement} */ (el('button', 'cc-tile-main', '＋ 新增供應商'))
   main.type = 'button'
   main.title = '新增自訂供應商'
   main.setAttribute('aria-label', '新增自訂供應商')

@@ -160,7 +160,8 @@
                 </section>
 
                 <section class="sidebar-panel" id="chatPanel" role="tabpanel">
-                  <!-- 第一排七顆都是「新增一則對話」：Local＝本機／API，其餘六家＝網頁版 AI（ai-web-page.js），都列在下面清單。
+                  <!-- 這排都是「新增一則對話」：Local＝本機／API，其餘＝網頁版 AI（ai-web-page.js），都列在下面清單。
+                       Notebook／Flow／Flow Music 跟 Gemini 共用 Google 登入。
                        資料夾與「選要顯示哪些」是整理側欄的動作，放搜尋框旁（chat-launchers.js）；
                        Arena、Telegram 不是對話、也不多開（只有一個），釘在清單最上面 -->
                   <div class="chat-panel-actions" role="group" aria-label="新增對話">
@@ -184,6 +185,18 @@
                     </button>
                     <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="meta" title="新增 Meta AI 網頁版對話" aria-label="Meta AI">
                       <span class="nav-icon" data-icon="meta"></span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="notebook" title="新增 Gemini Notebook（跟 Gemini 共用登入）" aria-label="Notebook">
+                      <span class="nav-icon" data-icon="notebook"></span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="flow" title="新增 Google Flow（跟 Gemini 共用登入）" aria-label="Flow">
+                      <span class="nav-icon" data-icon="flow"></span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="flowmusic" title="新增 Flow Music（跟 Gemini 共用登入）" aria-label="Flow Music">
+                      <span class="nav-icon" data-icon="flowmusic"></span>
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="antigravity" title="新增 Antigravity 遠端（跟 Gemini 共用登入）" aria-label="Antigravity">
+                      <span class="nav-icon" data-icon="agy"></span>
                     </button>
                   </div>
                   <div class="chat-pinned">
@@ -842,7 +855,7 @@
                         <div id="ccProviderList" class="cc-tiles" role="list"></div>
                       </section>
                     </div>
-                    <div class="quota-drawer-panel" id="quotaDrawerStats" role="region" aria-label="用量統計" hidden>
+                    <div class="quota-drawer-panel cu-root" id="quotaDrawerStats" role="region" aria-label="用量統計" hidden>
                       <div class="cu-dash-head">
                         <h2 id="cuTitle" class="cc-panel-title">用量統計</h2>
                         <span id="cuSyncedAt" class="cu-synced">尚未掃描</span>
@@ -854,9 +867,8 @@
                               <button type="button" class="agy-range-btn" data-cu-range="all" aria-pressed="false">全部</button>
                               <button type="button" class="agy-range-btn" data-cu-range="custom" aria-pressed="false" aria-controls="cuCustomRange">自訂</button>
                             </div>
-                            <button type="button" id="cuPricesBtn" class="btn btn-secondary btn-sm">單價</button>
-                            <button type="button" id="cuSyncBtn" class="btn btn-primary btn-sm"
-                              title="增量掃描本機 session 記錄；規則改版會自動重讀">掃描本機記錄</button>
+                            <button type="button" id="cuSyncBtn" class="btn btn-secondary btn-sm"
+                              title="增量掃描本機 session 記錄；規則改版會自動重讀">掃描</button>
                         </div>
                       </div>
                       <div id="cuCustomRange" class="cu-custom-range" role="group" aria-label="自訂日期範圍" hidden>
@@ -866,32 +878,44 @@
                       <p id="cuError" class="live-error hidden" role="alert"></p>
                       <p id="cuUncosted" class="cu-note hidden" role="status"></p>
 
-                      <!-- 左：總計（花費＋四種 token，色點兼當圖例）在上、趨勢在下；右：依工具／依模型 -->
-                      <div class="cu-dash">
-                        <section class="cc-panel" aria-label="總計">
-                          <div id="cuSummary" class="cu-summary"></div>
-                        </section>
-
-                        <section class="cc-panel cu-trend" aria-labelledby="cuTrendTitle">
-                          <div class="cu-section-head">
-                            <h3 id="cuTrendTitle" class="cu-dist-title">趨勢</h3>
-                            <div id="cuChartLegend" class="cu-legend"></div>
+                      <!-- 上：KPI 一列＋token 組成條；下：左趨勢（token 堆疊＋模型占比，共用時間軸）、右依工具（五家，貼內容高）＋依模型（列完整，自己捲） -->
+                      <div id="cuKpis" class="cu-kpis"></div>
+                      <div id="cuMix" class="cu-mix"></div>
+                      <div class="cu-grid">
+                        <section class="cu-card cu-trend" aria-labelledby="cuTrendTitle">
+                          <div class="cu-card-head">
+                            <h3 id="cuTrendTitle" class="cu-card-title">趨勢</h3>
+                            <span id="cuPeak" class="cu-card-meta"></span>
                           </div>
-                          <div id="cuChart" class="cu-chart" role="img" aria-label="用量趨勢"></div>
-                        </section>
-
-                        <section class="cc-panel cu-breakdown" aria-label="分佈">
-                          <div class="cu-dist">
-                            <h3 class="cu-dist-title">依工具</h3>
-                            <div id="cuProviders" class="cc-list"></div>
+                          <div class="cu-plot">
+                            <span class="cu-plot-label">Tokens</span>
+                            <div id="cuChart" class="cu-chart" role="img" aria-label="每段時間的 token 用量"></div>
                           </div>
-                          <div class="cu-dist">
-                            <h3 class="cu-dist-title">依模型</h3>
-                            <div id="cuModels" class="cc-list"></div>
+                          <div class="cu-plot is-mix">
+                            <span class="cu-plot-label">模型占比</span>
+                            <div id="cuMixChart" class="cu-chart is-mix" role="img" aria-label="每段時間各模型的 token 占比"></div>
                           </div>
+                          <div id="cuAxis" class="cu-axis" aria-hidden="true"></div>
+                          <div id="cuMixLegend" class="cu-mix-legend"></div>
                         </section>
+                        <div class="cu-side">
+                        <section class="cu-card is-tools" aria-labelledby="cuProvidersTitle">
+                          <div class="cu-card-head">
+                            <h3 id="cuProvidersTitle" class="cu-card-title">依工具</h3>
+                            <span class="cu-card-meta">花費占比</span>
+                          </div>
+                          <div id="cuProviders" class="cu-rank is-providers"></div>
+                        </section>
+                        <section class="cu-card is-models" aria-labelledby="cuModelsTitle">
+                          <div class="cu-card-head">
+                            <h3 id="cuModelsTitle" class="cu-card-title">依模型</h3>
+                            <span class="cu-card-meta">Tokens · 花費</span>
+                          </div>
+                          <div id="cuModels" class="cu-rank"></div>
+                        </section>
+                        </div>
                       </div>
-                      <p class="cu-footnote">花費依 API 公開單價估算；訂閱方案扣的是額度，不是這筆錢。Claude Code 長對話幾乎都是快取讀取。</p>
+                      <p id="cuFootnote" class="cu-footnote">花費依 API 公開單價估算；訂閱方案扣的是額度，不是這筆錢。</p>
                     </div>
                     <!-- Port：這台機器正在聽的本機 TCP 埠；開得起來的網頁在上面，點一下用內建瀏覽器開（workspace-page.js） -->
                     <div class="quota-drawer-panel" id="quotaDrawerPorts" role="region" aria-label="本機 Port" hidden>
@@ -909,6 +933,44 @@
                       </div>
                       <div id="resList" class="res-list" role="table" aria-label="各部分資源"></div>
                       <p id="resNote" class="cu-footnote"></p>
+                    </div>
+                    <!-- 額度顯示設定：⚙ 打開的小面板，改了就自動存（quota-bar.js），點外面就收 -->
+                    <div class="quota-drawer-panel usage-panel" id="quotaDrawerSettings" role="region" aria-labelledby="usageSettingsTitle" hidden>
+                      <header class="usage-panel-head">
+                        <h2 id="usageSettingsTitle" class="cc-panel-title">額度顯示設定</h2>
+                        <span id="usageSettingsState" class="usage-panel-hint" role="status" aria-live="polite">改了自動儲存・順序在額度條上拖曳</span>
+                      </header>
+                      <section class="usage-section" aria-labelledby="usageProvidersTitle">
+                        <h3 id="usageProvidersTitle" class="usage-section-title">顯示的工具</h3>
+                        <div id="usageProviderToggles" class="usage-chips"></div>
+                      </section>
+                      <section class="usage-section" aria-labelledby="usageBarTitle">
+                        <h3 id="usageBarTitle" class="usage-section-title">條上顯示</h3>
+                        <div id="usageBarToggles" class="usage-chips"></div>
+                        <div class="setting-row usage-row">
+                          <label for="usageAgyPools" class="setting-row-title">Antigravity 顯示哪一池</label>
+                          <select id="usageAgyPools" class="select usage-select">
+                            <option value="both">Gemini＋Claude</option>
+                            <option value="gemini">只有 Gemini</option>
+                            <option value="claude">只有 Claude</option>
+                          </select>
+                        </div>
+                      </section>
+                      <section class="usage-section" aria-labelledby="usageAlertTitle">
+                        <h3 id="usageAlertTitle" class="usage-section-title">提醒</h3>
+                        <label class="setting-row usage-row">
+                          <span class="setting-row-text">
+                            <span class="setting-row-title">額度快重置提醒</span>
+                            <span class="setting-row-desc">週／月額度 6 小時內重置還沒用完、Codex 重置次數快過期時跳通知</span>
+                          </span>
+                          <input type="checkbox" id="usageResetReminder" class="switch" />
+                        </label>
+                      </section>
+                      <section class="usage-section" aria-labelledby="usageWarmTitle">
+                        <h3 id="usageWarmTitle" class="usage-section-title">5 小時窗口預熱</h3>
+                        <p class="usage-section-desc">每天 <span id="usageWarmTimes"></span>，窗口沒在跑就送一句「hi」讓它提早計時（App 要開著）。</p>
+                        <div id="usageWarmToggles" class="settings-rows"></div>
+                      </section>
                     </div>
                   </div>
                   <div class="quota-items" id="quotaItems" role="list" aria-label="各家額度"></div>
@@ -934,7 +996,7 @@
                   <div class="quota-bar-side">
                     <span class="quota-last-sync" id="quotaLastSync" role="status" aria-live="polite">尚未同步</span>
                     <button type="button" id="quotaSyncBtn" class="btn-icon quota-bar-btn" title="立即同步額度" aria-label="立即同步額度">↻</button>
-                    <button type="button" id="quotaSettingsBtn" class="btn-icon quota-bar-btn" title="顯示設定" aria-label="額度顯示設定">⚙</button>
+                    <button type="button" id="quotaSettingsBtn" class="btn-icon quota-bar-btn" title="顯示設定" aria-label="額度顯示設定" aria-expanded="false" aria-controls="quotaDrawer">⚙</button>
                   </div>
                   <div id="quotaPopover" class="quota-popover" popover="manual" aria-label="額度詳情"></div>
                   <p id="quotaSortStatus" class="visually-hidden" aria-live="polite"></p>
@@ -2027,7 +2089,7 @@
                       <p class="speech-license">音訊只在這台電腦處理。Breeze 模型及生成內容限研究與非商業用途；克隆前請取得聲音使用權。<a href="https://huggingface.co/BreezeBlue/Breeze-TTS-2" target="_blank" rel="noreferrer">模型授權</a></p>
                     </div>
                     <div id="speechCloudVoice" class="speech-voice-section" hidden>
-                      <div id="cloudSpeechEmpty" class="speech-notice"><span>還沒有文字轉語音的雲端模型。到設定的雲端模型，把用途選成「文字轉語音」。</span><button id="cloudSpeechSettings" type="button" class="btn btn-secondary btn-sm">前往設定</button></div>
+                      <div id="cloudSpeechEmpty" class="speech-notice"><span>還沒有文字轉語音的雲端模型。到設定 → 模型設定，把用途選成「文字轉語音」。</span><button id="cloudSpeechSettings" type="button" class="btn btn-secondary btn-sm">前往設定</button></div>
                       <div class="speech-field"><label for="cloudSpeechModel">模型</label><select id="cloudSpeechModel" class="input"></select></div>
                       <div class="speech-field"><label for="cloudSpeechVoice">聲音名稱</label><input id="cloudSpeechVoice" class="input" value="alloy" maxlength="120" /><p class="speech-hint">填供應商支援的聲音 ID，例如 alloy。</p></div>
                       <div class="speech-field"><label for="cloudSpeechSpeed">語速</label><input id="cloudSpeechSpeed" class="input" type="number" min="0.25" max="4" step="0.05" value="1" /><p class="speech-hint">1 是正常速度。</p></div>
@@ -2256,88 +2318,32 @@
           <!-- 設定 -->
           <section id="page-settings" class="page">
             <div class="settings-shell">
-              <nav class="settings-nav" id="settingsNav" aria-label="設定分類">
-                <button type="button" class="settings-nav-item active" data-section="cloud">
-                  <span class="nav-icon" data-icon="cloud"></span>雲端模型
-                </button>
+              <nav class="settings-nav" id="settingsNav" aria-label="設定目錄">
+                <p class="settings-nav-group">一般</p>
                 <button type="button" class="settings-nav-item" data-section="basic">
                   <span class="nav-icon" data-icon="settings"></span>基本
                 </button>
                 <button type="button" class="settings-nav-item" data-section="appearance">
                   <span class="nav-icon" data-icon="palette"></span>外觀
                 </button>
-                <button type="button" class="settings-nav-item" data-section="agy">
-                  <span class="nav-icon" data-icon="agy"></span>反向代理
+                <p class="settings-nav-group">AI</p>
+                <button type="button" class="settings-nav-item" data-section="cloud">
+                  <span class="nav-icon" data-icon="sparkles"></span>模型設定
                 </button>
-                <button type="button" class="settings-nav-item" data-section="install">
-                  <span class="nav-icon" data-icon="download"></span>安裝
+                <button type="button" class="settings-nav-item" data-section="agy">
+                  <span class="nav-icon" data-icon="proxy"></span>反向代理
                 </button>
                 <button type="button" class="settings-nav-item" data-section="cli">
                   <span class="nav-icon" data-icon="terminal"></span>CLI 版本
+                </button>
+                <p class="settings-nav-group">程式</p>
+                <button type="button" class="settings-nav-item" data-section="install">
+                  <span class="nav-icon" data-icon="download"></span>安裝
                 </button>
               </nav>
 
               <div class="settings-body">
                 <div class="settings-scroll" id="settingsScroll">
-                  <!-- 雲端模型：統一供應商、按模型用途分流 -->
-                  <section class="settings-section active" id="set-cloud" data-section="cloud">
-                    <header class="settings-section-head">
-                      <h2 class="settings-section-title">雲端模型</h2>
-                      <p class="settings-section-desc">同一組網址與金鑰，依模型用途出現在對應頁面。</p>
-                      <p id="cloudSaveStatus" class="setting-hint" role="status" aria-live="polite">修改後自動儲存</p>
-                    </header>
-                    <div class="settings-card">
-                      <h4 class="settings-subsection-title">供應商</h4>
-                      <p class="setting-hint">新增預設使用 OpenRouter；AGY 啟動時會自動加入 Antigravity。</p>
-                      <div class="setting-group">
-                        <label for="chatProviderSelect">供應商</label>
-                        <div class="chat-provider-bar">
-                          <select id="chatProviderSelect" class="input"></select>
-                          <button type="button" id="chatAddProviderBtn" class="btn btn-secondary btn-sm">＋ 新增</button>
-                          <button type="button" id="chatDeleteProviderBtn" class="btn btn-secondary btn-sm">刪除</button>
-                        </div>
-                        <p id="chatProviderHint" class="setting-hint">以下欄位屬於目前選取的供應商。</p>
-                      </div>
-                      <div class="setting-group">
-                        <label for="chatProviderNameInput">名稱</label>
-                        <input type="text" id="chatProviderNameInput" class="input" placeholder="例如 OpenRouter" maxlength="40" />
-                      </div>
-                      <div class="setting-group">
-                        <label for="chatApiUrlInput">API URL</label>
-                        <input
-                          type="text"
-                          id="chatApiUrlInput"
-                          class="input"
-                          placeholder="https://openrouter.ai/api/v1"
-                        />
-                        <p class="setting-hint">OpenAI 相容服務的根網址，例如 https://openrouter.ai/api/v1</p>
-                      </div>
-                      <div class="setting-group">
-                        <label for="chatApiKeyInput">API Key</label>
-                        <div class="input-group">
-                          <input type="password" id="chatApiKeyInput" class="input" placeholder="sk-..." />
-                          <button type="button" id="toggleChatApiKeyVisibility" class="btn-icon" aria-label="顯示或隱藏 API Key">👁️</button>
-                        </div>
-                      </div>
-                      <div class="setting-group">
-                        <label>模型清單</label>
-                        <p class="setting-hint">能辨識的自動選好用途；「待選用途」請手動指定。</p>
-                        <div class="cloud-model-columns" aria-hidden="true"><span>模型 ID</span><span>用途／出現位置</span></div>
-                        <div id="chatModelList" class="chat-model-list"></div>
-                        <div class="chat-model-actions">
-                          <button type="button" id="chatAddModelBtn" class="btn btn-secondary btn-sm">
-                            ＋ 新增模型
-                          </button>
-                          <button type="button" id="chatScanModelsBtn" class="btn btn-secondary btn-sm">
-                            掃描模型
-                          </button>
-                        </div>
-                        <p class="setting-hint">掃描供應商模型，勾選後自動儲存並加入對應頁面的選單。</p>
-                      </div>
-                    </div>
-
-                  </section>
-
                   <!-- 基本 -->
                   <section class="settings-section" id="set-basic" data-section="basic">
                     <header class="settings-section-head">
@@ -2453,47 +2459,66 @@
                     </div>
                   </section>
 
-                  <!-- CLI 版本（從 CC Proxy 搬過來，跟設定表單無關：按鈕不觸發未儲存提示） -->
-                  <section class="settings-section" id="set-install" data-section="install">
-                    <header class="settings-section-head install-heading">
-                      <div><h2 class="settings-section-title">安裝</h2>
-                        <p class="settings-section-desc">常用程式與這台電腦的應用程式，在這裡一起管理。</p></div>
-                      <button type="button" class="btn btn-secondary btn-sm" id="installRefresh">重新整理</button>
-                    </header>
-                    <div class="install-toolbar">
-                      <div class="segmented" id="installFilters" role="group" aria-label="程式清單">
-                        <button type="button" class="seg-btn active" data-filter="catalog" aria-pressed="true">常用程式</button>
-                        <button type="button" class="seg-btn" data-filter="installed" aria-pressed="false">已安裝</button>
-                        <button type="button" class="seg-btn" data-filter="updates" aria-pressed="false">可更新</button>
-                      </div>
-                      <div class="install-tools">
-                        <input type="search" class="input" id="installSearch" placeholder="搜尋程式名稱" aria-label="搜尋程式名稱" />
-                        <button type="button" class="btn btn-primary btn-sm" id="installUpgradeAll" hidden>全部更新</button>
-                      </div>
-                    </div>
-                    <div class="install-categories" id="installCategories" role="group" aria-label="分類"></div>
-                    <p class="install-summary" id="installSummary" role="status">尚未讀取程式清單。</p>
-                    <p class="install-error" id="installError" role="alert" hidden></p>
-                    <div id="installJobs" class="install-jobs" aria-label="安裝工作" hidden></div>
-                    <div id="installList" class="install-list" aria-label="應用程式"></div>
-                    <p class="setting-hint" id="installFootHint">操作會在背景執行，可以切換到其他頁面。需要管理員權限時，Windows 仍會要求授權；不支援靜默操作的程式會回報失敗。可更新清單只包含來源能確認的新版本。</p>
-                  </section>
-                  <section class="settings-section" id="set-cli" data-section="cli">
+                  <!-- 模型設定：統一供應商、按模型用途分流 -->
+                  <section class="settings-section" id="set-cloud" data-section="cloud">
                     <header class="settings-section-head">
-                      <h2 class="settings-section-title">CLI 版本</h2>
-                      <p class="settings-section-desc">五家 AI 命令列工具的版本與安裝更新。</p>
+                      <h2 class="settings-section-title">模型設定</h2>
+                      <p class="settings-section-desc">同一組網址與金鑰，依模型用途出現在對應頁面。</p>
+                      <p id="cloudSaveStatus" class="setting-hint" role="status" aria-live="polite">修改後自動儲存</p>
                     </header>
                     <div class="settings-card">
-                      <div class="cc-panel-head">
-                        <span class="settings-subsection-title">已安裝版本</span>
-                        <button type="button" id="ccCheckVersionBtn" class="btn btn-secondary btn-sm">重新檢查</button>
+                      <h4 class="settings-subsection-title">供應商</h4>
+                      <p class="setting-hint">新增預設使用 OpenRouter；反向代理啟動時會自動加入「反向代理」，模型跟著反向代理頁的清單。</p>
+                      <div class="setting-group">
+                        <label for="chatProviderSelect">供應商</label>
+                        <div class="chat-provider-bar">
+                          <select id="chatProviderSelect" class="input"></select>
+                          <button type="button" id="chatAddProviderBtn" class="btn btn-secondary btn-sm">＋ 新增</button>
+                          <button type="button" id="chatDeleteProviderBtn" class="btn btn-secondary btn-sm">刪除</button>
+                        </div>
+                        <p id="chatProviderHint" class="setting-hint">以下欄位屬於目前選取的供應商。</p>
                       </div>
-                      <p class="setting-hint" id="ccCliInstallHint">安裝與更新會在背景執行；缺少必要環境時會自動安裝。</p>
-                      <div id="ccVersionList" class="cc-list" role="list" aria-live="polite"></div>
+                      <div class="setting-group">
+                        <label for="chatProviderNameInput">名稱</label>
+                        <input type="text" id="chatProviderNameInput" class="input" placeholder="例如 OpenRouter" maxlength="40" />
+                      </div>
+                      <div class="setting-group">
+                        <label for="chatApiUrlInput">API URL</label>
+                        <input
+                          type="text"
+                          id="chatApiUrlInput"
+                          class="input"
+                          placeholder="https://openrouter.ai/api/v1"
+                        />
+                        <p class="setting-hint">OpenAI 相容服務的根網址，例如 https://openrouter.ai/api/v1</p>
+                      </div>
+                      <div class="setting-group">
+                        <label for="chatApiKeyInput">API Key</label>
+                        <div class="input-group">
+                          <input type="password" id="chatApiKeyInput" class="input" placeholder="sk-..." />
+                          <button type="button" id="toggleChatApiKeyVisibility" class="btn-icon" aria-label="顯示或隱藏 API Key">👁️</button>
+                        </div>
+                      </div>
+                      <div class="setting-group">
+                        <label>模型清單</label>
+                        <p class="setting-hint">能辨識的自動選好用途；「待選用途」請手動指定。</p>
+                        <div class="cloud-model-columns" aria-hidden="true"><span>模型 ID</span><span>用途／出現位置</span></div>
+                        <div id="chatModelList" class="chat-model-list"></div>
+                        <div class="chat-model-actions">
+                          <button type="button" id="chatAddModelBtn" class="btn btn-secondary btn-sm">
+                            ＋ 新增模型
+                          </button>
+                          <button type="button" id="chatScanModelsBtn" class="btn btn-secondary btn-sm">
+                            掃描模型
+                          </button>
+                        </div>
+                        <p class="setting-hint">掃描供應商模型，勾選後自動儲存並加入對應頁面的選單。</p>
+                      </div>
                     </div>
+
                   </section>
 
-                  <!-- 反向代理：Antigravity＋SuperGrok 額度 → 同一組 OpenAI／Anthropic／Responses 端點（agy-page.js 自己管輪詢） -->
+                  <!-- 反向代理：Antigravity＋SuperGrok＋ChatGPT 額度 → 同一組 OpenAI／Anthropic／Responses 端點（agy-page.js 自己管輪詢） -->
                   <section class="settings-section" id="set-agy" data-section="agy">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">反向代理</h2>
@@ -2501,7 +2526,7 @@
                     <div class="agy-shell">
                       <header class="agy-header">
                         <div class="agy-heading">
-                          <p class="page-desc">把 Antigravity 與 SuperGrok 額度轉成 OpenAI／Anthropic／Responses API，同一個端點與金鑰：<code class="agy-code-inline">grok-*</code> 模型走 Grok、其餘走 Antigravity，只列有登入的那幾家。只聽 127.0.0.1，需帶金鑰。</p>
+                          <p class="page-desc">把 Antigravity、SuperGrok 與 ChatGPT（Codex 登入的 OAuth）額度轉成 OpenAI／Anthropic／Responses API，同一個端點與金鑰：<code class="agy-code-inline">grok-*</code> 走 Grok、<code class="agy-code-inline">gpt-*</code> 走 ChatGPT、其餘走 Antigravity，只列有登入的那幾家。只聽 127.0.0.1，需帶金鑰。</p>
                         </div>
                         <div class="agy-actions" role="group" aria-label="服務操作">
                           <button type="button" id="agyRefreshBtn" class="btn btn-secondary btn-sm">重新整理</button>
@@ -2682,6 +2707,48 @@
                       </section>
                     </div>
                   </section>
+
+                  <!-- CLI 版本（從 CC Proxy 搬過來，跟設定表單無關：按鈕不觸發未儲存提示） -->
+                  <section class="settings-section" id="set-cli" data-section="cli">
+                    <header class="settings-section-head">
+                      <h2 class="settings-section-title">CLI 版本</h2>
+                      <p class="settings-section-desc">五家 AI 命令列工具的版本與安裝更新。</p>
+                    </header>
+                    <div class="settings-card">
+                      <div class="cc-panel-head">
+                        <span class="settings-subsection-title">已安裝版本</span>
+                        <button type="button" id="ccCheckVersionBtn" class="btn btn-secondary btn-sm">重新檢查</button>
+                      </div>
+                      <p class="setting-hint" id="ccCliInstallHint">安裝與更新會在背景執行；缺少必要環境時會自動安裝。</p>
+                      <div id="ccVersionList" class="cc-list" role="list" aria-live="polite"></div>
+                    </div>
+                  </section>
+
+                  <!-- 安裝：常用程式與已安裝程式（app-installer-page.js） -->
+                  <section class="settings-section" id="set-install" data-section="install">
+                    <header class="settings-section-head install-heading">
+                      <div><h2 class="settings-section-title">安裝</h2>
+                        <p class="settings-section-desc">常用程式與這台電腦的應用程式，在這裡一起管理。</p></div>
+                      <button type="button" class="btn btn-secondary btn-sm" id="installRefresh">重新整理</button>
+                    </header>
+                    <div class="install-toolbar">
+                      <div class="segmented" id="installFilters" role="group" aria-label="程式清單">
+                        <button type="button" class="seg-btn active" data-filter="catalog" aria-pressed="true">常用程式</button>
+                        <button type="button" class="seg-btn" data-filter="installed" aria-pressed="false">已安裝</button>
+                        <button type="button" class="seg-btn" data-filter="updates" aria-pressed="false">可更新</button>
+                      </div>
+                      <div class="install-tools">
+                        <input type="search" class="input" id="installSearch" placeholder="搜尋程式名稱" aria-label="搜尋程式名稱" />
+                        <button type="button" class="btn btn-primary btn-sm" id="installUpgradeAll" hidden>全部更新</button>
+                      </div>
+                    </div>
+                    <div class="install-categories" id="installCategories" role="group" aria-label="分類"></div>
+                    <p class="install-summary" id="installSummary" role="status">尚未讀取程式清單。</p>
+                    <p class="install-error" id="installError" role="alert" hidden></p>
+                    <div id="installJobs" class="install-jobs" aria-label="安裝工作" hidden></div>
+                    <div id="installList" class="install-list" aria-label="應用程式"></div>
+                    <p class="setting-hint" id="installFootHint">操作會在背景執行，可以切換到其他頁面。需要管理員權限時，Windows 仍會要求授權；不支援靜默操作的程式會回報失敗。可更新清單只包含來源能確認的新版本。</p>
+                  </section>
                 </div>
 
 
@@ -2736,69 +2803,6 @@
       </dialog>
 
 
-      <dialog id="usageSettingsDialog" data-page-content="chat" class="app-dialog usage-dialog" aria-labelledby="usageSettingsTitle">
-        <header class="dialog-head">
-          <h2 id="usageSettingsTitle" class="dialog-title">額度顯示設定</h2>
-          <p class="dialog-desc">勾選底部額度條要顯示的項目；順序直接在條上拖曳。</p>
-        </header>
-        <div class="usage-dialog-body">
-          <fieldset class="usage-settings-group">
-            <legend>顯示的工具</legend>
-            <div id="usageProviderToggles" class="usage-provider-toggles"></div>
-          </fieldset>
-          <fieldset class="usage-settings-group">
-            <legend>每一家顯示</legend>
-            <div id="usageBarToggles" class="usage-provider-toggles"></div>
-            <div class="setting-group">
-              <label for="usageAgyPools">Antigravity 條上顯示</label>
-              <select id="usageAgyPools" class="select">
-                <option value="both">Gemini 與 Claude（Gemini 在前）</option>
-                <option value="gemini">只顯示 Gemini</option>
-                <option value="claude">只顯示 Claude</option>
-              </select>
-            </div>
-          </fieldset>
-          <fieldset class="usage-settings-group">
-            <legend>提醒與預熱</legend>
-            <label class="usage-provider-toggle">
-              <input type="checkbox" id="usageResetReminder" />
-              <span>週／月額度 6 小時內重置但還剩 15% 以上、Codex 重置次數快過期時跳通知</span>
-            </label>
-            <div class="setting-group">
-              <label for="usageWarmClaude">Claude 5 小時窗口預熱時間</label>
-              <input type="text" id="usageWarmClaude" class="input" placeholder="例如 06:00, 11:00（留空＝不預熱）" spellcheck="false" />
-            </div>
-            <div class="setting-group">
-              <label for="usageWarmCodex">Codex 5 小時窗口預熱時間</label>
-              <input type="text" id="usageWarmCodex" class="input" placeholder="例如 06:00（留空＝不預熱）" spellcheck="false" />
-            </div>
-            <p class="dialog-desc">到了時間、窗口沒在跑，就用官方 CLI 送一句「hi」讓窗口提早開始計時（只預熱 CLI 目前登入的帳號，App 要開著）。</p>
-          </fieldset>
-        </div>
-        <footer class="dialog-actions">
-          <button type="button" id="usageSettingsCancel" class="btn btn-secondary">取消</button>
-          <button type="button" id="usageSettingsSave" class="btn btn-primary">儲存變更</button>
-        </footer>
-      </dialog>
-
-      <dialog id="cuPricesDialog" data-page-content="chat sysmon" class="app-dialog" aria-label="模型單價">
-        <div class="dialog-head">
-          <h2 class="dialog-title">模型單價</h2>
-          <p class="dialog-desc">每 100 萬 token 的美金價；留空＝不算花費。快取價留空會從輸入價推。</p>
-        </div>
-        <div class="cc-dialog-body">
-          <div id="cuPriceRows" class="cc-list"></div>
-          <div class="setting-group">
-            <label for="cuNewModel">新增模型</label>
-            <input type="text" id="cuNewModel" class="input" placeholder="輸入模型名稱後按 Enter 加一列" spellcheck="false" />
-          </div>
-        </div>
-        <p class="live-error hidden cc-dialog-error" role="alert"></p>
-        <div class="dialog-actions">
-          <button type="button" id="cuPricesCancelBtn" class="btn btn-secondary btn-sm">取消</button>
-          <button type="button" id="cuPricesSaveBtn" class="btn btn-primary btn-sm">儲存</button>
-        </div>
-      </dialog>
 
       <dialog id="ccProviderDialog" data-page-content="chat settings" class="app-dialog" aria-label="供應商">
         <div class="dialog-head">

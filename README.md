@@ -4,9 +4,9 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v1.91.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v1.91.1** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v1.91.0**：反向代理多了 GPT／Codex 模型（沿用 Codex CLI 的 ChatGPT 登入）；額度快重置提醒與 5 小時窗口預熱；用量統計改版（按模型、時段占比，單價自動跟原廠同步）；網頁版 AI 加入 Notebook、Flow、Flow Music、Antigravity 遠端；設定頁合成一整頁。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v1.91.1**：修正偶發跳出「A JavaScript error occurred in the main process（assert(!this.paused)）」的崩潰。**v1.91.0**：反向代理多了 GPT／Codex 模型（沿用 Codex CLI 的 ChatGPT 登入）；額度快重置提醒與 5 小時窗口預熱；用量統計改版（按模型、時段占比，單價自動跟原廠同步）；網頁版 AI 加入 Notebook、Flow、Flow Music、Antigravity 遠端；設定頁合成一整頁。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 

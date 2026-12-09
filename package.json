@@ -64,7 +64,8 @@
     "opencc-js": "^1.4.1",
     "pdfjs-dist": "6.3.289",
     "smol-toml": "^1.9.0",
-    "uiohook-napi": "^1.5.5"
+    "uiohook-napi": "^1.5.5",
+    "undici": "7.30.5"
   },
   "build": {
     "appId": "com.voiceink.app",

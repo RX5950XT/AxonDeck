@@ -6,6 +6,7 @@ const path = require('path')
 const { DEV_URL } = require('./dev-url')
 const fs = require('fs')
 const platform = require('./platform')
+require('./http-dispatcher')
 
 // macOS 從 Finder／Dock 啟動時 PATH 只有 /usr/bin:/bin:/usr/sbin:/sbin，
 // 先補齊 Homebrew、nvm、volta、cargo、.local/bin，所有子程序才能找到 git／brew／node／CLI。

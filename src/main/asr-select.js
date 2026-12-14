@@ -102,7 +102,8 @@ function transcribe(scope, req) {
     samples: req?.samples,
     sampleRate: req?.sampleRate,
     lang: req?.lang,
-    autoDetect: req?.autoDetect === true
+    autoDetect: req?.autoDetect === true,
+    prompt: typeof req?.prompt === 'string' ? req.prompt : ''
   })
 }
 

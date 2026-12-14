@@ -1959,6 +1959,10 @@
                   </div>
                   <p id="dictationHint" class="setting-hint hidden" role="status"></p>
                 </div>
+                <label class="dict-raw-mic">
+                  <input type="checkbox" id="dictationRawMicInput" />
+                  <span>原音收音（關瀏覽器回音消除與降噪，耳機／外接麥克風保留更多英文子音）</span>
+                </label>
               </div>
 
               <div class="dict-columns">
@@ -1970,15 +1974,26 @@
                   <div id="dictationRecords" class="dict-records"></div>
                 </section>
 
-                <section class="dict-panel">
+                <section class="dict-panel dict-dict-panel">
+                  <div class="dict-vocab-section">
+                    <div class="dict-panel-head">
+                      <h3>常用詞・熱詞</h3>
+                      <span class="dict-panel-note" title="辨識與整理都會優先認出這些專有名詞，個人字典已啟用的詞也會自動帶入">逗號可一次加多個</span>
+                    </div>
+                    <form class="dict-term-form" id="dictationVocabForm">
+                      <input type="text" id="dictationVocabInput" class="input" placeholder="AxonDeck, Supabase, useEffect..." maxlength="200" />
+                      <button type="submit" class="btn btn-secondary btn-sm">加入</button>
+                    </form>
+                    <div id="dictationVocabList" class="dict-vocab-chips"></div>
+                  </div>
                   <div class="dict-panel-head">
                     <h3>個人字典</h3>
-                    <span class="dict-panel-note">同一取代出現兩次才自動收進；被整理模型改回去就退回觀察中</span>
+                    <span class="dict-panel-note" title="同一取代出現兩次才自動收進；被整理模型改回去就退回觀察中">出現 2 次自動收進</span>
                   </div>
                   <form class="dict-term-form" id="dictationTermForm">
-                    <input type="text" id="dictationTermFrom" class="input" placeholder="聽成什麼" maxlength="16" />
+                    <input type="text" id="dictationTermFrom" class="input" placeholder="聽成" maxlength="16" />
                     <span class="dict-term-arrow" aria-hidden="true">→</span>
-                    <input type="text" id="dictationTermTo" class="input" placeholder="其實是什麼" maxlength="16" />
+                    <input type="text" id="dictationTermTo" class="input" placeholder="正確詞" maxlength="16" />
                     <button type="submit" class="btn btn-secondary btn-sm">新增</button>
                   </form>
                   <div id="dictationTerms" class="dict-terms"></div>

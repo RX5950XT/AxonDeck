@@ -69,8 +69,7 @@ function jpKanjiToTw(text) {
 function shouldS2twpSource(text, lang) {
   if (lang !== 'zh-TW' || !text) return false
   if (/[ぁ-ヿ가-힯]/.test(text)) return false
-  const cjkCount = (text.match(/[一-鿿]/g) || []).length
-  return cjkCount / Math.max(1, text.length) >= 0.3
+  return /[一-鿿]/.test(text)
 }
 
 module.exports = { s2twp, jpKanjiToTw, shouldS2twpSource }

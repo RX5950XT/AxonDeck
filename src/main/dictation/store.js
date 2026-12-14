@@ -203,6 +203,71 @@ async function removeDictionary(from) {
   })
 }
 
+function sanitizeVocabulary(raw) {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set()
+  const out = []
+  for (const item of raw) {
+    const word = typeof item === 'string' ? item.trim() : ''
+    if (!word || !text.isVocabularyTerm(word)) continue
+    const key = word.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(word)
+    if (out.length >= text.MAX_VOCAB_ENTRIES) break
+  }
+  return out
+}
+
+async function listVocabulary() {
+  const s = await getStore()
+  return sanitizeVocabulary(s.get('vocabulary', []))
+}
+
+/**
+ * 支援一次輸入單詞或以逗號／頓號／換行分隔多個常用詞。
+ * @param {string} raw
+ */
+async function addVocabulary(raw) {
+  const pieces = String(raw || '').split(/[,，、;；\r\n]+/).map((p) => p.trim()).filter(Boolean)
+  if (!pieces.length) return { ok: false, error: 'INVALID' }
+  const valid = pieces.filter((p) => text.isVocabularyTerm(p))
+  if (!valid.length) return { ok: false, error: 'INVALID' }
+  return withStore(async () => {
+    const s = await getStore()
+    const list = sanitizeVocabulary(s.get('vocabulary', []))
+    const seen = new Set(list.map((w) => w.toLowerCase()))
+    let added = 0
+    for (const word of valid) {
+      const key = word.toLowerCase()
+      if (seen.has(key)) continue
+      if (list.length >= text.MAX_VOCAB_ENTRIES) {
+        if (added === 0) return { ok: false, error: 'FULL' }
+        break
+      }
+      seen.add(key)
+      list.push(word)
+      added++
+    }
+    s.set('vocabulary', list)
+    return { ok: true, added, vocabulary: list }
+  })
+}
+
+/**
+ * @param {string} word
+ */
+async function removeVocabulary(word) {
+  const key = String(word || '').trim().toLowerCase()
+  return withStore(async () => {
+    const s = await getStore()
+    const list = sanitizeVocabulary(s.get('vocabulary', []))
+    const next = list.filter((w) => w.toLowerCase() !== key)
+    s.set('vocabulary', next)
+    return { ok: true, removed: list.length - next.length }
+  })
+}
+
 module.exports = {
   listRecords,
   addRecord,
@@ -212,4 +277,7 @@ module.exports = {
   learn,
   upsertDictionary,
   removeDictionary,
+  listVocabulary,
+  addVocabulary,
+  removeVocabulary
 }

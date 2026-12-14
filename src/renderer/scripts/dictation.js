@@ -25,16 +25,22 @@ dictationChannel.onmessage = ({ data }) => {
 const SAMPLE_RATE = 16000
 /** ScriptProcessor 緩衝（2 的冪）：2048 @16kHz = 128ms */
 const FRAME_SIZE = 2048
+/** 滾動預錄幀數：2 × 128ms = 256ms，按下熱鍵時接在開頭避免吃掉第一個字／英文氣音 */
+const PRE_ROLL_FRAMES = 2
+/** 放開熱鍵後多收幾毫秒尾音，避免最後一個字截斷 */
+const TAIL_PAD_MS = 180
 /** 太短的當誤觸（放開太快） */
 const MIN_MS = 300
 /**
  * 單次上限：切換模式忘了關的話，不能讓它一直錄下去。
- * 20 分鐘 @16kHz float32 約 77MB，main 會先切成 20 秒一段再逐段送進 ASR。
+ * 20 分鐘 @16kHz float32 約 77MB，main 會先切成 45 秒一段再逐段送進 ASR。
  */
 const MAX_MS = 20 * 60 * 1000
 
 let enabled = false
+let rawMic = false
 let recording = false
+let stopping = false
 /** 每次開始／停止 +1：等麥克風期間已經放開熱鍵，那次開始就作廢 */
 let startSeq = 0
 let startedAt = 0
@@ -44,11 +50,15 @@ let stream = null
 let audioCtx = null
 /** @type {{ source: MediaStreamAudioSourceNode, processor: ScriptProcessorNode, mute: GainNode } | null} */
 let graph = null
+/** @type {Float32Array[]} 尚未開始錄音時的滾動預錄 */
+let preRoll = []
 /** @type {Float32Array[]} */
 let chunks = []
 let chunkSamples = 0
 /** @type {number | null} */
 let maxTimer = null
+/** @type {number | null} */
+let tailTimer = null
 let bound = false
 
 /**
@@ -90,11 +100,11 @@ function beep(freq) {
     const osc = audioCtx.createOscillator()
     const gain = audioCtx.createGain()
     osc.frequency.value = freq
-    gain.gain.value = 0.04
+    gain.gain.value = 0.028
     osc.connect(gain)
     gain.connect(audioCtx.destination)
     osc.start()
-    osc.stop(audioCtx.currentTime + 0.08)
+    osc.stop(audioCtx.currentTime + 0.05)
   } catch { /* 提示音失敗不影響錄音 */ }
 }
 
@@ -127,12 +137,14 @@ async function openMic() {
     return true
   }
   try {
+    // 原音收音（dictationRawMic=true）關掉瀏覽器 AEC/NS/AGC，保留英文高頻子音，改由後端高通濾波＋正規化處理
+    const browserDsp = !rawMic
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true
+        echoCancellation: browserDsp,
+        noiseSuppression: browserDsp,
+        autoGainControl: browserDsp
       }
     })
   } catch (err) {
@@ -162,14 +174,20 @@ async function openMic() {
   mute.connect(audioCtx.destination)
 
   processor.onaudioprocess = (event) => {
-    if (!recording) return
     // inputBuffer 由 Chromium 重用，必須複製
     const frame = new Float32Array(event.inputBuffer.getChannelData(0))
+    if (!recording) {
+      preRoll.push(frame)
+      if (preRoll.length > PRE_ROLL_FRAMES) preRoll.shift()
+      return
+    }
     chunks.push(frame)
     chunkSamples += frame.length
-    let peak = 0
-    for (let i = 0; i < frame.length; i++) peak = Math.max(peak, Math.abs(frame[i]))
-    emit('level', { level: peak, ms: Date.now() - startedAt })
+    if (!stopping) {
+      let peak = 0
+      for (let i = 0; i < frame.length; i++) peak = Math.max(peak, Math.abs(frame[i]))
+      emit('level', { level: peak, ms: Date.now() - startedAt })
+    }
   }
 
   graph = { source, processor, mute }
@@ -179,6 +197,9 @@ async function openMic() {
 
 async function teardownMic() {
   recording = false
+  stopping = false
+  clearTailTimer()
+  preRoll = []
   chunks = []
   chunkSamples = 0
   if (graph) {
@@ -206,13 +227,24 @@ function clearMaxTimer() {
   }
 }
 
+function clearTailTimer() {
+  if (tailTimer !== null) {
+    clearTimeout(tailTimer)
+    tailTimer = null
+  }
+}
+
 async function startRecording() {
   if (recording) return
   const seq = ++startSeq
   if (!(await ensureMic())) return
   if (seq !== startSeq) return
-  chunks = []
-  chunkSamples = 0
+  clearTailTimer()
+  stopping = false
+  // 把按下熱鍵前 ~256ms 的滾動預錄接在最前面，避免吃掉開頭字音
+  chunks = preRoll.slice()
+  chunkSamples = chunks.reduce((sum, f) => sum + f.length, 0)
+  preRoll = []
   startedAt = Date.now()
   recording = true
   beep(880)
@@ -240,12 +272,11 @@ function mergeChunks() {
   return merged
 }
 
-async function stopRecording() {
-  startSeq += 1
-  if (!recording) return
+async function finishStop(seq, durationMs) {
+  if (seq !== startSeq || !recording) return
   recording = false
-  clearMaxTimer()
-  const durationMs = Date.now() - startedAt
+  stopping = false
+  clearTailTimer()
   const samples = mergeChunks()
   chunks = []
   chunkSamples = 0
@@ -267,6 +298,11 @@ async function stopRecording() {
     }
     const data = res.data || {}
     if (!data.ok) {
+      // 沒說話／靜音被訊號層擋掉：安靜回到待命，不彈錯誤提示
+      if (data.silent) {
+        emit('idle', { reason: 'silent' })
+        return
+      }
       emit('error', { message: data.error || '語音輸入失敗' })
       showToast(data.error || '語音輸入失敗', 'error')
       return
@@ -284,14 +320,30 @@ async function stopRecording() {
   }
 }
 
+async function stopRecording() {
+  const seq = ++startSeq
+  if (!recording || stopping) return
+  stopping = true
+  clearMaxTimer()
+  const durationMs = Date.now() - startedAt
+  // 放開按鍵後多收一小段尾音（~180ms），避免最後一個字截斷
+  clearTailTimer()
+  tailTimer = setTimeout(() => {
+    tailTimer = null
+    void finishStop(seq, durationMs)
+  }, TAIL_PAD_MS)
+}
+
 function cancelRecording() {
-  // 還在等麥克風時取消：作廢那次啟動，不然麥克風一回來照樣開始錄
+  // 還在等麥克風或等尾音時取消：作廢那次啟動／停止
   startSeq += 1
+  clearTailTimer()
   if (!recording) {
     emit('idle')
     return
   }
   recording = false
+  stopping = false
   clearMaxTimer()
   chunks = []
   chunkSamples = 0
@@ -300,14 +352,27 @@ function cancelRecording() {
 }
 
 /**
- * 依 store 的 `dictationEnabled` 開／關這一側的麥克風。
+ * 依 store 的 `dictationEnabled` 與 `dictationRawMic` 開／關或重設這一側的麥克風。
  * main 那邊的熱鍵由 `store:set` 直接觸發，不必在這裡管。
  */
 export async function refreshDictationRuntime() {
   if (pageOwner && !isPageHost) { dictationChannel.postMessage({ type: 'refresh' }); return }
-  const want = (await electronAPI.store.get('dictationEnabled', false)) === true
+  const [wantVal, rawVal] = await Promise.all([
+    electronAPI.store.get('dictationEnabled', false),
+    electronAPI.store.get('dictationRawMic', false)
+  ])
+  const want = wantVal === true
+  const wantRaw = rawVal === true
+  const micChanged = wantRaw !== rawMic
+  rawMic = wantRaw
   if (want === enabled) {
-    if (want && !graph) await ensureMic()
+    if (want && micChanged && !recording) {
+      await teardownMic()
+      const ok = await ensureMic()
+      emit(ok ? 'idle' : 'error')
+    } else if (want && !graph) {
+      await ensureMic()
+    }
     return
   }
   enabled = want

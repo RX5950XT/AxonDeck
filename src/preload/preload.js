@@ -817,6 +817,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** @param {{ from: string, to: string }} entry */
     saveTerm: (entry) => ipcRenderer.invoke('dictation:saveTerm', entry),
     deleteTerm: (from) => ipcRenderer.invoke('dictation:deleteTerm', from),
+    vocabulary: () => ipcRenderer.invoke('dictation:vocabulary'),
+    addVocabulary: (raw) => ipcRenderer.invoke('dictation:addVocabulary', raw),
+    removeVocabulary: (word) => ipcRenderer.invoke('dictation:removeVocabulary', word),
     /** @param {(payload: { type: string, data: any }) => void} callback */
     onEvent: (callback) => {
       const handler = (_event, payload) => callback(payload)

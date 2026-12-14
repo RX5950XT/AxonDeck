@@ -5,6 +5,8 @@ const hfmodels = require('./hfmodels')
 const { float32ToWav, normalizeSamples } = require('./cloud-asr')
 const { s2twp, shouldS2twpSource } = require('./opencc')
 const MAX_SAMPLES = 16000 * 120
+/** 熱詞／前文提示上限（字元）：過長吃掉音訊 context，反而降低辨識品質 */
+const MAX_SYSTEM_PROMPT_CHARS = 300
 
 function stripAsrTags(text) {
   if (typeof text !== 'string') return ''
@@ -19,26 +21,37 @@ function toAsrLang(lang) {
   return /^[a-z]{2}$/i.test(lang) ? lang.toLowerCase() : undefined
 }
 
-async function transcribeModel(key, req) {
-  const rate = Number(req?.sampleRate) || 16000
-  if (rate !== 16000) throw new Error(`不支援的 sampleRate: ${rate}`)
-  const samples = normalizeSamples(req?.samples)
-  if (!samples.length) return ''
-  if (samples.length > MAX_SAMPLES) throw new Error('音訊過長（上限兩分鐘）')
-  const endpoint = hfmodels.endpoint()
-  if (!endpoint) throw new Error('本地推論執行環境已停止')
-  const form = new FormData()
-  form.append('model', key)
-  form.append('file', new Blob([float32ToWav(samples, rate)], { type: 'audio/wav' }), 'audio.wav')
-  form.append('response_format', 'json')
-  // lang 同時決定輸出要不要轉繁體；autoDetect 時只拿來轉繁體，語言讓模型自己聽
-  const lang = req?.autoDetect ? undefined : toAsrLang(req?.lang)
-  if (lang) form.append('language', lang)
+/**
+ * 帶熱詞／上下文時走 `/chat/completions`：llama-server 的 `/audio/transcriptions`
+ * 會把 `prompt` 塞進 user 輪造成問題，而 Qwen3-ASR 訓練格式要求把上下文放 `system` 輪、
+ * `user` 輪只放音訊（實測四個專有名詞全中、純雜訊回 `language None<asr_text>` 不幻聽）。
+ * @param {{ baseUrl: string, apiKey: string }} endpoint
+ * @param {string} key
+ * @param {Buffer} wavBuf
+ * @param {string} prompt
+ * @returns {Promise<string>}
+ */
+async function transcribeWithContext(endpoint, key, wavBuf, prompt) {
   let res
   try {
-    res = await fetch(`${endpoint.baseUrl}/audio/transcriptions`, {
-      method: 'POST', headers: { Authorization: `Bearer ${endpoint.apiKey}` },
-      body: form, signal: AbortSignal.timeout(120000)
+    res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${endpoint.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: key,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: prompt },
+          {
+            role: 'user',
+            content: [{ type: 'input_audio', input_audio: { data: wavBuf.toString('base64'), format: 'wav' } }]
+          }
+        ]
+      }),
+      signal: AbortSignal.timeout(120000)
     })
   } catch (e) {
     throw new Error(e?.name === 'TimeoutError' ? '本地轉錄逾時' : '本地轉錄連線失敗，請重新開始轉錄')
@@ -49,8 +62,53 @@ async function transcribeModel(key, req) {
   }
   let json
   try { json = await res.json() } catch { throw new Error('本地轉錄回應不是有效 JSON') }
-  if (typeof json?.text !== 'string') throw new Error('本地轉錄回應格式錯誤')
-  const text = stripAsrTags(json.text)
+  const content = json?.choices?.[0]?.message?.content
+  if (typeof content !== 'string') throw new Error('本地轉錄回應格式錯誤')
+  return content
+}
+
+async function transcribeModel(key, req) {
+  const rate = Number(req?.sampleRate) || 16000
+  if (rate !== 16000) throw new Error(`不支援的 sampleRate: ${rate}`)
+  const samples = normalizeSamples(req?.samples)
+  if (!samples.length) return ''
+  if (samples.length > MAX_SAMPLES) throw new Error('音訊過長（上限兩分鐘）')
+  const endpoint = hfmodels.endpoint()
+  if (!endpoint) throw new Error('本地推論執行環境已停止')
+  const wavBuf = float32ToWav(samples, rate)
+  const systemPrompt = typeof req?.prompt === 'string'
+    ? req.prompt.trim().slice(0, MAX_SYSTEM_PROMPT_CHARS)
+    : ''
+  let rawText = ''
+  if (systemPrompt) {
+    rawText = await transcribeWithContext(endpoint, key, wavBuf, systemPrompt)
+  } else {
+    const form = new FormData()
+    form.append('model', key)
+    form.append('file', new Blob([wavBuf], { type: 'audio/wav' }), 'audio.wav')
+    form.append('response_format', 'json')
+    // lang 同時決定輸出要不要轉繁體；autoDetect 時只拿來轉繁體，語言讓模型自己聽
+    const lang = req?.autoDetect ? undefined : toAsrLang(req?.lang)
+    if (lang) form.append('language', lang)
+    let res
+    try {
+      res = await fetch(`${endpoint.baseUrl}/audio/transcriptions`, {
+        method: 'POST', headers: { Authorization: `Bearer ${endpoint.apiKey}` },
+        body: form, signal: AbortSignal.timeout(120000)
+      })
+    } catch (e) {
+      throw new Error(e?.name === 'TimeoutError' ? '本地轉錄逾時' : '本地轉錄連線失敗，請重新開始轉錄')
+    }
+    if (!res.ok) {
+      await res.body?.cancel()
+      throw new Error(`本地轉錄失敗（HTTP ${res.status}）`)
+    }
+    let json
+    try { json = await res.json() } catch { throw new Error('本地轉錄回應不是有效 JSON') }
+    if (typeof json?.text !== 'string') throw new Error('本地轉錄回應格式錯誤')
+    rawText = json.text
+  }
+  const text = stripAsrTags(rawText)
   return text && shouldS2twpSource(text, req?.lang) ? s2twp(text) : text
 }
 

@@ -46,6 +46,14 @@ function registerDictationIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('dictation:deleteTerm', (event, from) => (
     invoke(event, () => service.removeDictionary(String(from || '')))
   ))
+
+  ipcMain.handle('dictation:vocabulary', (event) => invoke(event, () => service.listVocabulary()))
+  ipcMain.handle('dictation:addVocabulary', (event, raw) => (
+    invoke(event, () => service.addVocabulary(String(raw || '')))
+  ))
+  ipcMain.handle('dictation:removeVocabulary', (event, word) => (
+    invoke(event, () => service.removeVocabulary(String(word || '')))
+  ))
 }
 
 module.exports = { registerDictationIpc }

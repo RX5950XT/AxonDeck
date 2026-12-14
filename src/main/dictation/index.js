@@ -15,6 +15,8 @@ const hotkey = require('./hotkey')
 const insert = require('./insert')
 const store = require('./store')
 const text = require('./text')
+const audio = require('./audio')
+const { normalizeSamples } = require('../cloud-asr')
 const modelScope = require('../model-scope')
 
 /** 雲端整理的逾時（口述通常 1～3 秒回來，這只是防它卡住） */
@@ -51,6 +53,8 @@ let transcribeFn = null
  * @type {((text: string) => Promise<{ ok: boolean, error?: string }>) | null}
  */
 let insertFn = null
+/** @type {(() => { name?: string, path?: string, ownWindow?: boolean } | null) | null} */
+let getContextFn = null
 /** 一次只跑一條管線：講話期間再按一次不該疊第二條 */
 let busy = false
 /** 熱鍵掛不上時等多久再試一次 */
@@ -66,12 +70,15 @@ function setStore(s) {
 }
 
 /**
- * @param {{ emit?: (payload: object) => void, transcribe?: (req: object) => Promise<string> }} deps
+ * @param {{ emit?: (payload: object) => void, transcribe?: (req: object) => Promise<string>,
+ *           insert?: (text: string) => Promise<{ ok: boolean, error?: string }>,
+ *           getContext?: () => { name?: string, path?: string, ownWindow?: boolean } | null }} deps
  */
 function configure(deps = {}) {
   if (typeof deps.emit === 'function') emit = deps.emit
   if (typeof deps.transcribe === 'function') transcribeFn = deps.transcribe
   if (typeof deps.insert === 'function') insertFn = deps.insert
+  if (typeof deps.getContext === 'function') getContextFn = deps.getContext
 }
 
 function send(type, data) {
@@ -264,10 +271,11 @@ async function cleanupLocalChunked(content, system, modelKey) {
 /**
  * 套字典 → LLM 整理 → 學新詞。
  * @param {string} raw ASR 原文
+ * @param {{ context?: string, hotwords?: string[], dictionary?: Array<any> }} [opts]
  * @returns {Promise<{ text: string, cleaned: boolean, warning?: string }>}
  */
-async function cleanup(raw) {
-  const dictionary = await store.listDictionary()
+async function cleanup(raw, opts = {}) {
+  const dictionary = Array.isArray(opts.dictionary) ? opts.dictionary : await store.listDictionary()
   const active = text.activeEntries(dictionary)
   const dictApplied = text.applyDictionary(raw, active)
   const cleaner = currentCleaner()
@@ -284,12 +292,18 @@ async function cleanup(raw) {
     return { text: dictApplied, cleaned: false, warning: '這段太長，略過整理' }
   }
 
+  const hotwords = Array.isArray(opts.hotwords)
+    ? opts.hotwords
+    : text.collectHotwords(await store.listVocabulary(), dictionary)
+
   // 長篇改用重寫模式（重新組織、分段），短句維持保守整理。
   // 本地那條是切段逐段跑的，模式要在**切段之前**用整段長度決定，不然每一段都被當成短句。
   const mode = text.cleanupMode(dictApplied)
   const system = text.buildSystemPrompt({
     lang: currentLang(),
     dictionary,
+    hotwords,
+    context: opts.context || '',
     mode,
     text: dictApplied
   })
@@ -340,23 +354,42 @@ async function submit(req) {
     if (!transcribeFn) return { ok: false, error: '語音轉文字尚未就緒' }
     const lang = currentLang()
     const sampleRate = Number(req?.sampleRate) || 16000
-    // 長錄音一定要切開再逐段送：本地 sherpa 的硬上限是 30 秒，整段丟過去只會拿到
-    // 「音訊過長」而不是文字（20 分鐘的錄音就是這樣整段消失的）
-    const segments = text.splitSamples(
-      /** @type {Float32Array} */ (req?.samples),
-      sampleRate
-    )
+    const rawSamples = normalizeSamples(req?.samples)
+    // 訊號層靜音守門＋高通濾波＋頭尾裁切＋音量正規化：沒講話或純底噪直接擋掉，不給模型腦補幻聽
+    const prepared = audio.prepareSpeechAudio(rawSamples, sampleRate)
+    if (!prepared.hasSpeech) {
+      return { ok: false, error: '沒有聽到說話內容', silent: true }
+    }
+
+    const [dictionary, vocabulary] = await Promise.all([
+      store.listDictionary(),
+      store.listVocabulary()
+    ])
+    const hotwords = text.collectHotwords(vocabulary, dictionary)
+    const context = text.describeAppContext(getContextFn ? getContextFn() : null)
+
+    const segments = text.splitSamples(prepared.samples, sampleRate)
     /** @type {string[]} */
     const parts = []
     for (let i = 0; i < segments.length; i++) {
       if (segments.length > 1) send('processing', { part: i + 1, total: segments.length })
-      parts.push(String(await transcribeFn({ samples: segments[i], sampleRate, lang }) || ''))
+      const prompt = text.buildAsrPrompt(hotwords, text.joinSegments(parts))
+      // autoDetect: true 解除語言鎖定，中英夾雜時不會把英文硬聽成中文諧音；lang 僅控制繁簡與整理習慣
+      const piece = String(await transcribeFn({
+        samples: segments[i],
+        sampleRate,
+        lang,
+        autoDetect: true,
+        prompt
+      }) || '')
+      const cleaned = text.cleanAsrOutput(piece, prompt)
+      if (cleaned) parts.push(cleaned)
     }
     const raw = text.joinSegments(parts).trim()
-    if (!raw) return { ok: false, error: '沒有聽到內容' }
+    if (!raw) return { ok: false, error: '沒有聽到說話內容', silent: true }
 
     send('transcribed', { raw })
-    const result = await cleanup(raw)
+    const result = await cleanup(raw, { context, hotwords, dictionary })
     const finalText = result.text.trim()
     if (!finalText) return { ok: false, error: '整理後是空的' }
 
@@ -411,5 +444,8 @@ module.exports = {
   clearRecords: store.clearRecords,
   listDictionary: store.listDictionary,
   upsertDictionary: store.upsertDictionary,
-  removeDictionary: store.removeDictionary
+  removeDictionary: store.removeDictionary,
+  listVocabulary: store.listVocabulary,
+  addVocabulary: store.addVocabulary,
+  removeVocabulary: store.removeVocabulary
 }

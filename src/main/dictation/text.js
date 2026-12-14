@@ -16,6 +16,12 @@ const { stripThink } = require('../translate-clean')
 const MAX_DICT_ENTRIES = 200
 /** prompt 裡最多帶幾筆（帶太多會稀釋指令，也吃 token） */
 const PROMPT_DICT_LIMIT = 60
+/** 常用詞／熱詞表上限 */
+const MAX_VOCAB_ENTRIES = 100
+/** 一筆常用詞的長度上限（允許技術詞與片語如 C++ / useEffect / Next.js） */
+const MAX_VOCAB_CHARS = 32
+/** 送給 ASR 的 prompt 上限（字元） */
+const MAX_ASR_PROMPT_CHARS = 200
 /** 一筆字典的來源／目標長度上限（字元） */
 const MAX_TERM_CHARS = 16
 /**
@@ -60,6 +66,129 @@ function isLearnableTerm(term) {
   const t = String(term || '').trim()
   if (!t || t.length > MAX_TERM_CHARS) return false
   return /^[\p{L}\p{N}][\p{L}\p{N}·''\-. ]*[\p{L}\p{N}]$|^[\p{L}\p{N}]$/u.test(t)
+}
+
+/**
+ * 可以放進常用詞（熱詞）清單的詞：支援技術名詞符號（如 C++、C#、.NET、node_modules、Next.js），
+ * 但不含換行、逗號或控制字元，避免破壞 prompt 格式。
+ * @param {string} term
+ * @returns {boolean}
+ */
+function isVocabularyTerm(term) {
+  const t = String(term || '').trim()
+  if (!t || t.length > MAX_VOCAB_CHARS) return false
+  if (/[\r\n\t,，、;；]/.test(t)) return false
+  return /^[\p{L}\p{N}._+@#/\\\-'' ]+$/u.test(t) && /[\p{L}\p{N}]/u.test(t)
+}
+
+/**
+ * 合併手動常用詞表與個人字典中已啟用的目標詞（去重、維持順序）。
+ * @param {string[]} [vocabulary]
+ * @param {Array<{ to?: string, active?: boolean, manual?: boolean }>} [dictionary]
+ * @returns {string[]}
+ */
+function collectHotwords(vocabulary = [], dictionary = []) {
+  const seen = new Set()
+  const out = []
+  const push = (raw) => {
+    const t = String(raw || '').trim()
+    if (!t || !isVocabularyTerm(t)) return
+    const key = t.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(t)
+  }
+  for (const w of Array.isArray(vocabulary) ? vocabulary : []) push(w)
+  for (const e of Array.isArray(dictionary) ? dictionary : []) {
+    if (e?.active === true && e?.to) push(e.to)
+  }
+  return out.slice(0, MAX_VOCAB_ENTRIES)
+}
+
+/**
+ * 組裝送給 ASR（本地 Qwen3-ASR system context／雲端 Whisper prompt）的提示字串：
+ * 放常用專有名詞與（長錄音時）上一段結尾，讓模型在辨識當下就認得英文術語與專名。
+ * @param {string[]} [hotwords]
+ * @param {string} [prevText]
+ * @returns {string}
+ */
+function buildAsrPrompt(hotwords = [], prevText = '') {
+  const words = []
+  let len = 0
+  const maxWordChars = prevText ? 120 : MAX_ASR_PROMPT_CHARS
+  for (const w of Array.isArray(hotwords) ? hotwords : []) {
+    const t = String(w || '').trim()
+    if (!t) continue
+    const add = (words.length ? 2 : 0) + t.length
+    if (len + add > maxWordChars) break
+    words.push(t)
+    len += add
+  }
+  const tail = String(prevText || '').trim().slice(-70)
+  const parts = []
+  if (words.length) parts.push(words.join(', '))
+  if (tail) parts.push(tail)
+  return parts.join('\n').slice(0, MAX_ASR_PROMPT_CHARS)
+}
+
+/** ASR 在靜音或環境音裡常見的片尾字卡／幻聽短句（僅對短句套用，避免誤殺正常長句） */
+const ASR_HALLUCINATION_RE = /^(?:[（(\[【]?(?:音樂|音乐|掌聲|掌声|笑聲|笑声|靜音|静音|雜音|杂音|空白|無聲|无声|Music|Applause|Laughter|Silence|Blank_Audio|BLANK_AUDIO)[）)\]】]?|謝謝觀看|谢谢观看|感謝觀看|感谢观看|謝謝收看|谢谢收看|感謝收看|感谢收看|請不吝點讚|请不吝点赞|點讚訂閱|点赞订阅|訂閱頻道|订阅频道|字幕由.+|Amara\.org.*|Subtitles?\s*by.*|Thank you for watching\.?|Thanks for watching\.?|Please subscribe\.?|You|Bye\.?)$/iu
+const ASR_HALLUCINATION_CONTAINS = /Amara\.org|請不吝點讚|请不吝点赞|點讚訂閱|点赞订阅|打賞支持|打赏支持|明[鏡镜]與點點|優優獨播|优优独播|字幕[由製制]|Subtitles?\s*by/i
+const MAX_HALLUCINATION_CHARS = 36
+
+/**
+ * 過濾 ASR 幻聽與無實質文字的雜訊輸出（文字層第二道防線）。
+ * @param {string} raw
+ * @param {string} [prompt]
+ * @returns {string}
+ */
+function cleanAsrOutput(raw, prompt = '') {
+  // 先去掉括號包著的純音效標記（如 [Music]、(笑聲)）
+  const cleaned = String(raw || '')
+    .replace(/[（(\[【]\s*(?:音樂|音乐|掌聲|掌声|笑聲|笑声|靜音|静音|雜音|杂音|空白|無聲|无声|Music|Applause|Laughter|Silence|BLANK_AUDIO)\s*[）)\]】]/giu, '')
+    .trim()
+  if (!cleaned) return ''
+  // 至少要有一個字母或數字（純標點、♪、空白全擋）
+  if (!/[\p{L}\p{N}]/u.test(cleaned)) return ''
+  // 重複迴圈（如「的的的的的的的的」「啊啊啊啊啊啊啊啊」）
+  if (/(.{1,6}?)(?:[，,、。.\s]*\1){7,}/u.test(cleaned)) return ''
+  // 常見片尾幻聽（只擋短句，長句可能真的在討論這些詞）
+  const bare = cleaned.replace(/[。，,！？!?.…~\s]+$/gu, '').trim()
+  if (bare.length <= MAX_HALLUCINATION_CHARS && (ASR_HALLUCINATION_RE.test(bare) || ASR_HALLUCINATION_CONTAINS.test(bare))) {
+    return ''
+  }
+  // 整段直接照抄我們給的 prompt／熱詞（模型沒聽到聲音時的 echo）
+  const p = String(prompt || '').trim()
+  if (p && bare.length >= 6 && p.toLowerCase().includes(bare.toLowerCase())) {
+    return ''
+  }
+  return cleaned
+}
+
+/** 常見前景程式 → 簡短情境分類（三平台名稱皆納入；只送分類與程式名，不讀視窗標題以保隱私） */
+const APP_CONTEXT_RULES = [
+  [/^(?:code|visual studio code|cursor|windsurf|zed|idea\w*|intellij.*|pycharm\w*|webstorm\w*|goland\w*|rider\w*|clion\w*|devenv|sublime_text|sublime text|notepad\+\+|antigravity|xcode|android studio|neovim|nvim|vim|emacs)$/i, '程式編輯器／IDE'],
+  [/^(?:windowsterminal|wt|powershell|pwsh|cmd|bash|zsh|fish|wezterm|wezterm-gui|alacritty|kitty|iterm2?|terminal|warp|hyper|conemu\w*|mintty|tabby|gnome-terminal(?:-server)?|konsole|xfce4-terminal|tilix|ghostty|foot)$/i, '終端機／命令列'],
+  [/^(?:axondeck|voiceink)$/i, '軟體開發工作台（AI 對話／終端機／程式編輯器）'],
+  [/^(?:telegram(?:-desktop)?|line|discord|slack|wechat|weixin|whatsapp|teams|ms-teams|microsoft teams|signal|messenger|skype)$/i, '即時通訊聊天'],
+  [/^(?:notion|obsidian|logseq|typora|winword|microsoft word|excel|microsoft excel|powerpnt|microsoft powerpoint|onenote|pages|keynote|numbers|notes|libreoffice|soffice(?:\.bin)?)$/i, '文件與筆記'],
+  [/^(?:chrome|google chrome|chromium|msedge|microsoft edge|firefox(?:-bin)?|brave(?:-browser)?|arc|opera|vivaldi|safari|zen)$/i, '網頁瀏覽器']
+]
+
+/**
+ * 把前景程式資訊轉成給整理模型的一句簡短情境提示。
+ * @param {{ name?: string, ownWindow?: boolean } | null | undefined} info
+ * @returns {string}
+ */
+function describeAppContext(info) {
+  if (!info || typeof info !== 'object') return ''
+  if (info.ownWindow) return 'AxonDeck（軟體開發工作台：AI 對話／終端機／程式編輯器）'
+  const name = String(info.name || '').trim().replace(/\.exe$/i, '').slice(0, 48)
+  if (!name) return ''
+  for (const [re, kind] of APP_CONTEXT_RULES) {
+    if (re.test(name)) return `${name}（${kind}）`
+  }
+  return name
 }
 
 /** 純拉丁詞（英文縮寫、程式碼識別字）：比對要看詞界，中日韓文字沒有詞界可言 */
@@ -310,6 +439,7 @@ function cleanupMode(str) {
  * 60 條全帶會吃掉本地那顆 2048 token context 的一大塊，而且指令被稀釋反而更不聽話。
  *
  * @param {{ lang?: string, dictionary?: Array<{ from: string, to: string }>,
+ *           hotwords?: string[], context?: string,
  *           mode?: 'light'|'rewrite', text?: string }} opts
  * @returns {string}
  */
@@ -335,7 +465,7 @@ function buildSystemPrompt(opts = {}) {
       ? '5. 意思不能變：只修辨識錯誤，不要改掉他真正想講的事。'
       : '5. 意思不能變：只修辨識錯誤，不要換掉使用者原本的用詞或重寫整句。',
     '6. 排版，不要整段擠成一行：在列項目就每項一行、用「- 」開頭；在報步驟就用「1. 」開頭編號；講到不同主題、或明顯換一段內容時，就空一行分段。只有一句話或一個指令時維持一行，不要硬斷。條列與分段都用真的換行，不要用頓號硬串。',
-    '7. 技術名詞、產品名、指令、檔名、程式碼、網址、英文縮寫一律保留原樣，不要翻譯也不要改大小寫。數字與單位照講的寫。',
+    '7. 中英夾雜與專有名詞：技術名詞、產品名、指令、檔名、程式碼、網址、英文縮寫一律保留英文原樣與標準大小寫（如 GitHub、TypeScript、API、PR），不要翻譯。若辨識結果把明顯的英文詞聽成中文諧音／音譯或拆成怪字（如「派森」→ Python、「巴格」→ bug、「瑞克特」→ React），請依上下文還原回正確英文。中文字與英文／數字之間加一個半形空白（標點旁邊不加）。數字與單位照講的寫。',
     // 「輸出語言」是**選字習慣**，不是翻譯指令。以前寫成「輸出語言：繁中」，
     // 使用者講英文時整段會被翻成中文——那是把口述變成翻譯，不是整理。
     `8. 不要翻譯。使用者講什麼語言就輸出什麼語言；需要選字時採用${langName}的用字與標點習慣。`,
@@ -349,8 +479,8 @@ function buildSystemPrompt(opts = {}) {
     '輸出：這個檔案的首頁上面會顯示釘選在側邊欄的那些資料夾，你應該看得到。',
     '輸入：待辦有三個 第一個是修那個登入的 bug 第二個 呃 把設定頁補完 然後第三個是寫測試',
     '輸出：待辦有三個：\n\n- 修登入的 bug\n- 把設定頁補完\n- 寫測試',
-    '輸入：幫我看一下這個 bug 是不是 cache 沒清乾淨造成的',
-    '輸出：幫我看一下這個 bug 是不是 cache 沒清乾淨造成的。'
+    '輸入：幫我看一下這個派森腳本的巴格是不是cache沒清乾淨造成的',
+    '輸出：幫我看一下這個 Python 腳本的 bug 是不是 cache 沒清乾淨造成的。'
   ]
 
   // 長篇：口述講到哪算哪，同一件事會分好幾次講、想到才補充。只補標點的話，
@@ -367,6 +497,23 @@ function buildSystemPrompt(opts = {}) {
       '長篇範例：',
       '輸入：那個我們今天先講一下進度啊 就是那個登入 登入的部分做完了 然後嗯 註冊還沒 註冊那邊卡在簡訊驗證 對 然後我剛剛想到登入那邊還有一個 記住我 的功能沒做',
       '輸出：今天先講進度。登入的部分做完了，但「記住我」的功能還沒做。\n\n註冊還沒完成，卡在簡訊驗證。'
+    )
+  }
+
+  const contextHint = typeof opts.context === 'string' ? opts.context.trim() : ''
+  if (contextHint) {
+    lines.push('', `目前輸入情境：使用者正在「${contextHint}」中輸入文字，遇近音詞時優先採用該情境常見的詞彙與英文術語。`)
+  }
+
+  const hotwords = (Array.isArray(opts.hotwords) ? opts.hotwords : [])
+    .map((w) => String(w || '').trim())
+    .filter(Boolean)
+    .slice(0, PROMPT_DICT_LIMIT)
+  if (hotwords.length) {
+    lines.push(
+      '',
+      '使用者常用專有名詞／英文詞（辨識成近音錯字、拆開拼錯或大小寫不對時，優先還原為以下正確寫法）：',
+      hotwords.join('、')
     )
   }
 
@@ -487,14 +634,14 @@ const MAX_INSERT_CHARS = 24000
 // ===== 長錄音切段 =====
 
 /**
- * 一段送進 ASR 的秒數。**本地 sherpa 的硬上限是 30 秒**（`local-asr.MAX_SAMPLES`），
- * 超過直接拋錯，所以長錄音一定要先切開再逐段送。
+ * 一段送進 ASR 的秒數。本地 Qwen3-ASR 上限 120 秒、雲端 Whisper 50 秒內最穩；
+ * 45 秒切一段既能大幅減少段間硬切英文單字，也能兼顧兩邊逾時。
  */
-const SEGMENT_SEC = 20
-/** 在段尾往前這個範圍內找最安靜的地方下刀，才不會切在字的中間 */
-const SPLIT_SEARCH_SEC = 3
+const SEGMENT_SEC = 45
+/** 在段尾往前這個範圍內找最安靜的停頓處下刀，避免切在單字中間 */
+const SPLIT_SEARCH_SEC = 8
 /** 找切點時的取樣視窗（秒） */
-const SPLIT_WINDOW_SEC = 0.1
+const SPLIT_WINDOW_SEC = 0.15
 
 /**
  * 在 [from, to) 之間找音量最小的位置當切點。
@@ -600,6 +747,11 @@ module.exports = {
   MAX_INSERT_CHARS,
   tokenize,
   isLearnableTerm,
+  isVocabularyTerm,
+  collectHotwords,
+  buildAsrPrompt,
+  cleanAsrOutput,
+  describeAppContext,
   applyDictionary,
   learnPairs,
   mergeLearned,
@@ -613,6 +765,7 @@ module.exports = {
   joinSegments,
   LANG_NAMES,
   MAX_DICT_ENTRIES,
+  MAX_VOCAB_ENTRIES,
   PROMOTE_COUNT,
   REWRITE_MIN_CHARS
 }

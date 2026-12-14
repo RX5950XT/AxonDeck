@@ -171,6 +171,38 @@ async function refreshRecords() {
   }
 }
 
+async function refreshVocabulary() {
+  const host = $('dictationVocabList')
+  if (!host) return
+  const res = await electronAPI.dictation.vocabulary().catch(() => null)
+  const words = res?.ok && Array.isArray(res.data) ? res.data : []
+  host.replaceChildren()
+  if (!words.length) {
+    const empty = document.createElement('p')
+    empty.className = 'dict-empty'
+    empty.textContent = '尚無常用詞'
+    host.appendChild(empty)
+    return
+  }
+  for (const word of words) {
+    const chip = document.createElement('span')
+    chip.className = 'dict-vocab-chip'
+    chip.dataset.word = word
+    const textEl = document.createElement('span')
+    textEl.className = 'dict-vocab-word'
+    textEl.textContent = word
+    const del = document.createElement('button')
+    del.type = 'button'
+    del.className = 'dict-vocab-del'
+    del.dataset.action = 'delete-vocab'
+    del.title = `移除 ${word}`
+    del.setAttribute('aria-label', `移除 ${word}`)
+    del.textContent = '×'
+    chip.append(textEl, del)
+    host.appendChild(chip)
+  }
+}
+
 async function refreshTerms() {
   const host = $('dictationTerms')
   if (!host) return
@@ -195,7 +227,8 @@ async function refreshTerms() {
     pair.textContent = `${term.from} → ${term.to}`
     const meta = document.createElement('span')
     meta.className = 'dict-term-meta'
-    meta.textContent = term.active ? `已啟用 · ${term.count} 次` : `觀察中 · ${term.count} 次`
+    meta.textContent = term.active ? `${term.count}次` : `觀察 ${term.count}次`
+    meta.title = term.active ? `已啟用 · ${term.count} 次` : `觀察中 · ${term.count} 次`
     const del = document.createElement('button')
     del.type = 'button'
     del.className = 'btn-icon'
@@ -244,6 +277,35 @@ function bindOnce() {
   const langSelect = /** @type {HTMLSelectElement | null} */ ($('dictationLangSelect'))
   langSelect?.addEventListener('change', async () => {
     await electronAPI.store.set('dictationLang', langSelect.value)
+  })
+
+  const rawMicInput = /** @type {HTMLInputElement | null} */ ($('dictationRawMicInput'))
+  rawMicInput?.addEventListener('change', async () => {
+    await electronAPI.store.set('dictationRawMic', rawMicInput.checked)
+    const { refreshDictationRuntime } = await import('./dictation.js')
+    await refreshDictationRuntime()
+    showToast(rawMicInput.checked ? '已切換為原音收音' : '已切換為預設降噪收音')
+  })
+
+  $('dictationVocabForm')?.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const input = /** @type {HTMLInputElement} */ ($('dictationVocabInput'))
+    const res = await electronAPI.dictation.addVocabulary(input.value)
+    if (!res?.ok || res.data?.ok === false) {
+      showToast(res?.data?.error === 'FULL' ? '常用詞已滿，先刪幾個再加' : '請輸入有效的字詞（不含換行，每詞最多 32 字）', 'error')
+      return
+    }
+    input.value = ''
+    await refreshVocabulary()
+  })
+
+  $('dictationVocabList')?.addEventListener('click', async (event) => {
+    const btn = /** @type {HTMLElement} */ (event.target).closest('[data-action="delete-vocab"]')
+    if (!btn) return
+    const word = btn.closest('.dict-vocab-chip')?.dataset.word
+    if (!word) return
+    await electronAPI.dictation.removeVocabulary(word)
+    await refreshVocabulary()
   })
 
   $('dictationClearBtn')?.addEventListener('click', async () => {
@@ -353,9 +415,12 @@ export async function refreshDictationPage() {
   const langSelect = /** @type {HTMLSelectElement | null} */ ($('dictationLangSelect'))
   if (langSelect) langSelect.value = settings.dictationLang || 'zh-TW'
 
+  const rawMicInput = /** @type {HTMLInputElement | null} */ ($('dictationRawMicInput'))
+  if (rawMicInput) rawMicInput.checked = settings.dictationRawMic === true
+
   syncCustomSelects()
   updateHint()
   renderState({ state: settings.dictationEnabled === true ? (state?.data?.recording ? 'recording' : 'idle') : 'off' })
   paintHotkeyNote(state?.ok ? state.data : null)
-  await Promise.all([refreshRecords(), refreshTerms()])
+  await Promise.all([refreshRecords(), refreshTerms(), refreshVocabulary()])
 }

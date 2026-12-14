@@ -385,6 +385,7 @@ const STORE_ALLOWLIST = new Set([
   'sysmonSensors',
   'dictationEnabled',
   'dictationLang',
+  'dictationRawMic',
   // HF模型：資料夾可自選（大模型放不進 C 碟）、同時載入幾顆、開 App 要不要自動起 router。
   // **`hfToken` 刻意不在這裡**：它是機密，只走 `hfmodels:setToken`，renderer 讀不到
   'hfModelsDir',
@@ -541,7 +542,11 @@ async function loadDictation() {
       emit: (payload) => {
         sendToPages('dictation:event', payload)
       },
-      transcribe: (req) => transcribeSamples('dictation', req)
+      transcribe: (req) => transcribeSamples('dictation', req),
+      getContext: () => {
+        if (BrowserWindow.getFocusedWindow()) return { name: 'AxonDeck', ownWindow: true }
+        return screentimeMod?.currentForeground?.() || null
+      }
     })
   }
   return dictationMod
@@ -1418,6 +1423,7 @@ ipcMain.handle('store:get', async (event, key, defaultValue) => {
   if (key === 'chatImageOptions') return chatParams.sanitizeImageOptions(val)
   if (key === 'chatParams') return chatParams.sanitize(val)
   if (key === 'dictationEnabled') return val === true
+  if (key === 'dictationRawMic') return val === true
   if (key === 'dictationLang') return DICTATION_LANGS.has(val) ? val : 'zh-TW'
   if (key === 'liveAudioSource') return ['mic', 'both'].includes(val) ? val : 'system'
   if (key === 'recAudioSource') return ['system', 'both'].includes(val) ? val : 'mic'
@@ -1621,6 +1627,10 @@ ipcMain.handle('store:set', async (event, key, value) => {
   }
   if (key === 'dictationLang') {
     store.set(key, DICTATION_LANGS.has(value) ? value : 'zh-TW')
+    return true
+  }
+  if (key === 'dictationRawMic') {
+    store.set(key, value === true)
     return true
   }
   if (key === 'liveAudioSource') {
@@ -2738,7 +2748,10 @@ registerDictationIpc({
     clearRecords: async (...args) => (await loadDictation()).clearRecords(...args),
     listDictionary: async (...args) => (await loadDictation()).listDictionary(...args),
     upsertDictionary: async (...args) => (await loadDictation()).upsertDictionary(...args),
-    removeDictionary: async (...args) => (await loadDictation()).removeDictionary(...args)
+    removeDictionary: async (...args) => (await loadDictation()).removeDictionary(...args),
+    listVocabulary: async (...args) => (await loadDictation()).listVocabulary(...args),
+    addVocabulary: async (...args) => (await loadDictation()).addVocabulary(...args),
+    removeVocabulary: async (...args) => (await loadDictation()).removeVocabulary(...args)
   },
   isMainSender: assertMainWindowSender
 })

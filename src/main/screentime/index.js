@@ -301,10 +301,14 @@ function createScreentimeService(deps = {}) {
     return write.addUrlBrowseTime(db, rec)
   }
 
+  function currentForeground() {
+    return { name: activeName || '', path: activePath || '' }
+  }
+
   return {
     start, stop, shutdown, status,
     stats: getStats, drill: getDrill, exportCsv, openFolder,
-    recordApp, recordWeb, handleWeb, handleTick
+    recordApp, recordWeb, handleWeb, handleTick, currentForeground
   }
 }
 

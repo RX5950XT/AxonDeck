@@ -4,9 +4,12 @@
  */
 
 import { renderMarkdown, resolveLinkPath } from './markdown.js'
+import { openPdfViewer, pdfErrorMessage } from './pdf-viewer.js'
+import { withMarkdownToc } from './doc-toc.js'
 
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg'])
-const VIDEO_EXT = new Set(['mp4', 'webm'])
+// 跟專案頁（main `workspace/files.js` 的 IMAGE_MIME／VIDEO_MIME）同一份清單
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'avif', 'apng'])
+const VIDEO_EXT = new Set(['mp4', 'webm', 'm4v', 'mov', 'mkv'])
 const AUDIO_EXT = new Set(['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'])
 const MARKDOWN_EXT = new Set(['md', 'markdown', 'mdown', 'mkd'])
 
@@ -18,7 +21,6 @@ let index = 0
 let generation = 0
 /** @type {(() => void) | null} */
 let release = null
-let pdfLib = null
 
 function extOf(item) {
   return String(item?.ext || item?.name?.split('.').pop() || '').toLowerCase()
@@ -118,99 +120,24 @@ async function loadMarkdown(item, readMarkdown, host, seq) {
     article.className = 'ex-preview-markdown md-content'
     article.appendChild(renderMarkdown(data.text, 0, '', { html: true, openLink: (link) => openLinkFrom(item.path, link) }))
     if (data.truncated) article.appendChild(hint('內容已截到預覽上限'))
-    host.replaceChildren(article)
+    host.replaceChildren(withMarkdownToc(article).root)
   } catch {
     if (seq === generation && ui) host.replaceChildren(hint('Markdown 打不開'))
   }
 }
 
-// pdfjs 6 的 PDFDocumentProxy 沒有 destroy()，要從 loadingTask 收。
-const destroyPdf = (doc) => Promise.resolve(doc?.loadingTask?.destroy?.()).catch(() => {})
-
 async function loadPdf(url, host, seq) {
-  let doc = null
   try {
-    if (seq !== generation || !ui || !url) throw new Error('url')
-    if (!pdfLib) {
-      pdfLib = await import('../../../node_modules/pdfjs-dist/build/pdf.min.mjs')
-      pdfLib.GlobalWorkerOptions.workerSrc = new URL(
-        '../../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
-        import.meta.url
-      ).href
-    }
-    doc = await pdfLib.getDocument({
-      url, isEvalSupported: false, disableStream: true, disableAutoFetch: true
-    }).promise
-    if (seq !== generation || !ui) {
-      await destroyPdf(doc)
-      doc = null
-      return
-    }
-    let pageNo = 1
-    let renderTask = null
-    let closed = false
-    let drawGeneration = 0
-    const isCurrent = () => !closed && seq === generation && Boolean(ui)
-    const bar = document.createElement('div')
-    bar.className = 'ex-preview-pdf-bar'
-    const prev = document.createElement('button')
-    prev.type = 'button'
-    prev.className = 'btn btn-secondary btn-sm'
-    prev.textContent = '上一頁'
-    const label = document.createElement('span')
-    const next = document.createElement('button')
-    next.type = 'button'
-    next.className = 'btn btn-secondary btn-sm'
-    next.textContent = '下一頁'
-    bar.append(prev, label, next)
-    const canvas = document.createElement('canvas')
-    canvas.className = 'ex-preview-pdf-canvas'
-    host.replaceChildren(bar, canvas)
-    const draw = async () => {
-      const drawId = ++drawGeneration
-      try {
-        if (!isCurrent()) return
-        const pageNumber = pageNo
-        label.textContent = `第 ${pageNumber} / ${doc.numPages} 頁`
-        prev.disabled = pageNumber <= 1
-        next.disabled = pageNumber >= doc.numPages
-        const page = await doc.getPage(pageNumber)
-        if (!isCurrent() || drawId !== drawGeneration) return
-        if (renderTask) {
-          renderTask.cancel()
-          await renderTask.promise.catch(error => {
-            if (error?.name !== 'RenderingCancelledException') throw error
-          })
-        }
-        if (!isCurrent() || drawId !== drawGeneration) return
-        const viewport = page.getViewport({ scale: 1.35 })
-        canvas.width = viewport.width
-        canvas.height = viewport.height
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
-        renderTask = page.render({ canvasContext: ctx, viewport })
-        await renderTask.promise
-      } catch (error) {
-        if (error?.name !== 'RenderingCancelledException' && isCurrent() && drawId === drawGeneration) {
-          clearRelease()
-          host.replaceChildren(hint('這份 PDF 打不開'))
-        }
-      }
-    }
+    if (!url) throw new Error('url')
+    const viewer = await openPdfViewer(host, url, () => seq === generation && Boolean(ui))
+    if (!viewer) return
     const dispose = () => {
-      if (closed) return
-      closed = true
-      renderTask?.cancel()
-      void destroyPdf(doc)
+      viewer.dispose()
       if (release === dispose) release = null
     }
     release = dispose
-    prev.addEventListener('click', () => { if (pageNo > 1) { pageNo -= 1; void draw() } })
-    next.addEventListener('click', () => { if (pageNo < doc.numPages) { pageNo += 1; void draw() } })
-    await draw()
-  } catch {
-    if (doc) await destroyPdf(doc)
-    if (seq === generation && ui) host.replaceChildren(hint('這份 PDF 打不開'))
+  } catch (error) {
+    if (seq === generation && ui) host.replaceChildren(hint(pdfErrorMessage(error)))
   }
 }
 
@@ -239,6 +166,9 @@ async function show(resolveUrl, readMarkdown) {
       const image = document.createElement('img')
       image.className = 'ex-preview-image'
       image.alt = item.name
+      image.addEventListener('error', () => {
+        if (seq === generation && ui) ui.stage.replaceChildren(hint('這張圖片打不開（格式不支援或檔案損壞）'))
+      }, { once: true })
       image.src = url
       ui.stage.replaceChildren(image)
       return
@@ -247,6 +177,10 @@ async function show(resolveUrl, readMarkdown) {
     media.className = `ex-preview-${kind}`
     media.controls = true
     media.preload = 'metadata'
+    // 容器認得、編碼解不了（例如部分 .mov／.mkv）：說清楚，不要留一個黑框
+    media.addEventListener('error', () => {
+      if (seq === generation && ui) ui.stage.replaceChildren(hint('這個檔案的編碼預覽播不了，請用播放器開啟'))
+    }, { once: true })
     media.src = url
     ui.stage.replaceChildren(media)
   } catch {
@@ -290,6 +224,8 @@ function openLinkFrom(fromPath, link) {
 
 function onKey(event) {
   if (!ui) return
+  // PDF 的頁碼／搜尋框：方向鍵是移游標，Esc 先交給輸入框自己清空收起
+  if (event.target instanceof HTMLInputElement) return
   if (event.key === 'Escape') {
     event.preventDefault()
     closePreview()

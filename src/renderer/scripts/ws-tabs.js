@@ -17,6 +17,8 @@ import {
 import { paintAiSession, startAiSessionWatch, stopAiSessionWatch } from './ws-ai-session.js'
 import { initAiSessionFind, closeAiSessionFind } from './ws-ai-session-find.js'
 import { nextZoom } from './ws-zoom.js'
+import { openPdfViewer, pdfErrorMessage } from './pdf-viewer.js'
+import { withMarkdownToc } from './doc-toc.js'
 import { renderOffice, SIMPLE_EXTS, SHEET_EXTS } from './ws-office.js'
 import { toolIcon } from './ws-tool-icons.js'
 import { terminalLabel, terminalTabTitle } from './term-title.js'
@@ -58,6 +60,7 @@ const MAX_TAB_TITLE = 28
  *   image?: string,
  *   imageBase?: string,
  *   pdf?: string,
+ *   pdfView?: { page: number, within: number, mode: 'width' | 'page' | 'custom', scale: number },
  *   office?: string,
  *   officeMode?: 'layout' | 'simple',
  *   audio?: string,
@@ -1686,6 +1689,8 @@ function paintEditor(tab) {
   const ext = extOf(tab.relPath || '')
   const previewable = PREVIEWABLE_EXTS.includes(ext)
   const isMedia = Boolean(tab.image || tab.pdf || tab.office || tab.audio || tab.video)
+  // 圖片／PDF／Office／影音沒有游標、行數、編碼可言，狀態列只留檔案類型
+  el.ideStatusbar?.classList.toggle('is-binary', isMedia && ext !== 'svg')
 
   if (el.editorPreviewBtn) {
     // Office 文件這顆鈕換成「原始版面／簡易檢視」切換（doc／ppt 只有原始版面，不給切）
@@ -1741,15 +1746,6 @@ function releasePdf() {
   const cleanup = activePdfCleanup
   activePdfCleanup = null
   cleanup?.()
-}
-
-/** @param {any} doc */
-async function destroyPdfDocument(doc) {
-  try {
-    await doc?.destroy?.()
-  } catch {
-    console.warn('[工作區] PDF 文件釋放失敗')
-  }
 }
 
 /**
@@ -1843,8 +1839,11 @@ function onPreviewFrameZoom(event) {
  */
 function applyPreviewZoom(box) {
   const zoomed = previewZoom !== 1 && !previewIsPdf
+  // Markdown 只縮放內容捲動區，左邊目錄維持原大小
+  const body = /** @type {HTMLElement | null} */ (box.querySelector(':scope > .mdv > .mdv-body'))
   // `zoom` 連字級、間距一起放大（`transform: scale` 不會撐開捲動範圍，放大後看不到右半邊）
-  box.style.zoom = zoomed ? String(previewZoom) : ''
+  box.style.zoom = zoomed && !body ? String(previewZoom) : ''
+  if (body) body.style.zoom = zoomed ? String(previewZoom) : ''
   box.classList.toggle('is-zoomed', zoomed)
 }
 
@@ -1921,8 +1920,16 @@ function paintPreview(tab) {
     const img = document.createElement('img')
     img.className = 'ws-editor-img'
     img.alt = tab.title
+    const meta = document.createElement('p')
+    meta.className = 'ws-editor-img-meta'
+    img.addEventListener('load', () => {
+      meta.textContent = `${img.naturalWidth} × ${img.naturalHeight} px・Ctrl+滾輪縮放`
+    }, { once: true })
+    img.addEventListener('error', () => {
+      if (generation === previewGeneration) box.replaceChildren(hint('這張圖片打不開（格式不支援或檔案損壞）。'))
+    }, { once: true })
     img.src = tab.image
-    box.replaceChildren(img)
+    box.replaceChildren(img, meta)
     return
   }
   if (ext === 'html' || ext === 'htm') {
@@ -1930,11 +1937,16 @@ function paintPreview(tab) {
     return
   }
   const shown = previewSlice(source)
-  box.replaceChildren(renderMarkdown(shown.text, 0, tab.imageBase || '', {
+  const article = document.createElement('div')
+  article.className = 'ws-md-article'
+  article.appendChild(renderMarkdown(shown.text, 0, tab.imageBase || '', {
     html: true,
     openLink: (link) => openPreviewLink(tab, link)
   }))
-  if (shown.cut) box.appendChild(hint('檔案太大，預覽只畫開頭一部分；完整內容請切到編輯。'))
+  if (shown.cut) article.appendChild(hint('檔案太大，預覽只畫開頭一部分；完整內容請切到編輯。'))
+  box.replaceChildren(withMarkdownToc(article).root)
+  // 縮放要套在內容捲動區，不能套到整個預覽框（目錄會跟著放大）
+  applyPreviewZoom(box)
 }
 
 /**
@@ -2035,18 +2047,10 @@ async function paintOffice(tab, box, generation, ext) {
   }
 }
 
-/** pdf.js 只在真的開了 PDF 才載（那支 min 檔快 500KB，不該進開機路徑） */
-let pdfLib = null
-
 /**
- * PDF 預覽。
+ * PDF 預覽（共用 `pdf-viewer.js`：連續捲動、符合寬度、可選取文字）。
  *
- * ponytail: 用 pdf.js 的 **fake worker**（不設 `workerSrc`，整包跑在主執行緒）。
- * 理由是 file:// 下的 Worker 在 Chromium 會被擋，而且省掉 1.2MB 的 worker 檔；
- * 代價是很大的 PDF 會卡一下。真的卡再改成 worker（那時要一併處理 CSP 的 worker-src）。
- *
- * Electron 43 **沒有內建 PDF 檢視器**（`plugins: true` 也長不出來，
- * 實測過），所以只能自己畫。
+ * Electron 43 **沒有內建 PDF 檢視器**（`plugins: true` 也長不出來，實測過），所以只能自己畫。
  *
  * @param {WsTab} tab
  * @param {HTMLElement} box
@@ -2060,106 +2064,17 @@ async function paintPdf(tab, box, generation, url = tab.pdf || '') {
     && previewKey.source === source
   box.replaceChildren(hint('PDF 載入中…'))
   try {
-    if (!pdfLib) {
-      pdfLib = await import('../../../node_modules/pdfjs-dist/build/pdf.min.mjs')
-      // pdf.js v6 一定要有 workerSrc（給空字串會直接拋）。指到 asar 裡那支 worker：
-      // file:// 開不出真的 Worker，pdf.js 會自己退回 fake worker，把它 import 進主執行緒。
-      pdfLib.GlobalWorkerOptions.workerSrc = new URL(
-        '../../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
-        import.meta.url
-      ).href
-    }
-    if (!isCurrent()) return
-    // `tab.pdf` 是 main 給的 `vi-media://` 網址：pdf.js 用 Range 只讀看得到的那幾頁
-    // （關掉串流與自動預抓，幾百 MB 的 PDF 也不會整份搬進記憶體）
-    const doc = await pdfLib.getDocument({
-      url, isEvalSupported: false, disableStream: true, disableAutoFetch: true
-    }).promise
-    if (!isCurrent()) { await destroyPdfDocument(doc); return }
-    let page = 1
-
-    let drawGeneration = 0
-    let renderTask = null
-    let released = false
+    // 切走再切回來，接著上次的頁與倍率看（`state()` 記的是最後一次看得見時的位置）
+    const viewer = await openPdfViewer(box, url, isCurrent, tab.pdfView || null)
+    if (!viewer) return
     const cleanup = () => {
-      if (released) return
-      released = true
-      drawGeneration += 1
-      const task = renderTask
-      renderTask = null
-      try {
-        task?.cancel()
-      } catch {
-        console.warn('[工作區] PDF 繪圖取消失敗')
-      }
-      void destroyPdfDocument(doc)
+      tab.pdfView = viewer.state() || tab.pdfView
+      viewer.dispose()
       if (activePdfCleanup === cleanup) activePdfCleanup = null
     }
     activePdfCleanup = cleanup
-
-    const bar = document.createElement('div')
-    bar.className = 'ws-pdf-bar'
-    const prev = document.createElement('button')
-    prev.type = 'button'
-    prev.className = 'btn btn-secondary btn-sm'
-    prev.textContent = '上一頁'
-    const label = document.createElement('span')
-    label.className = 'ws-pdf-page'
-    const next = document.createElement('button')
-    next.type = 'button'
-    next.className = 'btn btn-secondary btn-sm'
-    next.textContent = '下一頁'
-    bar.append(prev, label, next)
-
-    const canvas = document.createElement('canvas')
-    canvas.className = 'ws-pdf-canvas'
-    box.replaceChildren(bar, canvas)
-
-    // 每份 PDF 自己的倍率：CSS 放大 canvas 只會糊掉，這裡是用更大的 scale 重畫
-    let zoom = 1
-    canvas.addEventListener('wheel', (event) => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-      zoom = nextZoom(zoom, event.deltaY)
-      void draw()
-    }, { passive: false })
-
-    const draw = async () => {
-      const drawId = ++drawGeneration
-      try {
-        const pageNumber = page
-        if (!isCurrent()) return
-        label.textContent = `第 ${pageNumber} / ${doc.numPages} 頁`
-        prev.disabled = pageNumber <= 1
-        next.disabled = pageNumber >= doc.numPages
-        const rendered = await doc.getPage(pageNumber)
-        if (!isCurrent() || drawId !== drawGeneration) return
-        if (renderTask) {
-          renderTask.cancel()
-          await renderTask.promise.catch(error => {
-            if (error.name !== 'RenderingCancelledException') throw error
-          })
-        }
-        if (!isCurrent() || drawId !== drawGeneration) return
-        const viewport = rendered.getViewport({ scale: 1.5 * zoom })
-        canvas.width = viewport.width
-        canvas.height = viewport.height
-        const ctx = canvas.getContext('2d')
-        if (ctx) {
-          renderTask = rendered.render({ canvasContext: ctx, viewport })
-          await renderTask.promise
-        }
-      } catch (error) {
-        if (error.name !== 'RenderingCancelledException' && isCurrent() && drawId === drawGeneration) {
-          box.replaceChildren(hint('這份 PDF 打不開。'))
-        }
-      }
-    }
-    prev.addEventListener('click', () => { page -= 1; void draw() })
-    next.addEventListener('click', () => { page += 1; void draw() })
-    await draw()
-  } catch {
-    if (isCurrent()) box.replaceChildren(hint('這份 PDF 打不開。'))
+  } catch (error) {
+    if (isCurrent()) box.replaceChildren(hint(pdfErrorMessage(error)))
   }
 }
 

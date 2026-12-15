@@ -126,12 +126,6 @@
   gap: 8px;
 }
 
-.cc-empty {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
 /* 家切換器（MCP 與 Skills 頁最上面那排、記憶檔切換）：跟子分頁同一套語言，小一號 */
 .cc-home-switch {
   display: flex;
@@ -237,29 +231,6 @@
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-}
-
-.cc-badge {
-  flex: 0 0 auto;
-  padding: 2px 8px;
-  border: 1px solid var(--border-light);
-  border-radius: 999px;
-  background-color: var(--bg-secondary);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.cc-badge.is-active {
-  border-color: transparent;
-  background-color: var(--accent-primary);
-  color: #fff;
-}
-
-.cc-badge.is-warn {
-  border-color: var(--warning);
-  color: var(--warning);
 }
 
 /* 刪除是就地二次確認（跟聊天側欄同一套）：不用 window.confirm */
@@ -459,18 +430,6 @@
 /* 拖曳中不讓 hover 改樣式，否則鬼影／推開的格子會邊滑邊閃 */
 .cc-tiles.is-sorting .cc-tile:hover {
   border-color: var(--border-light);
-}
-
-/* `grid-reorder.js` 掛在跟手的複本上 */
-.reorder-overlay {
-  position: fixed;
-  z-index: 80;
-  margin: 0;
-  pointer-events: none;
-  opacity: 0.98;
-  cursor: grabbing;
-  box-shadow: 0 34px 110px rgba(0, 0, 0, 0.34);
-  transition: none;
 }
 
 /* 作用中的那一張只靠「使用中」徽章表示：左緣那條 accent bar 已拿掉（使用者要求），

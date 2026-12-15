@@ -28,7 +28,7 @@
 .install-jobs { margin: 16px 0; padding: 16px; background: var(--bg-secondary); border-radius: var(--radius-md); }
 .install-job { display: grid; gap: 7px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .install-job + .install-job { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-color); }
-.install-progress { width: 100%; height: 6px; accent-color: var(--accent-primary); }
+
 .install-error { color: var(--text-primary); padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 .install-empty { grid-column: 1 / -1; padding: 36px 0; color: var(--text-secondary); text-align: center; }
 .install-jobs[hidden], .install-error[hidden], .install-tools [hidden] { display: none; }

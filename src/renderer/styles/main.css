@@ -298,6 +298,25 @@ body.is-maximized .win-btn#winMax {
   box-shadow: inset 0 1px rgba(255, 255, 255, 0.06);
 }
 
+/* 選單圖示：單色描邊，顏色跟著那一列的前景走。
+   `is-filled`（Claude 的星芒）是實心色塊，描邊會把細芒糊成一團。 */
+.ws-tool-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--text-secondary);
+}
+
+.ws-tool-icon.is-filled {
+  fill: currentColor;
+  stroke: none;
+}
+
 .nav-tab .nav-icon {
   display: flex;
 }
@@ -2875,6 +2894,692 @@ h6.md-h { font-size: 14px; }
   white-space: nowrap !important;
   border: 0 !important;
 }
+
+/* ===== 跨頁共用元件（右鍵選單、Monaco、PDF／Markdown 預覽、大圖檢視器、排序複本等） ===== */
+
+/* Monaco 掛的那一格。**要自己補 [hidden]**：作者規則的 display 壓得過瀏覽器內建樣式 */
+.ws-monaco {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.ws-monaco[hidden] {
+  display: none;
+}
+.ws-diff-monaco {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-solid);
+  overflow: hidden;
+}
+/* Monaco 自己畫的浮動小工具（尋找、快速選單）要蓋在編輯區上面 */
+.ws-monaco .monaco-editor .overflow-guard {
+  border-radius: var(--radius-md);
+}
+
+/* 尋找列開啟時，說明 tooltip 沒有可操作內容，不應蓋住頂端按鈕。
+   fixedOverflowWidgets 會把 tooltip 的 context-view 放到 ws-monaco 外面。 */
+body:has(.ws-monaco .find-widget.visible) .context-view:has(.workbench-hover-container),
+body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
+  pointer-events: none;
+}
+
+/* ── 右鍵選單（檔案樹與分頁列共用）── */
+.ws-menu {
+  position: fixed;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  min-width: 160px;
+  padding: 4px;
+  overflow: visible;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-solid);
+  box-shadow: var(--shadow-sm);
+}
+
+.ws-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-menu-item:hover {
+  color: var(--text-primary);
+  background-color: var(--surface-hover);
+}
+
+.ws-menu-item.is-danger:hover {
+  color: var(--danger);
+  background-color: var(--surface-hover);
+}
+
+.ws-menu-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ws-menu-icon,
+.ws-menu-icon-slot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.ws-menu-icon {
+  object-fit: contain;
+}
+
+.ws-menu-icon-slot {
+  display: grid;
+  place-items: center;
+  color: var(--accent-primary);
+  font-size: 12px;
+}
+
+/* 快速鍵提示：靠右、淡一階 */
+.ws-menu-hint {
+  flex: none;
+  margin-left: 18px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.ws-menu-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-menu-item.has-sub::after {
+  content: '▸';
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: 10px;
+}
+
+.ws-menu-sub {
+  position: fixed;
+  min-width: 160px;
+}
+
+.ws-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-color);
+}
+
+/* ── PDF 檢視器（pdf-viewer.js；專案頁預覽與檔案頁 Quick Look 共用）── */
+.ws-editor-preview:has(> .pdfv) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.pdfv {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.pdfv-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdfv-btn {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pdfv-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.pdfv-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.pdfv-btn.is-active {
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.pdfv-page-input {
+  width: 44px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.pdfv-total {
+  margin-right: 2px;
+  opacity: 0.7;
+}
+
+.pdfv-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.pdfv-zoom {
+  min-width: 46px;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+/* 不用分隔線隔開：工具列窄到換行時，分隔線會孤零零掛在第一行尾巴 */
+.pdfv-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 10px;
+}
+
+.pdfv-find-input {
+  width: 150px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.pdfv-find-input:focus,
+.pdfv-page-input:focus {
+  outline: none;
+  border-color: var(--accent-primary, Highlight);
+}
+
+.pdfv-find-count {
+  min-width: 56px;
+  padding: 0 4px;
+  text-align: center;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.pdfv-find-count.is-miss {
+  color: var(--danger, #e5484d);
+  opacity: 1;
+}
+
+.pdfv-find-count:empty {
+  display: none;
+}
+
+/* 命中標示：文字層的字是透明的，只畫底色；目前這個顏色深一點 */
+.pdfv-page .textLayer mark.pdfv-hit {
+  margin: -1px;
+  padding: 1px;
+  border-radius: 3px;
+  background: rgba(255, 200, 0, 0.4);
+  color: transparent;
+}
+
+.pdfv-page .textLayer mark.pdfv-hit.is-current {
+  background: rgba(255, 120, 0, 0.6);
+}
+
+.pdfv-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  outline: none;
+  /* 捲軸出現／消失不能改變可用寬度，不然「符合寬度」會來回跳 */
+  scrollbar-gutter: stable;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.pdfv-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  padding: 12px;
+}
+
+/* 有目錄時：目錄在左、頁面捲動區在右 */
+.pdfv-main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.pdfv-main > .pdfv-scroll {
+  min-width: 0;
+}
+
+.pdfv-toc-btn[aria-pressed="true"] {
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* ── 文件左側目錄（doc-toc.js；Markdown 預覽與 PDF 共用）── */
+.pdfv,
+.mdv {
+  container: docview / inline-size;
+}
+
+.doc-toc {
+  position: relative;
+  flex: none;
+  width: clamp(160px, 26%, 260px);
+  padding: 8px 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 12.5px;
+}
+
+.has-toc:not(.is-toc-open) .doc-toc {
+  display: none;
+}
+
+.doc-toc-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-toc-item {
+  display: block;
+  width: 100%;
+  padding: 4px 8px 4px calc(8px + var(--depth, 0) * 12px);
+  border: 0;
+  border-radius: var(--radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.45;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.75;
+  cursor: pointer;
+}
+
+.doc-toc-item:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  opacity: 1;
+}
+
+.doc-toc-item.is-active {
+  background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  color: var(--accent-primary);
+  font-weight: 500;
+  opacity: 1;
+}
+
+.doc-toc-item:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+/* 太窄就不放目錄，內容優先 */
+@container docview (max-width: 520px) {
+  .doc-toc,
+  .mdv-toc-toggle,
+  .pdfv-toc-btn,
+  .pdfv-toc-sep {
+    display: none;
+  }
+}
+
+/* Markdown 預覽：內容自己捲（Ctrl+滾輪縮放也套在這層），目錄固定在左邊 */
+.ws-editor-preview:has(> .mdv) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.mdv {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.mdv-body {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  overflow: auto;
+}
+
+/* 從目錄跳過去時，標題上面留一點空，不要貼齊邊框 */
+.mdv-body .md-h {
+  scroll-margin-top: 12px;
+}
+
+/* 開關按鈕浮在左上角：目錄開著時落在目錄頂端，收起時讓內容往右讓位 */
+.mdv.is-toc-open > .doc-toc {
+  padding-top: 40px;
+}
+
+.mdv.has-toc:not(.is-toc-open) > .mdv-body {
+  padding-left: 44px;
+}
+
+.mdv-toc-toggle {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface-solid);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mdv-toc-toggle:hover {
+  background: color-mix(in srgb, currentColor 10%, var(--surface-solid));
+}
+
+.mdv-toc-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, currentColor 26%, transparent);
+}
+
+.pdfv-page {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  position: relative;
+  flex: none;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.pdfv-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* PDF 連結（目錄、網址）：疊在文字層上，hover 才看得到 */
+.pdfv-links {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pdfv-link {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 2px;
+}
+
+.pdfv-link:hover {
+  background: rgba(0, 100, 255, 0.12);
+  box-shadow: inset 0 -1px 0 rgba(0, 100, 255, 0.5);
+}
+
+/* pdf.js 文字層（只取選取需要的那幾條，來源 pdfjs-dist/web/pdf_viewer.css） */
+.pdfv-page .textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdfv-page .textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+
+.pdfv-page .textLayer > :not(.markedContent),
+.pdfv-page .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdfv-page .textLayer .markedContent {
+  display: contents;
+}
+
+.pdfv-page .textLayer span[role="img"] {
+  user-select: none;
+  cursor: default;
+}
+
+.pdfv-page .textLayer ::selection {
+  background: color-mix(in srgb, AccentColor, transparent 50%);
+  color: transparent;
+}
+
+.pdfv-page .textLayer br::selection {
+  background: transparent;
+}
+
+.pdfv-page .textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.input-sm {
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+/* ── 大圖預覽（image-viewer.js）──
+   檔案總管按空白鍵／點右側預覽圖叫出來的全視窗檢視。蓋在右鍵選單（1200）之上，
+   因為它就是從右鍵選單點開的。 */
+.iv-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 10, 14, 0.92);
+  outline: none;
+}
+
+.iv-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  color: #f2f4f8;
+  /* 工具列半透明，圖片可以從底下透出來 */
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
+}
+
+.iv-caption {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.iv-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.iv-zoom {
+  min-width: 48px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0.85;
+}
+
+.iv-btn {
+  color: #f2f4f8;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.iv-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.iv-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  /* 放大後的圖靠 transform 移動，這裡不要出現捲軸 */
+  min-height: 0;
+}
+
+.iv-img {
+  transform-origin: center center;
+  user-select: none;
+  /* 沒有這一條，放大時整張圖會被瀏覽器重採樣成糊的 */
+  image-rendering: auto;
+}
+
+/* 符合視窗：長邊貼齊，短邊留白 */
+.iv-img.is-fit {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.iv-img.is-pannable {
+  cursor: grab;
+}
+
+.iv-img.is-pannable:active {
+  cursor: grabbing;
+}
+
+.iv-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 64px;
+  font-size: 26px;
+  color: #f2f4f8;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.iv-nav:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.iv-prev { left: 12px; }
+.iv-next { right: 12px; }
+
+.cc-empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cc-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cc-badge.is-active {
+  border-color: transparent;
+  background-color: var(--accent-primary);
+  color: #fff;
+}
+
+.cc-badge.is-warn {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+/* `grid-reorder.js` 掛在跟手的複本上 */
+.reorder-overlay {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.98;
+  cursor: grabbing;
+  box-shadow: 0 34px 110px rgba(0, 0, 0, 0.34);
+  transition: none;
+}
+
+.install-progress { width: 100%; height: 6px; accent-color: var(--accent-primary); }
 
 /* ===== Token Anxiety surface mapping ===== */
 

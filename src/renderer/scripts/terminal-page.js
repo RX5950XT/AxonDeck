@@ -1,3 +1,4 @@
+import '../../../node_modules/@xterm/xterm/css/xterm.css'
 import { setAdminCopy, adminCopy } from './terminal-admin-copy.js'
 import { electronAPI, showToast, setChatPaneMode } from './app.js'
 import { terminalStatusLabel, setTerminalStatuses } from './ws-terminal-status.js'

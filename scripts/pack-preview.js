@@ -36,11 +36,15 @@ function run(command, args) {
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 
-/** asar 裡每一支 src/ 檔案都要跟原始碼逐位元組相同 @returns {number} 比對了幾支 */
+/** asar 裡每一支 src/ 檔案都要跟原始碼逐位元組相同，且必須包含編譯後的 dist/renderer 多頁 HTML @returns {number} 比對了幾支 */
 function verifyAsar(archive) {
-  const entries = asar.listPackage(archive, { isPack: false })
+  const rawEntries = asar.listPackage(archive, { isPack: false })
     .map((entry) => entry.replace(/^[\\/]/, ''))
-    .filter((entry) => /^src[\\/]/.test(entry))
+  const normalized = new Set(rawEntries.map((entry) => entry.replace(/\\/g, '/')))
+  for (const required of ['dist/renderer/index.html', 'dist/renderer/page-chat.html', 'dist/renderer/page-explorer.html', 'dist/renderer/page-sysmon.html', 'dist/renderer/page-settings.html']) {
+    if (!normalized.has(required)) throw new Error(`asar 缺少編譯前端檔案：${required}`)
+  }
+  const entries = rawEntries.filter((entry) => /^src[\\/]/.test(entry))
   let checked = 0
   for (const entry of entries) {
     const source = path.join(ROOT, entry)

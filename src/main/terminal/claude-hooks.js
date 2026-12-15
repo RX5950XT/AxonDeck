@@ -421,7 +421,8 @@ function startWatch() {
     const fsWatcher = fs.watch(eventsDir(), () => { scan() })
     // 沒人接的 error 會變成主程序未處理例外，靠下面的輪詢兜底
     fsWatcher.on('error', (error) => log(error.code || 'WATCH'))
-    const timer = setInterval(() => { scan() }, 5000)
+    // 已有 fs.watch 即時通知，15 秒低頻兜底足以防 Windows 偶爾漏事件
+    const timer = setInterval(() => { scan() }, 15000)
     if (typeof timer.unref === 'function') timer.unref()
     watcher = { close() { fsWatcher.close(); clearInterval(timer) } }
   } catch (error) {

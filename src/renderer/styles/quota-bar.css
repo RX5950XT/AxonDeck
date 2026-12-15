@@ -1,0 +1,617 @@
+/* ── 訂閱額度條：AI 頁主區最下面那一條，Browser 模式不顯示（quota-bar.js） ──
+   以前的額度頁收成一條：一家一顆，顆上是每個視窗的小量表，點開是原本那張卡片。
+   provider 色只落在那顆小圓點，狀態色只落在量表（跟卡片同一套規矩）。 */
+.quota-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 34px;
+  padding: 0 4px;
+  border-top: 1px solid var(--border-light);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* 條右邊（同步鈕左側）：供應商／用量統計／Port／資源，點開往上展開抽屜；
+   專案模式且右側欄開著時搬到右側欄底部（si-layout.js） */
+.quota-dash {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-light);
+}
+
+.quota-dash-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 260px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.quota-dash-btn:hover {
+  border-color: var(--glass-border-strong);
+  color: var(--text-primary);
+}
+
+.quota-dash-btn:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.quota-dash-btn[aria-expanded='true'] {
+  border-color: var(--accent-primary);
+  background: var(--surface-solid);
+  color: var(--text-primary);
+}
+
+.quota-dash-label {
+  font-weight: 600;
+}
+
+.quota-dash-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-dash-value:empty {
+  display: none;
+}
+
+/* 抽屜：疊在條上面那一塊（專案模式＝終端機那一塊），寬度對齊條、高度由 quota-bar.js 的 fitDrawer 量；
+   不推擠終端機，xterm 不必重排 */
+.quota-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 30;
+  padding: 14px;
+  overflow-y: auto;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-control);
+  /* 疊在終端機上面，要不透明：半透明的話底下的字會透出來跟抽屜內容疊在一起 */
+  background: var(--surface-solid);
+  box-shadow: 0 -10px 32px rgb(0 0 0 / 0.22);
+  color: var(--text-primary);
+  font-size: 13px;
+  overscroll-behavior: contain;
+  container: quota-drawer / inline-size;
+  animation: quota-drawer-in 180ms var(--ease-out);
+}
+
+.quota-drawer[hidden],
+.quota-drawer-panel[hidden] {
+  display: none;
+}
+
+@keyframes quota-drawer-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quota-drawer { animation: none; }
+}
+
+.quota-drawer-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* 抽屜本身就是一層面板：裡面的 cc-panel 攤平，用分隔線分段，不疊第二層卡片 */
+.quota-drawer .cc-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.quota-drawer .cc-panel + .cc-panel {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-light);
+}
+
+.quota-items {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* 捲軸會把這條撐高一截：藏起來，直向滾輪與 Tab 焦點都會自己捲（quota-bar.js） */
+  scrollbar-width: none;
+}
+
+.quota-items.is-reordering {
+  cursor: grabbing;
+}
+
+/* 還有東西在右邊看不到：邊緣淡出，而不是一刀切在字的中間 */
+.quota-items.has-more {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.quota-item {
+  flex: 0 0 auto;
+}
+
+.quota-item.is-dragging {
+  opacity: 0.55;
+}
+
+.quota-item-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+
+.quota-item-open:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-light);
+}
+
+.quota-item-open:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.quota-item-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--provider-accent);
+}
+
+.quota-item-name {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.quota-item.disconnected .quota-item-dot {
+  opacity: 0.35;
+}
+
+.quota-item.disconnected .quota-item-name,
+.quota-item-state,
+.quota-item-plan,
+.quota-meter-label,
+.quota-meter-reset,
+.quota-empty {
+  color: var(--text-tertiary);
+}
+
+.quota-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-meter-track {
+  width: 28px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+}
+
+.quota-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-primary);
+}
+
+.quota-meter.warning .quota-meter-fill { background: var(--warning); }
+.quota-meter.limited .quota-meter-fill { background: var(--danger); }
+.quota-meter.warning .quota-meter-value { color: var(--warning); }
+.quota-meter.limited .quota-meter-value { color: var(--danger); }
+
+.quota-empty {
+  padding: 0 8px;
+}
+
+/* 右側欄底部：四顆入口排 2×2，側欄拖太窄就改一欄（si-layout.js 搬過來） */
+.ws-right-dock {
+  flex-shrink: 0;
+  container: ws-right-dock / inline-size;
+}
+
+.ws-right-dock:empty {
+  display: none;
+}
+
+.ws-right-dock .quota-dash {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 0 0;
+  border-left: 0;
+  border-top: 1px solid var(--border-light);
+  font-size: 12px;
+}
+
+.ws-right-dock .quota-dash-btn {
+  min-width: 0;
+  max-width: none;
+  height: 30px;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+@container ws-right-dock (max-width: 200px) {
+  .ws-right-dock .quota-dash {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Port、資源：貼著右邊的直條，高度跟其他抽屜一樣 */
+.quota-drawer.is-narrow {
+  left: auto;
+  width: min(420px, 100%);
+}
+
+/* 供應商：貼左邊的小面板，高度跟內容（上限由 fitDrawer 給），一家一列 */
+.quota-drawer.is-fit {
+  right: auto;
+  width: min(540px, 100%);
+  padding: 10px;
+}
+
+/* 額度顯示設定：⚙ 打開的小面板（對齊按鈕、右邊放不下就往左縮），改了就存 */
+.quota-drawer.is-settings {
+  width: min(420px, 100%);
+  padding: 12px 14px;
+}
+
+.usage-panel {
+  gap: 0;
+}
+
+.usage-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.usage-panel-hint {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  transition: color 140ms var(--ease-out);
+}
+
+.usage-panel-hint.is-saved {
+  color: var(--success);
+}
+
+.usage-panel .usage-section {
+  gap: 8px;
+  padding: 10px 0;
+}
+
+.usage-panel .usage-chip {
+  min-height: 26px;
+  padding: 0 10px;
+}
+
+.usage-panel .usage-row {
+  min-height: 36px;
+  padding: 4px 0;
+}
+
+#quotaDrawerProviders .cc-panel-desc {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  word-break: normal;
+}
+
+#quotaDrawerProviders .cc-gateway {
+  margin: 0;
+  min-height: 0;
+}
+
+#quotaDrawerProviders .cc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#quotaDrawerProviders .cc-tiles {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 0;
+  padding: 7px 8px 7px 12px;
+  border-color: transparent;
+  background-color: var(--surface-subtle);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile:hover {
+  border-color: var(--border-light);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.is-active {
+  border-color: var(--border-light);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-body {
+  grid-column: 1;
+  grid-row: 1;
+  gap: 1px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-name {
+  flex: 0 1 auto;
+  font-size: 13px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-meta {
+  overflow: hidden;
+  font-size: 11.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-actions {
+  grid-column: 2;
+  grid-row: 1;
+  gap: 4px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile-actions .btn-sm,
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-acct-switch {
+  flex: none;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-acct-list {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-acct-row {
+  min-height: 30px;
+  padding: 2px 4px 2px 10px;
+  border-color: transparent;
+  background-color: var(--bg-secondary);
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.is-add {
+  padding: 0;
+  border: 1px dashed var(--border-light);
+  background: none;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.is-add .cc-tile-main {
+  grid-column: 1 / -1;
+  min-height: 32px;
+  font-size: 12px;
+}
+
+/* 拖曳中跟手的複本掛在 body 上（抽屜有 container 會吃掉 fixed），
+   `grid-reorder.js` 用 .cc-drag-host 包一層，補回抽屜給的字級與不透明底 */
+.cc-drag-host {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+:is(#quotaDrawerProviders, .cc-drag-host) .cc-tile.reorder-overlay {
+  border-color: var(--border-light);
+  background: linear-gradient(var(--surface-subtle), var(--surface-subtle)), var(--surface-solid);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.3);
+}
+
+/* 資源：部分｜程序數｜CPU｜記憶體，記憶體佔比條排在該列下面 */
+.res-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.res-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 48px 72px;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.res-row:not(.res-head):hover {
+  background-color: var(--surface-hover);
+}
+
+.res-head {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.res-name {
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.res-count,
+.res-num {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.res-head > :not(:first-child) {
+  text-align: right;
+}
+
+.res-meter {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--bg-tertiary);
+}
+
+.res-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--accent-primary);
+}
+
+.quota-bar-side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.quota-last-sync {
+  padding: 0 4px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.quota-last-sync.is-error {
+  color: var(--danger);
+}
+
+.quota-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.quota-bar-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+#quotaSyncBtn[aria-busy='true'] {
+  animation: quota-spin 900ms linear infinite;
+}
+
+@keyframes quota-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #quotaSyncBtn[aria-busy='true'] {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+/* 詳情：popover 在 top layer，不受外層 backdrop-filter／overflow 影響；位置由 JS 貼著那一顆 */
+.quota-popover {
+  position: fixed;
+  inset: auto;
+  width: min(300px, calc(100vw - 16px));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.quota-popover .usage-card {
+  background-color: var(--surface-glass-strong);
+  box-shadow: var(--shadow);
+  user-select: text;
+}
+
+
+
+/* Claude 多帳號：詳情卡裡一個帳號一段，段與段之間一條細線 */
+.usage-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.usage-profile + .usage-profile {
+  padding-top: 9px;
+  border-top: 1px solid var(--border-light);
+}
+
+.usage-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.usage-profile-email {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-profile-plan {
+  margin-left: auto;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+

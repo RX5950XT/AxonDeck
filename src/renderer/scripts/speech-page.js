@@ -3,6 +3,7 @@
  * Breeze 的四種模式由畫面組合推出來：
  *   描述聲音＝design；用錄音的聲音＝clone，有填語氣＝direction；變聲＝convert。
  */
+import '../styles/speech.css'
 import { initCloudSpeech, refreshCloudSpeech, cloudReady, cloudSnapshot, cloudModelKey, generateCloud, cancelCloud, CLOUD_MAX_CHARS } from './cloud-speech.js'
 import { electronAPI, switchPage } from './app.js'
 import { askConfirm } from './app-dialog.js'
@@ -13,6 +14,7 @@ import { createAudioInput } from './speech-audio-input.js'
 import { createTakeDock } from './speech-takes.js'
 import { createStream } from './speech-stream.js'
 import { svgIcon } from './speech-wave.js'
+import { registerRetireGuard } from './page-windows.js'
 
 const $ = (id) => document.getElementById(id)
 const MODE_NAMES = { design: '聲音設計', clone: '語音克隆', direction: '語氣指導', convert: '變聲' }
@@ -38,6 +40,7 @@ let installed = false
 let serviceBusy = false
 let savingVoice = false
 let inputBusy = false
+registerRetireGuard(() => !job && !streaming && !serviceBusy && !savingVoice && !inputBusy && queue.length === 0)
 let live = null
 let subtitle = null
 let savedVoices = []

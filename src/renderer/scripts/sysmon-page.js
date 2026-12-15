@@ -9,6 +9,7 @@
  * sparkline 用 canvas 而不是 DOM 條：120 個點 × 6 張卡若做成元素就是 720 個節點。
  */
 
+import '../styles/sysmon.css'
 import { electronAPI } from './app.js'
 import { initCustomSelects } from './custom-select.js'
 import { showFanPanel, hideFanPanel } from './sysmon-fans.js'
@@ -17,6 +18,7 @@ import { showScreentimePanel, hideScreentimePanel } from './sysmon-screentime.js
 import { showDiskPanel, hideDiskPanel } from './sysmon-disk.js'
 import { createProcessTable, sortProcessRows, splitProcessRows, isProcessSortKey } from './sysmon-procs.js'
 import { createSectionToc } from './sysmon-toc.js'
+import { registerRetireGuard } from './page-windows.js'
 
 const HISTORY = 120
 const state = {
@@ -1970,6 +1972,7 @@ const stress = {
   /** 安全閥：預設 5 分鐘自動停 */
   maxMs: 5 * 60 * 1000
 }
+registerRetireGuard(() => !stress.running)
 
 /**
  * 一個 frame 要讓 GPU 忙多久。

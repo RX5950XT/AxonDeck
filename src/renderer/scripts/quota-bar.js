@@ -15,6 +15,7 @@
  * DOM 全程 `createElement` ＋ `textContent`，零 innerHTML（備註、方案名是外部字串）。
  */
 
+import '../styles/quota-bar.css'
 import { electronAPI, showToast } from './app.js'
 import { askConfirm } from './app-dialog.js'
 import { createListReorder } from './list-reorder.js'

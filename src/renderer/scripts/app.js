@@ -6,26 +6,44 @@ import './page-content.js'
 if (window.electronAPI?.platform) {
   document.documentElement.dataset.platform = window.electronAPI.platform
 }
-import {
-  initChatPage,
-  refreshChatPage,
-  loadChatSettings,
-  validateChatSettings,
-  saveChatSettings
-} from './chat-page.js'
 import { DEFAULT_ASR_API_URL, DEFAULT_ASR_MODEL } from './api.js'
-import { initResizer } from './pane-resize.js'
 import { applyPlatformTexts } from './platform-texts.js'
-import { syncSiLayout, setSiHeaderVisible } from './si-layout.js'
 import { initCustomSelects, syncCustomSelects } from './custom-select.js'
 import { toolIcon } from './ws-tool-icons.js'
 import { createListReorder } from './list-reorder.js'
 import { initNavHistory, noteLocation } from './nav-history.js'
-import { refreshTermAppearancePreview } from './term-appearance-preview.js'
-import { TERM_THEMES, DEFAULT_TERM_THEME, DEFAULT_TERM_BG_OPACITY, MIN_TERM_BG_OPACITY } from './term-themes.js'
-import { initPageWindows, navigateToPage, pageOwner, isPageHost, notifyPageSettings } from './page-windows.js'
+import { initPageWindows, navigateToPage, pageOwner, isPageHost, notifyPageSettings, registerRetireGuard } from './page-windows.js'
 
 applyPlatformTexts()
+
+/** @type {typeof import('./chat-page.js') | null} */
+let chatPage = null
+/** @type {typeof import('./si-layout.js') | null} */
+let siLayout = null
+/** @type {typeof import('./term-appearance-preview.js') | null} */
+let termPreviewMod = null
+/** @type {typeof import('./term-themes.js') | null} */
+let termThemesMod = null
+
+/** @returns {Promise<typeof import('./chat-page.js')>} */
+async function loadChatPage() {
+  if (!chatPage) chatPage = await import('./chat-page.js')
+  return chatPage
+}
+
+/** @returns {Promise<typeof import('./si-layout.js')>} */
+async function loadSiLayout() {
+  if (!siLayout) siLayout = await import('./si-layout.js')
+  return siLayout
+}
+
+function refreshTermPreviewIfPresent() {
+  if (!document.getElementById('termAppearancePreview')) return
+  const run = termPreviewMod
+    ? Promise.resolve(termPreviewMod)
+    : import('./term-appearance-preview.js').then((m) => { termPreviewMod = m; return m })
+  void run.then((m) => m.refreshTermAppearancePreview())
+}
 
 /** @type {typeof import('./live-caption.js') | null} */
 let liveCaption = null
@@ -528,7 +546,7 @@ const segmentValues = {
 
 // ===== 初始化 =====
 document.addEventListener('DOMContentLoaded', async () => {
-  initCustomSelects()
+  if (!isPageHost) initCustomSelects()
   // 導覽列的圖示與順序要在第一次畫面前就位，不等主題讀完
   initNavigation()
   await initTheme()
@@ -539,17 +557,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.dispatchEvent(new CustomEvent('settings-changed'))
       window.dispatchEvent(new CustomEvent('axondeck:term-appearance'))
     } })
-  bindSettingsControls()
+  if (!isPageHost) bindSettingsControls()
   if (!pageOwner || pageOwner === 'chat') {
-    initSidebarResize()
+    void initSidebarResize()
     initSidebarModes()
-    initChatPage()
+    const chat = await loadChatPage()
+    chat.initChatPage()
     if (!pageOwner) {
-      refreshChatPage()
+      chat.refreshChatPage()
       loadTerminalPage().then((m) => m.refreshTerminalPage())
     }
   }
-  initNavHistory()
+  if (!isPageHost) initNavHistory()
   // 終端機跟聊天共用這一頁：側欄的終端機清單啟動時就要接上（動態 import，不卡啟動）
   // 語音輸入的熱鍵是全域的，停在哪一頁都要收得到 → 啟動就掛，不等使用者切過去
   import('./dictation.js')
@@ -570,7 +589,7 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', t)
   segmentValues.themeSegment = t
   setSegmentValue('themeSegment', t)
-  void refreshTermAppearancePreview()
+  refreshTermPreviewIfPresent()
 }
 
 async function initTheme() {
@@ -641,7 +660,7 @@ let termBgName = ''
 function notifyTermAppearance() {
   window.dispatchEvent(new CustomEvent('axondeck:term-appearance'))
   notifyPageSettings()
-  void refreshTermAppearancePreview()
+  refreshTermPreviewIfPresent()
 }
 
 /**
@@ -662,6 +681,8 @@ async function loadTermAppearanceSettings() {
   const opacityLabel = document.getElementById('termBgOpacityLabel')
   if (!select || !opacity) return
 
+  if (!termThemesMod) termThemesMod = await import('./term-themes.js')
+  const { TERM_THEMES, DEFAULT_TERM_THEME, DEFAULT_TERM_BG_OPACITY, MIN_TERM_BG_OPACITY } = termThemesMod
   if (!select.options.length) {
     for (const [key, preset] of Object.entries(TERM_THEMES)) {
       const option = document.createElement('option')
@@ -679,7 +700,7 @@ async function loadTermAppearanceSettings() {
   opacity.value = String(Number.isFinite(saved) && saved >= MIN_TERM_BG_OPACITY ? Math.min(100, saved) : DEFAULT_TERM_BG_OPACITY)
   if (opacityLabel) opacityLabel.textContent = `${opacity.value}%`
   paintTermBgState(clearBtn, nameEl)
-  void refreshTermAppearancePreview()
+  refreshTermPreviewIfPresent()
 
   if (termAppearanceBound) return
   termAppearanceBound = true
@@ -691,7 +712,7 @@ async function loadTermAppearanceSettings() {
   // 拖曳中就先看到效果，放開才寫進 store（拖一次會觸發幾十個 input）
   opacity.addEventListener('input', () => {
     if (opacityLabel) opacityLabel.textContent = `${opacity.value}%`
-    void refreshTermAppearancePreview()
+    refreshTermPreviewIfPresent()
   })
   opacity.addEventListener('change', async () => {
     await electronAPI.store.set('termBgOpacity', Number(opacity.value))
@@ -911,7 +932,8 @@ export function getChatPaneEpoch() {
  */
 /** 側欄寬度可拖：終端機吃的是 term-host 的 ResizeObserver，不必另外通知 */
 
-function initSidebarResize() {
+async function initSidebarResize() {
+  const { initResizer } = await import('./pane-resize.js')
   initResizer({
     handleId: 'chatSidebarResizer',
     panelSelector: '.chat-sidebar',
@@ -1048,6 +1070,8 @@ function parkPane(main, show) {
 
 /** 點過 Telegram 才載它的程式；之後每次換主區都告訴它看不看得到（閒置釋放、記聊天室都看這個） */
 let telegramOpened = false
+/** 點過網頁版 AI 才載它的程式；切離網頁模式時同步通知，讓最後那顆也能計時休眠 */
+let aiWebOpened = false
 
 function syncTelegramPane(mode) {
   const telegramMain = document.getElementById('telegramMain')
@@ -1080,7 +1104,8 @@ export function setChatPaneMode(mode) {
   const browserMain = document.getElementById('browserMain')
   if (browserMain) parkPane(browserMain, mode === 'browser')
   toggleLayoutMode('is-browser', mode === 'browser')
-  if (mode === 'web') import('./ai-web-page.js').then((m) => m.showAiWeb())
+  if (mode === 'web') aiWebOpened = true
+  if (aiWebOpened) import('./ai-web-page.js').then((m) => m.setAiWebPaneVisible(chatPaneMode === 'web'))
   syncCcToolsPane(mode)
   const chatMain = document.getElementById('chatMain')
   const termMain = document.getElementById('termMain')
@@ -1093,7 +1118,7 @@ export function setChatPaneMode(mode) {
   if (layout) layout.classList.toggle('is-workspace', mode === 'workspace')
   if (wsRight) wsRight.classList.toggle('hidden', mode !== 'workspace')
   if (wsRightResizer) wsRightResizer.classList.toggle('hidden', mode !== 'workspace')
-  syncSiLayout(mode)
+  void loadSiLayout().then((m) => m.syncSiLayout(mode))
   // 工作區主區剛從 display:none 顯現，xterm 要等這一幀才 fit 得準
   if (mode === 'workspace') {
     loadTerminalPage().then((m) => m.refreshTerminalPage())
@@ -1123,10 +1148,10 @@ export function switchPage(pageName, subtab = '') {
     page.classList.toggle('active', on)
     page.inert = !on
   })
-  setSiHeaderVisible(pageName === 'chat')
+  if (pageName === 'chat' || siLayout) void loadSiLayout().then((m) => m.setSiHeaderVisible(pageName === 'chat'))
   // 先啟動新頁 acquire，再 release 舊頁，避免中間 owner 歸零觸發 unload＋重付 warm
   if (pageName === 'chat') {
-    refreshChatPage()
+    void loadChatPage().then((m) => m.refreshChatPage())
     // 聊天、終端機與工作區同頁：三邊的清單與狀態都要接上
     loadTerminalPage().then((m) => m.refreshTerminalPage())
     loadWorkspacePage().then((m) => m.refreshWorkspacePage())
@@ -1233,7 +1258,7 @@ function onSettingsSectionVisible(target, visible) {
     else agyPage?.cooldownAgyPage()
   }
   if (!visible) return
-  if (target === 'appearance') void refreshTermAppearancePreview()
+  if (target === 'appearance') refreshTermPreviewIfPresent()
   if (target === 'install') void import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
   if (target === 'cli') void loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
 }
@@ -1489,6 +1514,7 @@ let settingsDirty = false
 let settingsSaveTimer = 0
 let settingsRevision = 0
 let settingsSaving = false
+registerRetireGuard(() => !settingsDirty && !settingsSaving)
 
 function markSettingsDirty(event) {
   const target = event.target instanceof HTMLElement ? event.target : null
@@ -1533,7 +1559,7 @@ async function loadSettingsForm({ keepDraft = false } = {}) {
   await loadStartupSettings()
   await loadTermAppearanceSettings()
   await loadUpdateSettings()
-  if (!keepDraft) await loadChatSettings()
+  if (!keepDraft) await (await loadChatPage()).loadChatSettings()
 }
 
 async function saveSettings() {
@@ -1542,9 +1568,10 @@ async function saveSettings() {
   const revision = settingsRevision
   const status = document.getElementById('cloudSaveStatus')
   try {
-    const validation = validateChatSettings()
+    const chat = await loadChatPage()
+    const validation = chat.validateChatSettings()
     if (!validation.ok) { status.textContent = validation.error; return }
-    await saveChatSettings(validation)
+    await chat.saveChatSettings(validation)
     if (revision === settingsRevision) {
       settingsDirty = false
       status.textContent = '已自動儲存'

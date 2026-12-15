@@ -1,4 +1,5 @@
 import { initCustomSelects, syncCustomSelects } from './custom-select.js'
+import { registerRetireGuard } from './page-windows.js'
 
 const STATUS_TEXT = {
   running: '處理中',
@@ -271,7 +272,10 @@ export function mountExplorerOperations(options = {}) {
     render()
   }).catch(() => {})
 
+  const unguard = registerRetireGuard(() => ![...state.values()].some((op) => op.status === 'running'))
+
   return () => {
+    unguard()
     unsubscribe()
     host.remove()
   }

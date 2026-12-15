@@ -1,0 +1,721 @@
+/* ===== Claude Code：供應商（額度條抽屜）、MCP 與 Skills（獨立主畫面） ===== */
+/* border／radius／glass 由上面的共用 surface mapping 提供，這裡只補內距與排版 */
+
+/* MCP 與 Skills 主畫面：左欄 MCP＋Skills 清單，右欄記憶編輯器撐滿高度；窄了就疊成一欄 */
+.ws-cc-tools {
+  min-width: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+}
+
+.ws-cc-tools[hidden] {
+  display: none;
+}
+
+.cc-tools-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.cc-tools-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.cc-tools-head .cc-home-switch {
+  margin-bottom: 0;
+}
+
+.cc-tools-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.cc-tools-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 記憶編輯器貼著視窗頂住：左欄清單長、往下捲的時候還看得到正在編的那檔 */
+.cc-memory-panel {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cc-memory-panel .cc-memory-edit {
+  min-height: max(320px, calc(100vh - 360px));
+}
+
+@media (max-width: 1100px) {
+  .cc-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cc-memory-panel {
+    position: static;
+    order: -1;
+  }
+
+  .cc-memory-panel .cc-memory-edit {
+    min-height: 240px;
+  }
+}
+
+.cc-status {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cc-panel {
+  padding: 18px;
+}
+
+.cc-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+/* 標題列右邊並排多顆按鈕（全域記憶：開資料夾＋儲存） */
+.cc-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cc-panel-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.cc-panel-desc {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.cc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* 家切換器（MCP 與 Skills 頁最上面那排、記憶檔切換）：跟子分頁同一套語言，小一號 */
+.cc-home-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.cc-home-btn {
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cc-home-btn:hover {
+  color: var(--text-primary);
+}
+
+.cc-home-btn.is-active {
+  background: var(--bg-tertiary);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+#ccMemoryPanel .cc-panel-desc:last-child {
+  margin-bottom: 0;
+}
+
+.cc-memory-edit {
+  width: 100%;
+  min-height: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-glass-strong) 72%, transparent);
+  color: var(--text-primary);
+  resize: vertical;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cc-memory-edit:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+/* --- 一列一個項目（供應商／MCP／CLI 共用同一個外框） --- */
+
+.cc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cc-row:hover {
+  border-color: var(--glass-border-strong);
+}
+
+.cc-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.cc-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cc-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-row-sub {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.cc-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cc-badge.is-active {
+  border-color: transparent;
+  background-color: var(--accent-primary);
+  color: #fff;
+}
+
+.cc-badge.is-warn {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+/* 刪除是就地二次確認（跟聊天側欄同一套）：不用 window.confirm */
+.cc-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cc-icon-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-secondary);
+}
+
+.cc-icon-btn.is-armed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* --- 彈窗 --- */
+
+#ccProviderDialog,
+#ccMcpDialog {
+  width: min(520px, 92vw);
+}
+
+/* 內距要跟 .dialog-head／.dialog-actions 一樣是 24px，否則欄位比標題往左突一截 */
+.cc-dialog-body {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 24px 0;
+}
+
+.cc-dialog-body .select,
+.cc-dialog-body .input {
+  width: 100%;
+}
+
+/* 金鑰 ＋「寫進哪個 env 鍵」並排：長的那格吃剩下的寬度 */
+.cc-field-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.cc-field-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cc-field-row .custom-select {
+  flex: 0 0 auto;
+  max-width: 220px;
+}
+
+.cc-model-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.cc-model-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cc-model-cell > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* ===== 彈窗裡的 OAuth 登入區 ===== */
+
+.cc-oauth-wait {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--glass-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-glass);
+}
+
+.cc-oauth-step {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 驗證碼要能一眼抄下來：等寬、放大、字距拉開 */
+.cc-oauth-code {
+  margin: 10px 0 0;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-align: center;
+  user-select: all;
+}
+
+.cc-oauth-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.cc-account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.cc-account-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+}
+
+.cc-account-name {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-json {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* --- 供應商 tile：一排卡片，每格底下一列常駐的「啟用／編輯」按鈕 --- */
+
+.cc-tiles {
+  display: grid;
+  /* 底下要並排兩顆有文字的按鈕，格子比原本的 150px 再寬一點才不會擠成兩行 */
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.cc-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 78px;
+  padding: 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.cc-tile:hover {
+  border-color: var(--glass-border-strong);
+}
+
+/* 拖曳排序：跟額度儀錶板同一套（跟手 overlay ＋ 鬼影）。
+   `user-select: none` 是必要的——不擋的話按住拖過去會把 tile 上的文字整片反白。 */
+.cc-tile:not(.is-add) {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.cc-tiles.is-sorting .cc-tile {
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.cc-tiles.is-sorting .cc-tile.is-ghost {
+  transition: none;
+  opacity: 0.18;
+  cursor: grabbing;
+}
+
+/* 拖曳中不讓 hover 改樣式，否則鬼影／推開的格子會邊滑邊閃 */
+.cc-tiles.is-sorting .cc-tile:hover {
+  border-color: var(--border-light);
+}
+
+/* `grid-reorder.js` 掛在跟手的複本上 */
+.reorder-overlay {
+  position: fixed;
+  z-index: 80;
+  margin: 0;
+  pointer-events: none;
+  opacity: 0.98;
+  cursor: grabbing;
+  box-shadow: 0 34px 110px rgba(0, 0, 0, 0.34);
+  transition: none;
+}
+
+/* 作用中的那一張只靠「使用中」徽章表示：左緣那條 accent bar 已拿掉（使用者要求），
+   框維持跟其他 tile 一樣的灰線 */
+
+.cc-tile-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cc-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cc-tile-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* 第二行：走直連還是經閘道、憑證從哪來。缺東西時轉成警示色 */
+.cc-tile-meta {
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.cc-tile-meta.is-warn {
+  color: var(--warning);
+}
+
+/* 動作按鈕常駐顯示：以前 hover 才浮出來，觸控裝置上等於沒有 */
+.cc-tile-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cc-tile-switch {
+  flex: 1 1 auto;
+}
+
+.cc-tile-test,
+.cc-tile-edit {
+  flex: 1 1 auto;
+}
+
+/* 官方訂閱存了兩個以上帳號：那張卡拉成整列，裡面列出各帳號 */
+.cc-tile.is-wide {
+  grid-column: 1 / -1;
+}
+
+.cc-acct-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px;
+}
+
+.cc-acct-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-secondary);
+  font-size: 12px;
+  cursor: default;
+}
+
+.cc-acct-email {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cc-acct-plan {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.cc-acct-switch {
+  flex: none;
+}
+
+.cc-tile-login {
+  flex: 0 0 auto;
+}
+
+/* 「＋」那一格：唯一的新增入口 */
+.cc-tile.is-add {
+  border-style: dashed;
+}
+
+.cc-tile.is-add .cc-tile-main {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 56px;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 24px;
+}
+
+/* 彈窗模型區的標題列：左邊 label、右邊「從 API 載入」與「手動輸入」 */
+/* 供應商彈窗的進階設定：常用的（金鑰／登入／模型）擺外面，其餘收起來 */
+.cc-advanced {
+  border-top: 1px solid var(--border-color);
+  padding-top: 10px;
+}
+
+.cc-advanced > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  list-style-position: inside;
+}
+
+.cc-advanced > summary:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.cc-advanced[open] > summary {
+  margin-bottom: 12px;
+}
+
+.cc-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cc-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cc-model-actions {
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 640px) {
+
+  .cc-row {
+    flex-wrap: wrap;
+  }
+
+  .cc-row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .cc-field-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cc-field-row .custom-select {
+    max-width: none;
+  }
+
+  .cc-model-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-row,
+  .cc-tile,
+  .cc-icon-btn { transition-duration: 0.01ms; }
+}
+
+
+/* 轉換閘道：跟著供應商自動開關，這裡只顯示狀態 */
+.cc-gateway {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-height: 24px;
+}
+
+.cc-gateway-label {
+  flex: 0 0 auto;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cc-gateway-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* MCP 測試結果留在該列，工具說明可換行。 */
+#ccMcpList .cc-row { align-items: flex-start; }
+#ccMcpList .cc-row-title { flex-wrap: wrap; }
+#ccMcpList .cc-row-name,
+#ccMcpList .cc-row-sub {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.cc-mcp-check { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.cc-mcp-tools { margin-top: 6px; }
+.cc-mcp-tools summary { color: var(--accent-primary); cursor: pointer; }
+.cc-mcp-tools summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+.cc-mcp-tool-list {
+  max-height: 260px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-glass);
+}
+.cc-mcp-tool-list li + li { margin-top: 8px; }
+.cc-mcp-tool-list strong { color: var(--text-primary); }
+.cc-mcp-tool-list p { margin: 3px 0 0; line-height: 1.5; }
+

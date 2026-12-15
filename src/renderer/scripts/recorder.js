@@ -10,6 +10,7 @@ import { showToast, electronAPI, cleanIpcError, openInFilesPage } from './app.js
 import { syncCustomSelects } from './custom-select.js'
 import { openRecordingAudio } from './recording-audio.js'
 import { markSttRecording } from './live-history.js'
+import { registerRetireGuard } from './page-windows.js'
 
 /** 64kbps opus：200MB 上限約 7 小時，語音清楚 */
 const BITS_PER_SECOND = 64000
@@ -51,6 +52,7 @@ async function call(p) {
 export function isRecording() {
   return recorder !== null
 }
+registerRetireGuard(() => !isRecording() && !starting && !stopping)
 
 function bindOnce() {
   if (bound) return

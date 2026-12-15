@@ -5,8 +5,13 @@
  * webview 裡按的側鍵進不到這份 DOM——main 先讓那個網頁自己上一頁，退到底才轉回來（nav:side）。
  */
 import { electronAPI, switchPage, setChatPaneMode, getChatPaneMode } from './app.js'
-import { currentChatId, openChatById } from './chat-page.js'
 import { pageOwner } from './page-windows.js'
+
+/** 由 chat-page 初始化時註冊，避免其他功能頁為了側鍵導航靜態載入整份聊天與 Markdown 模組 */
+let chatBridge = { currentChatId: () => '', openChatById: async () => {} }
+export function registerChatHistoryBridge(bridge) {
+  chatBridge = bridge
+}
 
 const MAX_STEPS = 50
 
@@ -22,7 +27,7 @@ function here() {
   const page = owned || /** @type {HTMLElement | null} */ (document.querySelector('.nav-tab.active'))?.dataset.page || ''
   if (page !== 'chat') return { page, pane: '', chatId: '' }
   const pane = getChatPaneMode()
-  return { page, pane, chatId: pane === 'workspace' || pane === 'browser' || pane === 'telegram' || pane === 'tools' ? '' : currentChatId() }
+  return { page, pane, chatId: pane === 'workspace' || pane === 'browser' || pane === 'telegram' || pane === 'tools' ? '' : chatBridge.currentChatId() }
 }
 
 /** 切頁、切主區、開對話之後叫；跟目前這一步一樣就不記 */
@@ -45,7 +50,7 @@ export function noteLocation() {
 async function restore(loc) {
   switchPage(loc.page)
   if (loc.page !== 'chat') return
-  if (loc.chatId) await openChatById(loc.chatId)
+  if (loc.chatId) await chatBridge.openChatById(loc.chatId)
   else setChatPaneMode(/** @type {'chat' | 'workspace' | 'web' | 'browser' | 'telegram' | 'tools'} */ (loc.pane))
 }
 

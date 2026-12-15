@@ -20,6 +20,7 @@ import { readScope, parseAsrValue, parseLlmValue, resolveScopedCloud, asrOptions
 import { syncCustomSelects } from './custom-select.js'
 import { newTranscriptId, logTranscript, refreshLiveHistory, markSttRecording } from './live-history.js'
 import { openRecordingAudio } from './recording-audio.js'
+import { registerRetireGuard } from './page-windows.js'
 
 // ===== DOM 元素 =====
 let liveLanguage
@@ -37,6 +38,7 @@ let liveAudioSource
 let isCapturing = false
 let liveCapture = null
 let isStopping = false
+registerRetireGuard(() => !isCapturing && !isStopping && !isStarting)
 let settings = null
 /** 這次擷取用的 ASR 是本地還是雲端（狀態列顯示用；來源是 `liveAsr`） */
 let liveAsrEngine = 'local'

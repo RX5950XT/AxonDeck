@@ -27,7 +27,11 @@ function frameRenderer() {
     frame.tabIndex = -1
     // mermaid 要量字寬，不能 display:none；移到畫面外
     frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:1200px;height:800px;border:0;visibility:hidden'
-    const script = new URL('./mermaid-frame.js', import.meta.url).href.replace(/"/g, '%22')
+    // 打包版跑在 dist/renderer/assets/ 下，dev 與獨立編輯視窗跑在 src/renderer/scripts/ 下
+    const framePath = import.meta.url.includes('/assets/')
+      ? '../../../src/renderer/scripts/mermaid-frame.js'
+      : './mermaid-frame.js'
+    const script = new URL(framePath, import.meta.url).href.replace(/"/g, '%22')
     frame.srcdoc = `<!doctype html><meta charset="utf-8"><body style="margin:0"><script type="module" src="${script}"></script>`
     frame.addEventListener('load', () => {
       const render = frame.contentWindow?.renderMermaid

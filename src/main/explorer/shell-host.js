@@ -35,6 +35,9 @@ const MAX_LINE = 8 * 1024 * 1024
 function resolveExePath(deps = {}) {
   const resourcesPath = deps.resourcesPath || process.resourcesPath || ''
   const candidates = [
+    // 優先 Rust 版殼層 sidecar（0.33MB / ~14MB RAM），找不到才退回舊 .NET 版
+    resourcesPath ? path.join(resourcesPath, 'probe', 'axondeck-shell.exe') : '',
+    path.join(__dirname, '..', '..', '..', 'resources', 'probe', 'axondeck-shell.exe'),
     resourcesPath ? path.join(resourcesPath, 'shell', 'AxonDeckShell.exe') : '',
     path.join(__dirname, '..', '..', '..', 'resources', 'shell', 'AxonDeckShell.exe')
   ].filter(Boolean)

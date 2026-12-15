@@ -50,12 +50,19 @@ export function createBrowserActions(host, guestId, api = window.electronAPI?.wo
   let shortcuts = new Set()
 
   async function paint() {
+    const id = guestId()
+    // 工作區／Browser 還沒開任何瀏覽器分頁時不主動喚醒主程序擴充功能（獨立彈出視窗 guestId 回 0，不擋）
+    if (id == null) {
+      host.replaceChildren()
+      host.hidden = true
+      return
+    }
     const mine = ++seq
     let rows = []
     let nextShortcuts = []
     try {
       const [nextRows, nextList] = await Promise.all([
-        api.extensionActions(guestId()),
+        api.extensionActions(id),
         api.extensionShortcuts ? api.extensionShortcuts().catch(() => []) : Promise.resolve([])
       ])
       rows = nextRows
@@ -107,7 +114,7 @@ export function createBrowserActions(host, guestId, api = window.electronAPI?.wo
       meta: event.metaKey
     })
   }, true)
-  refresh()
+  if (guestId() != null) refresh()
   return refresh
 }
 

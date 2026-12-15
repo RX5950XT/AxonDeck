@@ -10,9 +10,10 @@
 
 const { execFile } = require('../proc-broker')
 const { resolveProbeExe } = require('../native-probe')
+const shell = require('./shell')
 
-/** 超過這麼多項才走原生版 */
-const NATIVE_MIN_ENTRIES = 300
+/** 超過這麼多項才走原生版（常駐 Rust sidecar 免 spawn，40 項起就比 readdir+lstat+attrs 快） */
+const NATIVE_MIN_ENTRIES = 40
 const TIMEOUT_MS = 12000
 
 /**
@@ -20,9 +21,11 @@ const TIMEOUT_MS = 12000
  * @returns {Promise<Array<{ name: string, dir: boolean, link: boolean, size: number, mtimeMs: number, hidden: boolean }> | null>}
  *   沒有 exe、起不來或輸出壞掉回 null（交回 JS 版）
  */
-function listNative(full) {
+async function listNative(full) {
+  const fast = await shell.listDir(full)
+  if (fast) return fast
   const exe = resolveProbeExe()
-  if (!exe) return Promise.resolve(null)
+  if (!exe) return null
   return new Promise((resolve) => {
     execFile(exe, ['list-dir', full], {
       windowsHide: true, timeout: TIMEOUT_MS, maxBuffer: 256 * 1024 * 1024, encoding: 'utf8'

@@ -1,3 +1,4 @@
+import '../styles/app-installer.css'
 import { askConfirm } from './app-dialog.js'
 
 let initialized = false

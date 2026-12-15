@@ -36,6 +36,8 @@ const KILL_TIMEOUT_MS = 10_000
 const ELEVATED_KILL_TIMEOUT_MS = 120_000
 const UAC_CANCELLED = 1223
 const MAX_KILL_PIDS = 256
+/** 離開系統監控頁且未開風扇／超頻時，多久後自動收掉 .NET 感測器 sidecar */
+const SENSOR_IDLE_STOP_MS = 2 * 60 * 1000
 
 /** @param {unknown} input 一個 pid 或 pid 陣列（IPC 邊界，當不可信） @returns {number[]} */
 function validateKillPids(input) {
@@ -159,6 +161,42 @@ function createSysmonService(deps = {}) {
   let lastFeed = null
   /** 沒合併同名的程序清單（有 parentPid）：額度條的「資源」靠它找 App 的子程序 */
   let lastRaw = { at: 0, list: [] }
+  let storeRef = null
+  let viewing = false
+  /** @type {NodeJS.Timeout | null} */
+  let sensorIdleTimer = null
+  const sensorIdleStopMs = Number.isFinite(deps.sensorIdleStopMs) ? Number(deps.sensorIdleStopMs) : SENSOR_IDLE_STOP_MS
+
+  function clearSensorIdleTimer() {
+    if (!sensorIdleTimer) return
+    clearTimeout(sensorIdleTimer)
+    sensorIdleTimer = null
+  }
+
+  /** 風扇接管、超頻套用或壓力測試進行中，感測器不可閒置停止 */
+  function sensorsPinned() {
+    if (fans.isEnabled()) return true
+    if (!useLinuxSensors) {
+      const ocSt = oc.status()
+      if (ocSt && ocSt.applied === true) return true
+    }
+    const st = stress.status()
+    return Boolean(st?.cpu?.running || st?.memory?.running)
+  }
+
+  function scheduleSensorIdleStop() {
+    if (useLinuxSensors || sensorIdleStopMs <= 0) return
+    clearSensorIdleTimer()
+    if (viewing || sensorsPinned()) return
+    const st = sensors.status().state
+    if (st !== 'on' && st !== 'starting') return
+    sensorIdleTimer = setTimeout(() => {
+      sensorIdleTimer = null
+      if (viewing || sensorsPinned()) return
+      Promise.resolve(sensors.stop()).catch(() => undefined)
+    }, sensorIdleStopMs)
+    if (typeof sensorIdleTimer.unref === 'function') sensorIdleTimer.unref()
+  }
 
   sampler.setSampleHandler((sample) => {
     const network = sensors.read().processNetwork
@@ -262,6 +300,11 @@ function createSysmonService(deps = {}) {
         }
         return { running: true, intervalKey }
       }
+      viewing = true
+      clearSensorIdleTimer()
+      if (!useLinuxSensors && storeRef?.get?.('sysmonSensors') !== false && sensors.status().state === 'off') {
+        ensureSensors().catch(() => undefined)
+      }
       sampler.start(intervalKey)
       // 取樣器常駐：進頁時立刻把上一筆再送一次，畫面不必等下一輪 tick。
       // gpu／sensors 各自有自己的子程序，順便用當下的讀數蓋過取樣當下那一格。
@@ -282,14 +325,18 @@ function createSysmonService(deps = {}) {
     },
 
     stop() {
+      viewing = false
       sampler.stop()
       gpu.stop()
+      scheduleSensorIdleStop()
       return { running: false, intervalKey }
     },
 
     /** 離開系統監控頁／視窗看不到：取樣器留著，只放慢（見 sampler 的 IDLE_INTERVAL_MS） */
     idle() {
+      viewing = false
       sampler.idle()
+      scheduleSensorIdleStop()
       return { running: sampler.isRunning(), intervalKey }
     },
 
@@ -425,11 +472,14 @@ function createSysmonService(deps = {}) {
      * @param {{ store?: any, userDataPath?: string, packaged?: boolean }} options
      */
     configure(options = {}) {
+      storeRef = options.store || null
       sensors.configure({
         userDataPath: options.userDataPath,
         packaged: options.packaged,
-        // sidecar 死掉時自己重拉（走排程工作那條，不彈 UAC），風扇才不會斷手
-        onLost: () => { ensureSensors().catch(() => undefined) }
+        // sidecar 死掉時僅在有人看頁或風扇／超頻接管中才自動重拉
+        onLost: () => {
+          if (viewing || sensorsPinned()) ensureSensors().catch(() => undefined)
+        }
       })
       fans.configure({ store: options.store })
       oc.configure({ store: options.store })
@@ -466,6 +516,7 @@ function createSysmonService(deps = {}) {
     fanList: () => fans.list(),
     /** @param {unknown} on */
     fanEnable(on) {
+      if (on === true) clearSensorIdleTimer()
       if (on === true && sensors.status().state !== 'on') {
         // 感測器沒起來就沒有通道可控；先把它拉起來（會走一次 UAC 或排程工作）
         return sensors.enable({ elevate: true }).then(async () => {
@@ -481,7 +532,10 @@ function createSysmonService(deps = {}) {
           return value
         })
       }
-      return res
+      return Promise.resolve(res).then((value) => {
+        if (!viewing) scheduleSensorIdleStop()
+        return value
+      })
     },
     /** @param {unknown} id @param {any} patch */
     fanSetChannel: (id, patch) => fans.setChannel(id, patch),
@@ -495,11 +549,17 @@ function createSysmonService(deps = {}) {
     ocStatus: () => ocFeed(oc.status()),
     ocSetDraft: (patch) => ocFeed(oc.setDraft(patch)),
     /** @param {{ confirmed?: boolean }} [opts] 只有 Linux 看 confirmed（有風險的變更二次確認） */
-    ocApply: (opts) => ocFeed(useLinuxSensors ? oc.apply({ confirmed: opts?.confirmed === true }) : oc.apply()).then((st) => {
-      if (st && st.applied) ensureLoginUnit()
+    ocApply: (opts) => {
+      clearSensorIdleTimer()
+      return ocFeed(useLinuxSensors ? oc.apply({ confirmed: opts?.confirmed === true }) : oc.apply()).then((st) => {
+        if (st && st.applied) ensureLoginUnit()
+        return st
+      })
+    },
+    ocReset: () => Promise.resolve(ocFeed(oc.reset())).then((st) => {
+      if (!viewing) scheduleSensorIdleStop()
       return st
     }),
-    ocReset: () => ocFeed(oc.reset()),
     /** Linux：一次性 pkexec 授權（安裝 udev 規則）；Windows 沒有這一步 */
     async ocAuthorize() {
       if (!useLinuxSensors || typeof oc.authorize !== 'function') {
@@ -538,6 +598,8 @@ function createSysmonService(deps = {}) {
      * @returns {Promise<void>}
      */
     shutdown() {
+      clearSensorIdleTimer()
+      viewing = false
       oc.shutdown()
       fans.shutdown()
       sampler.stop()

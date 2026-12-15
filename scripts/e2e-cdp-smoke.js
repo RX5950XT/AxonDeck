@@ -263,9 +263,10 @@ async function main() {
       JSON.stringify(chatUi)
     )
 
-    // markdown.js 在真實 DOM 下的行為（打包版跑的是 src/ 原碼）
+    // markdown.js 在真實 DOM 下的行為（打包版跑 dist/renderer/ 時，原碼仍在 ../../src/renderer/scripts/）
     const md = await cdp.eval(`(async () => {
-      const m = await import('./scripts/markdown.js')
+      const base = location.href.includes('/dist/renderer/') ? '../../src/renderer/scripts/' : './scripts/'
+      const m = await import(base + 'markdown.js')
       const host = document.createElement('div')
       const sample = [
         '# 標題',
@@ -613,7 +614,8 @@ async function main() {
 
     // 翻譯分段器單元檢查（直接 import 打包內的 renderer 模組）
     const split = await cdp.eval(`(async () => {
-      const m = await import('./scripts/translate-page.js')
+      const base = location.href.includes('/dist/renderer/') ? '../../src/renderer/scripts/' : './scripts/'
+      const m = await import(base + 'translate-page.js')
       const long = ('這是一個測試句子。' .repeat(300))
       const c = m.splitForTranslate(long)
       const noPunct = 'a'.repeat(4500)

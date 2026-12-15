@@ -8,14 +8,10 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; img-src 'self' data: blob: vi-media: https: http:; connect-src 'self' https: http: vi-media:; media-src 'self' blob: vi-media:; frame-src http: https: vi-media:"
     />
     <link rel="icon" type="image/png" href="../../assets/icon.png" />
-    <!-- xterm 的樣式直接吃 node_modules（renderer 無 bundler，vendoring 只會多一份要同步的複本） -->
-    <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
     <title>AxonDeck</title>
     <link rel="stylesheet" href="./styles/themes.css" />
+    <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat" />
     <link rel="stylesheet" href="./styles/main.css" />
-    <link rel="stylesheet" href="./styles/explorer-operations.css" />
-    <link rel="stylesheet" href="./styles/speech.css" />
-    <link rel="stylesheet" href="./styles/app-installer.css" />
   </head>
   <body>
     <div id="app" class="app-container">

@@ -10,6 +10,7 @@
  * 刪除是就地二次確認（跟聊天側欄一樣），不用 `window.confirm`——原生彈窗會擋住整個 App。
  */
 
+import '../styles/ccswitch.css'
 import { syncCustomSelects } from './custom-select.js'
 import { createGridReorder } from './grid-reorder.js'
 import { groupCcModels } from './cc-model-groups.js'

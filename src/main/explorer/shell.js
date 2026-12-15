@@ -424,6 +424,24 @@ async function extractIconOf(file, index = 0) {
   return result.ok && result.data ? toPng(result.data.icon) : ''
 }
 
+/**
+ * 用常駐 Rust 殼層 sidecar 一趟列目錄（免每次 spawn axondeck-probe）。舊版 .NET sidecar 不支援時回 null。
+ * @param {string} dirPath
+ * @returns {Promise<Array<{ name: string, dir: boolean, link: boolean, size: number, mtimeMs: number, hidden: boolean }> | null>}
+ */
+async function listDir(dirPath) {
+  if (!platform.isWindows || !dirPath) return null
+  const s = await ensure()
+  if (!s) return null
+  try {
+    const result = await s.send({ op: 'listDir', dir: dirPath }, 12000)
+    if (!result.ok || !Array.isArray(result.data?.entries)) return null
+    return result.data.entries.filter((row) => row && typeof row.name === 'string' && row.name)
+  } catch {
+    return null
+  }
+}
+
 module.exports = {
   extractIconOf,
   ensure,
@@ -439,6 +457,7 @@ module.exports = {
   associationOf,
   mimeOfExt,
   attrsOf,
+  listDir,
   propsOf,
   hwndOf
 }

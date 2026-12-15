@@ -188,6 +188,15 @@ function paintChrome() {
   refreshActions()
 }
 
+/** 擴充功能是否在這次啟動已暖好（惰性載入：首次開 chrome-extension:// 前等 main 載完） */
+let extensionsReadyPromise = null
+function ensureBrowserExtensions() {
+  if (!extensionsReadyPromise) {
+    extensionsReadyPromise = Promise.resolve(electronAPI.workspace?.extensionActions?.(-1)).catch(() => [])
+  }
+  return extensionsReadyPromise
+}
+
 /** @param {Tab} tab */
 function ensureGuest(tab) {
   const existing = guestOf(tab.id)
@@ -196,8 +205,16 @@ function ensureGuest(tab) {
   // partition 要在插入前設好，建了就不能改
   guest.setAttribute('partition', 'persist:wsbrowser')
   guest.setAttribute('allowpopups', '')
-  guest.setAttribute('src', tab.url)
+  const needExt = isInternalBrowserUrl(tab.url)
+  guest.setAttribute('src', needExt ? 'about:blank' : tab.url)
   guest.dataset.tab = String(tab.id)
+  if (needExt) {
+    const targetUrl = tab.url
+    void ensureBrowserExtensions().then(() => {
+      if (!guest.isConnected || !tabOf(tab.id)) return
+      if (guest.getAttribute('src') === 'about:blank') guest.setAttribute('src', targetUrl)
+    })
+  }
   const id = tab.id
   const onNavigate = (event) => {
     const url = String(event.url || '')

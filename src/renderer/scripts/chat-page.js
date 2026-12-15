@@ -10,7 +10,7 @@
  */
 
 import { showToast, electronAPI, cleanIpcError, openSettingsPage, setChatPaneMode, getChatPaneEpoch } from './app.js'
-import { noteLocation } from './nav-history.js'
+import { noteLocation, registerChatHistoryBridge } from './nav-history.js'
 import { initChatLaunchers } from './chat-launchers.js'
 import { renderMarkdown } from './markdown.js'
 import { createChatSidebar } from './chat-sidebar.js'
@@ -138,6 +138,7 @@ let inited = false
  * 初始化聊天頁（只綁一次）
  */
 export function initChatPage() {
+  registerChatHistoryBridge({ currentChatId, openChatById: openConversation })
   if (inited) return
   initChatSettings()
   listEl = document.getElementById('chatList')

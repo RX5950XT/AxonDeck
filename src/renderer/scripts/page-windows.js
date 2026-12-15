@@ -4,6 +4,22 @@ const params = new URLSearchParams(location.search)
 export const isPageHost = params.get('host') === '1'
 export const pageOwner = window.electronAPI?.pages ? (isPageHost ? 'host' : params.get('page') || '') : ''
 const settings = new BroadcastChannel('axondeck-page-settings')
+/** @type {Set<() => boolean>} 任一回 false 代表這頁有進行中的工作，不可在背景回收 */
+const retireGuards = new Set()
+if (typeof window !== 'undefined') {
+  window.__axondeckCanRetire = () => {
+    for (const guard of retireGuards) {
+      try { if (guard() === false) return false } catch { return false }
+    }
+    return true
+  }
+}
+
+/** @param {() => boolean} guard 回傳 true＝可回收、false＝忙碌中不可回收 */
+export function registerRetireGuard(guard) {
+  if (typeof guard === 'function') retireGuards.add(guard)
+  return () => retireGuards.delete(guard)
+}
 
 export function notifyPageSettings() { settings.postMessage('changed') }
 

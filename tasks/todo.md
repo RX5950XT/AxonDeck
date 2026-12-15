@@ -1,18 +1,19 @@
 # AxonDeck todo
-最後更新：2026-12-14
+最後更新：2026-12-15
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.92.0（2026-12-14）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.93.0（2026-12-15）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
 - 九頁 `data-page`：`chat`（SI：Agent／Chat／Browser，主區 `setChatPaneMode('chat'|'workspace'|'web'|'browser'|'telegram'|'tools')`）、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、四顆入口 `#quotaDock` 搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／Skills 是 `tools` 主畫面、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
 - 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。
 
 ### 跨模組架構
 - 每頁一個 WebContentsView（`page-windows.js`），主視窗外殼是 `index.html?host=1`；`app.js` 先 import `page-content.js` 移除非本頁 `.page`，外置對話框用 `data-page-content`。maximize／restore 要重設 view 尺寸；外殼標題列不設拖曳區。
-- 預載：第一頁好了 8 秒後依序載最近 7 天用過的頁（config `pageUse`）；量切頁用 `probe-page-switch.js`。
+- 預載與回收：第一頁好了 12 秒後只預載最常用 1 頁（`recentPages().slice(0, 1)`）；非 `chat` 功能頁隱藏滿 10 分鐘且無背景工作（`registerRetireGuard`）自動回收 renderer；量切頁用 `probe-page-switch.js`。
+- 2026-12-15 效能與 Rust 重構：擴充功能＋網頁分區改首次使用才載；檔案總管殼層改 Rust `axondeck-shell.exe`（33.5→0.33 MB、`listDir` 0.8ms）；清掉重複打包進 asar 的 `resources/*`、`@xterm` 與舊 .NET `AxonDeckHook.exe`（`app.asar` 187→134 MB＋外層少 10 MB）；感測器改按需啟動與離頁 2 分鐘自動停；打包版改跑 Vite 多頁 `dist/renderer/`（單一來源 `index.html` 建置期拆 12 份，外殼 208→6.4 KB；`main.css` 361→120 KB、共用 CSS 292→93.5 KB，9 頁冷切平均 325→166 ms）；`main.js` 延後載入非首窗模組；網頁版 AI 改 15 分鐘休眠（含切走最後一顆）、背景上限 2 顆、背景靜止 10 秒後停輪詢。
 - 跨頁動作一律 `openInFilesPage`／`openUrlInApp`／`switchPage`；main 推送用 `sendToPages` 廣播給每個 `index.html`。滑鼠側鍵 `nav-history.js`＋main `pages.history`（回歸 `e2e-side-nav-cdp.js`）。
 - 子程序（git、worktree、procs-json）走 utilityProcess `proc-broker.js`；IPC 外殼 `ipc-invoke.js`（`{ ok, data|error }`），`lint-ipc.js` 擋三清單對不上。
 - CDP 測試三坑：切頁獨立一個 eval（`scripts/lib/page-cdp.js`）；模擬推送要廣播每個 `index.html`；`--hidden` 視窗不畫，量測先 `showInactive()`。
@@ -26,10 +27,10 @@
 - 額度與供應商：`usage/`（七家額度、claude-accounts、quota-watch／alerts／warmup）、`codeusage/`（Rust `usage-scan`、parsers、pricing `RULES_VERSION = 17`；單價以 `models-dev.js` 每 12 小時抓的原廠報價為準（含長上下文級距），內建表是離線底，單價按鈕已拿掉）、`ccswitch/`（providers、mcp、toml-edit、gateway）、`agy/`（設定頁「反向代理」，埠 8788；`server.js` 依模型名分流：`grok-*`→`grokproxy/`、`gpt-*`／`codex-*`（gpt-oss 除外）→`gptproxy/`（讀 `~/.codex/auth.json` 的 ChatGPT OAuth，打 `chatgpt.com/backend-api/codex`，只列 `visibility: list`），兩家共用 `agy/responses-proxy.js` 管線；日誌三家各一份由 `merged-logs.js` 合併）。供應商抽屜 2026-12-07 拿掉 Codex／Grok 兩筆（閘道仍支援 `cli` 路由），改走「反向代理」那筆（preset `agy`，一律播種）。
 - 本地推論：`hfmodels/`（hub、gguf、fit、download、presets、runtime router、archs）、`models.js`（固定版本＋SHA-256）、`local-llm-router.js`、`asr-select`。
 - 翻譯：`glossary.js`、`screen-translate/`、`pdf-translate/`（worker.py 隔離 Python）；語音：`breeze-tts/`、`cloud-tts/`、`dictation/`、`file-transcribe`、`live-pipeline.js`（renderer）。
-- 其他：`miroxen/`、`sysmon/`（Rust 取樣器＋LHM 提權 sidecar）、`screentime/`、`app-installer/`、`updater.js`。原生：`native/axondeck-probe`（Rust）、`explorer-shell`／`sysmon-sensors`（.NET）、`dictation-hook`。
+- 其他：`miroxen/`、`sysmon/`（Rust 取樣器＋LHM 提權 sidecar）、`screentime/`、`app-installer/`、`updater.js`。原生：`native/axondeck-probe`（Rust：probe／term／media／shell）、`sysmon-sensors`（.NET）、`explorer-shell`／`dictation-hook`（舊 .NET 退路）。
 
 ### 各模組重點決策（細節查 git log 與 AGENTS 地雷）
-- 網頁版 AI：分區 `persist:ai-<site>`（`SITES[].partition` 可借別家：Notebook／Flow／Flow Music／Antigravity 遠端共用 Gemini 的 Google 登入，對話路徑是推測的），`setupSession` 偽裝 Chrome；Grok 借 Edge／Chrome 拿 `cf_clearance`，其他看到 challenge 改回原 UA 重載。閒置 1 小時釋放 webview（有草稿／生成中／上翻／出聲不收）；`pollAiWebStatus` 抓停止鈕；`installRenderBoost` 先量高度再加 `content-visibility`。
+- 網頁版 AI：分區 `persist:ai-<site>`（`SITES[].partition` 可借別家：Notebook／Flow／Flow Music／Antigravity 遠端共用 Gemini 的 Google 登入，對話路徑是推測的），`setupSession` 偽裝 Chrome；Grok 借 Edge／Chrome 拿 `cf_clearance`，其他看到 challenge 改回原 UA 重載。閒置 15 分鐘或背景超過 2 顆釋放 webview（切離網頁模式／功能頁／視窗隱藏也計時；有草稿／生成中／上翻／出聲不收，切回照網址重建）；`pollAiWebStatus` 只輪詢正在看、生成中或剛切走 10 秒內；`installRenderBoost` 先量高度再加 `content-visibility`。
 - 內建瀏覽器：最近 2 顆 `.webview-warm` 透明疊放（display:none 丟圖塊），背景 1 小時 `sleepIdle`。擴充功能只限 `persist:wsbrowser`，商店頁自補 `webstorePrivate`／`management`（要定義成不可改）；擴充快速鍵 `crx-commands.js`、網頁與外殼快捷鍵 `browser-shortcuts.js`（含頁內尋找／縮放）；管理頁 `axon-extensions://`（「我的擴充功能」與「鍵盤快速鍵」獨立兩頁）。
 - 工作區：檔案樹與檔案頁共用剪貼簿（`pasteAny` 比系統剪貼簿簽章），拖曳走 `explorer.startDrag`。AI 記錄五家（OpenCode 2 讀 `session_v2`，用量兩表合讀）。終端機 PTY 在獨立宿主，重開只斷線；AI 預設免批准（Claude、agy 另開 `--remote-control`；Codex 遙控要 daemon、OpenCode 走 `pair`，不加），旗標集中在 `terminal/store.js` 的 `AUTO`，`agents.js` 的 resume 字串只當 writeSession 的辨識記號；WebGL 最多 8 個，不可切走就 dispose。
 - 檔案預覽：PDF（含 Office 原始版面、檔案頁 Quick Look）共用 renderer `pdf-viewer.js`：連續捲動、符合寬度／整頁、只畫附近頁、TextLayer 可選字、連結層（目錄跳頁／網址走 window.open）、切分頁記住頁與倍率（`tab.pdfView`）；Ctrl+F／F3 搜尋在 `pdf-search.js`（忽略大小寫與空白）。左側目錄 `doc-toc.js`：PDF 用內建書籤（沒有就不出現），Markdown 用 h1–h4（少於 2 個不出現），開關記在 localStorage `docTocOpen`，外框 <520px 自動收；Markdown 預覽改由 `.mdv-body` 捲動與縮放。cmaps／standard_fonts／`wasm/*_nowasm_fallback.js` 有打包（CSP 沒開 wasm，`useWasm: false`）；pdf.js 6 文件用 `loadingTask.destroy()` 收、沒有 `convertToViewportRectangle`。2026-12-14 實測：圖片 10 種、影音 8 種、md、html、Office 12 種、加密／損壞 PDF、600 頁搜尋 0.6 秒。CDP 沙箱視窗 `visibilityState` 是 hidden，真滑鼠拖選測不了。
@@ -65,7 +66,7 @@
 - [ ] 感測器交接檔沒 ACL（同帳號程序可導到假管道）；`Oc.Reset` 忽略 SMU 回傳值。
 - [ ] Monaco 首載競態。
 - [ ] 網頁版 AI 會記住同站非對話頁。
-- [ ] 久未使用功能頁回收 renderer、擴充功能延後到第一次開瀏覽器才載；Browser 模式側欄 0.16s 寬度動畫未拿掉。
+- [ ] Browser 模式側欄 0.16s 寬度動畫未拿掉（`toggleLayoutMode` 已切模式無動畫，只留 hover）。
 
 ### 依賴
 - [ ] `concurrently`→9.2.5／`shell-quote`→1.11.0（critical，只影響 `electron:dev`；發佈滿兩週再升）。

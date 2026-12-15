@@ -1,0 +1,946 @@
+/* ===== HF模型頁 =====
+   頂層面板（.hf-card／.hf-model／.hf-panel）的 glass 外觀掛在前面的
+   「Token Anxiety surface mapping」共用規則上，這裡只寫版面。
+   寫在這裡的 border／radius 會被那條同特異性規則覆蓋（額度卡踩過）。 */
+
+.hf-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+/* 執行環境：窄時一欄（左欄內容在前），寬時左主右側欄，兩欄各自往下長 */
+#hf-runtime { container: hf-runtime / inline-size; }
+
+.hf-runtime-layout,
+.hf-runtime-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+@container hf-runtime (min-width: 1120px) {
+  .hf-runtime-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr);
+    align-items: start;
+  }
+  /* 側欄夠窄，推論的「占用｜執行環境」改上下疊；規格列也不再硬切兩欄，避免中文字貼出卡片邊框 */
+  .hf-runtime-side .hf-infer-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .hf-runtime-side .hf-specs { grid-template-columns: minmax(0, 1fr); }
+}
+
+.hf-run-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+#hfRuntimeToggle {
+  flex: 0 0 auto;
+}
+
+#hfAutoInstallBtn {
+  align-self: flex-start;
+}
+
+.hf-run-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#hf-runtime .hf-run-main > .custom-select,
+#hf-runtime .hf-load-select {
+  flex: 1 1 180px;
+  width: auto;
+  min-width: 0;
+  max-width: 320px;
+}
+
+#hf-runtime .hf-run-main .custom-select-trigger {
+  width: 100%;
+  min-width: 0;
+}
+
+#hf-runtime .setting-hint {
+  margin-top: 0;
+}
+
+#hfAutoInstallHint:empty {
+  display: none;
+}
+
+.hf-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hf-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hf-dir-row .hf-setting-value {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hf-inline-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#hf-runtime .hf-panel {
+  gap: 8px;
+  padding: 8px 12px;
+  min-width: 0;
+}
+
+#hf-runtime .hf-model {
+  padding: 8px 12px;
+}
+
+#hf-runtime .hf-model-actions {
+  margin-top: 8px;
+  gap: 8px;
+}
+
+#hf-runtime .hf-facts {
+  margin-top: 4px;
+}
+
+#hf-runtime .hf-gpu {
+  padding: 4px 0;
+}
+
+#hf-runtime .hf-meter {
+  margin: 4px 0 0;
+}
+
+#hf-runtime .hf-gpu-meters {
+  gap: 4px;
+}
+
+#hf-runtime .hf-models {
+  gap: 8px;
+  max-height: min(360px, 42vh);
+  overflow: auto;
+}
+
+#hf-runtime .cuda-env-row {
+  margin-top: 0;
+}
+
+#hf-runtime .cuda-env-row .setting-hint {
+  flex: 1 1 auto;
+}
+
+/* 推論：左推論方式、右執行環境＋Token，窄螢幕疊回一欄（見 900px 那段） */
+.hf-infer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 16px;
+  align-items: start;
+}
+
+.hf-infer-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* API 列的位址很長：有地方就斷行，後面的複製鈕不被擠掉 */
+#hfServerSpecs dd .btn {
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+#hf-runtime .hf-specs {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+#hf-runtime .hf-specs > div {
+  gap: 8px;
+  padding: 4px 0;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+#hf-runtime .hf-panel h2:not(:first-child) {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
+
+
+/* ----- 探索 ----- */
+
+.hf-searchbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.hf-filterbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.hf-params-filter {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.hf-params-filter output {
+  min-width: 4em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-searchbar .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.hf-searchbar .select,
+.hf-searchbar .custom-select,
+.hf-searchbar .btn {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+
+.hf-results,
+.hf-models {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* 探索是兩欄：左邊只是一條一條的結果，右邊才是模型卡。
+   高度給定值而不是 auto，否則右邊 README 一長，左邊清單會被拉到幾千 px。 */
+.hf-split {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  /* 340 + 篩選列約 40 */
+  height: clamp(420px, calc(100vh - 380px), 900px);
+}
+
+.hf-split > .hf-results,
+.hf-detail {
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+
+.hf-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+}
+
+.hf-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hf-result:hover {
+  border-color: var(--accent-primary);
+}
+
+.hf-result.is-active {
+  border-color: var(--accent-primary);
+  background-color: var(--surface-hover, var(--bg-secondary));
+}
+
+.hf-result-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 模型名不截字：截成「…」的那筆等於沒有那筆資料 */
+.hf-result-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hf-result-owner {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.hf-result-meta {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.hf-detail-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hf-detail-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.hf-options-body,
+.hf-readme {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hf-options-body {
+  padding-top: 8px;
+}
+
+.hf-options > summary,
+.hf-readme h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.hf-options > summary {
+  cursor: pointer;
+  user-select: none;
+  list-style-position: inside;
+}
+
+.hf-readme-body {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.hf-readme-body img {
+  max-width: 100%;
+}
+
+.hf-readme-body pre {
+  overflow-x: auto;
+}
+
+/* 卡片是巢狀在 .hf-panel（glass）裡面的，所以用不透明底而不是再疊一層玻璃：
+   玻璃疊玻璃會把底下的內容糊成一片。 */
+.hf-card,
+.hf-model {
+  padding: 14px 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+}
+
+.hf-panel {
+  padding: 14px 16px;
+}
+
+.hf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hf-panel h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.hf-model-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hf-model-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hf-model-name {
+  font-size: 14px;
+  font-weight: 600;
+  /* 模型 id 很長而且沒有空白可斷；截成「…」等於看不到是哪一顆 */
+  overflow-wrap: anywhere;
+}
+
+.hf-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hf-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.hf-chip.is-good {
+  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
+  color: var(--success, #4ade80);
+}
+
+.hf-chip.is-warn {
+  border-color: color-mix(in srgb, var(--warning, #fbbf24) 45%, transparent);
+  color: var(--warning, #fbbf24);
+}
+
+.hf-chip.is-bad {
+  border-color: color-mix(in srgb, var(--danger, #f87171) 45%, transparent);
+  color: var(--danger, #f87171);
+}
+
+.hf-variant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+}
+
+.hf-variant-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hf-variant-quant {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-variant-size {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-variant-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.hf-progress {
+  flex-basis: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background-color: var(--bg-secondary);
+  overflow: hidden;
+}
+
+.hf-progress.hidden {
+  display: none;
+}
+
+.hf-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  transition: width 0.2s ease;
+}
+
+/* ----- 模型庫 ----- */
+
+.hf-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hf-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.hf-status {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.hf-status.is-on {
+  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
+  color: var(--success, #4ade80);
+}
+
+.hf-warn {
+  margin: 10px 0 0;
+  color: var(--warning, #fbbf24);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* ----- 執行環境 ----- */
+
+.hf-specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 8px 24px;
+  margin: 0;
+  min-width: 0;
+}
+
+.hf-specs > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-light);
+  min-width: 0;
+}
+
+.hf-specs dt {
+  color: var(--text-secondary);
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hf-specs dd {
+  margin: 0;
+  font-size: 12px;
+  text-align: right;
+  min-width: 0;
+  /* 裝置名稱與驅動版本沒有空白可斷，截成「…」等於沒有那筆資料 */
+  overflow-wrap: anywhere;
+}
+
+.hf-runtime-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+#hfRuntimeList .hf-setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, auto) minmax(64px, auto);
+  gap: 12px;
+  padding: 12px 0;
+}
+
+/* Miroxen 有新版時多一顆「更新到 vX」 */
+#hfRuntimeList .hf-setting-row:has(> :nth-child(4)) {
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(64px, auto));
+}
+
+#hfRuntimeList .hf-chip {
+  justify-self: center;
+  white-space: nowrap;
+}
+
+.hf-occupancy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+#hfRuntimeList .btn,
+.hf-token-row .btn {
+  min-width: 64px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#hfRuntimeList .hf-setting-label,
+#hfRuntimeList .setting-hint {
+  overflow-wrap: anywhere;
+}
+
+.hf-gpu-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hf-gpu-models {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.hf-gpu-models .hf-setting-label,
+.hf-gpu-models .hf-chip,
+.hf-gpu-models .setting-hint {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.hf-gpu-models .hf-chip {
+  white-space: normal;
+}
+
+.hf-gpu {
+  padding: 8px 0;
+}
+
+.hf-gpu-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.hf-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  margin: 6px 0;
+  overflow: hidden;
+}
+
+.hf-meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--text-secondary);
+}
+
+.hf-meter i[data-hot="true"] {
+  background: var(--accent-primary);
+}
+
+.hf-log summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.hf-log pre {
+  margin: 8px 0 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hf-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 8px 0 0;
+}
+
+.hf-facts > div {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+}
+
+.hf-facts dt {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.hf-facts dd {
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hf-ctx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.hf-ctx-chips[hidden] {
+  display: none;
+}
+
+.hf-ctx-chips .btn {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
+.hf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hf-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.hf-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.hf-setting-row:last-child {
+  border-bottom: none;
+}
+
+.hf-setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hf-setting-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.hf-setting-value {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hf-token-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.hf-token-row .input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.hf-token-setting {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 16px;
+}
+
+/* ----- 參數彈窗 ----- */
+/* .app-dialog 本身 padding: 0，那 24px 是 .dialog-head／.dialog-actions 各自寫的 */
+
+.hf-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 24px 0;
+}
+
+.hf-reasons {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.hf-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px 12px;
+}
+
+.hf-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hf-field[hidden] {
+  display: none;
+}
+
+.hf-field > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hf-field-wide {
+  grid-column: 1 / -1;
+}
+
+.hf-raw {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  resize: vertical;
+}
+
+.hf-args-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hf-args-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hf-tune-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .hf-infer-grid,
+  #hf-runtime .hf-specs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hf-specs {
+    grid-template-columns: 1fr;
+  }
+
+}
+
+@media (max-width: 640px) {
+  .hf-searchbar {
+    flex-wrap: wrap;
+  }
+
+  .hf-split {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .hf-split > .hf-results,
+  .hf-detail {
+    overflow-y: visible;
+    max-height: none;
+  }
+
+  #hf-runtime .hf-run-main > .custom-select,
+  #hf-runtime .hf-load-select {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .hf-setting-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  #hfRuntimeList .hf-setting-row {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+
+  #hfRuntimeList .hf-setting-text {
+    grid-column: 1 / -1;
+  }
+
+  #hfRuntimeList .hf-chip {
+    justify-self: start;
+  }
+
+  #hf-runtime .hf-token-row .input,
+  .hf-token-row .input {
+    width: 100%;
+  }
+}
+

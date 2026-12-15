@@ -109,6 +109,7 @@ async function snapshot(guest) {
  * @param {number} [slot] 原分頁在 Browser 模式的位置代號：收回時 renderer 靠它放回原處
  */
 async function open(url, title = '', guest = null, slot = 0, compatible = false) {
+  await options.prepareSession?.(compatible)
   const state = await snapshot(guest)
   const light = options.theme() === 'light'
   const isMac = process.platform === 'darwin'

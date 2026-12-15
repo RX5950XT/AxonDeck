@@ -10,6 +10,8 @@
  * 圖表是純 CSS／SVG，不引任何圖表套件；DOM 全程 `createElement` ＋ `textContent`，零 innerHTML。
  */
 
+import '../styles/codeusage.css'
+
 const electronAPI = window.electronAPI
 const SVG_NS = 'http://www.w3.org/2000/svg'
 

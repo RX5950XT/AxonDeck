@@ -1,0 +1,2102 @@
+/* ===================================================================
+   系統監控（sysmon）
+   ------------------------------------------------------------------
+   btop 的資訊密度 + 本專案的 Aurora glass。頂層面板一律 12px radius + blur，
+   進程表是虛擬捲動，所以 .sysmon-rows 必須是 absolute（外層才量得到高度）。
+   =================================================================== */
+
+.sysmon-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 2000px;
+  margin: 0 auto;
+}
+
+/* 頂排：子分頁靠左、操作靠右；放不下時操作整組換到下一行靠右 */
+.sysmon-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+.sysmon-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+#sysmonSensorNoteText {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* ── 子分頁 ─────────────────────────────────────────────────────── */
+
+.sysmon-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
+.sysmon-tab {
+  padding: 7px 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.sysmon-tab:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+.sysmon-tab.active {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* ── 風扇控制 ─────────────────────────────────────────────────────
+   等角示意圖（左）＋通道清單（右，點一列就地展開設定）。
+   風扇轉動是 CSS animation，週期由 JS 依即時 RPM 設定（慢動作，但成正比）。 */
+
+.fan-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-sm);
+}
+
+.fan-bar-spacer { flex: 1 1 auto; }
+.fan-bar .btn { height: 32px; }
+
+/* 自訂開關：原生 checkbox 藏在下面（保留鍵盤與 a11y），視覺是滑軌 */
+.fan-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.fan-switch input {
+  position: absolute;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.fan-switch-track {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 20px;
+  border-radius: 10px;
+  background: var(--surface-hover);
+  border: 1px solid var(--border-color);
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.fan-switch-track::after {
+  content: "";
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 2px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.fan-switch input:checked + .fan-switch-track {
+  background: var(--accent-soft);
+  border-color: var(--accent-primary);
+}
+
+.fan-switch input:checked + .fan-switch-track::after {
+  transform: translateX(14px);
+  background: var(--accent-primary);
+}
+
+.fan-switch input:focus-visible + .fan-switch-track {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.fan-status { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+.fan-notices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+
+.fan-note {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.fan-note-warn {
+  border-color: rgba(255, 176, 32, 0.4);
+  background: rgba(255, 176, 32, 0.09);
+  color: var(--text-primary);
+}
+
+.fan-note-info { background: var(--surface-subtle); }
+
+.fan-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.fan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-sm);
+}
+
+.fan-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fan-card h2 { font-size: 15px; font-weight: 700; margin: 0; }
+.fan-card-hint { font-size: 11.5px; color: var(--text-tertiary); }
+.fan-hint { margin: 0; font-size: 11.5px; color: var(--text-tertiary); line-height: 1.6; }
+
+/* ── 等角機殼示意圖 ── */
+
+/* 收成一欄時卡片會撐到整頁寬，示意圖跟著等比長到 1500px 高 —— 給它一個上限 */
+.fan-chassis { width: 100%; max-width: 360px; margin-inline: auto; }
+.fan-chassis-svg { width: 100%; height: auto; display: block; overflow: visible; }
+
+/* 半透明的殼：不用處理遮擋順序，風扇一律畫在最上層 */
+.fan-face {
+  fill: var(--surface-subtle);
+  fill-opacity: 0.55;
+  stroke: var(--border-color);
+  stroke-width: 0.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.fan-face-tray { fill: var(--surface-hover); fill-opacity: 0.85; }
+.fan-face-rear { fill-opacity: 0.4; }
+.fan-face-floor { fill-opacity: 0.35; }
+.fan-face-top { fill-opacity: 0.18; }
+.fan-face-front { fill-opacity: 0.3; }
+
+.fan-edge {
+  fill: none;
+  stroke: var(--border-light);
+  stroke-width: 0.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.fan-edge-glass { stroke: var(--border-color); stroke-dasharray: 3 2; }
+
+.fan-board { fill: var(--accent-soft); fill-opacity: 0.5; stroke: var(--border-color); stroke-width: 0.4; }
+.fan-part { fill: var(--surface-hover); stroke: var(--border-color); stroke-width: 0.4; }
+.fan-part-gpu { fill: var(--surface-solid); fill-opacity: 0.7; }
+
+/* 側板風扇裝在（拿掉的）玻璃側板上：框線用虛線，跟板上的風扇分得出來 */
+.fan-slot.is-glass .fan-frame { stroke-dasharray: 3 2; }
+
+.fan-slot { cursor: pointer; outline: none; }
+
+.fan-frame {
+  fill: var(--surface-solid);
+  fill-opacity: 0.35;
+  stroke: var(--border-color);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.fan-slot-ring {
+  fill: none;
+  stroke: var(--border-color);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.fan-slot:hover .fan-slot-ring { stroke: var(--text-secondary); }
+.fan-slot:hover .fan-frame { stroke: var(--text-secondary); }
+.fan-slot:focus-visible .fan-frame { stroke: var(--accent-primary); stroke-width: 2; }
+
+.fan-slot.is-selected .fan-frame { stroke: var(--accent-primary); stroke-width: 2; }
+.fan-slot.is-selected .fan-slot-ring { stroke: var(--accent-primary); }
+.fan-slot.is-selected .fan-slot-label { fill: var(--text-primary); font-weight: 700; }
+.fan-slot.is-empty { opacity: 0.4; }
+.fan-slot.is-empty:hover { opacity: 0.8; }
+.fan-slot.is-panic .fan-frame { stroke: #e5484d; stroke-width: 2; }
+
+.fan-hub { fill: var(--text-secondary); }
+.fan-blades path { fill: var(--text-tertiary); }
+.fan-slot.is-selected .fan-blades path { fill: var(--accent-primary); }
+
+/* 只印短代碼（前1／後／CPU…），全名在 <title> 與 aria-label */
+.fan-slot-label {
+  font-size: 5.2px;
+  font-weight: 600;
+  fill: var(--text-tertiary);
+  font-family: inherit;
+}
+
+.fan-slot:not(.is-empty) .fan-slot-label { fill: var(--text-secondary); }
+
+/* duration 由 JS 依 RPM 設（60/RPM × 6 秒的慢動作，見 SPIN_SCALE） */
+.fan-blades.is-spinning { animation: fan-spin linear infinite; }
+
+@keyframes fan-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fan-blades.is-spinning { animation: none; }
+}
+
+/* ── 通道清單（手風琴） ── */
+
+.fan-list { display: flex; flex-direction: column; gap: 6px; }
+
+.fan-item {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.fan-item.is-open { border-color: var(--accent-primary); background: var(--surface-glass); }
+
+.fan-row {
+  display: grid;
+  grid-template-columns: 14px minmax(90px, 1.5fr) minmax(0, 1fr) 78px 52px 74px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fan-row:hover { background: var(--surface-hover); }
+.fan-row:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+
+.fan-row-caret {
+  color: var(--text-tertiary);
+  transition: transform 0.16s ease;
+  transform-origin: 50% 50%;
+  text-align: center;
+}
+
+.fan-item.is-open .fan-row-caret { transform: rotate(90deg); color: var(--accent-primary); }
+
+.fan-row-name { font-weight: 600; overflow-wrap: anywhere; }
+.fan-row-slot { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.fan-row-rpm { text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.fan-row-pwm { text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--text-secondary); }
+
+.fan-row-mode {
+  justify-self: end;
+  padding: 2px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.fan-row-mode.is-on { border-color: var(--accent-primary); color: var(--text-primary); background: var(--accent-soft); }
+
+.fan-empty { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+
+/* ── 展開的設定 ── */
+
+.fan-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 12px 16px;
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-glass);
+}
+
+/* [hidden] 只是瀏覽器內建樣式，上面那條 display 壓得過它 */
+.fan-editor[hidden] { display: none; }
+
+.fan-editor-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.fan-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.fan-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.fan-chip-key { color: var(--text-tertiary); }
+.fan-chip-val { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.fan-panic {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(229, 72, 77, 0.45);
+  background: rgba(229, 72, 77, 0.1);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+
+.fan-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+}
+
+.fan-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.fan-field-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.fan-field-hint { font-size: 11px; color: var(--text-tertiary); line-height: 1.5; }
+.fan-input { width: 100%; }
+.fan-input-num { max-width: 110px; }
+.fan-field .custom-select { width: 100%; }
+
+/* 分段控制：三顆連在一起，才看得出是「三選一」而不是三顆獨立按鈕 */
+.fan-modes {
+  display: inline-flex;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+  width: fit-content;
+}
+
+.fan-mode {
+  padding: 6px 12px;
+  border: 0;
+  border-right: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fan-mode:last-child { border-right: 0; }
+.fan-mode:hover { background: var(--surface-hover); }
+.fan-mode.is-on { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; }
+
+.fan-range-wrap { display: flex; align-items: center; gap: 10px; max-width: 360px; }
+.fan-range { flex: 1 1 auto; accent-color: var(--accent-primary); }
+.fan-range-out { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+
+/* ── 曲線 ── */
+
+.fan-plot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.fan-plot-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fan-plot-source { max-width: 220px; flex: 1 1 auto; }
+
+.fan-plot-readout {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-primary);
+  min-height: 18px;
+}
+
+/* 不限寬的話 360×208 會被撐到 1100px 寬、650px 高，一顆風扇就佔滿整頁 */
+.fan-curve { display: block; width: 100%; max-width: 520px; height: auto; touch-action: none; }
+.fan-curve.is-dragging { cursor: grabbing; }
+
+.fan-plot-bg { fill: var(--surface-solid); stroke: var(--border-color); stroke-width: 1; }
+.fan-grid { stroke: var(--border-light); stroke-width: 0.7; }
+.fan-tick { font-size: 9px; fill: var(--text-tertiary); font-family: inherit; }
+
+.fan-floor-zone { fill: rgba(255, 176, 32, 0.07); }
+.fan-floor { stroke: rgba(255, 176, 32, 0.55); stroke-width: 1; stroke-dasharray: 4 3; }
+
+.fan-curve-area { fill: var(--accent-primary); fill-opacity: 0.1; }
+
+.fan-curve-line {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.fan-live-line { stroke: var(--text-tertiary); stroke-width: 1; stroke-dasharray: 3 3; }
+
+.fan-point {
+  fill: var(--surface-solid);
+  stroke: var(--accent-primary);
+  stroke-width: 2;
+  cursor: grab;
+  outline: none;
+}
+
+.fan-point:hover { stroke-width: 3; fill: var(--accent-soft); }
+.fan-point:focus-visible { stroke: var(--text-primary); stroke-width: 3; }
+
+.fan-live-dot { fill: var(--text-primary); stroke: var(--surface-solid); stroke-width: 2; pointer-events: none; }
+
+.fan-axis-note { margin: 0; font-size: 11px; color: var(--text-tertiary); line-height: 1.6; }
+
+@media (max-width: 900px) {
+  .fan-layout { grid-template-columns: 1fr; }
+  .fan-row { grid-template-columns: 14px minmax(80px, 1.4fr) minmax(0, 1fr) 70px 48px 68px; }
+}
+
+@media (max-width: 640px) {
+  .fan-row { grid-template-columns: 14px minmax(0, 1fr) 70px 68px; gap: 8px; }
+  .fan-row-slot, .fan-row-pwm { display: none; }
+}
+
+/* ── 效能調整（CPU PBO ＋ GPU 時脈偏移）──────────────────────── */
+.oc-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-sm);
+}
+.oc-bar-spacer { flex: 1 1 auto; }
+.oc-bar .btn { height: 32px; }
+.oc-status { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.oc-notices { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.oc-note {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.oc-note-warn {
+  border: 1px solid rgba(255, 176, 32, 0.4);
+  background: rgba(255, 176, 32, 0.09);
+  color: var(--text-primary);
+}
+.oc-note-info { background: var(--surface-subtle); }
+.oc-hint { margin: 0 0 12px; font-size: 11.5px; color: var(--text-tertiary); line-height: 1.6; }
+.oc-dash {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.oc-dash-group {
+  padding: 12px 16px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-sm);
+}
+.oc-dash-group > h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.04em;
+}
+.oc-dash .sysmon-gauges {
+  padding: 0;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+}
+.oc-coregrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+.oc-coregrid .sysmon-corecell { min-width: 0; }
+.oc-spark {
+  display: block;
+  width: 100%;
+  height: 56px;
+  margin-top: 10px;
+  border-radius: 8px;
+  background: var(--surface-solid);
+}
+.oc-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  align-items: start;
+}
+.oc-gpu-host,
+.oc-gpu-dash-host {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .oc-gpu-dash-host:has(.oc-dash-group:nth-child(2)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.oc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-sm);
+}
+.oc-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.oc-card h2 { font-size: 15px; font-weight: 700; margin: 0; }
+.oc-card-hint { font-size: 11.5px; color: var(--text-tertiary); overflow-wrap: anywhere; }
+.oc-live { margin: 0; font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.oc-sliders { display: flex; flex-direction: column; gap: 8px; }
+.oc-fold {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 0 12px 8px;
+  background: var(--surface-subtle);
+}
+.oc-fold[hidden] { display: none; }
+.oc-fold-sum {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.oc-fold-sum::-webkit-details-marker { display: none; }
+.oc-fold-sum::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-right: 2px solid var(--text-tertiary);
+  border-bottom: 2px solid var(--text-tertiary);
+  transform: rotate(-45deg);
+  vertical-align: 2px;
+  transition: transform 0.16s var(--ease-out);
+}
+.oc-fold[open] > .oc-fold-sum::before { transform: rotate(45deg); }
+.oc-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 2px 6px;
+}
+.oc-spark-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.oc-spark-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: 2px;
+}
+.oc-spark-swatch.is-clock { background: var(--accent-primary); }
+.oc-spark-swatch.is-temp,
+.oc-spark-swatch.is-power { background: var(--warning); }
+.oc-cores {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+}
+.oc-empty { margin: 0; font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; }
+.oc-slider { display: flex; flex-direction: column; gap: 6px; }
+.oc-select {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--surface-glass);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+.oc-slider-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.oc-slider-label { color: var(--text-secondary); font-weight: 600; }
+.oc-slider-out { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.oc-range {
+  width: 100%;
+  height: 28px;
+  accent-color: var(--accent-primary);
+}
+.oc-vf-host { min-height: 0; }
+.oc-vf {
+  display: block;
+  width: 100%;
+  height: 148px;
+  border-radius: 8px;
+  background: var(--surface-solid);
+  touch-action: none;
+}
+.oc-vf-line {
+  fill: none;
+  stroke: var(--accent-primary);
+  stroke-width: 2;
+}
+.oc-vf-axis {
+  fill: var(--text-tertiary);
+  font-size: 9px;
+}
+.oc-vf-point {
+  fill: var(--surface-solid);
+  stroke: var(--accent-primary);
+  stroke-width: 1.5;
+  cursor: ns-resize;
+}
+.oc-vf.is-dragging .oc-vf-point { cursor: ns-resize; }
+.oc-vf-read { margin: 4px 0 0; font-size: 11.5px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) {
+  .oc-layout { grid-template-columns: 1fr; }
+  .oc-dash .sysmon-gauges { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .oc-dash .sysmon-gauges { grid-template-columns: 1fr; }
+  .oc-spark { height: 44px; }
+}
+
+/* .page 的顯示由 .active 控制，子分頁同理——不要對容器裸寫 display */
+.sysmon-panel { display: none; }
+.sysmon-panel.active { display: block; }
+
+/* ── 總覽：左側欄列硬體、中間全部攤開、右側目錄跳段落 ─────────────
+   側欄一列 = 名稱 + 主要讀數 + 型號 + 進度條；中間頂端是黏住的即時讀數，下面每段一張卡。
+   三欄都黏在 .content 這個捲動區的頂端，內容再長也不用捲回去切換。
+   ------------------------------------------------------------------ */
+
+.sysmon-overview-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+/* 黏住的位置會被 .content 的 28px 上內距往下推，top 要扣回來才貼得到頂；
+   扣掉頁首高度，項目多到放不下就自己捲 */
+.sysmon-rail,
+.sysmon-toc {
+  position: sticky;
+  top: -20px;
+  max-height: calc(100vh - 80px);
+}
+
+.sysmon-toc { width: 176px; }
+
+.sysmon-toc-item {
+  flex-shrink: 0;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sysmon-toc-item.is-sub { padding-left: 18px; }
+.sysmon-toc-item:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+.sysmon-toc-item.active {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.sysmon-toc-item:focus-visible {
+  outline: 2px solid var(--focus-ring-color, var(--accent-primary));
+  outline-offset: -2px;
+}
+
+/* 中間欄會被擠到看不清楚，先收目錄 */
+@media (max-width: 1100px) {
+  .sysmon-toc { display: none; }
+}
+
+.settings-nav-item.sysmon-rail-item {
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
+  gap: 3px;
+  padding: 9px 10px;
+}
+
+.sysmon-rail-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sysmon-rail-top > strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sysmon-rail-value {
+  flex: 0 0 auto;
+  color: var(--block-accent, var(--accent-primary));
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.sysmon-rail-item .sysmon-gauge {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+/* 沒有百分比的硬體也留著這一格，每列才等高 */
+.sysmon-rail-item .sysmon-gauge[hidden] { visibility: hidden; }
+
+.sysmon-blocks {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 窄視窗：側欄跟設定頁一樣變成頂部橫排 */
+@media (max-width: 640px) {
+  .sysmon-overview-layout { flex-direction: column; align-items: stretch; }
+  .sysmon-rail { position: static; max-height: none; }
+  .settings-nav-item.sysmon-rail-item { width: 156px; white-space: normal; }
+}
+
+.sysmon-block:not(.is-open) { display: none; }
+
+.sysmon-block {
+  container: sysmon-block / inline-size;
+  --block-accent: var(--accent-primary);
+  --spark-line: var(--block-accent);
+  --spark-fill: color-mix(in srgb, var(--block-accent) 18%, transparent);
+  min-width: 0;
+}
+
+/* 捲到下面也看得到這種硬體現在的讀數；貼齊捲動區頂端，上方才不會露出捲過去的內容 */
+.sysmon-block-hero {
+  position: sticky;
+  top: -28px;
+  z-index: 2;
+  overflow: hidden;
+}
+
+/* 窄視窗高度也不夠，不佔畫面 */
+@media (max-width: 640px) {
+  .sysmon-block-hero { position: static; }
+}
+
+.sysmon-block-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.sysmon-block-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+/* 標題列固定單行，全名在 title */
+.sysmon-block-title strong {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sysmon-block-sub {
+  min-width: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sysmon-block-stats {
+  display: flex;
+  gap: 18px;
+  flex: 0 1 auto;
+}
+
+.sysmon-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.sysmon-stat > b {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sysmon-stat > i {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.sysmon-block-spark {
+  flex: 0 0 auto;
+  width: 150px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.sysmon-block-value {
+  flex: 0 0 auto;
+  min-width: 84px;
+  color: var(--block-accent);
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+}
+
+/* 收起時唯一的視覺化：一條跟著主要指標走的進度條 */
+.sysmon-gauge {
+  height: 3px;
+  background: var(--surface-subtle);
+}
+
+.sysmon-gauge > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--block-accent);
+  transition: width 0.3s var(--ease-out);
+}
+
+.sysmon-gauge > i.is-hot { background: var(--warning); }
+
+.sysmon-block-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+/* 這行不能省：作者寫的 display 會壓過瀏覽器內建的 [hidden]{display:none}，
+   少了它 `body.hidden = true` 完全沒作用，區塊會永遠展開（實際出貨過） */
+.sysmon-block-body[hidden] { display: none; }
+
+/* ── 區塊內的視覺化（每執行緒長條、容量與溫度計）───────────────── */
+
+.sysmon-section { padding: 12px 14px 14px; }
+
+.sysmon-section > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sysmon-section > h3 > span {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sysmon-viz-grid { display: grid; gap: 6px 18px; }
+
+/* 16～32 條執行緒一條一整列太浪費：寬螢幕排成多欄，CPU 區塊從八百多高縮到三分之一 */
+.sysmon-viz-cores .sysmon-viz-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.sysmon-viz-meters .sysmon-viz-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+
+.sysmon-corecell,
+.sysmon-metercell {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.sysmon-corecell > i,
+.sysmon-metercell > i {
+  color: var(--text-tertiary);
+  font-style: normal;
+}
+
+/* 執行緒編號只有一兩個字，不必折 */
+.sysmon-corecell > i {
+  min-width: 24px;
+  white-space: nowrap;
+}
+
+/* 這裡是網路卡／磁碟區名稱，長度不受控。折行讓那一列變高就好——
+   截成「…」等於看不到自己在看哪一張網卡 */
+.sysmon-metercell > i {
+  min-width: 60px;
+  max-width: 168px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.sysmon-track {
+  height: 6px;
+  min-width: 28px;
+  border-radius: 3px;
+  background: var(--surface-subtle);
+  overflow: hidden;
+}
+
+.sysmon-track > b {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--block-accent, var(--accent-primary));
+  transition: width 0.3s var(--ease-out);
+}
+
+.sysmon-track > b.is-hot { background: var(--warning); }
+
+.sysmon-corecell > em,
+.sysmon-metercell > em {
+  color: var(--text-secondary);
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sysmon-corecell > em { min-width: 36px; text-align: right; }
+
+/* ── 規格表與巢狀明細 ─────────────────────────────────────────── */
+
+/* 值會折行，所以欄要寬一點（折得少）、列距要鬆一點（折了才看得出是同一組） */
+.sysmon-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 4px 22px;
+  margin: 0;
+  font-size: 12px;
+}
+
+/* 每一組 dt/dd 包在 div 裡（HTML 允許），否則多欄流版會把標籤與值拆散 */
+.sysmon-spec-grid > div {
+  display: grid;
+  grid-template-columns: minmax(64px, 92px) 1fr;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+/* 標籤同樣不截斷：感測器那幾組的名字（Available Spare Threshold…）比欄寬還長 */
+.sysmon-spec-grid dt {
+  min-width: 0;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+/* 值一律完整顯示：截成「…」的規格表等於沒有那筆資料。
+   裝置 ID／序號這種長字串沒有空白可斷，所以要 `anywhere` 才折得下去 */
+.sysmon-spec-grid dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+/* 同類合併（多顆硬碟、多張顯示卡）：每個裝置一個小標題，底下是它自己的幾段 */
+.sysmon-device {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 8px;
+}
+
+.sysmon-device-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.sysmon-device-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.sysmon-device-title strong {
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sysmon-device-title span {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.sysmon-device-title span:empty { display: none; }
+
+/* ── 效能與壓力測試的即時儀表（外框由 .oc-dash-group 提供，這裡不再套卡片）── */
+
+.sysmon-gauges {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px 22px;
+}
+
+.sysmon-gpu-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: 8px;
+}
+.sysmon-gpu-pick label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+/* 記憶體＋硬碟的數量不定，讓它自動換行 */
+.sysmon-gauges-disk { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+
+@media (max-width: 900px) {
+  .sysmon-gauges { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .sysmon-gauges { grid-template-columns: 1fr; }
+}
+
+/* ── 進程表 ─────────────────────────────────────────────────────── */
+
+.sysmon-proc-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.sysmon-search { width: min(280px, 100%); }
+
+.sysmon-proc-count {
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sysmon-danger-btn {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+
+.sysmon-danger-btn:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--danger) 16%, transparent);
+  border-color: var(--danger);
+}
+
+.btn.btn-primary.sysmon-danger-btn {
+  background-color: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.sysmon-table {
+  overflow: auto hidden;
+}
+
+/* 欄寬固定：每輪都重算欄寬會讓數字跳動，而且 400 列時很貴 */
+.sysmon-thead,
+.sysmon-row {
+  display: grid;
+  grid-template-columns: var(--sysmon-proc-columns, minmax(180px, 1fr) 70px 72px 90px 96px 96px 66px 88px 72px);
+  min-width: 850px;
+  gap: 0;
+  align-items: center;
+}
+
+.sysmon-thead {
+  border-bottom: 1px solid var(--border-light);
+  background: var(--surface-subtle);
+}
+
+.sysmon-th {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.sysmon-th:hover { background: var(--surface-hover); color: var(--text-primary); }
+.sysmon-th.is-sorted { color: var(--accent-primary); }
+.sysmon-th-left { align-items: flex-start; }
+.sysmon-column-total { color: var(--text-primary); font-size: 16px; font-variant-numeric: tabular-nums; }
+.sysmon-column-label { display: flex; align-items: center; gap: 4px; }
+.sysmon-th[draggable="true"] { cursor: grab; }
+.sysmon-th.is-dragging { opacity: 0.5; }
+.sysmon-th.is-drop-target { background: var(--accent-soft); }
+.sysmon-th:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+
+.sysmon-sort-arrow {
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.sysmon-th.is-sorted .sysmon-sort-arrow { opacity: 1; }
+.sysmon-th.is-sorted.is-asc .sysmon-sort-arrow { transform: rotate(180deg); }
+
+/* 虛擬捲動：外層固定高度並捲動，spacer 撐出總高，rows 用 transform 定位。
+   高度撐到視窗底（扣掉標題列、子分頁、工具列與表頭），清單是這一頁的主體 */
+.sysmon-tbody {
+  position: relative;
+  min-width: 850px;
+  height: max(320px, calc(100vh - 300px));
+  overflow: hidden auto;
+}
+
+.sysmon-spacer { width: 1px; }
+
+.sysmon-rows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  will-change: transform;
+}
+
+.sysmon-row {
+  height: 30px;
+  border-bottom: 1px solid color-mix(in srgb, var(--glass-border) 55%, transparent);
+  cursor: default;
+}
+
+.sysmon-row:hover { background: var(--surface-hover); }
+
+.sysmon-row.is-selected {
+  background: var(--accent-soft);
+}
+
+/* 「應用程式」「背景處理程序」段落標題：不可選、不顯示圖示 */
+.sysmon-row.is-group { cursor: default; }
+.sysmon-row.is-group:hover { background: transparent; }
+.sysmon-row.is-group .sysmon-td[data-key="name"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.sysmon-row.is-group .sysmon-proc-icon { display: none; }
+
+.sysmon-td {
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.sysmon-td-right { text-align: right; }
+.sysmon-td[data-key="name"] { display: flex; align-items: center; gap: 8px; }
+.sysmon-td[data-key="name"] > span { min-width: 0; }
+.sysmon-proc-icon { flex: 0 0 16px; object-fit: contain; }
+.sysmon-td.is-hot { color: var(--text-primary); font-weight: 600; }
+
+/* 選中程序的資訊：擠在工具列同一行，不另外佔高度；完整內容在 title */
+.sysmon-detail {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+/* ── 壓力測試 ───────────────────────────────────────────────────── */
+
+/* 四項測試排成一排（窄一點兩兩一排），操作列用 margin-top: auto 對齊到底 */
+.sysmon-stress-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sysmon-stress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+.sysmon-stress-card h2 { font-size: 14px; font-weight: 700; }
+
+.sysmon-stress-desc {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sysmon-stress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sysmon-stress-row > label {
+  flex: 0 0 64px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.sysmon-stress-row > input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent-primary); }
+.sysmon-stress-row > input[type="text"] { flex: 1 1 auto; min-width: 0; }
+.sysmon-stress-row > .custom-select { flex: 1 1 auto; min-width: 0; }
+
+.sysmon-stress-row > output {
+  flex: 0 0 auto;
+  min-width: 48px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.sysmon-stress-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.sysmon-stress-stat {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* GPU 的負載是這塊畫布畫出來的，所以它必須存在；但閒置時擺一塊黑框只會讓那張卡
+   比別人高一截，所以只在跑的時候才顯示 */
+.sysmon-stress-canvas {
+  width: 100%;
+  height: 132px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+}
+
+.sysmon-stress-canvas[hidden] { display: none; }
+
+.sysmon-bench-result {
+  min-height: 20px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+#sysmonKillDialog { width: min(460px, 92vw); }
+
+@media (max-width: 1280px) {
+  .sysmon-stress-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .sysmon-stress-grid { grid-template-columns: 1fr; }
+  .sysmon-tbody { height: min(46vh, 420px); }
+  .sysmon-search { width: 100%; }
+  /* 處理程序保持全部欄位可見；窄版由表格水平捲動。 */
+}
+
+/* 標題列排法看卡片自己的寬度（旁邊有側欄，不能看視窗寬度） */
+@container sysmon-block (max-width: 780px) {
+  /* 先犧牲歷史曲線：關鍵讀數比趨勢重要，而且它本來就只是輔助 */
+  .sysmon-block-spark { display: none; }
+  .sysmon-block-stats { gap: 12px; }
+}
+
+@container sysmon-block (max-width: 620px) {
+  /* 讀數換到第二行，標題（硬碟型號這種長名字）才不會被擠成「A…」 */
+  .sysmon-block-head { flex-wrap: wrap; row-gap: 6px; }
+  .sysmon-block-stats {
+    order: 3;
+    width: 100%;
+    gap: 20px;
+  }
+  .sysmon-stat { align-items: flex-start; }
+  .sysmon-block-value { min-width: 0; }
+}
+
+@container sysmon-block (max-width: 320px) {
+  .sysmon-spec-grid > div { grid-template-columns: 1fr; gap: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sysmon-track > b,
+  .sysmon-gauge > i,
+  .sysmon-tab,
+  .sysmon-th,
+  .stime-col i { transition-duration: 0.01ms; }
+}
+
+/* ── 使用時長 ───────────────────────────────────────────────────── */
+
+.stime-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.stime-bar-spacer { flex: 1 1 8px; }
+
+.stime-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stime-date {
+  min-width: 9.5em;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.stime-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.stime-metric {
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.stime-metric-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.stime-metric-value {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.stime-hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.stime-chart {
+  height: 160px;
+  padding: 14px 10px 26px 52px;
+  margin-bottom: 12px;
+  position: relative;
+  overflow: visible;
+}
+
+/* 柱子只住在這一塊裡，X 軸標籤掛在外面，矮柱才不會被字壓住 */
+.stime-plot {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.stime-tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--border-color);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.stime-tick span {
+  position: absolute;
+  right: 100%;
+  margin-right: 8px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stime-tip {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.stime-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-tertiary);
+}
+
+.stime-col i {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: var(--accent-primary);
+  opacity: 0.85;
+  min-height: 2px;
+}
+
+.stime-col span {
+  position: absolute;
+  bottom: -16px;
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.stime-col.is-on i { opacity: 1; }
+
+/* 點了某個小時：其他柱子淡掉，看得出選的是哪一根 */
+.stime-chart:has(.stime-col.is-on) .stime-col:not(.is-on) i { opacity: 0.4; }
+
+.stime-col.is-static { cursor: default; }
+
+.stime-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.stime-card { padding: 14px 16px; min-width: 0; }
+
+.stime-card-head h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.stime-list { display: flex; flex-direction: column; gap: 6px; }
+
+.stime-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.stime-row-name {
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.stime-row-time {
+  text-align: right;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.stime-cat-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-solid);
+  margin-bottom: 10px;
+}
+.stime-cat-bar > i {
+  display: block;
+  height: 100%;
+  min-width: 0;
+}
+.stime-cat-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 52px 88px;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.stime-cat-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.stime-cat-pct {
+  text-align: right;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .stime-cards,
+  .stime-split { grid-template-columns: 1fr; }
+  .stime-cat-row { grid-template-columns: 10px minmax(0, 1fr) 88px; }
+  .stime-cat-pct { display: none; }
+}
+
+/* ── 磁碟空間 ───────────────────────────────────────────────────── */
+
+.disk-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.disk-drives {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.disk-drive {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name meta" "bar bar";
+  gap: 3px 10px;
+  min-width: 168px;
+  max-width: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--surface-glass);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.disk-drive:hover { background: var(--surface-hover); }
+
+.disk-drive.is-on {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+}
+
+.disk-drive-name {
+  grid-area: name;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.disk-drive-meta {
+  grid-area: meta;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.disk-drive-track {
+  grid-area: bar;
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+.disk-drive-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-primary);
+}
+
+.disk-drive.is-tight .disk-drive-bar { background: var(--danger); }
+
+.disk-modes { flex: 0 0 auto; }
+
+.disk-filter {
+  width: 168px;
+  max-width: 100%;
+  height: 32px;
+}
+
+.disk-progress {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.disk-note {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.disk-crumb-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.disk-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.disk-crumb,
+.disk-crumb-sep {
+  font-size: 13px;
+}
+
+.disk-crumb {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-primary);
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.disk-crumb:hover { background: var(--surface-hover); }
+
+.disk-crumb:disabled {
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: default;
+}
+
+.disk-crumb-sep { color: var(--text-tertiary); }
+
+.disk-hint {
+  flex: 0 0 auto;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 24px;
+}
+
+.disk-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 14px;
+  align-items: start;
+}
+
+.disk-map-card,
+.disk-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-glass);
+  box-shadow: var(--shadow-sm);
+}
+
+.disk-map-host {
+  position: relative;
+  height: min(640px, 62vh);
+  min-height: 320px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--disk-gap);
+}
+
+.disk-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.disk-canvas[hidden] { display: none; }
+
+.disk-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.disk-tip {
+  position: absolute;
+  z-index: 2;
+  max-width: min(340px, 78%);
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-glass-strong);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+}
+
+.disk-tip[hidden] { display: none; }
+
+.disk-tip p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.disk-tip-path,
+.disk-tip-meta { color: var(--text-secondary); }
+
+.disk-tip-path { font-family: var(--font-mono); font-size: 11px; }
+
+.disk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.disk-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.disk-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--border-color);
+  background: var(--disk-other);
+}
+
+.disk-swatch.is-code { background: var(--disk-code); }
+.disk-swatch.is-doc { background: var(--disk-doc); }
+.disk-swatch.is-image { background: var(--disk-image); }
+.disk-swatch.is-video { background: var(--disk-video); }
+.disk-swatch.is-audio { background: var(--disk-audio); }
+.disk-swatch.is-archive { background: var(--disk-archive); }
+.disk-swatch.is-bin { background: var(--disk-bin); }
+.disk-swatch.is-cache { background: var(--disk-cache); }
+.disk-swatch.is-dir { background: var(--disk-dir); }
+
+.disk-swatch.is-hatch {
+  background-image: repeating-linear-gradient(-45deg, transparent 0 3px, rgba(0, 0, 0, 0.28) 3px 4px);
+}
+
+.disk-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 8px;
+}
+
+.disk-card h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.disk-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.disk-card-head h2 { margin: 0; }
+
+.disk-card-meta {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.disk-empty-inline {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.disk-sel-name {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.disk-sel-meta,
+.disk-sel-extra {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.disk-sel-path {
+  margin: 6px 0 0;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.disk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.disk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.disk-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.disk-row:hover { background: var(--surface-hover); }
+.disk-row.is-on { background: var(--accent-soft); }
+
+.disk-row-name {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.disk-row-meta {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.disk-card .btn-danger { margin-top: 10px; }
+
+.disk-drive:focus-visible,
+.disk-row:focus-visible,
+.disk-crumb:focus-visible,
+.disk-modes .sysmon-tab:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .disk-layout { grid-template-columns: 1fr; }
+  .disk-side { position: static; }
+  .disk-map-host { height: 420px; }
+}
+
+@media (max-width: 640px) {
+  .disk-map-host { height: 320px; }
+  .disk-filter { width: 100%; }
+}
+

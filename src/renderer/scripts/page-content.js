@@ -11,4 +11,7 @@
   for (const content of document.querySelectorAll('[data-page-content]')) {
     if (!content.dataset.pageContent.split(' ').includes(owner)) content.remove()
   }
+  for (const link of document.querySelectorAll('link[data-page-style]')) {
+    if (!link.dataset.pageStyle.split(' ').includes(owner)) link.remove()
+  }
 })()

@@ -7,7 +7,9 @@
  * 重新啟動／停止／輸出資料夾是工作台裡的按鈕，按了 postMessage `miroxen:host` 回來給這頁執行。
  */
 
+import '../styles/imagegen.css'
 import { electronAPI, showToast, cleanIpcError, openInFilesPage, switchPage } from './app.js'
+import { registerRetireGuard } from './page-windows.js'
 
 /** App 主題代幣 → Miroxen 的顏色名稱 */
 const COLOR_MAP = [
@@ -21,6 +23,7 @@ let refreshing = null
 let updateNoticed = false
 /** @type {Record<string, any> | null} */
 let latest = null
+registerRetireGuard(() => !latest?.running)
 
 /** @param {string} id */
 const $ = (id) => document.getElementById(id)

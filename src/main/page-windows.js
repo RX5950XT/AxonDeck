@@ -7,16 +7,28 @@ const fs = require('fs')
 const path = require('path')
 
 const indexFile = path.join(__dirname, '../renderer/index.html')
+const builtRendererDir = path.join(__dirname, '../../dist/renderer')
 const navHtml = fs.readFileSync(indexFile, 'utf8')
+
+/** 打包版優先載入 Vite 預切且壓縮的 `dist/renderer/page-<page>.html`，缺檔時退回單一 index.html */
+function resolvePageFile(page) {
+  const built = path.join(builtRendererDir, `page-${page}.html`)
+  return fs.existsSync(built) ? built : indexFile
+}
 /** 沒有導覽鈕、只開成獨立視窗的頁：平常住在 AI 頁主區，右鍵才彈出來；關掉就整份收掉，回到主區重開 */
 const POPUP_ONLY = new Set(['telegram', 'arena'])
+/** 永遠保持在記憶體裡的功能頁（chat 承載終端機、工作區、瀏覽器、網頁 AI、Telegram） */
+const KEEP_ALIVE = new Set(['chat'])
+/** 非活動功能頁隱藏超過這段時間（且無背景工作）就回收 renderer 省記憶體 */
+const IDLE_RETIRE_MS = 10 * 60 * 1000
+const IDLE_CHECK_MS = 2 * 60 * 1000
 const pageNames = [...navHtml.matchAll(/class="nav-tab[^"]*" data-page="(\w+)"/g)].map((m) => m[1]).concat([...POPUP_ONLY])
 /** 彈出視窗的標題（工作列看的就是它）：沿用導覽列那顆的 aria-label */
 const pageLabels = new Map([...navHtml.matchAll(/class="nav-tab[^"]*" data-page="(\w+)"[^>]*aria-label="([^"]+)"/g)].map((m) => [m[1], m[2]])
   .concat([['telegram', 'Telegram'], ['arena', 'Arena']]))
 
 /** 每頁只有一份 renderer；收回只搬 view，不重載、不複製草稿或工作。 */
-function createPageWindows({ main, isDev, icon, background, secure, hidden, onShown = () => {} }) {
+function createPageWindows({ main, isDev, icon, background, secure, hidden, onShown = () => {}, canRetire = () => true, idleRetireMs = IDLE_RETIRE_MS }) {
   const entries = new Map()
   let current = null
   let disposed = false
@@ -24,6 +36,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   let history = []
   let historyIndex = -1
   let pendingPage = ''
+  let sweeping = false
 
   function entryFor(sender) {
     return [...entries.values()].find((entry) => entry.view.webContents === sender)
@@ -49,6 +62,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   }
 
   function visibility(entry, visible) {
+    entry.lastHiddenAt = visible ? 0 : Date.now()
     entry.view.setVisible(visible)
     send(entry, 'pages:visibility', visible)
   }
@@ -79,10 +93,10 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       preload: path.join(__dirname, '../preload/preload.js')
     } })
     view.setBackgroundColor(background())
-    const entry = { page, view, popup: null, ready: null, resolve: null }
+    const entry = { page, view, popup: null, ready: null, resolve: null, isReady: false, lastHiddenAt: Date.now() }
     entry.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('功能頁載入逾時')), 30000)
-      entry.resolve = () => { clearTimeout(timer); resolve() }
+      entry.resolve = () => { clearTimeout(timer); entry.isReady = true; resolve() }
       view.webContents.once('did-fail-load', () => { clearTimeout(timer); reject(new Error('功能頁載入失敗')) })
     })
     // 提早掛 rejection handler，避免 renderer 還未 ready 時變成 unhandled rejection。
@@ -91,7 +105,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     secure({ webContents: view.webContents })
     const loading = isDev
       ? view.webContents.loadURL(`${DEV_URL}/?page=${page}`)
-      : view.webContents.loadFile(indexFile, { query: { page } })
+      : view.webContents.loadFile(resolvePageFile(page), { query: { page } })
     loading.catch(() => {}) // did-fail-load 統一回報給呼叫端。
     return entry
   }
@@ -234,6 +248,36 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     if (!hidden) popup.show()
   }
 
+  /** 閒置過久且沒有進行中工作的功能頁回收 renderer，釋放程序與 GPU 合成層 */
+  async function sweepIdle() {
+    if (disposed || sweeping || !(idleRetireMs > 0)) return
+    sweeping = true
+    try {
+      const now = Date.now()
+      for (const entry of [...entries.values()]) {
+        if (disposed) return
+        if (KEEP_ALIVE.has(entry.page) || POPUP_ONLY.has(entry.page)) continue
+        if (current === entry || entry.popup || !entry.isReady || pendingPage === entry.page) continue
+        if (!entry.lastHiddenAt || now - entry.lastHiddenAt < idleRetireMs) continue
+        const contents = entry.view.webContents
+        if (contents.isDestroyed()) { entries.delete(entry.page); continue }
+        const ok = await Promise.resolve().then(() => canRetire(entry.page, contents)).catch(() => false)
+        if (!ok || disposed) continue
+        if (entries.get(entry.page) !== entry || current === entry || entry.popup || pendingPage === entry.page) continue
+        if (!entry.lastHiddenAt || Date.now() - entry.lastHiddenAt < idleRetireMs) continue
+        retire(entry)
+        publish()
+      }
+    } finally {
+      sweeping = false
+    }
+  }
+
+  const idleTimer = idleRetireMs > 0
+    ? setInterval(() => { void sweepIdle() }, Math.min(IDLE_CHECK_MS, Math.max(5000, Math.floor(idleRetireMs / 2))))
+    : null
+  idleTimer?.unref?.()
+
   main.on('resize', () => { if (current) resize(current) })
   // 無邊框視窗最大化／還原／全螢幕時不一定發 resize，沒跟著調會讓頁面停在舊尺寸、右側按鈕跑到視窗外
   for (const event of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen']) main.on(event, () => {
@@ -243,6 +287,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   })
   main.once('closed', () => {
     disposed = true
+    if (idleTimer) clearInterval(idleTimer)
     for (const entry of entries.values()) {
       if (entry.popup && !entry.popup.isDestroyed()) entry.popup.destroy()
       if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
@@ -251,7 +296,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   })
 
   return {
-    ready, navigate, prewarm,
+    ready, navigate, prewarm, sweepIdle,
     history: async (delta) => {
       const next = historyIndex + (delta === -1 ? -1 : 1)
       if (next < 0 || next >= history.length) return false

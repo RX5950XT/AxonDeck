@@ -7,8 +7,8 @@ import { electronAPI, setChatPaneMode } from './app.js'
  * - 同一家共用 `persist:ai-<site>` 登入分區：登入一次，該家每一則都是登入狀態（Notebook／Flow／Flow Music／Antigravity 用 Gemini 那個）。
  * - webview 換頁就回報 main 存成這則的網址（main 擋登入頁與別的網域），下次點、App 重開都回到原本那頁；
  *   分頁標題也回報，使用者沒改過名就拿來當側欄標題。
- * - 第一次打開才建；切換時保留頁面，關閉對話、當機、或閒置超過 1 小時（`sleepIdleAiWeb`）才收掉，點回來照網址重建。
- * - 開著的那幾則每 2 秒看有沒有「停止」鈕（`pollAiWebStatus`）：有＝生成中；消失時沒在看＝完成未讀，交給側欄顯示。
+ * - 第一次打開才建；切換時保留頁面，關閉對話、當機、閒置超過 15 分鐘或背景超過 2 顆（`sleepIdleAiWeb`）才收掉，點回來照網址重建。
+ * - 看著的那則、正在生成的、或剛切走 10 秒內每 2 秒看有沒有「停止」鈕（`pollAiWebStatus`）：有＝生成中；消失時沒在看＝完成未讀，交給側欄顯示；背景靜止頁不再輪詢。
  */
 
 const HOMES = /** @type {Record<string, string>} */ ({
@@ -42,8 +42,12 @@ const IS_GENERATING = `[...document.querySelectorAll('${STOP_BUTTON}')].some((el
   && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
   && (el.dataset.testid === 'stop-button' || new RegExp(${JSON.stringify(STOP_LABEL)}, 'i').test(el.getAttribute('aria-label') || '')))`
 const STATUS_EVERY_MS = 2000
-const SLEEP_AFTER_MS = 60 * 60 * 1000
-const SWEEP_MS = 5 * 60 * 1000
+// 剛切走這段時間內仍繼續掃「停止鈕」，避免按完送出立刻切去別頁漏掉生成狀態；過了還沒在生成就不再喚醒背景頁
+const RECENT_POLL_MS = 10_000
+const SLEEP_AFTER_MS = 15 * 60 * 1000
+const SWEEP_MS = 2 * 60 * 1000
+// 背景最多同時保留幾顆沒在看的網頁 AI（不含正在看的那顆與 Arena），超過就從最久沒看且可收的開始釋放
+const MAX_BG_LIVE = 2
 // 在 webview 裡跑：重開後長得跟現在一樣才收。打到一半的字、還在生成、往上翻著舊對話，收了都會變樣，留著
 const CAN_SLEEP_PROBE = `(() => {
   const fields = document.querySelectorAll('textarea, [contenteditable="true"]')
@@ -61,10 +65,14 @@ let current = null
 const live = new Map()
 /** @type {Map<string, number>} */
 const crashedAt = new Map()
-/** 被切走的時間（目前顯示的那則不在裡面） @type {Map<string, number>} */
+/** 被切走或整頁隱藏的時間（目前正看著的那則不在裡面） @type {Map<string, number>} */
 const hiddenAt = new Map()
 /** 正在生成的那幾則 @type {Set<string>} */
 const generating = new Set()
+let paneVisible = true
+let pageVisible = true
+let listenersBound = false
+let sweeping = false
 let sweeper = 0
 /** 標題變了要叫側欄重讀（chat-page 給） */
 let onTitle = () => {}
@@ -73,6 +81,43 @@ let onStatus = () => {}
 
 function host() {
   return document.getElementById('aiWebMain')
+}
+
+function isVisible() {
+  const el = host()
+  return paneVisible && pageVisible && !document.hidden && !!el && !el.classList.contains('hidden')
+}
+
+/** @param {string} id */
+function isShowing(id) {
+  return current?.id === id && isVisible()
+}
+
+function markAllHidden(now = Date.now()) {
+  for (const id of live.keys()) {
+    if (!isShowing(id) && !hiddenAt.has(id)) hiddenAt.set(id, now)
+  }
+}
+
+function syncVisibility() {
+  if (isVisible()) void showAiWeb()
+  else markAllHidden()
+}
+
+function bindVisibilityListeners() {
+  if (listenersBound) return
+  listenersBound = true
+  electronAPI.pages?.onVisibility?.((visible) => {
+    pageVisible = visible
+    syncVisibility()
+  })
+  document.addEventListener('visibilitychange', () => syncVisibility())
+}
+
+/** 主區切進／切離網頁版 AI 模式時由 app.js 同步 */
+export function setAiWebPaneVisible(visible) {
+  paneVisible = Boolean(visible)
+  syncVisibility()
 }
 
 function build({ id, site, url }) {
@@ -117,11 +162,12 @@ function build({ id, site, url }) {
     const again = Date.now() - (crashedAt.get(id) || 0) < 60_000
     crashedAt.set(id, Date.now())
     release(id)
-    if (!again) void showAiWeb()
+    if (!again && isShowing(id)) void showAiWeb()
   })
   view.setAttribute('src', url || HOMES[site])
   pane.appendChild(view)
   host().appendChild(pane)
+  bindVisibilityListeners()
   if (!sweeper) {
     sweeper = window.setInterval(() => void sleepIdleAiWeb(Date.now()), SWEEP_MS)
     window.setInterval(() => void pollAiWebStatus(), STATUS_EVERY_MS)
@@ -145,10 +191,19 @@ function release(id) {
   if (generating.delete(id)) onStatus(id, '')
 }
 
-/** 看每則開著的網頁在不在生成；生成完使用者正看著就不算未讀 */
+/** @param {string} id @param {number} now 只輪詢正在看、生成中、或剛切走還在寬限期的網頁 */
+function shouldPoll(id, now) {
+  if (id === ARENA_ID) return false
+  if (isShowing(id) || generating.has(id)) return true
+  const since = hiddenAt.get(id)
+  return since !== undefined && now - since < RECENT_POLL_MS
+}
+
+/** 看正在看或生成中的網頁在不在生成；生成完使用者正看著就不算未讀 */
 export async function pollAiWebStatus() {
+  const now = Date.now()
   for (const [id, entry] of [...live]) {
-    if (id === ARENA_ID) continue
+    if (!shouldPoll(id, now)) continue
     let busy
     try {
       busy = await /** @type {any} */ (entry.pane.querySelector('webview')).executeJavaScript(IS_GENERATING)
@@ -161,15 +216,13 @@ export async function pollAiWebStatus() {
       onStatus(id, 'running')
     } else {
       generating.delete(id)
-      const seen = current?.id === id && !host().classList.contains('hidden') && !document.hidden
-      onStatus(id, seen ? '' : 'done')
+      onStatus(id, isShowing(id) ? '' : 'done')
     }
   }
 }
 
-/** @param {string} id @param {any} view @param {number} now 這則現在能不能收 */
-async function canSleep(id, view, now) {
-  if (id === current?.id || id === ARENA_ID || now - (hiddenAt.get(id) ?? now) < SLEEP_AFTER_MS) return false
+/** @param {any} view 確認頁面目前無聲、無草稿、沒在生成、沒上翻舊訊息 */
+async function probeCanSleep(view) {
   try {
     return !view.isCurrentlyAudible() && (await view.executeJavaScript(CAN_SLEEP_PROBE)) === true
   } catch {
@@ -177,32 +230,61 @@ async function canSleep(id, view, now) {
   }
 }
 
-/**
- * 收掉太久沒看的網頁版對話，回傳收了幾則。網址早就存在 chats.json，點回來由 openAiWeb 照網址重建。
- * @param {number} now
- */
-export async function sleepIdleAiWeb(now) {
+/** 收掉超過背景上限（MAX_BG_LIVE）的最舊網頁 AI，回傳收了幾則 */
+async function trimExcessBg() {
+  const bg = [...live.keys()]
+    .filter((id) => id !== ARENA_ID && !isShowing(id))
+    .sort((a, b) => (hiddenAt.get(a) ?? 0) - (hiddenAt.get(b) ?? 0))
+  let excess = bg.length - MAX_BG_LIVE
   let slept = 0
-  for (const [id, entry] of [...live]) {
-    const view = entry.pane.querySelector('webview')
-    if (!await canSleep(id, view, now) || id === current?.id) continue
+  for (const id of bg) {
+    if (excess <= 0) break
+    const entry = live.get(id)
+    if (!entry || isShowing(id)) continue
+    if (!await probeCanSleep(entry.pane.querySelector('webview')) || isShowing(id) || !live.has(id)) continue
     release(id)
     slept++
+    excess--
   }
   return slept
 }
 
+/**
+ * 收掉太久沒看或超過背景上限的網頁版對話，回傳收了幾則。網址早就存在 chats.json，點回來由 openAiWeb 照網址重建。
+ * @param {number} now
+ */
+export async function sleepIdleAiWeb(now) {
+  if (sweeping || !live.size) return 0
+  sweeping = true
+  try {
+    let slept = 0
+    for (const [id, entry] of [...live]) {
+      if (id === ARENA_ID || isShowing(id)) continue
+      if (now - (hiddenAt.get(id) ?? now) < SLEEP_AFTER_MS) continue
+      if (!await probeCanSleep(entry.pane.querySelector('webview')) || isShowing(id) || !live.has(id)) continue
+      release(id)
+      slept++
+    }
+    return slept + await trimExcessBg()
+  } finally {
+    sweeping = false
+  }
+}
+
 /** 主區切到網頁模式時（app.js 的 setChatPaneMode）叫：顯示目前那一則，被收掉了就照網址重建 */
 export async function showAiWeb() {
-  if (!current || !host() || host().classList.contains('hidden')) return
+  if (!current || !isVisible()) return
+  const now = Date.now()
   for (const [id, entry] of live) {
     entry.pane.hidden = id !== current.id
     if (id === current.id) hiddenAt.delete(id)
-    else if (!hiddenAt.has(id)) hiddenAt.set(id, Date.now())
+    else if (!hiddenAt.has(id)) hiddenAt.set(id, now)
   }
   document.getElementById('chatPanel')?.classList.toggle('is-arena', current.id === ARENA_ID)
   const entry = live.get(current.id) || build(current)
   entry.pane.hidden = false
+  const bgCount = [...live.keys()].filter((id) => id !== ARENA_ID && id !== current.id).length
+  if (bgCount > MAX_BG_LIVE) void sleepIdleAiWeb(now)
 }
 
 /**

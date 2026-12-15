@@ -6,7 +6,6 @@ const { app } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const fsp = require('fs/promises')
-const { downloadFile } = require('./hfmodels/download')
 const { spawn } = require('child_process')
 const { removeTreeSync } = require('./safe-rm')
 
@@ -688,6 +687,7 @@ async function download(key, onProgress) {
       }
 
       const completed = received
+      const { downloadFile } = require('./hfmodels/download')
       const result = await downloadFile({
         url: def.urls?.[file] || def.base + file,
         dest,

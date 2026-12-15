@@ -4,6 +4,8 @@
  * DOM 一律 createElement + textContent（零 innerHTML）。路徑是外部輸入。
  */
 
+import '../styles/explorer.css'
+import '../styles/explorer-operations.css'
 import { electronAPI, showToast, switchPage, openFolderInWorkspace } from './app.js'
 import { askConfirm, askInput } from './app-dialog.js'
 import { editInline } from './inline-edit.js'

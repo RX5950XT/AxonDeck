@@ -9,11 +9,13 @@
  * 錯誤訊息都是 HF 上任何人都能填的字串。
  */
 
+import '../styles/hfmodels.css'
 import { electronAPI, showToast, cleanIpcError, openInFilesPage } from './app.js'
 import { renderMarkdown } from './markdown.js'
 import { startDash, stopDash } from './hf-dash.js'
 import { refreshRecommend, refreshInference } from './hf-recommend.js'
 import { refreshMiroxenApi } from './hf-miroxen-api.js'
+import { registerRetireGuard } from './page-windows.js'
 
 /** 搜尋輸入防抖：每打一個字就打一次 HF 太粗魯 */
 const SEARCH_DEBOUNCE_MS = 400
@@ -44,6 +46,7 @@ let libraryRows = []
 let installable = []
 /** 正在安裝的執行環境 key（一次只裝一顆） */
 let installingRuntime = ''
+registerRetireGuard(() => !installingRuntime && !libraryRows.some((r) => r?.downloading || r?.status === 'downloading'))
 /** 這次開 App 已經自動裝過（或試過）執行環境：失敗不要每次進頁都重下 */
 let autoConfigured = false
 /** 最近一次 `hardware()` 的結果 @type {any} */

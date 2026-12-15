@@ -1,0 +1,1458 @@
+#page-explorer.active {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.ex-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.ex-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-color);
+  user-select: none;
+}
+
+.ex-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex-shrink: 0;
+  padding: 3px 10px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ex-tab-strip {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+/* 像瀏覽器的分頁：分頁多了就一起變窄（`flex: 0 1`），窄到 96px 為止才開始橫向捲。 */
+.ex-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 1 148px;
+  min-width: 96px;
+  border: 1px solid transparent;
+  border-radius: 7px 7px 0 0;
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+/* 拖曳排序中：被抓的那頁半透明，整條列不要選到字 */
+.ex-tab-strip.is-reordering { cursor: grabbing; }
+.ex-tab-strip.is-reordering .ex-tab { transition: none; }
+.ex-tab.is-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.ex-tab:hover { background: var(--surface-hover); }
+.ex-tab.is-active {
+  color: var(--text-primary);
+  background: var(--surface-glass);
+  border-color: var(--border-color);
+}
+
+.ex-tab-open, .ex-tab-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.ex-tab-open {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  text-align: left;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-tab-close { width: 20px; height: 20px; flex-shrink: 0; margin-right: 3px; font-size: 12px; }
+.ex-tab-close:hover { background: var(--surface-hover); }
+.ex-tab-add { flex-shrink: 0; width: 26px; height: 26px; }
+.ex-tab-open:focus-visible, .ex-tab-close:focus-visible, .ex-home-card:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+
+.ex-home { flex: 1; overflow-y: auto; padding: 20px; }
+.ex-home[hidden], .ex-list[hidden], .ex-list.is-grid[hidden], .ex-detail.is-home { display: none; }
+.ex-home-section + .ex-home-section { margin-top: 28px; }
+.ex-home-title { font-size: 14px; font-weight: 600; margin: 0 0 10px; color: var(--text-primary); }
+.ex-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.ex-home-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ex-home-card:hover { background: var(--surface-hover); border-color: var(--border-color); }
+.ex-home-card.is-drop { outline: 1px solid var(--accent-primary); background: var(--accent-soft); }
+.ex-home-icon { flex-shrink: 0; font-size: 28px; width: 36px; text-align: center; }
+.ex-home-body { display: flex; flex-direction: column; flex: 1; gap: 6px; min-width: 0; }
+.ex-home-name { font-size: 14px; overflow-wrap: anywhere; }
+.ex-home-sub, .ex-home-fs { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ex-home-fs { align-self: flex-start; flex-shrink: 0; padding-top: 2px; }
+.ex-home-bar { height: 7px; border-radius: 2px; overflow: hidden; background: var(--border-color); }
+.ex-home-bar-fill { display: block; height: 100%; background: var(--accent-primary); }
+.ex-home-bar-fill.is-low { background: var(--danger); }
+
+.ex-nav-btns {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.ex-nav-btns .btn-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+}
+
+.ex-pathbar {
+  display: flex;
+  align-items: center;
+  /* 窄視窗時工具列換行，也不要把路徑擠到看不見 */
+  min-width: 180px;
+  flex: 1;
+  min-height: 32px;
+  padding: 0 4px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-glass);
+  cursor: text;
+}
+
+.ex-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.ex-crumbs[hidden] {
+  display: none;
+}
+
+.ex-path-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 8px;
+}
+
+.ex-path-input[hidden] {
+  display: none;
+}
+
+.ex-crumb {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.ex-crumb:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ex-crumb-sep {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.ex-search-wrap {
+  position: relative;
+  flex: 0 1 280px;
+  min-width: 140px;
+}
+
+.ex-search-wrap .input {
+  padding-right: 8px;
+}
+
+.ex-search-hint {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.ex-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ex-search-filters {
+  position: relative;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ex-search-filters > summary {
+  padding: 7px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+.ex-search-filters > summary::-webkit-details-marker { display: none; }
+.ex-search-filters[open] > summary { border-color: var(--accent-primary); background: var(--accent-soft); }
+.ex-search-filter-popover {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  top: calc(100% + 6px);
+  display: grid;
+  gap: 7px;
+  width: min(250px, calc(100vw - 28px));
+  padding: 10px;
+  border: 1px solid var(--glass-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-glass-strong);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+}
+
+.ex-search-filter-popover label {
+  display: grid;
+  gap: 3px;
+}
+
+.ex-search-filter-popover .input,
+.ex-search-filter-popover .select { width: 100%; min-width: 0; }
+
+.ex-toolbar-actions #exDualBtn[aria-pressed="true"],
+.ex-toolbar-actions #exFolderSizesBtn[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+/* 第三排：左邊是跟著選取變的檔案操作，右邊是新增／篩選／排序／檢視。
+   橫捲只給 #exCmdBar，不能放在整排上——篩選面板是 absolute，會被 overflow 裁掉。 */
+.ex-cmdrow {
+  display: flex;
+  align-items: center;
+  gap: 6px 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-color);
+  user-select: none;
+}
+
+.ex-cmdrow > .ex-cmdbar {
+  flex: 1 1 320px;
+  min-width: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.ex-cmdbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-color);
+  overflow-x: auto;
+  user-select: none;
+}
+
+.ex-cmdbar .btn {
+  flex-shrink: 0;
+}
+
+.ex-cmdbar .btn[disabled] {
+  opacity: 0.45;
+}
+
+/* 三塊欄位之間的把手，本身就是欄位之間那條縫（.ex-body 不另外給 gap，不然縫會變兩倍寬）。 */
+.ex-resizer {
+  flex: none;
+  position: relative;
+  width: 6px;
+  cursor: col-resize;
+  border-radius: 3px;
+  background: transparent;
+  transition: background 0.15s ease;
+  z-index: 2;
+}
+
+.ex-resizer:hover,
+.ex-resizer:focus-visible,
+.ex-resizer.is-dragging {
+  background: var(--accent-primary);
+}
+
+.ex-resizer[hidden] { display: none; }
+
+/* 旁邊那欄收起來，它的把手也要一起收：不然右邊會剩一兩條拖不動的線 */
+#exSecondResizer:has(+ .ex-second-pane[hidden]),
+#exDetailResizer:has(+ .ex-detail.is-collapsed),
+#exDetailResizer:has(+ .ex-detail.is-home) { display: none; }
+
+/* 拖欄寬時整頁不要選到字 */
+body.is-col-resizing { user-select: none; cursor: col-resize; }
+
+.ex-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 4px 6px 6px;
+}
+
+.ex-sidebar {
+  width: var(--ex-sidebar-w, 200px);
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 10px 8px 16px;
+  user-select: none;
+}
+
+.ex-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 10px 4px 4px;
+}
+
+.ex-side-head .ex-side-label {
+  margin: 0;
+}
+
+.ex-side-label {
+  margin: 10px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-tertiary);
+}
+
+.ex-side-item.is-dragging {
+  opacity: 0.55;
+}
+
+.ex-side-grip {
+  flex-shrink: 0;
+  font-size: 11px;
+  letter-spacing: -2px;
+  color: var(--text-tertiary);
+  cursor: grab;
+}
+
+.ex-side-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ex-side-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.ex-side-item:hover {
+  background: var(--surface-hover);
+}
+
+.ex-side-item.is-active {
+  border-color: color-mix(in srgb, var(--accent-primary) 46%, var(--glass-border));
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--surface-glass));
+}
+
+/* 項目名稱沿用了 .ex-side-label 這個 class，要蓋掉標題用的小灰字 */
+.ex-side-item .ex-side-label {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 500;
+  letter-spacing: normal;
+  color: var(--text-primary);
+}
+
+.ex-side-meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ex-main {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ex-list-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ex-col-size, 88px) var(--ex-col-date, 148px);
+  gap: 8px;
+  flex-shrink: 0;
+  /* 跟下面清單留一樣寬的捲軸槽，欄標題才會對齊欄位 */
+  overflow-y: hidden;
+  scrollbar-gutter: stable;
+  padding: 4px 18px 4px 18px;
+  border-bottom: 1px solid var(--border-color);
+  user-select: none;
+}
+
+.ex-list-head[hidden] {
+  display: none;
+}
+
+/* 欄寬把手：站在「大小」「修改」欄左邊那 8px 間隙的正中間（右內距 18px） */
+.ex-col-grip {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.ex-col-grip-size { right: calc(var(--ex-col-date, 148px) + var(--ex-col-size, 88px) + 27px); }
+.ex-col-grip-date { right: calc(var(--ex-col-date, 148px) + 19px); }
+
+.ex-col-grip::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 1px;
+  background: var(--border-color);
+}
+
+.ex-col-grip:hover::after,
+.ex-col-grip:focus-visible::after,
+.ex-col-grip.is-dragging::after {
+  background: var(--accent-primary);
+}
+
+.ex-sort {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.ex-sort:hover,
+.ex-sort.is-active {
+  color: var(--text-primary);
+}
+
+.ex-row.is-drop,
+.ex-side-item.is-drop {
+  outline: 1px solid var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--surface-glass));
+}
+
+.ex-list {
+  position: relative; /* 框選的框是它的子元素，要有定位基準 */
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 6px 8px 16px;
+}
+
+/* 空白處拖出來的框選範圍 */
+.ex-marquee {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border: 1px solid var(--accent-primary);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent-primary) 18%, transparent);
+}
+
+.ex-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ex-col-size, 88px) var(--ex-col-date, 148px);
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* 隱藏／系統項目：列出來了，但看得出來本來是藏著的（圖示跟文字一起淡） */
+.ex-row.is-dim .ex-row-icon,
+.ex-row.is-dim .ex-row-label,
+.ex-row.is-dim .ex-row-size,
+.ex-row.is-dim .ex-row-mtime {
+  opacity: 0.55;
+}
+
+.ex-row:hover {
+  background: var(--surface-hover);
+}
+
+.ex-row.is-selected {
+  background: color-mix(in srgb, var(--accent-soft) 78%, var(--surface-glass));
+}
+
+.ex-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.ex-row-icon {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.ex-row-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* 殼層給的 overlay 畫布是縮圖邊長的一半，標記畫在畫布左下，所以蓋在圖示框左下那一半 */
+.ex-row-icon img.ex-row-overlay {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 50%;
+  height: 50%;
+  pointer-events: none;
+}
+
+.ex-folder-preview {
+  position: absolute;
+  left: 20%;
+  top: 0;
+  width: 45%;
+  height: 60%;
+  clip-path: inset(0 0 15%);
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+
+.ex-folder-preview + .ex-folder-preview {
+  left: 38%;
+  transform: rotate(10deg);
+}
+
+.ex-row-icon img.ex-folder-front {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(53% 0 0);
+  pointer-events: none;
+}
+
+.ex-row-icon.is-shortcut::after {
+  content: '↗';
+  position: absolute;
+  left: -2px;
+  bottom: -2px;
+  font: bold 10px/12px var(--font-sans);
+  color: var(--text-primary);
+  background: var(--surface-solid);
+  border: 1px solid var(--border-color);
+  border-radius: 2px;
+}
+
+.ex-row-size,
+.ex-row-mtime {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 左欄被右欄擠窄時收掉「修改」那欄，不然名稱會被擠成一個字一行 */
+@container (max-width: 460px) {
+  .ex-list-head,
+  .ex-list:not(.is-grid) .ex-row { grid-template-columns: minmax(0, 1fr) 72px; }
+  .ex-list-head [data-sort='date'],
+  .ex-col-grip,
+  .ex-list:not(.is-grid) .ex-row-mtime { display: none; }
+}
+
+.ex-list.is-grid ~ .ex-list-head,
+.ex-main:has(.ex-list.is-grid) .ex-list-head {
+  display: none;
+}
+
+/* 方格檢視。圖示邊長是 `--ex-tile`（Ctrl+滾輪改它，見 explorer-page.js 的 `setTile`），
+   格子寬度、字級、留白全部跟著它算，所以縮放時整格一起長大，不會只有圖變大。 */
+.ex-list.is-grid {
+  --ex-tile: 96px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--ex-tile) + 28px), 1fr));
+  align-content: start;
+  gap: 8px;
+  padding: 12px;
+}
+
+.ex-list.is-grid .ex-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 10px 6px;
+  gap: 6px;
+}
+
+/* **這一條是方格檢視的重點**：`.ex-row-name` 在清單檢視是「圖示 ＋ 檔名」橫向一列，
+   方格檢視沒改成直排的話，圖示會留在左邊、檔名被擠成一欄寬，變成一個字一行的直書。 */
+.ex-list.is-grid .ex-row-name {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  font-size: clamp(11px, calc(var(--ex-tile) * 0.13), 14px);
+}
+
+/* 檔名最多兩行，超出用刪節號——跟檔案總管一樣（滑過去有完整檔名的提示） */
+.ex-list.is-grid .ex-row-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  max-width: 100%;
+}
+
+/* 選取時**不**把檔名攤開：那一格一變高會把整列撐開，畫面每選一次跳一下。
+   看完整檔名靠滑過去的 `title`（跟檔案總管的浮出提示同一件事）。 */
+
+.ex-list.is-grid .ex-row-icon {
+  font-size: calc(var(--ex-tile) * 0.58);
+  width: var(--ex-tile);
+  height: var(--ex-tile);
+}
+
+.ex-list.is-grid .ex-row-size,
+.ex-list.is-grid .ex-row-mtime {
+  display: none;
+}
+
+.ex-empty {
+  margin: 24px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+}
+
+.ex-empty[hidden] {
+  display: none;
+}
+
+/* 寬度由 #exDetailResizer 寫進 --ex-detail-w。原本用 CSS `resize: horizontal`，
+   那顆把手只長在右下角、也存不住，換成跟其他兩塊同一套。 */
+.ex-detail {
+  width: var(--ex-detail-w, 280px);
+  min-width: 220px;
+  max-width: min(48vw, 520px);
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 14px 16px 20px;
+}
+
+.ex-detail.is-collapsed {
+  display: none;
+}
+
+.ex-virtual-spacer {
+  width: 1px;
+  pointer-events: none;
+}
+
+/* 右欄吃固定寬（--ex-second-w），剩下的給左欄——兩邊都 flex 的話把手拖起來會互相推。 */
+.ex-second-pane {
+  flex: 0 0 var(--ex-second-w, 380px);
+  min-width: 220px;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.ex-second-pane[hidden] { display: none; }
+
+/* 雙欄時要看得出指令列現在在操作哪一欄。 */
+.ex-main.is-active-pane {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 1px var(--accent-primary) inset, var(--shadow-sm);
+}
+
+/* 右欄自己的分頁列，比左欄窄，所以格子縮小一點。 */
+.ex-second-tabs {
+  padding: 3px 8px 0;
+}
+
+.ex-second-tabs .ex-tab {
+  flex: 0 1 120px;
+  min-width: 84px;
+}
+
+/* 固定兩列：上排導覽＋麵包屑，下排搜尋與檢視。窄欄時裡面的東西一起縮，不換行，
+   不然 220px 寬會疊成六排，把清單擠沒了。 */
+.ex-second-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 8px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ex-second-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ex-second-pathbar {
+  flex: 1 1 0;
+  /* 留一條底線給路徑：`min-width: 0` 時它會被同一列的磁碟鈕擠到完全看不見。 */
+  min-width: 78px;
+  min-height: 28px;
+}
+
+.ex-second-pathbar .ex-crumbs {
+  font-size: 12px;
+}
+
+.ex-second-head .btn-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+}
+
+.ex-second-scope[aria-pressed='true'] {
+  border-color: var(--accent-primary);
+}
+
+/* 提示沒東西講的時候不要佔位子。 */
+.ex-second-head .ex-search-hint:empty {
+  display: none;
+}
+
+.ex-second-nav { display: flex; gap: 2px; flex-shrink: 0; }
+.ex-second-nav .btn-icon { width: 28px; height: 28px; }
+.ex-second-path {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  overflow: hidden;
+  background: var(--surface-glass);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 工具列窄到排不下時才換行；搜尋框留得住可以打字的寬度。 */
+.ex-second-tools {
+  flex-wrap: wrap;
+}
+
+.ex-second-head .input {
+  flex: 0 1 90px;
+  min-width: 70px;
+  padding: 6px 8px;
+}
+/* 原生 select 會被 custom-select.js 換成自訂下拉，寬度要對著那顆觸發鈕調，
+   不然它會吃 .custom-select-trigger 的 min-width: 180px，把右欄工具列擠成三排。 */
+.ex-second-sort { width: 72px; min-width: 62px; padding: 6px 2px; }
+
+.ex-second-tools .custom-select {
+  flex: 0 0 auto;
+}
+
+.ex-toolbar-actions .custom-select { flex: 0 0 auto; }
+
+.custom-select[data-select-id="exSort"] .custom-select-trigger,
+.custom-select[data-select-id="exSecondSort"] .custom-select-trigger {
+  min-width: 78px;
+  min-height: 28px;
+  gap: 4px;
+  padding: 4px 22px 4px 8px;
+  font-size: 12px;
+}
+
+.custom-select[data-select-id="exSort"] .custom-select-trigger::after,
+.custom-select[data-select-id="exSecondSort"] .custom-select-trigger::after {
+  right: 8px;
+}
+
+/* 右欄的磁碟鈕：跟導覽鈕同一列，窄欄時先擠這排（麵包屑才是要保住的），放不下就橫向捲。
+   一定要壓 max-width：不壓的話四顆鈕會把 `flex-basis: 0` 的麵包屑整個擠成 0 寬，路徑就消失了。 */
+.ex-second-drives {
+  display: flex;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 38%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ex-second-drives::-webkit-scrollbar { display: none; }
+
+.ex-second-drive {
+  flex: 0 0 auto;
+  min-width: 28px;
+  padding-inline: 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.ex-second-drive[aria-pressed="true"] {
+  border-color: var(--accent-primary);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+/* 右欄自己的指令列：跟左欄那條長一樣，只是窄欄放不下時換行而不是橫向捲。 */
+.ex-second-cmdbar {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  overflow-x: visible;
+}
+
+/* 篩選面板貼著右欄右緣展開，別被標頭裁掉。 */
+.ex-second-filters .ex-search-filter-popover {
+  width: min(230px, calc(100% + 190px));
+}
+
+.ex-second-filters > summary {
+  padding: 5px 7px;
+}
+
+.ex-second-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ex-second-list {
+  min-width: 0;
+  padding-inline: 6px;
+}
+
+/* 清單檢視少一欄（修改時間）；方格檢視交給 `.ex-list.is-grid` 那組，不能被這條蓋掉。 */
+.ex-second-list:not(.is-grid) .ex-row {
+  grid-template-columns: minmax(0, 1fr) 78px;
+}
+
+.ex-second-list:not(.is-grid) .ex-row-mtime { display: none; }
+
+.ex-detail-preview-open {
+  margin-top: 8px;
+}
+
+.ex-batch-dialog {
+  width: min(720px, calc(100vw - 28px));
+  max-height: min(760px, calc(100vh - 28px));
+  overflow: auto;
+}
+
+.ex-batch-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.ex-batch-fields .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ex-batch-preview {
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.ex-batch-table { display: grid; }
+.ex-batch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12px;
+}
+
+.ex-batch-row:last-child { border-bottom: 0; }
+.ex-batch-row span { overflow-wrap: anywhere; }
+.ex-batch-row.is-invalid { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.ex-batch-status { margin: 10px 0 0; font-size: 12px; color: var(--text-secondary); }
+.ex-batch-status.is-error { color: var(--danger); }
+.ex-batch-result { max-height: 360px; overflow: auto; }
+.ex-batch-result p { margin: 4px 0; overflow-wrap: anywhere; font-size: 12px; }
+.ex-batch-result .is-ok { color: var(--success); }
+.ex-batch-result .is-error { color: var(--danger); }
+
+.ex-detail-name {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ex-detail-preview-box {
+  margin: 0 0 12px;
+  padding: 12px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  text-align: center;
+}
+
+.ex-detail-preview {
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.ex-detail-preview-icon {
+  font-size: 42px;
+  line-height: 1.2;
+}
+
+.ex-detail-preview-cap {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ex-detail-text {
+  max-height: 160px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  text-align: left;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ex-detail dl {
+  margin: 0 0 12px;
+  display: grid;
+  gap: 6px;
+}
+
+/* 標籤｜值 左右兩欄：影音、相片的詳細資訊一來就二三十列，上下疊會捲很長 */
+.ex-detail dl > div {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: baseline;
+}
+
+.ex-detail-group {
+  margin: 4px 0 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-color);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ex-detail dt {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.ex-detail dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.ex-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 6px 14px;
+  border-top: 1px solid var(--border-color);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* 選取狀態佔掉中間，操作中心與搜尋引擎兩顆靠右排在一起 */
+#exStatusText {
+  flex: 1;
+  min-width: 0;
+}
+
+.ex-uffs-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ex-uffs-chip .btn[hidden] {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .ex-detail,
+  #exDetailResizer {
+    display: none;
+  }
+
+  .ex-second-pane {
+    min-width: 190px;
+  }
+
+  .ex-second-actions .btn {
+    flex: 1 1 45%;
+  }
+}
+
+@media (max-width: 640px) {
+  .ex-sidebar,
+  #exSidebarResizer {
+    display: none;
+  }
+
+  .ex-second-pane { min-width: 0; flex: 1 1 0; }
+
+  .ex-second-head {
+    flex-wrap: wrap;
+  }
+
+  .ex-second-path { flex-basis: calc(100% - 92px); }
+
+  .ex-second-head .input {
+    flex: 1 1 100%;
+  }
+
+  .ex-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .ex-search-wrap {
+    flex: 1 1 100%;
+  }
+
+  .ex-batch-fields { grid-template-columns: 1fr; }
+}
+
+/* ── 大圖預覽（image-viewer.js）──
+   檔案總管按空白鍵／點右側預覽圖叫出來的全視窗檢視。蓋在右鍵選單（1200）之上，
+   因為它就是從右鍵選單點開的。 */
+.iv-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 10, 14, 0.92);
+  outline: none;
+}
+
+.iv-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  color: #f2f4f8;
+  /* 工具列半透明，圖片可以從底下透出來 */
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
+}
+
+.iv-caption {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.iv-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.iv-zoom {
+  min-width: 48px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  opacity: 0.85;
+}
+
+.iv-btn {
+  color: #f2f4f8;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.iv-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.iv-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  /* 放大後的圖靠 transform 移動，這裡不要出現捲軸 */
+  min-height: 0;
+}
+
+.iv-img {
+  transform-origin: center center;
+  user-select: none;
+  /* 沒有這一條，放大時整張圖會被瀏覽器重採樣成糊的 */
+  image-rendering: auto;
+}
+
+/* 符合視窗：長邊貼齊，短邊留白 */
+.iv-img.is-fit {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.iv-img.is-pannable {
+  cursor: grab;
+}
+
+.iv-img.is-pannable:active {
+  cursor: grabbing;
+}
+
+.iv-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 64px;
+  font-size: 26px;
+  color: #f2f4f8;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.iv-nav:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.iv-prev { left: 12px; }
+.iv-next { right: 12px; }
+
+/* 側欄的小預覽點得下去＝開大圖（只有圖片會帶 title，別的預覽維持一般游標） */
+.ex-detail-preview[title] {
+  cursor: zoom-in;
+}
+
+/* PDF／影音／Markdown 共用的 Quick Look；圖片仍由 image-viewer.js 保留原有縮放體驗。 */
+.ex-preview-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  flex-direction: column;
+  background: rgba(8, 10, 14, 0.94);
+  color: #f2f4f8;
+  outline: none;
+}
+
+.ex-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.5), transparent);
+}
+
+.ex-preview-caption {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.ex-preview-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 72px 36px;
+}
+
+.ex-preview-btn {
+  flex-shrink: 0;
+  color: #f2f4f8;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.ex-preview-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.ex-preview-image { max-width: 100%; max-height: 100%; object-fit: contain; }
+.ex-preview-video { max-width: 100%; max-height: 100%; background: #000; }
+.ex-preview-audio { width: min(560px, 100%); }
+
+.ex-preview-hint {
+  margin: auto;
+  color: rgba(242, 244, 248, 0.72);
+  font-size: 13px;
+}
+
+.ex-preview-markdown {
+  width: min(900px, 100%);
+  min-height: 100%;
+  padding: 24px 30px 40px;
+  border-radius: var(--radius-card);
+  background: var(--surface-solid);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ex-preview-markdown .md-content { max-width: none; }
+
+/* PDF、Markdown 自己有捲動區：舞台不要再捲一層 */
+.ex-preview-stage:has(> .pdfv, > .mdv) {
+  padding-bottom: 12px;
+  overflow: hidden;
+}
+
+.ex-preview-stage > .mdv {
+  width: min(1160px, 100%);
+  border-radius: var(--radius-card);
+  background: var(--surface-solid);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.ex-preview-stage .mdv-body {
+  padding: 0;
+}
+
+/* Quick Look 的 PDF 沒有底，目錄不墊底色會直接疊在後面變暗的 App 上 */
+.ex-preview-stage > .pdfv .doc-toc {
+  border-radius: 0 0 0 var(--radius-card);
+  background: var(--surface-solid);
+  color: var(--text-primary);
+}
+
+.mdv-body > .ex-preview-markdown {
+  width: auto;
+  max-width: 900px;
+  min-height: 0;
+  margin: 0 auto;
+  border-radius: 0;
+  background: none;
+}
+
+.ex-preview-nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  width: 40px;
+  height: 64px;
+  transform: translateY(-50%);
+  color: #f2f4f8;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  font-size: 26px;
+}
+
+.ex-preview-nav:hover { background: rgba(255, 255, 255, 0.2); }
+.ex-preview-nav.is-prev { left: 12px; }
+.ex-preview-nav.is-next { right: 12px; }
+
+@media (max-width: 640px) {
+  .ex-preview-stage { padding-inline: 44px; }
+  .ex-preview-markdown { padding: 16px; }
+}
+
+
+/* ===== Linux「內容」視窗（explorer-linux.js） ===== */
+.app-dialog.lx-props-dialog {
+  width: min(520px, 92vw);
+}
+
+.lx-props-body {
+  padding: 4px 24px 0;
+}
+
+.lx-props-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  font-size: 13px;
+}
+
+.lx-props-label {
+  color: var(--text-secondary, #9aa0a6);
+  white-space: nowrap;
+}
+
+.lx-props-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lx-props-secondary {
+  color: var(--text-secondary, #9aa0a6);
+  font-size: 12px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.lx-props-section {
+  margin: 16px 0 8px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.lx-perm-grid {
+  display: grid;
+  grid-template-columns: max-content repeat(3, 56px);
+  gap: 6px 12px;
+  align-items: center;
+  justify-items: center;
+  font-size: 13px;
+}
+
+.lx-perm-who {
+  justify-self: start;
+}
+
+.lx-perm-head {
+  color: var(--text-secondary, #9aa0a6);
+}
+
+.lx-perm-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.lx-perm-octal {
+  width: 72px;
+  font-family: var(--font-mono, monospace);
+}
+
+.lx-perm-preview {
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+}
+
+.lx-props-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #9aa0a6);
+}
+

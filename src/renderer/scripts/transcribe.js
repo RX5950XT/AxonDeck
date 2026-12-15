@@ -8,6 +8,7 @@
 import { showToast, getSettings, electronAPI, cleanIpcError, ASR_MODEL_KEY, resolveTranslateModelKey } from './app.js'
 import { readScope, parseAsrValue, parseLlmValue, resolveScopedCloud, asrOptions, hasLlamaRuntime } from './model-picker.js'
 import { refreshFileHistory } from './live-history.js'
+import { registerRetireGuard } from './page-windows.js'
 
 // ===== DOM 元素 =====
 let dropZone
@@ -27,6 +28,7 @@ let progressPercent
 let selectedFile = null
 /** 重入鎖：避免連點開始轉錄導致雙重 release 卸載進行中模型 */
 let isTranscribing = false
+registerRetireGuard(() => !isTranscribing)
 /** 清除檔案／重開時作廢未完成的 UI 更新 */
 let transcribeEpoch = 0
 /** @type {null | (() => void)} */

@@ -6,7 +6,12 @@ const path = require('path')
 const { DEV_URL } = require('./dev-url')
 const fs = require('fs')
 const platform = require('./platform')
-require('./http-dispatcher')
+let httpDispatcherReady = false
+function ensureHttpDispatcher() {
+  if (httpDispatcherReady) return
+  httpDispatcherReady = true
+  require('./http-dispatcher')
+}
 
 // macOS 從 Finder／Dock 啟動時 PATH 只有 /usr/bin:/bin:/usr/sbin:/sbin，
 // 先補齊 Homebrew、nvm、volta、cargo、.local/bin，所有子程序才能找到 git／brew／node／CLI。
@@ -40,7 +45,9 @@ if (!app.commandLine.hasSwitch('force-gpu-mem-discardable-limit-mb')) {
 const models = require('./models')
 const chat = require('./chat')
 const modelScope = require('./model-scope')
-const glossary = require('./glossary')
+const GLOSSARY_KEY = 'translateGlossary'
+const GLOSSARY_BUILTIN_KEY = 'translateGlossaryBuiltin'
+const EDITOR_SITE_PREFIX = '~editor-'
 const chatStore = require('./chat-store')
 const scriptLaunch = require('./script-launch')
 const chatParams = require('./chat-params')
@@ -81,8 +88,6 @@ const { registerDictationIpc } = require('./dictation/ipc')
 const sttArchive = require('./stt-archive')
 const { registerScreentimeIpc } = require('./screentime/ipc')
 const { registerExplorerIpc } = require('./explorer/ipc')
-const dictationHud = require('./dictation/hud')
-const updater = require('./updater')
 
 const bootStartedAt = Date.now()
 function bootLog(step) {
@@ -119,6 +124,47 @@ const loadChatImages = lazyLoad('./chat-images')
 const loadUsage = lazyLoad('./usage')
 const loadGpu = lazyLoad('./gpu-capability')
 const loadCudaEnv = lazyLoad('./cuda-env')
+const loadGlossary = lazyLoad('./glossary')
+let updater = null
+const loadUpdater = () => {
+  updater ||= require('./updater')
+  return updater
+}
+let dictationHudMod = null
+const loadDictationHud = () => {
+  if (!dictationHudMod) {
+    dictationHudMod = require('./dictation/hud')
+    dictationHudMod.configure({ isDev, preload: path.join(__dirname, '../preload/preload.js') })
+  }
+  return dictationHudMod
+}
+let editorWindowMod = null
+const loadEditorWindow = () => {
+  if (!editorWindowMod) {
+    editorWindowMod = require('./editor-window')
+    editorWindowMod.registerIpc()
+    editorWindowMod.configure({
+      isDev,
+      preload: path.join(__dirname, '../preload/preload.js'),
+      icon: APP_ICON,
+      secure: attachWindowSecurity,
+      theme: () => store?.get('theme') || 'dark',
+      imageBase: (file) => workspaceMedia.localBaseFor(file),
+      forceClose: () => sessionEnding,
+      reveal: (file) => void revealInFiles(file)
+    })
+  }
+  return editorWindowMod
+}
+let mediaPlayerMod = null
+const loadMediaPlayer = () => {
+  if (!mediaPlayerMod) {
+    mediaPlayerMod = require('./media-player')
+    mediaPlayerMod.setThemeGetter(() => store?.get('theme') || 'dark')
+    mediaPlayerMod.setEditorOpener((file, opts) => loadEditorWindow().open(file, opts))
+  }
+  return mediaPlayerMod
+}
 
 let agyMod = null
 let dictationMod = null
@@ -192,12 +238,7 @@ let subtitleWindow = null
 let tray = null
 // 設定儲存實例（延遲初始化）
 let store = null
-const mediaPlayer = require('./media-player')
-mediaPlayer.setThemeGetter(() => store?.get('theme') || 'dark')
-const editorWindow = require('./editor-window')
 const browserWindow = require('./browser-window')
-mediaPlayer.setEditorOpener((file, opts) => editorWindow.open(file, opts))
-editorWindow.registerIpc()
 /** 正在執行 before-quit 卸載 */
 let isQuitting = false
 /** Windows 正在關機／重新開機／登出 */
@@ -205,8 +246,6 @@ let sessionEnding = false
 
 // 開發模式判斷
 const isDev = !app.isPackaged
-
-dictationHud.configure({ isDev, preload: path.join(__dirname, '../preload/preload.js') })
 
 // 開機自啟動時帶的旗標：靜靜地縮在系統匣，不要跳一扇窗出來
 const HIDDEN_FLAG = '--hidden'
@@ -305,7 +344,7 @@ app.on('second-instance', (_event, argv, _cwd, data) => {
 function openFromShell(file) {
   if (!app.isReady()) return
   // 從 Windows「開啟方式」指名編輯器：HTML／CSV 這些不搶預設的格式也收
-  editorWindow.open(file, { openWith: true })
+  loadEditorWindow().open(file, { openWith: true })
     .then((opened) => { if (!opened) showMainWindow() })
     .catch((err) => { console.warn('[editor] open failed:', err?.code || 'OPEN_FAILED'); showMainWindow() })
 }
@@ -743,7 +782,7 @@ function scheduleBackgroundServices() {
             // refresh 是 async（原生熱鍵 sidecar 要等它回 READY），失敗只記錄不影響其他功能
             void d.refresh().catch((err) => console.warn('[dictation] refresh failed:', err?.message || err))
             // 指示器視窗先建好（維持隱藏）：第一次按右 Alt 才不會先看到一扇空白視窗
-            dictationHud.warm()
+            loadDictationHud().warm()
           })
           .catch((err) => console.warn('[dictation] autoStart failed:', err?.message || err))
       }
@@ -1090,7 +1129,19 @@ function createMainWindow() {
   if (!platform.isDarwin) mainWindow.setMenu(null)
   pageWindows = require('./page-windows').createPageWindows({
     main: mainWindow, isDev, icon: APP_ICON, background: mainBackgroundColor,
-    secure: attachWindowSecurity, hidden: startHidden, onShown: rememberPageUse
+    secure: attachWindowSecurity, hidden: startHidden, onShown: rememberPageUse,
+    canRetire: async (_page, contents) => {
+      if (!contents || contents.isDestroyed()) return false
+      try {
+        const result = await Promise.race([
+          contents.executeJavaScript('typeof window.__axondeckCanRetire === "function" ? Boolean(window.__axondeckCanRetire()) : true', true),
+          new Promise((resolve) => setTimeout(() => resolve(false), 1000))
+        ])
+        return result === true
+      } catch {
+        return false
+      }
+    }
   })
 
   mainWindow.once('ready-to-show', () => {
@@ -1104,10 +1155,10 @@ function createMainWindow() {
       // 要排在第一頁之後：功能頁切換以最後一次為準，先導過去會被這裡的 chat 蓋掉
       if (startupReveal) void revealInFiles(startupReveal)
       startupReveal = ''
-      // 開機忙完再預載最近 7 天用過的頁（最近用的先載）
+      // 開機忙完只預載最常用的一頁（其餘按需載入、閒置自動回收），避免常駐多顆空 renderer
       setTimeout(() => {
-        void initStore().then(() => pageWindows?.prewarm(recentPages())).catch(() => {})
-      }, 8000).unref?.()
+        void initStore().then(() => pageWindows?.prewarm(recentPages().slice(0, 1))).catch(() => {})
+      }, 12000).unref?.()
     })
   })
 
@@ -1116,7 +1167,9 @@ function createMainWindow() {
     mainWindow.loadURL(`${DEV_URL}/?host=1`)
     if (!startHidden) mainWindow.webContents.openDevTools()
   } else {
-    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'), { query: { host: '1' } })
+    const builtHost = path.join(__dirname, '../../dist/renderer/index.html')
+    const hostFile = fs.existsSync(builtHost) ? builtHost : path.join(__dirname, '../renderer/index.html')
+    mainWindow.loadFile(hostFile, { query: { host: '1' } })
   }
 
   const sendMaximized = () => {
@@ -1174,7 +1227,7 @@ function createMainWindow() {
       subtitleWindow.close()
     }
     // 錄音在主視窗那一側，主視窗沒了就不可能還在錄——指示器留著只會浮在桌面上
-    dictationHud.close()
+    dictationHudMod?.close()
   })
 }
 
@@ -1256,6 +1309,7 @@ function attachWindowSecurity(win) {
       nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true,
       webSecurity: true, allowRunningInsecureContent: false, webviewTag: false })
     try {
+      if (typeof params.partition === 'string') ensureWebPartition(params.partition)
       const url = new URL(params.src)
       if (url.protocol === 'http:' || url.protocol === 'https:' || url.href === 'about:blank') return
       // 插件頁與管理頁只開在瀏覽器分區；renderer 仍不得自行掛 preload。
@@ -1365,8 +1419,8 @@ ipcMain.handle('store:get', async (event, key, defaultValue) => {
   const val = store.get(key, defaultValue)
   if (key === 'ttsVoices') return sanitizeTtsVoices(val)
   if (key === 'ttsRate') return sanitizeTtsRate(val)
-  if (key === glossary.KEY) return glossary.read(store)
-  if (key === glossary.BUILTIN_KEY) return val !== false
+  if (key === GLOSSARY_KEY) return loadGlossary().read(store)
+  if (key === GLOSSARY_BUILTIN_KEY) return val !== false
   if (key === 'translator') {
     return TRANSLATOR_VALUES.has(val) ? val : (TRANSLATOR_VALUES.has(defaultValue) ? defaultValue : 'local')
   }
@@ -1470,14 +1524,14 @@ ipcMain.handle('store:set', async (event, key, value) => {
     store.set(key, sanitizeTtsRate(value))
     return true
   }
-  if (key === glossary.KEY) {
+  if (key === GLOSSARY_KEY) {
     // null＝恢復內建清單
-    const text = glossary.sanitize(value)
+    const text = loadGlossary().sanitize(value)
     if (text === null) store.delete(key)
     else store.set(key, text)
     return true
   }
-  if (key === glossary.BUILTIN_KEY) {
+  if (key === GLOSSARY_BUILTIN_KEY) {
     store.set(key, value !== false)
     return true
   }
@@ -1536,7 +1590,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
   if (key === 'autoUpdate') {
     const on = value === true
     store.set(key, on)
-    updater.configure({ autoUpdate: on })
+    loadUpdater().configure({ autoUpdate: on })
     return true
   }
   if (key === 'asrClouds') {
@@ -1618,8 +1672,8 @@ ipcMain.handle('store:set', async (event, key, value) => {
     loadDictation().then(async (d) => {
       await d.refresh()
       // 開著就順手把指示器視窗建起來（隱藏著），省掉第一次按下時的載入空窗
-      if (value === true) dictationHud.warm()
-      else dictationHud.close()
+      if (value === true) loadDictationHud().warm()
+      else dictationHudMod?.close()
     }).catch((err) => {
       console.error('[dictation] refresh failed:', err?.message || err)
     })
@@ -1803,17 +1857,17 @@ ipcMain.handle('system:setStartup', (event, enabled) => {
 // 只有主視窗能碰；狀態一律由 main 推給 renderer（renderer 不指定任何網址）
 ipcMain.handle('update:status', (event) => {
   if (!assertMainWindowSender(event)) return null
-  return updater.status()
+  return loadUpdater().status()
 })
 
 ipcMain.handle('update:check', async (event) => {
   if (!assertMainWindowSender(event)) return null
-  return updater.check()
+  return loadUpdater().check()
 })
 
 ipcMain.handle('update:install', (event) => {
   if (!assertMainWindowSender(event)) return false
-  return updater.quitAndInstall()
+  return loadUpdater().quitAndInstall()
 })
 
 // GPU 能力（設定頁）
@@ -1853,12 +1907,12 @@ ipcMain.handle('system:installCudaEnv', async (event) => {
 // 那則訊息真的來自指示器那扇視窗——否則任何 renderer 都能偽造「使用者按了送出」。
 ipcMain.handle('dictation:hudState', (event, payload) => {
   if (!assertMainWindowSender(event)) return false
-  return dictationHud.update(payload || {})
+  return loadDictationHud().update(payload || {})
 })
 
 ipcMain.handle('dictation:hudAction', (event, action) => {
-  if (!dictationHud.isSender(event)) return false
-  if (action === 'pointerIn' || action === 'pointerOut') return dictationHud.setPointerOver(action === 'pointerIn')
+  if (!dictationHudMod || !dictationHudMod.isSender(event)) return false
+  if (action === 'pointerIn' || action === 'pointerOut') return dictationHudMod.setPointerOver(action === 'pointerIn')
   if (action !== 'cancel' && action !== 'stop') return false
   if (!mainWindow || mainWindow.isDestroyed()) return false
   // 走跟全域熱鍵同一條路：主視窗的 dictation.js 已經在處理 stop／cancel
@@ -2794,12 +2848,82 @@ app.on('child-process-gone', (_event, details) => {
 
 // webview guest 的 popup 走不到主視窗那條 attachWindowSecurity（那是掛在
 // 主視窗 webContents 上），一律在 app 層補上：http(s) 開成專案瀏覽器分頁，其餘擋掉。
-// 網頁版 AI 與工作區瀏覽器的分區（whenReady 時登記）：session → partition 名稱
+// 網頁版 AI 與工作區瀏覽器的分區（首次使用時初始化）：session → partition 名稱
 const aiWebPartitions = new Map()
+/** 已初始化過的分區名稱 */
+const initializedPartitions = new Set()
 /** Browser 模式首頁／新分頁用的擴充功能（Infinity New Tab Pro）；renderer 的 browser-page.js 也寫了同一個 ID */
 const NEWTAB_EXTENSION_ID = 'nnnkddnnlpamobajfibfdgfnbcnkgngh'
-/** 工作區瀏覽器的 Chrome 擴充功能（whenReady 時建） @type {ReturnType<typeof import('./browser-extensions').createBrowserExtensions> | null} */
+// uBlock Origin Lite、Raindrop.io、Infinity New Tab Pro、ScriptCat、Read Frog、
+// Bitwarden、最終啟用右鍵、Dark Reader、SponsorBlock（後加的 ID 舊使用者下次啟動也會補裝一次）
+const DEFAULT_EXTENSIONS = [
+  'ddkjiahejlhfcafbddmgiahcphecmpfh', 'ldgfbffkinooeloadekpmfoklnobpien', NEWTAB_EXTENSION_ID,
+  'ndcooeababalnlpkfedmmbbbgkljhpjf', 'modkelfkcfjpgbfmnbnllalkiogfofhb',
+  'nngceckbapebfimnlniiiahkandclblb', 'emfeppdfcjnldjgmofdkbggeacapegen',
+  'eimadpbcbfnmbkopoojfekhnkhdbieeh', 'mnjggcdmjocbbbhaepdhchncahnbgone'
+]
+/** 工作區瀏覽器的 Chrome 擴充功能（首次開瀏覽器或存取擴充功能才載入，避免開機白跑 9 顆 service worker） @type {ReturnType<typeof import('./browser-extensions').createBrowserExtensions> | null} */
 let browserExtensions = null
+/** @type {Promise<ReturnType<typeof import('./browser-extensions').createBrowserExtensions>> | null} */
+let browserExtensionsReady = null
+let cachedAcceptLanguages = ''
+
+/** 惰性初始化網頁版 AI 與工作區瀏覽器的 session（首次用到該分區才開） */
+function ensureWebPartition(partition) {
+  if (!partition || initializedPartitions.has(partition)) return
+  const aiWeb = require('./ai-web')
+  const valid = partition === 'persist:wsbrowser' || partition === 'persist:wsbrowser-clean' || aiWeb.partitions().includes(partition)
+  if (!valid) return
+  initializedPartitions.add(partition)
+  if (!cachedAcceptLanguages) {
+    cachedAcceptLanguages = [...new Set([app.getLocale(), ...app.getPreferredSystemLanguages()].filter(Boolean))].join(',')
+  }
+  const ses = session.fromPartition(partition)
+  aiWeb.setupSession(ses, { userAgent: app.userAgentFallback, shimPath: path.join(__dirname, '../preload/ai-web-shim.js'), languages: cachedAcceptLanguages })
+  // 被 Cloudflare 擋的分頁改回 Electron 識別重新載入；Grok 另有 grok-clearance（借 Edge 過驗證）
+  if (partition !== 'persist:ai-grok') aiWeb.installChallengeFallback(ses, aiWeb.electronUserAgent(app.userAgentFallback))
+  else {
+    require('./grok-clearance').install(ses, {
+      userDataDir: app.getPath('userData'),
+      getGuests: () => webContents.getAllWebContents().filter((c) => c.session === ses && c.getType() === 'webview')
+    })
+  }
+  aiWebPartitions.set(ses, partition)
+}
+
+/** 第一次使用內建瀏覽器或擴充功能才建實例並載入已安裝的 CRX */
+function ensureBrowserExtensionsReady() {
+  if (browserExtensionsReady) return browserExtensionsReady
+  ensureWebPartition('persist:wsbrowser')
+  const service = require('./browser-extensions').createBrowserExtensions({
+    session: session.fromPartition('persist:wsbrowser'),
+    dir: path.join(app.getPath('userData'), 'browser-extensions'),
+    fetch: (url) => net.fetch(url),
+    chromeVersion: process.versions.chrome,
+    aliasPreload: path.join(__dirname, '../preload/crx-browser-alias.js'),
+    identityPreload: path.join(__dirname, '../preload/crx-identity.js'),
+    openUrl: (url, source) => openInProjectBrowser(url, '', 'tab', source?.id || 0),
+    openCompatible: (url, title) => browserWindow.open(url, title, null, 0, true),
+    onActionsChanged: () => {
+      sendToPages('workspace:extensionsChanged')
+      browserWindow.broadcast('browserWindow:extensionsChanged')
+    },
+    // 快速鍵開 popup：請那個分頁的工具列從擴充功能圖示的位置彈出
+    openActionPopup: (extensionId, tab) => {
+      const host = tab.hostWebContents
+      if (host && !host.isDestroyed()) host.send('workspace:extensionCommand', extensionId, tab.id)
+      else browserWindow.barOf(tab)?.send('browserWindow:extensionCommand', extensionId)
+    }
+  })
+  browserExtensions = service
+  const loaded = service.loadInstalled()
+    .catch((error) => console.warn('[browser-ext] 載入失敗:', error))
+  loaded
+    .then(() => service.ensureDefaults(DEFAULT_EXTENSIONS))
+    .finally(() => service.startAutoUpdate())
+  browserExtensionsReady = loaded.then(() => service)
+  return browserExtensionsReady
+}
 
 /**
  * 「擴充功能」選單；結果用對話框告訴使用者
@@ -2831,8 +2955,9 @@ function anchorRect(anchor) {
     : undefined
 }
 
-ipcMain.handle('workspace:extensionsMenu', (event, guestId, anchor, extensionId) => {
+ipcMain.handle('workspace:extensionsMenu', async (event, guestId, anchor, extensionId) => {
   if (!assertMainWindowSender(event)) return false
+  await ensureBrowserExtensionsReady()
   const parent = BrowserWindow.fromWebContents(event.sender)
   Menu.buildFromTemplate(browserExtensionItems(senderGuest(event, guestId), parent, anchorRect(anchor), extensionId)).popup(parent ? { window: parent } : {})
   return true
@@ -2851,55 +2976,67 @@ ipcMain.handle('browserWindow:navigate', (event, action, url) => browserWindow.n
 ipcMain.handle('browserWindow:setFindOpen', (event, open) => browserWindow.setFindOpen(event.sender, open))
 ipcMain.handle('browserWindow:findInPage', (event, query, options) => browserWindow.findInPage(event.sender, query, options))
 ipcMain.handle('browserWindow:stopFindInPage', (event) => browserWindow.stopFindInPage(event.sender))
-ipcMain.handle('browserWindow:extensionActions', (event) => {
+ipcMain.handle('browserWindow:extensionActions', async (event) => {
   const page = browserWindow.pageOf(event.sender)
-  return page && browserExtensions ? browserExtensions.actions(page.id) : []
+  if (!page) return []
+  const ext = await ensureBrowserExtensionsReady()
+  return ext.actions(page.id)
 })
-ipcMain.handle('browserWindow:extensionActivate', (event, extensionId, anchor) => {
+ipcMain.handle('browserWindow:extensionActivate', async (event, extensionId, anchor) => {
   const page = browserWindow.pageOf(event.sender)
   const rect = anchorRect(anchor)
-  if (!page || !rect || typeof extensionId !== 'string' || !browserExtensions) return false
-  browserExtensions.activate(extensionId, page, rect)
+  if (!page || !rect || typeof extensionId !== 'string') return false
+  const ext = await ensureBrowserExtensionsReady()
+  ext.activate(extensionId, page, rect)
   return true
 })
-ipcMain.handle('browserWindow:extensionsMenu', (event, anchor, extensionId) => {
+ipcMain.handle('browserWindow:extensionsMenu', async (event, anchor, extensionId) => {
   const page = browserWindow.pageOf(event.sender)
   const win = browserWindow.windowOf(event.sender)
   if (!page || !win) return false
+  await ensureBrowserExtensionsReady()
   Menu.buildFromTemplate(browserExtensionItems(page, win, anchorRect(anchor), extensionId)).popup({ window: win })
   return true
 })
-ipcMain.handle('browserWindow:extensionShortcuts', (event) => (
-  browserWindow.pageOf(event.sender) && browserExtensions ? browserExtensions.localShortcuts() : []
-))
-ipcMain.handle('browserWindow:extensionRunShortcut', (event, input) => {
+ipcMain.handle('browserWindow:extensionShortcuts', async (event) => {
+  if (!browserWindow.pageOf(event.sender)) return []
+  const ext = await ensureBrowserExtensionsReady()
+  return ext.localShortcuts()
+})
+ipcMain.handle('browserWindow:extensionRunShortcut', async (event, input) => {
   const page = browserWindow.pageOf(event.sender)
-  if (!page || !browserExtensions || !input || typeof input !== 'object') return false
-  return browserExtensions.triggerShortcut(input, page)
+  if (!page || !input || typeof input !== 'object') return false
+  const ext = await ensureBrowserExtensionsReady()
+  return ext.triggerShortcut(input, page)
 })
 
 // 工具列圖示列：圖示、標題、徽章；按下去開 popup（或送 action.onClicked）
-ipcMain.handle('workspace:extensionActions', (event, guestId) => {
-  if (!assertMainWindowSender(event) || !browserExtensions) return []
-  return browserExtensions.actions(senderGuest(event, guestId)?.id ?? -1)
+ipcMain.handle('workspace:extensionActions', async (event, guestId) => {
+  if (!assertMainWindowSender(event)) return []
+  const ext = await ensureBrowserExtensionsReady()
+  return ext.actions(senderGuest(event, guestId)?.id ?? -1)
 })
 
-ipcMain.handle('workspace:extensionActivate', (event, guestId, extensionId, anchor) => {
+ipcMain.handle('workspace:extensionActivate', async (event, guestId, extensionId, anchor) => {
   const tab = assertMainWindowSender(event) ? senderGuest(event, guestId) : null
   const rect = anchorRect(anchor)
-  if (!tab || !rect || typeof extensionId !== 'string' || !browserExtensions) return false
-  browserExtensions.activate(extensionId, tab, rect)
+  if (!tab || !rect || typeof extensionId !== 'string') return false
+  const ext = await ensureBrowserExtensionsReady()
+  ext.activate(extensionId, tab, rect)
   return true
 })
 
-ipcMain.handle('workspace:extensionShortcuts', (event) => (
-  assertMainWindowSender(event) && browserExtensions ? browserExtensions.localShortcuts() : []
-))
+ipcMain.handle('workspace:extensionShortcuts', async (event) => {
+  if (!assertMainWindowSender(event)) return []
+  const ext = await ensureBrowserExtensionsReady()
+  return ext.localShortcuts()
+})
 
-ipcMain.handle('workspace:extensionRunShortcut', (event, guestId, input) => {
+ipcMain.handle('workspace:extensionRunShortcut', async (event, guestId, input) => {
   const tab = assertMainWindowSender(event) ? senderGuest(event, guestId) : null
-  if (!tab || !browserExtensions || !input || typeof input !== 'object') return false
-  return browserExtensions.triggerShortcut(input, tab)
+  if (!tab || !input || typeof input !== 'object') return false
+  const ext = await ensureBrowserExtensionsReady()
+  return ext.triggerShortcut(input, tab)
 })
 
 /**
@@ -2952,8 +3089,11 @@ app.on('web-contents-created', (_event, contents) => {
     }
     if (isBrowser) {
       contents.once('did-attach', () => {
-        const win = hostWindow()
-        if (win && browserExtensions) browserExtensions.attachTab(contents, win)
+        void ensureBrowserExtensionsReady().then((ext) => {
+          if (contents.isDestroyed()) return
+          const win = hostWindow()
+          if (win) ext.attachTab(contents, win)
+        })
       })
     }
     attachWebMenu(contents, hostWindow, isBrowser)
@@ -3035,65 +3175,17 @@ app.whenReady().then(() => {
   // 沒搶到鎖的那份只負責把訊號送出去就結束，不可以建窗、更不可以 autoStart 反代（撞埠）
   if (!hasInstanceLock) return
   bootLog('whenReady')
-  // 網頁版 AI 的四個登入分區＋工作區瀏覽器：瀏覽器特徵補成跟 Chrome 一樣（登入、hCaptcha、Cloudflare 才不會當成
-  // 內嵌瀏覽器擋掉）、權限只給用得到的、登入小視窗在 App 內開
-  const aiWeb = require('./ai-web')
-  // 跟 navigator.languages 同一份（Electron 用 App 語系＋系統偏好語言排出來的）
-  const languages = [...new Set([app.getLocale(), ...app.getPreferredSystemLanguages()].filter(Boolean))].join(',')
-  for (const partition of [...aiWeb.partitions(), 'persist:wsbrowser', 'persist:wsbrowser-clean']) {
-    const ses = session.fromPartition(partition)
-    aiWeb.setupSession(ses, { userAgent: app.userAgentFallback, shimPath: path.join(__dirname, '../preload/ai-web-shim.js'), languages })
-    // 被 Cloudflare 擋的分頁改回 Electron 識別重新載入；Grok 另有 grok-clearance（借 Edge 過驗證）
-    if (partition !== 'persist:ai-grok') aiWeb.installChallengeFallback(ses, aiWeb.electronUserAgent(app.userAgentFallback))
-    aiWebPartitions.set(ses, partition)
-  }
-  browserExtensions = require('./browser-extensions').createBrowserExtensions({
-    session: session.fromPartition('persist:wsbrowser'),
-    dir: path.join(app.getPath('userData'), 'browser-extensions'),
-    fetch: (url) => net.fetch(url),
-    chromeVersion: process.versions.chrome,
-    aliasPreload: path.join(__dirname, '../preload/crx-browser-alias.js'),
-    identityPreload: path.join(__dirname, '../preload/crx-identity.js'),
-    openUrl: (url, source) => openInProjectBrowser(url, '', 'tab', source?.id || 0),
-    openCompatible: (url, title) => browserWindow.open(url, title, null, 0, true),
-    onActionsChanged: () => {
-      sendToPages('workspace:extensionsChanged')
-      browserWindow.broadcast('browserWindow:extensionsChanged')
-    },
-    // 快速鍵開 popup：請那個分頁的工具列從擴充功能圖示的位置彈出
-    openActionPopup: (extensionId, tab) => {
-      const host = tab.hostWebContents
-      if (host && !host.isDestroyed()) host.send('workspace:extensionCommand', extensionId, tab.id)
-      else browserWindow.barOf(tab)?.send('browserWindow:extensionCommand', extensionId)
-    }
-  })
-  // uBlock Origin Lite、Raindrop.io、Infinity New Tab Pro、ScriptCat、Read Frog、
-  // Bitwarden、最終啟用右鍵、Dark Reader、SponsorBlock（後加的 ID 舊使用者下次啟動也會補裝一次）
-  const DEFAULT_EXTENSIONS = [
-    'ddkjiahejlhfcafbddmgiahcphecmpfh', 'ldgfbffkinooeloadekpmfoklnobpien', NEWTAB_EXTENSION_ID,
-    'ndcooeababalnlpkfedmmbbbgkljhpjf', 'modkelfkcfjpgbfmnbnllalkiogfofhb',
-    'nngceckbapebfimnlniiiahkandclblb', 'emfeppdfcjnldjgmofdkbggeacapegen',
-    'eimadpbcbfnmbkopoojfekhnkhdbieeh', 'mnjggcdmjocbbbhaepdhchncahnbgone'
-  ]
-  browserExtensions.loadInstalled()
-    .catch((error) => console.warn('[browser-ext] 載入失敗:', error))
-    .then(() => browserExtensions.ensureDefaults(DEFAULT_EXTENSIONS))
-    .finally(() => browserExtensions.startAutoUpdate())
-  // Grok 的 Cloudflare 擋 Electron：碰到驗證頁就請系統的 Edge／Chrome 過一次，把通行證帶回來（grok-clearance.js）
-  const grokSes = session.fromPartition('persist:ai-grok')
-  require('./grok-clearance').install(grokSes, {
-    userDataDir: app.getPath('userData'),
-    getGuests: () => webContents.getAllWebContents().filter((c) => c.session === grokSes && c.getType() === 'webview')
-  })
+  // 網頁版 AI 與工作區瀏覽器分區與擴充功能皆採惰性載入：首次開啟該站或內建瀏覽器才初始化，
+  // 避免開機同步開啟 8 個分區與 9 個擴充功能 service worker（省 ~550MB 私有記憶體與開窗延遲）。
   // 第三個參數是檔案總管的大預覽：路徑一律過 `explorer/paths` 的 `resolveExisting`
   // （跟檔案總管讀檔同一個入口，沒有放寬任何範圍），拿不到就丟例外 → 協定回 404。
   workspaceMedia.register(
     protocol,
     // 獨立編輯視窗的 HTML 預覽借同一套站台，根目錄是那扇窗的檔案所在資料夾
-    async (projectId) => projectId.startsWith(editorWindow.SITE_PREFIX) ? editorWindow.siteRoot(projectId) : loadWorkspace().rootOf(projectId),
+    async (projectId) => projectId.startsWith(EDITOR_SITE_PREFIX) ? loadEditorWindow().siteRoot(projectId) : loadWorkspace().rootOf(projectId),
     (full) => require('./explorer/paths').resolveExisting(full),
     // 獨立編輯視窗開的是任意檔案（下載資料夾的 HTML 也算）：預覽走不開 CORS 的 vi-preview，腳本讀不到同資料夾的檔案
-    (projectId) => projectId.startsWith(editorWindow.SITE_PREFIX)
+    (projectId) => projectId.startsWith(EDITOR_SITE_PREFIX)
   )
   if (linuxPlayerProtocol) linuxPlayerProtocol.register(protocol)
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
@@ -3123,18 +3215,10 @@ app.whenReady().then(() => {
   }
   createMainWindow()
   bootLog('window created')
+  // 開窗命令送給 Chromium 後再載 undici（~200ms），不卡住第一幀
+  setImmediate(ensureHttpDispatcher)
   // 預覽／沙箱／e2e 帶 --user-data-dir：不在背景提醒或預熱（會跟正式那份重複跳通知、重複送請求）
   if (!userDataDir) startQuotaWatch()
-  editorWindow.configure({
-    isDev,
-    preload: path.join(__dirname, '../preload/preload.js'),
-    icon: APP_ICON,
-    secure: attachWindowSecurity,
-    theme: () => store?.get('theme') || 'dark',
-    imageBase: (file) => workspaceMedia.localBaseFor(file),
-    forceClose: () => sessionEnding,
-    reveal: (file) => void revealInFiles(file)
-  })
   // 網站要 HTTP 帳密時跳登入小窗（沒接的話 Electron 直接取消、網頁只看到 401）
   require('./http-auth-prompt').install(app, { icon: APP_ICON, theme: () => store?.get('theme') || 'dark' })
   browserWindow.configure({
@@ -3148,6 +3232,10 @@ app.whenReady().then(() => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       sendToPages('browserPopout:dock', info)
       showMainWindow()
+    },
+    prepareSession: async (compatible) => {
+      ensureWebPartition(compatible ? 'persist:wsbrowser-clean' : 'persist:wsbrowser')
+      if (!compatible) await ensureBrowserExtensionsReady()
     },
     attach: (contents, win) => {
       browserExtensions?.attachTab(contents, win)
@@ -3166,7 +3254,7 @@ app.whenReady().then(() => {
     setImmediate(() => { if (isWebUrl(targetUrl)) openInProjectBrowser(targetUrl, '', 'browser') })
   }
   setImmediate(() => {
-    mediaPlayer.initializeAssociations({
+    loadMediaPlayer().initializeAssociations({
       isPackaged: app.isPackaged,
       isPreview: Boolean(userDataDir),
       resourcesPath: process.resourcesPath,
@@ -3190,15 +3278,16 @@ app.whenReady().then(() => {
   initStore()
     .then(() => {
       // 更新檢查要等 store（自動更新開關存在裡面）；延後 20 秒讓開機那陣忙完再說
-      updater.configure({
+      const upd = loadUpdater()
+      upd.configure({
         autoUpdate: store.get('autoUpdate', true) !== false,
         onStatus: (s) => {
           sendToPages('update:status', s)
         }
       })
-      setTimeout(() => updater.checkQuietly(), 20000)
+      setTimeout(() => upd.checkQuietly(), 20000)
       // 常駐好幾天的話光靠開機那一次不夠，六小時再看一次
-      setInterval(() => updater.checkQuietly(), 6 * 60 * 60 * 1000)
+      setInterval(() => upd.checkQuietly(), 6 * 60 * 60 * 1000)
     })
     .then(() => {
       // 風扇接管：使用者上次開著就在開機自啟動時直接接手，**不必等他點開系統監控頁**。
@@ -3211,14 +3300,12 @@ app.whenReady().then(() => {
         console.error('[sysmon] sampler start failed:', err?.message || err)
       }
       const fansOn = store?.get('fanControl')?.enabled === true
-      const sensorsOn = store?.get('sysmonSensors') !== false
       if (fansOn) {
         return sysmon.ensureFanControl()
           .catch((err) => console.error('[sysmon] fan takeover failed:', err?.message || err))
       }
-      if (!sensorsOn) return undefined
-      return sysmon.ensureSensors()
-        .catch((err) => console.error('[sysmon] sensors start failed:', err?.message || err))
+      // 未開風扇接管時不於開機常駐 .NET 感測器 sidecar，等使用者進入系統監控頁再按需啟動
+      return undefined
     })
     .catch((err) => console.error('[store] init failed:', err?.message || err))
 })
@@ -3310,9 +3397,9 @@ app.on('before-quit', (e) => {
   const hfService = hfModelsMod || require.cache[require.resolve('./hfmodels')]?.exports
   try { if (hfService) hfService.shutdown() } catch (err) { console.error('[hfmodels] shutdown failed:', err) }
   // 指示器是 alwaysOnTop 的獨立視窗：留著就會浮在桌面上關不掉
-  dictationHud.close()
+  dictationHudMod?.close()
   // Linux 播放視窗開的 mpv 跟著 App 結束（Windows 的原生播放器是獨立程序，這裡是 no-op）
-  mediaPlayer.shutdown()
+  mediaPlayerMod?.shutdown()
   // 反代先關：留著監聽的 socket 會讓下次啟動撞到 EADDRINUSE
   // Claude Code 的轉換閘道同理（跟 AGY 是兩個不同的埠）
   const stopGateway = ccSwitchMod
@@ -3321,7 +3408,7 @@ app.on('before-quit', (e) => {
   const stopAgy = Promise.all([
     screenTranslateMod ? screenTranslateMod.close() : Promise.resolve(),
     pdfTranslateMod ? pdfTranslateMod.shutdown() : Promise.resolve(),
-    loadCloudTts().shutdown(),
+    require.cache[require.resolve('./cloud-tts')] ? loadCloudTts().shutdown() : Promise.resolve(),
     breezeMod ? breezeMod.shutdown() : Promise.resolve(),
     miroxenMod ? miroxenMod.shutdown() : Promise.resolve(),
     stopTerminal,
@@ -3343,7 +3430,7 @@ app.on('before-quit', (e) => {
     .catch((err) => console.error('[engine] unloadAll on quit failed:', err))
     .finally(() => {
       // 已下載好的更新在這裡靜默安裝（autoInstallOnAppQuit 對這個 App 無效，見 updater.js）
-      updater.installOnQuit(sessionEnding)
+      if (updater) updater.installOnQuit(sessionEnding)
       app.exit(0)
     })
 })

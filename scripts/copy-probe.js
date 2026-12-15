@@ -8,9 +8,12 @@ const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
 const dir = path.join(ROOT, 'resources', 'probe')
-const bins = process.platform === 'win32'
-  ? ['axondeck-probe.exe', 'axondeck-term.exe']
-  : ['axondeck-probe']
+const onlyIdx = process.argv.indexOf('--only')
+const bins = onlyIdx >= 0 && process.argv[onlyIdx + 1]
+  ? [process.argv[onlyIdx + 1]]
+  : process.platform === 'win32'
+    ? ['axondeck-probe.exe', 'axondeck-term.exe', 'axondeck-shell.exe']
+    : ['axondeck-probe']
 
 fs.mkdirSync(dir, { recursive: true })
 for (const name of bins) {

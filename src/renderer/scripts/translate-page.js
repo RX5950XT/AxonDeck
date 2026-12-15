@@ -21,6 +21,7 @@ import {
   resolveCloudTranslate
 } from './model-picker.js'
 import { initPdfTranslate, refreshPdfTranslate, isPdfRunning, detachPdfFile } from './pdf-translate.js'
+import { registerRetireGuard } from './page-windows.js'
 
 /** @type {{ value: string, label: string, ready: boolean }[]} */
 let modelOpts = []
@@ -86,6 +87,7 @@ let settings = null
 /** 譯文是否因輸入變更而過期 */
 let outputStale = false
 let isTranslating = false
+registerRetireGuard(() => !isTranslating && !isPdfRunning())
 /** 已成功取得的譯文（done 且未 stale） */
 let hasFreshOutput = false
 

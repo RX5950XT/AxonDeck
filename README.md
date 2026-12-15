@@ -4,9 +4,9 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v1.92.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v1.93.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v1.92.0**：語音輸入品質全面升級（不換模型，自動偵測中英夾雜語言、常用詞與英文熱詞直通本地 Qwen3-ASR 與雲端辨識、訊號層＋文字層雙重防靜音幻聽、前後滾動補音與原音收音開關、前景視窗情境整理、修中英夾雜繁簡轉換漏網）；檔案預覽改版（PDF 檢視器重寫、全文搜尋、PDF／Markdown 左側目錄）。**v1.91.1**：修正偶發跳出「A JavaScript error occurred in the main process（assert(!this.paused)）」的崩潰。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v1.93.0**：全面效能升級與瘦身（正式版改跑 Vite 多頁壓縮網頁並依頁拆分 HTML／CSS，冷切頁提速約 49%；檔案總管 Windows 殼層重構成 Rust `axondeck-shell.exe`，體積 33.5→0.33 MB；打包去除重複原碼與舊 .NET 鉤子，安裝套件瘦身近 63 MB；瀏覽器擴充功能、網頁分區與硬體感測器改按需啟動與自動休眠；網頁版 AI 改 15 分鐘閒置休眠、背景上限 2 顆並停用靜止背景輪詢）。**v1.92.0**：語音輸入品質全面升級與檔案預覽改版（PDF 檢視器重寫、全文搜尋、PDF／Markdown 左側目錄）。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 

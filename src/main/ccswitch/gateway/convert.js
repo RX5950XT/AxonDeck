@@ -104,10 +104,8 @@ function sanitizeSchema(schema) {
   for (const [key, value] of Object.entries(schema)) {
     if (!SCHEMA_KEYS.has(key)) continue
     if (key === 'properties' && value && typeof value === 'object') {
-      /** @type {Record<string, unknown>} */
-      const props = {}
-      for (const [name, child] of Object.entries(value)) props[name] = sanitizeSchema(child)
-      out.properties = props
+      // 用 fromEntries 建自有屬性：屬性名剛好叫 `__proto__` 時，`props[name] =` 會改掉原型、那個欄位就不見了
+      out.properties = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, sanitizeSchema(child)]))
     } else if (key === 'items') {
       out.items = sanitizeSchema(value)
     } else {

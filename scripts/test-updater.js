@@ -232,7 +232,7 @@ async function main() {
     const failing = {
       async download(url, destination) {
         calls.push(String(url))
-        if (String(url).includes('gh-proxy.com') || String(url).includes('ghfast.top')) {
+        if (mirrors.MIRRORS.some((prefix) => String(url).startsWith(prefix))) {
           fs.writeFileSync(destination, 'partial')
           throw new Error('proxy down')
         }
@@ -245,6 +245,41 @@ async function main() {
     assert.ok(calls[0].startsWith(mirrors.MIRRORS[0]), '實際下載第一跳要走代理')
     assert.strictEqual(calls[calls.length - 1], exe, '代理失敗要落到官方')
     assert.strictEqual(fs.readFileSync(dest, 'utf8'), 'full-ok', '失敗那跳留下的半截檔要清掉再試')
+
+    // 下載中卡住的代理（剛發版、快取還空）：要放掉換下一條，被放掉的最後再給一次，使用者取消不可被吞掉
+    {
+      const { CancellationToken } = require('builder-util-runtime')
+      const hits = []
+      const stuck = {
+        download(next, destination, options) {
+          const href = String(next)
+          hits.push(href)
+          if (href.includes(mirrors.MIRRORS[0]) && hits.length === 1) {
+            return options.cancellationToken.createPromise((_resolve, _reject, onCancel) => { onCancel(() => {}) })
+          }
+          if (href === exe && hits.filter((h) => h === exe).length === 1) return Promise.reject(new Error('official down'))
+          if (href.startsWith('https://') && href !== exe && !href.includes(mirrors.MIRRORS[0])) return Promise.reject(new Error('proxy down'))
+          fs.writeFileSync(destination, 'full-ok')
+          return Promise.resolve(destination)
+        }
+      }
+      mirrors.downloadWithFallback(stuck, {
+        fetchImpl: async () => new Response(null, { status: 503 }),
+        stallGraceMs: 0, stallWindowMs: 30, stallMinBps: 1e9, stallSettleMs: 0
+      })
+      const parent = new CancellationToken()
+      assert.strictEqual(await stuck.download(new URL(exe), dest, { cancellationToken: parent }), dest)
+      assert.ok(hits[0].startsWith(mirrors.MIRRORS[0]), '第一跳是最快的代理')
+      assert.ok(hits.includes(exe), '卡住的代理放掉後要往下試到官方')
+      assert.ok(hits.at(-1).startsWith(mirrors.MIRRORS[0]), '被判太慢的代理第二輪再試一次')
+      assert.ok(!parent.cancelled, '放掉一條不可以取消整個更新')
+
+      const cancelled = new CancellationToken()
+      const hang = { download: (_next, _dest, options) => options.cancellationToken.createPromise((_r, _j, onCancel) => { onCancel(() => {}) }) }
+      mirrors.downloadWithFallback(hang, { fetchImpl: async () => new Response(null, { status: 503 }), stallGraceMs: 1e9 })
+      setTimeout(() => cancelled.cancel(), 20)
+      await assert.rejects(hang.download(new URL(exe), dest, { cancellationToken: cancelled }), /cancelled/, '使用者取消要直接結束')
+    }
 
     const src = fs.readFileSync(path.join(ROOT, 'src/main/updater.js'), 'utf8')
     assert.ok(src.includes("require('./update-mirrors')"), 'updater.js 沒接鏡像')

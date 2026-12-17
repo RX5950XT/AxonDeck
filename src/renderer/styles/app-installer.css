@@ -1,4 +1,3 @@
-#set-install { max-width: 1100px; }
 .install-heading, .install-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .install-heading { max-width: none; }
 .install-heading > div { flex: 1; min-width: 240px; }
@@ -28,6 +27,14 @@
 .install-jobs { margin: 16px 0; padding: 16px; background: var(--bg-secondary); border-radius: var(--radius-md); }
 .install-job { display: grid; gap: 7px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .install-job + .install-job { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.install-row { transition: border-color 200ms ease, background-color 200ms ease; }
+.install-row.is-busy { border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-color)); background: color-mix(in srgb, var(--accent-primary) 7%, var(--surface-subtle)); }
+.install-row-status { display: grid; gap: 4px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.install-row-state { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.install-row-message { color: var(--text-secondary); }
+.install-row-status[data-phase="queued"] .install-row-state { color: var(--text-secondary); }
+.install-row-status .install-progress { width: 100%; height: 4px; }
+.install-row-status[hidden] { display: none; }
 
 .install-error { color: var(--text-primary); padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
 .install-empty { grid-column: 1 / -1; padding: 36px 0; color: var(--text-secondary); text-align: center; }

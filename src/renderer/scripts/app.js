@@ -169,13 +169,16 @@ export async function openFolderInWorkspace(full) {
 /**
  * 網址留在 App 裡，在哪裡點就開在哪裡（main 的外連、終端機連結都走這裡）：
  * Agent（工作區）→ 專案瀏覽器分頁；對話／網頁版 AI → 右側瀏覽器；
- * Browser 模式、Telegram、其他功能頁 → Browser 模式的新分頁。三處同一個 partition。
+ * 瀏覽器頁、Telegram、其他功能頁 → 瀏覽器頁的新分頁。三處同一個 partition。
  * @param {string} url http(s)
  * @param {string} [project] 指定專案（專案腳本開的網址）
- * @param {'' | 'browser'} [target] 'browser'＝從 Telegram 或 AI 頁以外點的，一律開在 Browser 模式
+ * @param {'' | 'browser' | 'tab'} [target] 'browser'＝從 Telegram 或 AI 頁以外點的，一律開在瀏覽器頁
  */
 export async function openUrlInApp(url, project = '', target = '', sourceGuestId = 0) {
-  if (pageOwner && pageOwner !== 'chat') return navigateToPage({ page: 'chat', action: 'browser', full: url, project, target: target === 'tab' ? 'tab' : 'browser', sourceGuestId })
+  // 擴充功能開的 chrome-extension:// 只能帶 'tab' 轉頁（main 的 validateRequest）
+  const forward = target === 'tab' ? 'tab' : 'browser'
+  if (pageOwner === 'browser' && !project) return (await import('./browser-page.js')).openInBrowserPage(url)
+  if (pageOwner && pageOwner !== 'chat') return navigateToPage({ page: 'chat', action: 'browser', full: url, project, target: forward, sourceGuestId })
   if (target === 'tab' && Number.isInteger(sourceGuestId) && sourceGuestId > 0) {
     const source = [...document.querySelectorAll('#wsBrowserFrame webview')].find((guest) => {
       try { return guest.getWebContentsId() === sourceGuestId } catch { return false }
@@ -184,10 +187,8 @@ export async function openUrlInApp(url, project = '', target = '', sourceGuestId
   }
   if (target === 'tab' && !project) target = 'browser'
   const onChatPage = document.getElementById('page-chat')?.classList.contains('active')
-  if (!project && (target === 'browser' || !onChatPage || chatPaneMode === 'browser')) {
-    switchPage('chat')
-    setSidebarMode('browser')
-    return (await import('./browser-page.js')).openInBrowserPage(url)
+  if (!project && (target === 'browser' || !onChatPage)) {
+    return navigateToPage({ page: 'browser', action: 'browser', full: url, target: forward, sourceGuestId })
   }
   if (!project && chatPaneMode !== 'workspace') {
     return (await import('./chat-browser.js')).openChatBrowser(url)
@@ -539,11 +540,6 @@ const ttsRateInput = document.getElementById('ttsRateInput')
 const ttsRateLabel = document.getElementById('ttsRateLabel')
 const toast = document.getElementById('toast')
 
-// 分段選擇器目前的值（翻譯／辨識後端與模型已移到各功能頁的選單；推論方式自動，在 Local SI 顯示）
-const segmentValues = {
-  themeSegment: 'dark'
-}
-
 // ===== 初始化 =====
 document.addEventListener('DOMContentLoaded', async () => {
   if (!isPageHost) initCustomSelects()
@@ -581,31 +577,69 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // ===== 主題管理 =====
 
+/** App 主題；要跟 main.js 的 `THEME_VALUES` 對齊。黑暗、聖誕節、鯨娘都以深色為底，其他模組只認 light，其餘一律當深色 */
+const APP_THEMES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek'])
+const normalizeTheme = (value) => (APP_THEMES.has(value) ? value : 'dark')
+
+/** 設定頁主題卡片的選取狀態（radiogroup：只有選中那張在 Tab 順序裡） */
+function paintThemePicker(theme) {
+  document.querySelectorAll('#themePicker .theme-card').forEach((card) => {
+    const on = card.dataset.value === theme
+    card.setAttribute('aria-checked', on ? 'true' : 'false')
+    card.tabIndex = on ? 0 : -1
+  })
+}
+
 /**
- * @param {'dark'|'light'} theme
+ * @param {string} theme
  */
 function applyTheme(theme) {
-  const t = theme === 'light' ? 'light' : 'dark'
+  const t = normalizeTheme(theme)
   document.documentElement.setAttribute('data-theme', t)
-  segmentValues.themeSegment = t
-  setSegmentValue('themeSegment', t)
+  paintThemePicker(t)
   refreshTermPreviewIfPresent()
+  // 鯨娘動畫只有 deepseek 用得到：沒選過就不載這支模組；選過再換走要通知它拆掉
+  if (t === 'deepseek' || deepseekPetsLoaded) {
+    deepseekPetsLoaded = true
+    import('./deepseek-pets.js').then((m) => m.syncDeepseekPets(t)).catch((err) => console.warn('[theme] 鯨娘動畫載入失敗', err))
+  }
 }
+let deepseekPetsLoaded = false
 
 async function initTheme() {
-  const savedTheme = await electronAPI.store.get('theme', 'dark')
-  applyTheme(savedTheme === 'light' ? 'light' : 'dark')
+  applyTheme(await electronAPI.store.get('theme', 'dark'))
 }
 
 /**
- * 即時套用主題（設定頁 segmented）
+ * 即時套用主題（設定頁主題卡片）
  * @param {string} value
  */
-async function onThemeSegmentChange(value) {
-  const t = value === 'light' ? 'light' : 'dark'
+async function onThemePick(value) {
+  const t = normalizeTheme(value)
   applyTheme(t)
   await electronAPI.store.set('theme', t)
   notifyPageSettings()
+}
+
+/** 只綁一次：點卡片套用，方向鍵在卡片間移動並套用（radiogroup 的標準鍵盤行為） */
+function initThemePicker() {
+  const picker = document.getElementById('themePicker')
+  if (!picker) return
+  const cards = () => [...picker.querySelectorAll('.theme-card')]
+  picker.addEventListener('click', (event) => {
+    const card = event.target.closest('.theme-card')
+    if (card) void onThemePick(card.dataset.value)
+  })
+  picker.addEventListener('keydown', (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+    const list = cards()
+    const index = list.indexOf(document.activeElement)
+    if (!step || index < 0) return
+    event.preventDefault()
+    const next = list[(index + step + list.length) % list.length]
+    next.focus()
+    void onThemePick(next.dataset.value)
+  })
 }
 
 // ===== 視窗與啟動（跟主題一樣即時套用，不用按儲存）=====
@@ -664,19 +698,19 @@ function notifyTermAppearance() {
 }
 
 /**
- * @param {HTMLElement | null} clearBtn
- * @param {HTMLElement | null} nameEl
+ * 背景圖兩列只在「自訂」主題時展開。
+ * @param {string} theme
  */
-function paintTermBgState(clearBtn, nameEl) {
-  if (clearBtn) clearBtn.hidden = !termBgName
-  if (nameEl) nameEl.textContent = termBgName ? '已設定' : '未設定'
+function paintTermBgState(theme) {
+  const rows = document.getElementById('termCustomRows')
+  const nameEl = document.getElementById('termBgName')
+  if (rows) rows.hidden = theme !== termThemesMod?.CUSTOM_TERM_THEME
+  if (nameEl) nameEl.textContent = termBgName ? '已設定，按「選擇圖片」可以換一張' : '還沒有圖片，按「選擇圖片」挑一張'
 }
 
 async function loadTermAppearanceSettings() {
   const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('termThemeSelect'))
   const pickBtn = document.getElementById('termBgPickBtn')
-  const clearBtn = document.getElementById('termBgClearBtn')
-  const nameEl = document.getElementById('termBgName')
   const opacity = /** @type {HTMLInputElement | null} */ (document.getElementById('termBgOpacityInput'))
   const opacityLabel = document.getElementById('termBgOpacityLabel')
   if (!select || !opacity) return
@@ -699,13 +733,14 @@ async function loadTermAppearanceSettings() {
   const saved = Math.round(Number(await electronAPI.store.get('termBgOpacity', DEFAULT_TERM_BG_OPACITY)))
   opacity.value = String(Number.isFinite(saved) && saved >= MIN_TERM_BG_OPACITY ? Math.min(100, saved) : DEFAULT_TERM_BG_OPACITY)
   if (opacityLabel) opacityLabel.textContent = `${opacity.value}%`
-  paintTermBgState(clearBtn, nameEl)
+  paintTermBgState(select.value)
   refreshTermPreviewIfPresent()
 
   if (termAppearanceBound) return
   termAppearanceBound = true
 
   select.addEventListener('change', async () => {
+    paintTermBgState(select.value)
     await electronAPI.store.set('termTheme', select.value)
     notifyTermAppearance()
   })
@@ -728,17 +763,9 @@ async function loadTermAppearanceSettings() {
     if (!result.data) return
     termBgName = String(result.data)
     await electronAPI.store.set('termBgImage', termBgName)
-    paintTermBgState(clearBtn, nameEl)
+    paintTermBgState(select.value)
     notifyTermAppearance()
     showToast('終端機背景圖已更新')
-  })
-  clearBtn?.addEventListener('click', async () => {
-    await electronAPI.terminal.clearBackground(termBgName)
-    termBgName = ''
-    await electronAPI.store.set('termBgImage', '')
-    paintTermBgState(clearBtn, nameEl)
-    notifyTermAppearance()
-    showToast('已移除終端機背景圖')
   })
 }
 
@@ -826,10 +853,15 @@ function initWindowControls() {
   win.isMaximized?.().then(syncMax).catch(() => {})
   win.onMaximized?.(syncMax)
 
-  // 雙擊 drag spacer / brand 切換最大化
+  // 雙擊 drag spacer 切換最大化
   const toggleMax = () => maxBtn?.click()
   document.querySelector('.header-drag-spacer')?.addEventListener('dblclick', toggleMax)
-  document.querySelector('.header-brand')?.addEventListener('dblclick', toggleMax)
+  // 點 logo 用系統瀏覽器開專案的 GitHub
+  document.querySelector('.brand-link')?.addEventListener('click', (event) => {
+    event.preventDefault()
+    const href = /** @type {HTMLAnchorElement} */ (event.currentTarget).href
+    void electronAPI.workspace?.openExternal?.(href)
+  })
 }
 
 // ===== 分頁導航 =====
@@ -854,7 +886,7 @@ const navReorder = createListReorder({
   }
 })
 
-/** 照上次拖好的順序排；存檔裡不認得的頁略過，新加的頁留在原本位置之後 */
+/** 照上次拖好的順序排；存檔裡不認得的頁略過，存檔之後才新加的頁排在它原本前一顆的後面 */
 function applyNavOrder() {
   let saved = []
   try {
@@ -865,10 +897,15 @@ function applyNavOrder() {
   if (!Array.isArray(saved)) return
   const nav = document.querySelector('.header-nav')
   const byPage = new Map([...navItems].map((el) => [el.dataset.page, el]))
-  for (const page of saved.reverse()) {
+  for (const page of [...saved].reverse()) {
     const el = typeof page === 'string' ? byPage.get(page) : undefined
     if (el) nav.prepend(el)
   }
+  // navItems 是 HTML 原本的順序
+  ;[...navItems].forEach((el, index) => {
+    if (index === 0 || saved.includes(el.dataset.page)) return
+    navItems[index - 1].after(el)
+  })
 }
 
 function initNavigation() {
@@ -907,10 +944,10 @@ function initNavigation() {
 /**
  * 聊天與工作區共用同一頁：主區要顯示哪一個由最後點選的側欄項目決定。
  * 'chat'＝對話主區、'workspace'＝工作區主區（分頁列＋終端機／編輯器／瀏覽器）、
- * 'web'＝AI 網頁版（ChatGPT／Gemini／Claude／Grok，見 ai-web-page.js）、'browser'＝獨立瀏覽器（browser-page.js）、
+ * 'web'＝AI 網頁版（ChatGPT／Gemini／Claude／Grok，見 ai-web-page.js）、
  * 'telegram'＝Telegram（telegram-page.js）、'tools'＝MCP 與 Skills 全域設定（ccswitch-page.js 的 refreshCcTools）。
  * 切分頁時保持原樣，不重置。
- * @type {'chat' | 'workspace' | 'web' | 'browser' | 'telegram' | 'tools'}
+ * @type {'chat' | 'workspace' | 'web' | 'telegram' | 'tools'}
  */
 let chatPaneMode = 'chat'
 /** 主區真的換過一次就加一。晚回來的對話載入用這個判斷自己是不是舊的。 */
@@ -956,30 +993,11 @@ async function initSidebarResize() {
  */
 const SIDEBAR_PANELS = {
   projects: 'projPanel',
-  browser: 'browserPanel',
   chats: 'chatPanel'
 }
 
 /**
- * 切換 chat-layout 上決定側欄收合的 class（`is-browser`／`sidebar-browser`）。
- * 進 Browser 時側欄從原寬縮成 48px，如果照 CSS 的 0.16s 寬度動畫走，網頁每一幀都跟著改尺寸重畫，
- * 從 Agent 切過去最長一幀 28–76ms（拿掉動畫 8–14ms）。所以換模式這一下直接到位，
- * 滑鼠移上去展開／收起（`bt-open`）的動畫照舊。
- * @param {string} name
- * @param {boolean} on
- */
-function toggleLayoutMode(name, on) {
-  const layout = document.querySelector('#page-chat .chat-layout')
-  if (!layout || layout.classList.contains(name) === on) return
-  const sidebar = /** @type {HTMLElement | null} */ (layout.querySelector('.chat-sidebar'))
-  if (sidebar) sidebar.style.transition = 'none'
-  layout.classList.toggle(name, on)
-  // 等新尺寸算過（兩個 rAF）再還原，之後的 hover 展開才有動畫
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (sidebar) sidebar.style.transition = '' }))
-}
-
-/**
- * @param {'projects' | 'browser' | 'chats'} mode
+ * @param {'projects' | 'chats'} mode
  */
 export function setSidebarMode(mode) {
   if (!SIDEBAR_PANELS[mode]) return
@@ -992,37 +1010,18 @@ export function setSidebarMode(mode) {
     const panel = document.getElementById(id)
     if (panel) panel.hidden = key !== mode
   }
-  // Browser 側欄收合的 CSS 認這個 class（不用 :has()，Chromium 不一定會重算）
-  toggleLayoutMode('sidebar-browser', mode === 'browser')
   try {
     localStorage.setItem('chatSidebarMode', mode)
   } catch {
     // 沒有 storage 就只是這次有效
   }
   if (mode === 'projects') loadWorkspacePage().then((m) => m.refreshWorkspacePage())
-  if (mode === 'browser') import('./browser-page.js').then((m) => m.initBrowserPage())
-}
-
-/** 進 Browser 之前主區顯示的是什麼（離開 Browser 時回到這裡） */
-let lastNonBrowserPane = 'chat'
-
-/**
- * @param {string} last
- * @returns {'chat' | 'workspace' | 'web' | 'telegram' | 'tools'}
- */
-export function paneAfterLeavingBrowser(last) {
-  return last === 'workspace' || last === 'web' || last === 'telegram' || last === 'tools' ? last : 'chat'
 }
 
 function initSidebarModes() {
   document.querySelectorAll('.sidebar-mode').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const mode = /** @type {'projects'|'browser'|'chats'} */ (/** @type {HTMLElement} */ (btn).dataset.mode)
-      setSidebarMode(mode)
-      // Browser 沒有別的項目可點：按下去就顯示瀏覽器
-      if (mode === 'browser') import('./browser-page.js').then((m) => m.showBrowserPage())
-      // 從 Browser 切到 Agent／Chat：主區也要離開瀏覽器，回到進 Browser 前的畫面（對話、專案或網頁版 AI）
-      else if (chatPaneMode === 'browser') setChatPaneMode(paneAfterLeavingBrowser(lastNonBrowserPane))
+      setSidebarMode(/** @type {'projects'|'chats'} */ (/** @type {HTMLElement} */ (btn).dataset.mode))
     })
   })
   let saved = ''
@@ -1031,9 +1030,9 @@ function initSidebarModes() {
   } catch {
     saved = ''
   }
-  // 舊版存過 'terminals'：終端機已併進專案面板
+  // 舊版存過 'terminals'：終端機已併進專案面板；'browser' 已搬成獨立的瀏覽器頁
   if (saved === 'terminals') saved = 'projects'
-  setSidebarMode(/** @type {'projects'|'browser'|'chats'} */ (
+  setSidebarMode(/** @type {'projects'|'chats'} */ (
     SIDEBAR_PANELS[saved] ? saved : 'chats'
   ))
 }
@@ -1093,17 +1092,12 @@ function syncCcToolsPane(mode) {
 }
 
 export function setChatPaneMode(mode) {
-  if (mode !== 'chat' && mode !== 'workspace' && mode !== 'web' && mode !== 'browser' && mode !== 'telegram' && mode !== 'tools') return
+  if (mode !== 'chat' && mode !== 'workspace' && mode !== 'web' && mode !== 'telegram' && mode !== 'tools') return
   if (chatPaneMode !== mode) chatPaneEpoch += 1
   chatPaneMode = mode
-  if (mode !== 'browser') lastNonBrowserPane = mode
   syncTelegramPane(mode) // 先量好尺寸再動別的主區
   document.getElementById('aiWebMain')?.classList.toggle('hidden', mode !== 'web')
   if (mode !== 'web') document.getElementById('chatPanel')?.classList.remove('is-arena')
-  // 先在 is-browser 還在時量好尺寸再停放
-  const browserMain = document.getElementById('browserMain')
-  if (browserMain) parkPane(browserMain, mode === 'browser')
-  toggleLayoutMode('is-browser', mode === 'browser')
   if (mode === 'web') aiWebOpened = true
   if (aiWebOpened) import('./ai-web-page.js').then((m) => m.setAiWebPaneVisible(chatPaneMode === 'web'))
   syncCcToolsPane(mode)
@@ -1124,7 +1118,7 @@ export function setChatPaneMode(mode) {
     loadTerminalPage().then((m) => m.refreshTerminalPage())
   }
   // Arena 獨立視窗也走這裡，但那裡看不到額度條
-  if (mode !== 'browser' && (!pageOwner || pageOwner === 'chat')) loadQuotaBar().then((m) => m.refreshQuotaBar())
+  if (!pageOwner || pageOwner === 'chat') loadQuotaBar().then((m) => m.refreshQuotaBar())
   noteLocation()
 }
 
@@ -1160,6 +1154,7 @@ export function switchPage(pageName, subtab = '') {
   // 只有 Telegram、Arena 的獨立視窗會切到這兩頁（別的頁在上面就轉給 main 了）
   if (pageName === 'telegram') import('./telegram-page.js').then((m) => m.mountTelegramPopup())
   if (pageName === 'arena') import('./ai-web-page.js').then((m) => m.mountArenaPopup())
+  if (pageName === 'browser') import('./browser-page.js').then((m) => m.showBrowserPage())
   if (pageName === 'explorer') loadExplorerPage().then((m) => m.refreshExplorerPage())
   if (pageName === 'hfmodels') loadHfPage().then((m) => {
     m.start()
@@ -1464,49 +1459,6 @@ function updateTtsRateLabel(rate) {
   ttsRateLabel.textContent = `${mult.toFixed(2)}×`
 }
 
-/**
- * 初始化分段選擇器（只綁一次）
- * @param {string} id
- * @param {string} value
- * @param {(v: string) => void} [onChange]
- */
-function initSegment(id, value, onChange) {
-  const segment = document.getElementById(id)
-  if (!segment) return
-  segmentValues[id] = value
-  const buttons = segment.querySelectorAll('.seg-btn')
-  buttons.forEach(btn => {
-    const on = btn.dataset.value === value
-    btn.classList.toggle('active', on)
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false')
-    btn.addEventListener('click', () => {
-      segmentValues[id] = btn.dataset.value
-      buttons.forEach(b => {
-        const isOn = b === btn
-        b.classList.toggle('active', isOn)
-        b.setAttribute('aria-pressed', isOn ? 'true' : 'false')
-      })
-      onChange?.(btn.dataset.value)
-    })
-  })
-}
-
-/**
- * 只更新 active，不重複綁事件
- * @param {string} id
- * @param {string} value
- */
-function setSegmentValue(id, value) {
-  segmentValues[id] = value
-  const segment = document.getElementById(id)
-  if (!segment) return
-  segment.querySelectorAll('.seg-btn').forEach((btn) => {
-    const on = btn.dataset.value === value
-    btn.classList.toggle('active', on)
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false')
-  })
-}
-
 let segmentsInited = false
 /** 設定頁有沒存的修改（「基本」那區即時套用，不算） */
 let settingsDirty = false
@@ -1533,10 +1485,10 @@ function markSettingsDirty(event) {
  */
 async function loadSettingsForm({ keepDraft = false } = {}) {
 
-  const theme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'
+  const theme = normalizeTheme(document.documentElement.getAttribute('data-theme'))
 
   if (!segmentsInited) {
-    initSegment('themeSegment', theme, onThemeSegmentChange)
+    initThemePicker()
     initSettingsNav()
     const scroll = document.getElementById('settingsScroll')
     for (const type of ['input', 'change', 'click']) scroll?.addEventListener(type, markSettingsDirty)
@@ -1549,11 +1501,8 @@ async function loadSettingsForm({ keepDraft = false } = {}) {
       void saveSettings()
     })
     segmentsInited = true
-  } else if (keepDraft) {
-    setSegmentValue('themeSegment', theme)
-  } else {
-    setSegmentValue('themeSegment', theme)
   }
+  paintThemePicker(theme)
 
   syncCustomSelects()
   await loadStartupSettings()

@@ -102,9 +102,6 @@ function registerTerminalIpc({ ipcMain, service, isMainSender, dialog, getWindow
   ipcMain.handle('terminal:background', (event, name) => (
     invoke(event, () => service.backgroundImage(name))
   ))
-  ipcMain.handle('terminal:clearBackground', (event, name) => (
-    invoke(event, () => service.clearBackground(name))
-  ))
   ipcMain.handle('terminal:pickBackground', (event, previous) => invoke(event, async () => {
     const win = getWindow(event)
     if (!win) return ''

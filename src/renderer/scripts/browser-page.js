@@ -1,5 +1,5 @@
 /**
- * 側欄的 Browser 模式：獨立的瀏覽器，分頁直排在側欄（比照 Edge 的垂直分頁）、網頁放主區。
+ * 瀏覽器頁（導覽列的「瀏覽器」）：分頁直排在左側（比照 Edge 的垂直分頁）、網頁放右邊。
  * partition 跟專案瀏覽器、聊天右側瀏覽器同一個（`persist:wsbrowser`），登入狀態與擴充功能共用；
  * 右鍵、F5、擴充功能由 main 依 partition 自動掛上。每個分頁一顆 webview，第一次切過去才建，關分頁就拆。
  *
@@ -8,9 +8,11 @@
  * 分頁與群組存在 localStorage，下次打開還在（只建正在看的那一顆）。
  */
 
-import { electronAPI, showToast, setChatPaneMode, getChatPaneMode } from './app.js'
+import { electronAPI, showToast } from './app.js'
+import { initResizer } from './pane-resize.js'
 import { createBrowserActions } from './browser-actions.js'
 import { showGuest } from './webview-warm.js'
+import { setInitialGuestSrc } from './browser-guest-src.js'
 import { openChatMenu } from './chat-menu.js'
 import { isInternalBrowserUrl } from '../../shared/browser-url.mjs'
 
@@ -35,6 +37,9 @@ let refreshActions = () => {}
 
 /** @param {string} id */
 const $ = (id) => document.getElementById(id)
+
+/** 瀏覽器頁正在顯示（快捷鍵、尋找列只在這時候接） */
+const isShown = () => Boolean($('page-browser')?.classList.contains('active'))
 
 /** 首頁與新分頁：Infinity New Tab Pro 的新分頁（擴充功能沒裝好時會開不起來） */
 const NEWTAB_URL = 'chrome-extension://nnnkddnnlpamobajfibfdgfnbcnkgngh/newtab/index.html'
@@ -188,15 +193,6 @@ function paintChrome() {
   refreshActions()
 }
 
-/** 擴充功能是否在這次啟動已暖好（惰性載入：首次開 chrome-extension:// 前等 main 載完） */
-let extensionsReadyPromise = null
-function ensureBrowserExtensions() {
-  if (!extensionsReadyPromise) {
-    extensionsReadyPromise = Promise.resolve(electronAPI.workspace?.extensionActions?.(-1)).catch(() => [])
-  }
-  return extensionsReadyPromise
-}
-
 /** @param {Tab} tab */
 function ensureGuest(tab) {
   const existing = guestOf(tab.id)
@@ -205,16 +201,8 @@ function ensureGuest(tab) {
   // partition 要在插入前設好，建了就不能改
   guest.setAttribute('partition', 'persist:wsbrowser')
   guest.setAttribute('allowpopups', '')
-  const needExt = isInternalBrowserUrl(tab.url)
-  guest.setAttribute('src', needExt ? 'about:blank' : tab.url)
+  setInitialGuestSrc(guest, tab.url, () => Boolean(tabOf(tab.id)))
   guest.dataset.tab = String(tab.id)
-  if (needExt) {
-    const targetUrl = tab.url
-    void ensureBrowserExtensions().then(() => {
-      if (!guest.isConnected || !tabOf(tab.id)) return
-      if (guest.getAttribute('src') === 'about:blank') guest.setAttribute('src', targetUrl)
-    })
-  }
   const id = tab.id
   const onNavigate = (event) => {
     const url = String(event.url || '')
@@ -518,20 +506,32 @@ function groupMenu(id, nameEl) {
   ]
 }
 
-/** @param {number[]} ids */
-function createGroup(ids) {
-  const id = ++seq
+/** @param {number} id @returns {Group} 挑一個還沒用過的顏色 */
+function makeGroup(id) {
   const used = new Set(groups.map((group) => group.color))
-  groups = [...groups, {
+  return {
     id,
     name: `群組 ${groups.length + 1}`,
     color: COLORS.find((color) => !used.has(color)) || COLORS[groups.length % COLORS.length],
     collapsed: false
-  }]
+  }
+}
+
+/** @param {number[]} ids */
+function createGroup(ids) {
+  const id = ++seq
+  groups = [...groups, makeGroup(id)]
   tabs = tabs.map((tab) => (ids.includes(tab.id) ? { ...tab, group: id } : tab))
   normalize()
   save()
   renderList()
+}
+
+/** 側欄頂端的「新增群組」：空群組會被 normalize 清掉，所以順便開一個新分頁放進去 */
+function newGroup() {
+  const id = ++seq
+  groups = [...groups, makeGroup(id)]
+  newTab('', id)
 }
 
 /** @param {number[]} ids */
@@ -654,7 +654,6 @@ function activate(id) {
     input.value = isNewTab(tab?.url) ? '' : tab?.url || ''
     if (!input.value) input.focus() // 新分頁：游標直接落在網址列
   }
-  setChatPaneMode('browser')
   paintChrome()
   renderList()
   $('browserTabList')?.querySelector('.bt-tab.active')?.scrollIntoView({ block: 'nearest' })
@@ -671,9 +670,8 @@ function closeTab(id) {
   if (activeId !== id) return renderList()
   const next = tabs[Math.min(index, tabs.length - 1)]
   if (next) return activate(next.id)
-  activeId = 0
-  setChatPaneMode('chat') // 分頁都關了：主區回對話
-  renderList()
+  // 最後一個分頁也關了：開一個新分頁，畫面不留白
+  newTab()
 }
 
 /** @param {number} keep */
@@ -732,7 +730,7 @@ function act(action) {
 // ===== 側欄收合：滑鼠移上去展開、離開收起；📌 固定就一直展開 =====
 
 function applyPinned(pinned) {
-  document.querySelector('#page-chat .chat-layout')?.classList.toggle('browser-pinned', pinned)
+  document.querySelector('#page-browser .chat-layout')?.classList.toggle('browser-pinned', pinned)
   const pin = $('browserPinBtn')
   pin?.setAttribute('aria-pressed', pinned ? 'true' : 'false')
   pin?.classList.toggle('active', pinned)
@@ -765,7 +763,7 @@ function togglePinned() {
  * 右鍵選單開著、正在改群組名稱時不收，免得選單對不到位置。
  */
 function bindHoverExpand() {
-  const sidebar = document.querySelector('#page-chat .chat-sidebar')
+  const sidebar = document.querySelector('#page-browser .chat-sidebar')
   const frame = $('browserFrame')
   if (!sidebar) return
   let timer = 0
@@ -819,7 +817,7 @@ let browserFindActive = false
 
 function openBrowserFind() {
   const bar = $('browserFind')
-  if (getChatPaneMode() !== 'browser' || !guestOf(activeId) || !bar) return
+  if (!isShown() || !guestOf(activeId) || !bar) return
   bar.hidden = false
   const input = /** @type {HTMLInputElement | null} */ ($('browserFindInput'))
   input?.focus()
@@ -881,6 +879,12 @@ function bind() {
   bound = true
   load()
   applyPinned(readPinned())
+  initResizer({
+    handleId: 'chatSidebarResizer',
+    panelSelector: '#page-browser .chat-sidebar',
+    cssVar: '--chat-sidebar-w',
+    storageKey: 'browserSidebarWidth'
+  })
   bindHoverExpand()
   refreshActions = createBrowserActions($('browserActions'), activeGuestId)
   const list = $('browserTabList')
@@ -888,7 +892,7 @@ function bind() {
   electronAPI.workspace.onBrowserDock(dock)
   electronAPI.workspace.onBrowserShortcut?.((action, target) => {
     // target 可能是分頁 webview 或選項頁裡的 iframe；對不上仍由作用中的分頁處理
-    if (getChatPaneMode() !== 'browser') return
+    if (!isShown()) return
     if (action === 'find' || action === 'find-next' || action === 'find-prev') {
       handleBrowserFindShortcut(action)
       return
@@ -914,6 +918,7 @@ function bind() {
     }
   })
   $('browserPinBtn')?.addEventListener('click', togglePinned)
+  $('browserNewGroupBtn')?.addEventListener('click', newGroup)
   $('browserNewTabBtn')?.addEventListener('click', () => newTab())
   $('browserBackBtn')?.addEventListener('click', () => act('back'))
   $('browserFwdBtn')?.addEventListener('click', () => act('forward'))
@@ -951,7 +956,7 @@ function bind() {
   $('browserFindNext')?.addEventListener('click', () => runBrowserFind(true, true))
   $('browserFindClose')?.addEventListener('click', () => closeBrowserFind(true))
   document.addEventListener('keydown', (event) => {
-    if (getChatPaneMode() !== 'browser') return
+    if (!isShown()) return
     if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
       event.preventDefault()
       openBrowserFind()
@@ -970,12 +975,7 @@ function bind() {
   renderList()
 }
 
-/** 側欄切到 Browser：列出分頁（不建 webview） */
-export function initBrowserPage() {
-  bind()
-}
-
-/** 按下 Browser 那顆鈕：顯示目前分頁，沒有就開一個空白的 */
+/** 切到瀏覽器頁：顯示目前分頁，沒有就開一個空白的 */
 export function showBrowserPage() {
   bind()
   if (tabOf(activeId)) activate(activeId)
@@ -983,9 +983,19 @@ export function showBrowserPage() {
   else newTab()
 }
 
-/** 外連開在 Browser 模式的新分頁 @param {string} url */
+/**
+ * 外連開在瀏覽器頁的新分頁；正在看的是還沒用過的空白新分頁就直接用它（不多留一個空分頁）
+ * @param {string} url
+ */
 export function openInBrowserPage(url) {
   bind()
   const href = safeUrl(url)
-  if (href) newTab(href)
+  if (!href) return
+  const current = tabOf(activeId)
+  if (!current || !isNewTab(current.url)) return newTab(href)
+  patchTab(current.id, { url: href, title: '', icon: '' })
+  const guest = guestOf(current.id)
+  if (guest) guest.src = href
+  activate(current.id)
+  save()
 }

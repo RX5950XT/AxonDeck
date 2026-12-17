@@ -10,6 +10,7 @@
  */
 
 const { BrowserWindow } = require('electron')
+const { isLightTheme } = require('../shared/app-themes.mjs')
 
 const TITLE_PREFIX = 'axon-auth:'
 
@@ -73,7 +74,7 @@ function ask(contents, details, authInfo, { icon, theme }) {
       width: 440, height: authInfo.realm ? 262 : 236, useContentSize: true, resizable: false,
       minimizable: false, maximizable: false, fullscreenable: false, autoHideMenuBar: true, show: false,
       title: '登入', icon, parent: parent || undefined, modal: Boolean(parent),
-      backgroundColor: theme === 'light' ? '#f6f7f8' : '#202124',
+      backgroundColor: isLightTheme(theme) ? '#f6f7f8' : '#202124',
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false, spellcheck: false }
     })
     let result = null
@@ -90,7 +91,7 @@ function ask(contents, details, authInfo, { icon, theme }) {
     })
     win.once('ready-to-show', () => win.show())
     win.once('closed', () => resolve(result))
-    const html = pageHtml({ site: siteLabel(details, authInfo), realm: authInfo.realm, light: theme === 'light' })
+    const html = pageHtml({ site: siteLabel(details, authInfo), realm: authInfo.realm, light: isLightTheme(theme) })
     win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch((error) => {
       console.warn('[http-auth] 登入窗載入失敗:', error?.message)
       if (!win.isDestroyed()) win.close()

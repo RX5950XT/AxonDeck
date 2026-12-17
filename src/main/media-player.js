@@ -1,6 +1,7 @@
 'use strict'
 
 const path = require('path')
+const { isLightTheme } = require('../shared/app-themes.mjs')
 const fs = require('./raw-fs').promises
 const { spawn } = require('child_process')
 const formats = require('./media-formats.json')
@@ -151,7 +152,7 @@ async function openMedia(file, options = {}) {
     return false
   }
   const hidden = options.hidden || process.env.AXONDECK_MEDIA_HIDDEN === '1'
-  const args = [`--theme=${theme() === 'light' ? 'light' : 'dark'}`, ...(hidden ? ['--hidden'] : []), '--', file]
+  const args = [`--theme=${isLightTheme(theme()) ? 'light' : 'dark'}`, ...(hidden ? ['--hidden'] : []), '--', file]
   await new Promise((resolve, reject) => {
     const child = spawn(exe, args, { detached: true, windowsHide: Boolean(hidden), stdio: 'ignore', shell: false })
     child.once('error', () => reject(fail('無法啟動原生播放器')))

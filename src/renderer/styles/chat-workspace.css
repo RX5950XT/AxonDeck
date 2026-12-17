@@ -1,12 +1,12 @@
 /* ===== 聊天頁 ===== */
 
 /* 聊天頁自己管捲動：關掉 .content 的內距與捲軸 */
-.content:has(#page-chat.active) {
+.content:has(:is(#page-chat, #page-browser).active) {
   padding: 0;
   overflow: hidden;
 }
 
-#page-chat.active {
+:is(#page-chat, #page-browser).active {
   display: flex;
   height: 100%;
   min-height: 0;
@@ -2521,6 +2521,7 @@ webview {
   flex: none;
   display: flex;
   justify-content: flex-end;
+  gap: 2px;
 }
 
 .bt-pin svg {
@@ -2726,6 +2727,9 @@ webview {
   z-index: 30;
   width: 48px;
   margin-right: 0;
+  /* 左右內距收窄成 6px：48px 扣掉後剛好放得下「10px 內距＋16px 圖示」，不會被裁到；展開時圖示位置也不會跳 */
+  padding-left: 6px;
+  padding-right: 6px;
   overflow: hidden;
   background-color: var(--surface-solid);
   transition: width 0.16s ease, margin-right 0.16s ease, box-shadow 0.16s ease;

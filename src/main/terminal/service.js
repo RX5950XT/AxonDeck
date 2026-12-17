@@ -365,7 +365,6 @@ module.exports = {
   // 終端機桌布：檔案在 main 手上，renderer 只拿得到 data: URI（見 background.js）
   backgroundImage: background.dataUri,
   adoptBackground: background.adopt,
-  clearBackground: background.remove,
   resizeSession: (id, cols, rows) => IN_PROCESS
     ? terminal.resizeSession(String(id || ''), cols, rows)
     : getClient().request('resize', { sessionId: String(id || ''), cols, rows }),

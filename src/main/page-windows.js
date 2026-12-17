@@ -17,8 +17,10 @@ function resolvePageFile(page) {
 }
 /** 沒有導覽鈕、只開成獨立視窗的頁：平常住在 AI 頁主區，右鍵才彈出來；關掉就整份收掉，回到主區重開 */
 const POPUP_ONLY = new Set(['telegram', 'arena'])
-/** 永遠保持在記憶體裡的功能頁（chat 承載終端機、工作區、瀏覽器、網頁 AI、Telegram） */
-const KEEP_ALIVE = new Set(['chat'])
+/** 永遠保持在記憶體裡的功能頁（chat 承載終端機、工作區、網頁 AI、Telegram；browser 的分頁網頁不能被回收打斷） */
+const KEEP_ALIVE = new Set(['chat', 'browser'])
+/** 會放 <webview> 的功能頁 */
+const WEBVIEW_PAGES = new Set(['chat', 'browser'])
 /** 非活動功能頁隱藏超過這段時間（且無背景工作）就回收 renderer 省記憶體 */
 const IDLE_RETIRE_MS = 10 * 60 * 1000
 const IDLE_CHECK_MS = 2 * 60 * 1000
@@ -89,7 +91,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     if (entries.has(page)) return entries.get(page)
     const view = new WebContentsView({ webPreferences: {
       nodeIntegration: false, contextIsolation: true, sandbox: true,
-      webviewTag: page === 'chat' || POPUP_ONLY.has(page), spellcheck: false,
+      webviewTag: WEBVIEW_PAGES.has(page) || POPUP_ONLY.has(page), spellcheck: false,
       preload: path.join(__dirname, '../preload/preload.js')
     } })
     view.setBackgroundColor(background())
@@ -126,7 +128,8 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     if (!['', 'files', 'project', 'browser'].includes(action) || typeof full !== 'string' || full.length > 32768
       || !['', 'browser', 'tab'].includes(target)
       || !['dir', 'file'].includes(kind) || (action === 'files' && page !== 'explorer')
-      || ((action === 'project' || action === 'browser') && page !== 'chat')
+      || (action === 'project' && page !== 'chat')
+      || (action === 'browser' && !WEBVIEW_PAGES.has(page))
       || (action === 'browser' && !/^https?:\/\//i.test(full) && !(target === 'tab' && isInternalBrowserUrl(full)))
       || typeof project !== 'string' || !/^[\w.-]{0,128}$/.test(project)) throw new Error('無效頁面操作')
     const sourceGuestId = request.sourceGuestId ?? 0

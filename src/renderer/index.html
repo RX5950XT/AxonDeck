@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; img-src 'self' data: blob: vi-media: https: http:; connect-src 'self' https: http: vi-media:; media-src 'self' blob: vi-media:; frame-src http: https: vi-media:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; img-src 'self' data: blob: vi-media: https: http:; connect-src 'self' https: http: vi-media:; media-src 'self' blob: vi-media: https://cdn.jsdelivr.net; frame-src http: https: vi-media:"
     />
     <link rel="icon" type="image/png" href="../../assets/icon.png" />
     <title>AxonDeck</title>
     <link rel="stylesheet" href="./styles/themes.css" />
-    <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat" />
+    <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat browser" />
     <link rel="stylesheet" href="./styles/main.css" />
   </head>
   <body>
@@ -18,13 +18,19 @@
       <!-- 頂部導航列（frameless 標題列合併：可拖曳區 + 窗控） -->
       <header class="header" id="appHeader">
         <div class="header-brand" title="AxonDeck">
-          <img class="brand-logo" src="../../assets/icon_64.png" alt="" aria-hidden="true" />
-          <span class="logo-text">Axon<span class="logo-accent">Deck</span></span>
+          <a class="brand-link" href="https://github.com/RX5950XT/AxonDeck" title="在 GitHub 開啟 AxonDeck" aria-label="在 GitHub 開啟 AxonDeck">
+            <img class="brand-logo" src="../../assets/icon_64.png" alt="" aria-hidden="true" />
+            <span class="logo-text">Axon<span class="logo-accent">Deck</span></span>
+          </a>
         </div>
         <nav class="header-nav">
           <button class="nav-tab active" data-page="chat" title="Super Intelligence" aria-label="Super Intelligence" aria-current="page">
             <span class="nav-icon" data-icon="ai"></span>
             <span class="nav-text nav-text-stack"><span>Super</span> <span>Intelligence</span></span>
+          </button>
+          <button class="nav-tab" data-page="browser" title="瀏覽器" aria-label="瀏覽器">
+            <span class="nav-icon" data-icon="browser"></span>
+            <span class="nav-text">瀏覽器</span>
           </button>
           <button class="nav-tab" data-page="explorer" title="檔案" aria-label="檔案">
             <span class="nav-icon" data-icon="folder"></span>
@@ -103,17 +109,6 @@
                   </button>
                   <button
                     type="button"
-                    class="sidebar-mode"
-                    id="sidebarModeBrowser"
-                    role="tab"
-                    data-mode="browser"
-                    aria-controls="browserPanel"
-                    aria-selected="false"
-                  >
-                    Browser
-                  </button>
-                  <button
-                    type="button"
                     class="sidebar-mode active"
                     id="sidebarModeChats"
                     role="tab"
@@ -140,19 +135,6 @@
                   <div class="proj-unified-list">
                     <div id="projList" class="chat-list proj-list" aria-label="專案清單"></div>
                   </div>
-                </section>
-
-                <!-- Browser 模式的分頁清單（browser-page.js）；網頁在 #browserMain -->
-                <section class="sidebar-panel browser-panel" id="browserPanel" role="tabpanel" hidden>
-                  <div class="bt-head">
-                    <button type="button" id="browserPinBtn" class="btn-icon bt-pin" title="固定側欄（不自動收起）" aria-label="固定側欄" aria-pressed="false">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" /><path d="M12 14v6" /></svg>
-                    </button>
-                  </div>
-                  <div id="browserTabList" class="bt-list" role="list" aria-label="瀏覽器分頁"></div>
-                  <button type="button" id="browserNewTabBtn" class="bt-new" title="新分頁 (Ctrl+T)">
-                    <span class="bt-icon" aria-hidden="true">＋</span><span class="bt-label">新分頁</span><kbd class="bt-label">Ctrl+T</kbd>
-                  </button>
                 </section>
 
                 <section class="sidebar-panel" id="chatPanel" role="tabpanel">
@@ -301,27 +283,6 @@
                     <p id="ccMemoryHint" class="cc-panel-desc">存檔前會先備份；切換檔案會捨棄還沒存的修改。</p>
                   </section>
                 </div>
-              </div>
-
-              <!-- Browser 模式：跟專案瀏覽器同一個 partition（登入狀態、擴充功能共用） -->
-              <div class="ws-browser browser-main hidden" id="browserMain">
-                <div class="ws-browser-bar">
-                  <button type="button" id="browserBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁" disabled>←</button>
-                  <button type="button" id="browserFwdBtn" class="btn-icon" title="下一頁" aria-label="下一頁" disabled>→</button>
-                  <button type="button" id="browserReloadBtn" class="btn-icon" title="重新整理" aria-label="重新整理">⟳</button>
-                  <input type="text" id="browserUrl" class="input input-sm ws-browser-url" placeholder="輸入網址或搜尋（Google AI Mode）" aria-label="網址或搜尋" />
-                  <div id="browserActions" class="ws-browser-actions" role="group" aria-label="擴充功能圖示" hidden></div>
-                  <button type="button" id="browserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能">🧩</button>
-                  <button type="button" id="browserExternalBtn" class="btn-icon" title="用系統瀏覽器開" aria-label="用系統瀏覽器開"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg></button>
-                </div>
-                <div class="ws-browser-find" id="browserFind" hidden role="search">
-                  <input type="text" class="input input-sm ws-browser-find-input" id="browserFindInput" placeholder="在網頁中尋找" aria-label="在網頁中尋找" maxlength="200" />
-                  <span class="ws-browser-find-count" id="browserFindCount" aria-live="polite"></span>
-                  <button type="button" id="browserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個">↑</button>
-                  <button type="button" id="browserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個">↓</button>
-                  <button type="button" id="browserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找">✕</button>
-                </div>
-                <div id="browserFrame" class="ws-browser-frame"></div>
               </div>
 
               <div class="chat-main" id="chatMain">
@@ -997,6 +958,56 @@
                   <div id="quotaPopover" class="quota-popover" popover="manual" aria-label="額度詳情"></div>
                   <p id="quotaSortStatus" class="visually-hidden" aria-live="polite"></p>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 瀏覽器（browser-page.js）：分頁直排在左側（比照 Edge 垂直分頁），跟專案瀏覽器同一個 partition，
+               登入狀態與擴充功能共用。沿用 chat-layout 的側欄樣式（is-browser＋sidebar-browser：收成一條、滑過展開）。 -->
+          <section id="page-browser" class="page">
+            <div class="chat-layout browser-layout is-browser sidebar-browser">
+              <aside class="chat-sidebar">
+                <section class="sidebar-panel browser-panel" id="browserPanel" aria-label="瀏覽器分頁">
+                  <div class="bt-head">
+                    <button type="button" id="browserNewGroupBtn" class="btn-icon bt-pin" title="新增群組" aria-label="新增群組">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 10.5v5M9.5 13h5" /></svg>
+                    </button>
+                    <button type="button" id="browserPinBtn" class="btn-icon bt-pin" title="固定側欄（不自動收起）" aria-label="固定側欄" aria-pressed="false">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" /><path d="M12 14v6" /></svg>
+                    </button>
+                  </div>
+                  <div id="browserTabList" class="bt-list" role="list" aria-label="瀏覽器分頁"></div>
+                  <button type="button" id="browserNewTabBtn" class="bt-new" title="新分頁 (Ctrl+T)">
+                    <span class="bt-icon" aria-hidden="true">＋</span><span class="bt-label">新分頁</span><kbd class="bt-label">Ctrl+T</kbd>
+                  </button>
+                </section>
+              </aside>
+              <div
+                id="chatSidebarResizer"
+                class="sidebar-resizer"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="調整分頁欄寬度"
+                tabindex="0"
+              ></div>
+              <div class="ws-browser browser-main" id="browserMain">
+                <div class="ws-browser-bar">
+                  <button type="button" id="browserBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁" disabled>←</button>
+                  <button type="button" id="browserFwdBtn" class="btn-icon" title="下一頁" aria-label="下一頁" disabled>→</button>
+                  <button type="button" id="browserReloadBtn" class="btn-icon" title="重新整理" aria-label="重新整理">⟳</button>
+                  <input type="text" id="browserUrl" class="input input-sm ws-browser-url" placeholder="輸入網址或搜尋（Google AI Mode）" aria-label="網址或搜尋" />
+                  <div id="browserActions" class="ws-browser-actions" role="group" aria-label="擴充功能圖示" hidden></div>
+                  <button type="button" id="browserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能">🧩</button>
+                  <button type="button" id="browserExternalBtn" class="btn-icon" title="用系統瀏覽器開" aria-label="用系統瀏覽器開"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg></button>
+                </div>
+                <div class="ws-browser-find" id="browserFind" hidden role="search">
+                  <input type="text" class="input input-sm ws-browser-find-input" id="browserFindInput" placeholder="在網頁中尋找" aria-label="在網頁中尋找" maxlength="200" />
+                  <span class="ws-browser-find-count" id="browserFindCount" aria-live="polite"></span>
+                  <button type="button" id="browserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個">↑</button>
+                  <button type="button" id="browserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個">↓</button>
+                  <button type="button" id="browserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找">✕</button>
+                </div>
+                <div id="browserFrame" class="ws-browser-frame"></div>
               </div>
             </div>
           </section>
@@ -2410,43 +2421,76 @@
                   <section class="settings-section" id="set-appearance" data-section="appearance">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">外觀</h2>
-                      <p class="settings-section-desc">調整主題與終端機，變更會立即套用並自動儲存。</p>
+                      <p class="settings-section-desc">調整應用程式與終端機的主題，變更會立即套用並自動儲存。</p>
                     </header>
                     <div class="settings-card settings-basic-card">
                       <section class="settings-group" aria-labelledby="setThemeTitle">
-                        <h3 id="setThemeTitle" class="settings-group-title">主題</h3>
-                        <div class="settings-rows">
-                          <div class="setting-row">
-                            <span class="setting-row-text"><span class="setting-row-title">介面配色</span></span>
-                            <div id="themeSegment" class="segmented">
-                              <button type="button" class="seg-btn" data-value="dark">深色</button>
-                              <button type="button" class="seg-btn" data-value="light">淺色</button>
-                            </div>
-                          </div>
+                        <h3 id="setThemeTitle" class="settings-group-title">應用程式主題</h3>
+                        <div id="themePicker" class="theme-picker" role="radiogroup" aria-labelledby="setThemeTitle">
+                          <button type="button" class="theme-card" role="radio" aria-checked="false" data-value="dark">
+                            <span class="theme-swatch" data-swatch="dark" aria-hidden="true">
+                              <span class="ts-rail"></span>
+                              <span class="ts-body"><span class="ts-line"></span><span class="ts-line is-short"></span><span class="ts-chip"></span></span>
+                            </span>
+                            <span class="theme-card-text"><span class="theme-card-label">深色</span><span class="theme-card-desc">沉靜的深灰藍</span></span>
+                          </button>
+                          <button type="button" class="theme-card" role="radio" aria-checked="false" data-value="black">
+                            <span class="theme-swatch" data-swatch="black" aria-hidden="true">
+                              <span class="ts-rail"></span>
+                              <span class="ts-body"><span class="ts-line"></span><span class="ts-line is-short"></span><span class="ts-chip"></span></span>
+                            </span>
+                            <span class="theme-card-text"><span class="theme-card-label">黑暗</span><span class="theme-card-desc">純黑底，比深色更暗</span></span>
+                          </button>
+                          <button type="button" class="theme-card" role="radio" aria-checked="false" data-value="light">
+                            <span class="theme-swatch" data-swatch="light" aria-hidden="true">
+                              <span class="ts-rail"></span>
+                              <span class="ts-body"><span class="ts-line"></span><span class="ts-line is-short"></span><span class="ts-chip"></span></span>
+                            </span>
+                            <span class="theme-card-text"><span class="theme-card-label">淺色</span><span class="theme-card-desc">明亮的霧白</span></span>
+                          </button>
+                          <button type="button" class="theme-card" role="radio" aria-checked="false" data-value="christmas">
+                            <span class="theme-swatch" data-swatch="christmas" aria-hidden="true">
+                              <span class="ts-rail"></span>
+                              <span class="ts-body"><span class="ts-line"></span><span class="ts-line is-short"></span><span class="ts-chip"></span></span>
+                            </span>
+                            <span class="theme-card-text"><span class="theme-card-label">聖誕節</span><span class="theme-card-desc">月夜、燭光金與飄雪</span></span>
+                          </button>
+                          <button type="button" class="theme-card" role="radio" aria-checked="false" data-value="deepseek">
+                            <span class="theme-swatch" data-swatch="deepseek" aria-hidden="true">
+                              <span class="ts-rail"></span>
+                              <span class="ts-body"><span class="ts-line"></span><span class="ts-line is-short"></span><span class="ts-chip"></span></span>
+                            </span>
+                            <span class="theme-card-text"><span class="theme-card-label">DeepSeek 鯨娘</span><span class="theme-card-desc">女僕鯨娘</span></span>
+                          </button>
                         </div>
                       </section>
                       <section class="settings-group" aria-labelledby="setTermTitle">
                         <h3 id="setTermTitle" class="settings-group-title">終端機</h3>
                         <figure class="term-preview" aria-label="終端機預覽">
                           <div id="termAppearancePreview" class="term-preview-screen">
-                            <div class="term-preview-text">PS C:\&gt; <span class="term-preview-cursor" aria-hidden="true"> </span></div>
+                            <div class="term-preview-text"><span class="term-preview-prompt">PS C:\&gt; </span>git status</div>
+                            <div class="term-preview-text">On branch <span class="tp-cyan">main</span></div>
+                            <div class="term-preview-text">  <span class="tp-green">new file:   notes.md</span></div>
+                            <div class="term-preview-text">  <span class="tp-red">modified:   app.js</span></div>
+                            <div class="term-preview-text"><span class="tp-yellow">warning:</span> <span class="tp-blue">2 files</span> <span class="tp-magenta">changed</span></div>
+                            <div class="term-preview-text"><span class="term-preview-prompt">PS C:\&gt; </span><span class="term-preview-cursor" aria-hidden="true"> </span></div>
                           </div>
                           <p id="termPreviewStatus" class="setting-hint" role="status"></p>
                         </figure>
                         <div class="settings-rows">
                           <div class="setting-row">
-                            <label class="setting-row-text" for="termThemeSelect"><span class="setting-row-title">配色</span></label>
+                            <label class="setting-row-text" for="termThemeSelect"><span class="setting-row-title">主題</span></label>
                             <span class="setting-row-control is-select">
-                              <select id="termThemeSelect" class="select select-full" aria-label="終端機配色"></select>
+                              <select id="termThemeSelect" class="select select-full" aria-label="終端機主題"></select>
                             </span>
                           </div>
+                          <div id="termCustomRows" class="term-custom-rows" hidden>
                           <div class="setting-row">
                             <span class="setting-row-text">
                               <span class="setting-row-title">背景圖</span>
                               <span id="termBgName" class="setting-row-desc"></span>
                             </span>
                             <span class="setting-row-control">
-                              <button type="button" id="termBgClearBtn" class="btn btn-secondary btn-sm" hidden>移除</button>
                               <button type="button" id="termBgPickBtn" class="btn btn-secondary btn-sm">選擇圖片</button>
                             </span>
                           </div>
@@ -2464,6 +2508,7 @@
                               step="5"
                               value="45"
                             />
+                          </div>
                           </div>
                         </div>
                       </section>
@@ -2684,8 +2729,13 @@
 
                       <section class="agy-panel agy-logs" aria-labelledby="agyLogsTitle">
                         <div class="agy-panel-head">
-                          <h2 id="agyLogsTitle" class="agy-panel-title">流量日誌</h2>
-                          <div class="agy-log-filters" role="group" aria-label="日誌篩選">
+                          <h2 id="agyLogsTitle" class="agy-panel-title">
+                            <button type="button" id="agyLogsToggle" class="agy-collapse-btn" aria-expanded="false" aria-controls="agyLogBody">
+                              <svg class="agy-collapse-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                              <span>流量日誌</span>
+                            </button>
+                          </h2>
+                          <div id="agyLogFilters" class="agy-log-filters" role="group" aria-label="日誌篩選" hidden>
                             <select id="agyProtocolFilter" class="select" aria-label="協議篩選">
                               <option value="">全部協議</option>
                               <option value="openai">OpenAI</option>
@@ -2698,6 +2748,7 @@
                             </label>
                           </div>
                         </div>
+                        <div id="agyLogBody" class="agy-collapse-body" hidden>
                         <div class="agy-table-wrap">
                           <table class="agy-table">
                             <caption class="visually-hidden">反向代理流量日誌，依時間由新到舊排列</caption>
@@ -2715,6 +2766,7 @@
                           </table>
                         </div>
                         <p id="agyLogEmpty" class="agy-empty">尚無流量記錄。啟動服務並讓客戶端送出第一個請求後就會出現。</p>
+                        </div>
                       </section>
                     </div>
                   </section>

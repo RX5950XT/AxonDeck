@@ -8,6 +8,7 @@
  */
 
 import '../styles/imagegen.css'
+import { isLightTheme } from '../../shared/app-themes.mjs'
 import { electronAPI, showToast, cleanIpcError, openInFilesPage, switchPage } from './app.js'
 import { registerRetireGuard } from './page-windows.js'
 
@@ -45,7 +46,7 @@ function themeColors() {
   return colors
 }
 
-const currentTheme = () => (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
+const currentTheme = () => (isLightTheme(document.documentElement.getAttribute('data-theme')) ? 'light' : 'dark')
 
 /** @param {string} url main 給的 `http://127.0.0.1:<port>/?embed=1#key=…` */
 function frameUrl(url) {

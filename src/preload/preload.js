@@ -325,7 +325,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     background: (name) => ipcRenderer.invoke('terminal:background', name),
     /** 換桌布：走系統對話框選圖，回新檔名；舊的那張由 main 刪掉 */
     pickBackground: (previous) => ipcRenderer.invoke('terminal:pickBackground', previous),
-    clearBackground: (name) => ipcRenderer.invoke('terminal:clearBackground', name),
     resolveLinks: (id, texts) => ipcRenderer.invoke('terminal:resolveLinks', id, texts),
     revealLink: (id, text, line) => ipcRenderer.invoke('terminal:revealLink', id, text, line),
     /** 終端機裡即將開出來的視窗（Ctrl+G 的記事本）抬到最前面 */

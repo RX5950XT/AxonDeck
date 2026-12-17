@@ -21,7 +21,10 @@ function createInstaller(options = {}) {
   const { cacheDir, notify = () => {}, list = winget.list, run = winget.runPty, install = direct.install, resolveSource = direct.resolveSource,
     records = list === winget.list ? inventory.readInventory : async () => [], iconPaths = appIcons.displayIcons, getFileIcon = appIcons.readIcon,
     runCommand = winget.run, cleanup = cleanupRecord, selfUpgrade = direct.selfUpgrade, runElevated = winget.runElevated } = options
-  let installed = [], checkedAt = null, scan = null, jobs = [], sources = {}, scanError = '', batch = null, icons = {}, iconsStamp = 0
+  let installed = [], checkedAt = null, scan = null, followUp = null, jobs = [], sources = {}, scanError = '', batch = null, icons = {}, iconsStamp = 0
+  // 同時真正在跑的安裝工具上限；其餘排隊（MSI 同一時間只能裝一個，開太多只會互撞重試）
+  let running = 0
+  const waiting = []
   const active = (job) => !['done', 'failed'].includes(job.phase)
   const busy = () => !!batch || jobs.some(active)
   const emit = () => notify(snapshot())
@@ -45,15 +48,17 @@ function createInstaller(options = {}) {
         site: entry.site || '', latest: sources[entry.direct]?.version || '', sourceError: sources[entry.direct]?.error || '',
         installedKeys: installed.filter((row) => catalogFor(row)?.key === entry.key).map((row) => row.key) })) }
   }
-  async function refresh() {
+  // withSources=false：工作做完後的重查只看本機清單，官方版本沿用上次查到的（不連網、不會因網路抖動失敗）
+  async function refresh({ withSources = true } = {}) {
     if (scan) { await scan; return snapshot() }
     scanError = ''
+    const lookup = withSources || !Object.keys(sources).length
     scan = (async () => {
-      const [rows, entries, available] = await Promise.all([list(), records(), Promise.all([...new Set(CATALOG.map((entry) => entry.direct).filter(Boolean))].map(async (kind) => {
+      const [rows, entries, available] = await Promise.all([list(), records(), lookup ? Promise.all([...new Set(CATALOG.map((entry) => entry.direct).filter(Boolean))].map(async (kind) => {
         try { return [kind, await resolveSource(kind)] } catch { return [kind, { error: '官方版本查詢失敗，可重新整理重試。' }] }
-      }))])
+      })) : null])
       installed = inventory.mergeInventory(rows, entries).map((row) => ({ ...row, key: crypto.createHash('sha256').update(row.identity).digest('hex').slice(0, 24) }))
-      sources = Object.fromEntries(available)
+      if (available) sources = Object.fromEntries(available)
       checkedAt = Date.now()
       void loadIcons()
     })()
@@ -112,7 +117,10 @@ function createInstaller(options = {}) {
   }
   function launch(request, target) {
     const job = { id: crypto.randomUUID(), key: request.key, catalogKey: target.entry?.key || '', name: target.name, action: request.action, phase: 'starting', message: '準備執行…', progress: null, startedAt: Date.now() }
-    jobs = [...jobs.slice(-19), job]
+    // 只丟已結束的舊紀錄：同時跑很多筆時，還在跑的不能被擠掉（擠掉就收不到它的進度與結果）
+    const finished = jobs.filter((item) => !active(item))
+    const drop = new Set(finished.slice(0, Math.max(0, jobs.length + 1 - 20)).map((item) => item.id))
+    jobs = [...jobs.filter((item) => !drop.has(item.id)), job]
     const update = (change) => {
       const current = jobs.find((item) => item.id === job.id)
       if (current && Object.keys(change).every((key) => current[key] === change[key])) return
@@ -125,33 +133,36 @@ function createInstaller(options = {}) {
   function start(request) {
     return launch(request, resolveTarget(request)).job
   }
-  // 同時跑 PARALLEL 筆；每筆做完會重新整理，鍵值含版本，尚未更新的那幾筆仍對得上
+  // 一次全部送進佇列，由共用的名額控制同時跑幾筆；每筆做完會重新整理，鍵值含版本，尚未更新的那幾筆仍對得上
   function upgradeAll() {
     assertIdle()
     if (batch) throw winget.failure('BUSY', '全部更新正在進行中。')
-    const keys = installed.map(decorate).filter((row) => row.canUpgrade && !jobs.some((job) => active(job) && job.key === row.key)).map((row) => row.key)
-    if (!keys.length) throw winget.failure('NONE', '目前沒有可更新的程式。')
-    batch = { total: keys.length, done: 0, failed: 0 }
-    const queue = [...keys]
-    const worker = async () => {
-      for (let key = queue.shift(); key; key = queue.shift()) {
-        const row = installed.find((item) => item.key === key)
-        let phase = 'failed'
-        // 排隊期間使用者可能已對同一筆按了單獨更新：別再開第二個 WinGet 去撞它
-        const busy = jobs.some((job) => active(job) && job.key === key)
-        if (busy) phase = 'skipped'
-        else if (row && decorate(row).canUpgrade) {
-          const { job, done } = launch({ action: 'upgrade', key }, { ...row, entry: catalogFor(row) })
-          await done
-          phase = jobs.find((item) => item.id === job.id)?.phase
-        }
-        batch = { ...batch, done: batch.done + 1, failed: batch.failed + (phase === 'failed' ? 1 : 0) }
+    const rows = installed.map(decorate).filter((row) => row.canUpgrade && !jobs.some((job) => active(job) && job.key === row.key))
+    if (!rows.length) throw winget.failure('NONE', '目前沒有可更新的程式。')
+    batch = { total: rows.length, done: 0, failed: 0 }
+    for (const { key } of rows) {
+      const row = installed.find((item) => item.key === key)
+      const { job, done } = launch({ action: 'upgrade', key }, { ...row, entry: catalogFor(row) })
+      void done.then(() => {
+        const failed = jobs.find((item) => item.id === job.id)?.phase === 'failed'
+        batch = { ...batch, done: batch.done + 1, failed: batch.failed + (failed ? 1 : 0) }
+        if (batch.done >= batch.total) batch = null
         emit()
-      }
+      })
     }
-    void Promise.all(Array.from({ length: Math.min(PARALLEL, keys.length) }, worker)).finally(() => { batch = null; emit() })
     emit()
-    return { count: keys.length }
+    return { count: rows.length }
+  }
+  // 名額直接交給下一個排隊的人（不先減再加），避免同一瞬間被別人插隊超過上限
+  function acquire(update) {
+    if (running < PARALLEL) { running += 1; return Promise.resolve() }
+    update({ phase: 'queued', progress: null, message: `排隊中：同時最多 ${PARALLEL} 個，前面完成後自動開始。` })
+    return new Promise((resolve) => waiting.push(resolve))
+  }
+  function release() {
+    const next = waiting.shift()
+    if (next) next()
+    else running -= 1
   }
   // 安裝程式（尤其 MSI）同時只能跑一個；撞到就等一下再試
   async function wingetRun(action, target, update) {
@@ -179,20 +190,38 @@ function createInstaller(options = {}) {
     update({ phase: 'running', progress: null, message: '自動操作仍失敗，已開啟原廠安裝畫面，請依畫面完成（必要時先關閉該程式）。' })
     return runElevated(args.map((arg) => arg === '--silent' ? '--interactive' : arg), { interactive: true })
   }
+  // 真正呼叫安裝工具的那段；佔一個名額，做完（不含之後的重查）就讓給下一個
+  async function perform(request, target, update, selfUpdate) {
+    if (request.action === 'cleanup') return cleanup(target, cacheDir)
+    await acquire(update)
+    try {
+      update({ phase: 'running', progress: null, message: '準備執行…' })
+      if (target.entry?.direct && request.action !== 'uninstall') return await install(target.entry.direct, cacheDir, update)
+      if (selfUpdate) return await selfUpgrade(target, update)
+      const result = await wingetRun(request.action, target, update)
+      if (result.code === MISMATCH && request.action === 'upgrade') return { ...(await reinstall(target, update)), replaced: true }
+      return result
+    } finally {
+      release()
+    }
+  }
   async function execute(request, target, update) {
     const selfUpdate = request.action === 'upgrade' && !!direct.SELF_UPDATERS[target.id]
     try {
-      const result = request.action === 'cleanup' ? await cleanup(target, cacheDir)
-        : target.entry?.direct && request.action !== 'uninstall'
-        ? await install(target.entry.direct, cacheDir, update)
-        : selfUpdate ? await selfUpgrade(target, update)
-        : await wingetRun(request.action, target, update)
-      if (result.code === MISMATCH && request.action === 'upgrade') return await reinstall(target, update)
+      const result = await perform(request, target, update, selfUpdate)
       if (result.code === 0x800401F5) throw winget.failure('UNINSTALLER_MISSING', 'Windows 找不到解除安裝程式；請重新整理，確認是否為失效安裝紀錄。')
       if (result.code === NOT_APPLICABLE) throw winget.failure('NOT_APPLICABLE', 'WinGet 找不到適用這份安裝的更新檔；請用程式內建的更新功能。')
       if (!OK.includes(result.code)) throw winget.failure('INSTALL_FAILED', `操作未完成（代碼 0x${result.code.toString(16).toUpperCase()}）。若程式仍在執行，請先關閉後再試。`)
       update({ phase: 'checking', progress: null, message: '操作已結束，正在重新確認安裝狀態…' })
-      await rescan()
+      // 工具已經成功結束：重查失敗不能把這筆說成失敗
+      if (!await rescan().then(() => true, () => false)) {
+        update({ phase: 'done', progress: null, message: '操作已結束，但清單重新查詢失敗；請稍後按「重新整理」確認。' })
+        return
+      }
+      if (result.replaced) {
+        update({ phase: 'done', progress: null, message: result.code ? '已改用新版安裝，需要重新啟動 Windows。' : '已移除舊版並安裝新版。' })
+        return
+      }
       const remains = installed.some((row) => row.identity === target.identity && row.version === target.version)
       const present = installed.some((row) => catalogFor(row)?.key === target.entry?.key)
       const verified = request.action === 'install' ? present : !remains
@@ -206,10 +235,16 @@ function createInstaller(options = {}) {
       update({ phase: 'failed', progress: null, message: error.userMessage || '操作失敗，請重新整理後重試。' })
     }
   }
-  // 別的工作觸發的查詢可能早於這筆完成，等它結束再查一次
-  async function rescan() {
-    while (scan) await scan.catch(() => {})
-    await refresh()
+  // 好幾筆同時做完時合併成一次重查：正在查的那次可能早於這筆完成，所以排一次「下一輪」給所有人共用
+  function rescan() {
+    if (!scan) return refresh({ withSources: false })
+    if (!followUp) {
+      followUp = scan.catch(() => {}).then(() => {
+        followUp = null
+        return refresh({ withSources: false })
+      })
+    }
+    return followUp
   }
   // 新版換了安裝技術（例如 Inno → MSI）時 WinGet 拒絕直接更新：先移除舊版再裝新版
   async function reinstall(target, update) {
@@ -220,9 +255,7 @@ function createInstaller(options = {}) {
       throw winget.failure('INSTALL_FAILED', `舊版已移除，但新版安裝未完成（${error.userMessage || '安裝工具異常'}）；請重新整理後到「常用程式」或用 WinGet 重新安裝。`)
     })
     if (!OK.includes(result.code)) throw winget.failure('INSTALL_FAILED', `舊版已移除，但新版安裝未完成（代碼 0x${result.code.toString(16).toUpperCase()}）；請重新整理後到「常用程式」或用 WinGet 重新安裝。`)
-    update({ phase: 'checking', progress: null, message: '操作已結束，正在重新確認安裝狀態…' })
-    await rescan()
-    update({ phase: 'done', progress: null, message: result.code ? '已改用新版安裝，需要重新啟動 Windows。' : '已移除舊版並安裝新版。' })
+    return result
   }
   return { snapshot, refresh, start, upgradeAll, busy, icons: () => icons }
 }

@@ -455,11 +455,22 @@ export function createProxyPage(config) {
     await refreshData()
   }
 
+  /** 流量日誌收起時不查（200 列每 5 秒查一次，收著沒人看） */
+  const logsOpen = () => byId('LogsToggle')?.getAttribute('aria-expanded') !== 'false'
+
+  function setLogsOpen(open) {
+    byId('LogsToggle')?.setAttribute('aria-expanded', String(open))
+    for (const name of ['LogBody', 'LogFilters']) {
+      const node = byId(name)
+      if (node) node.hidden = !open
+    }
+  }
+
   async function refreshData() {
     const protocol = byId('ProtocolFilter')?.value || ''
     const onlyErrors = byId('ErrorsOnly')?.checked === true
     const [logs, stats] = await Promise.all([
-      call('logs', { limit: LOG_LIMIT, protocol, onlyErrors }),
+      logsOpen() ? call('logs', { limit: LOG_LIMIT, protocol, onlyErrors }) : null,
       call('stats', { range: statsRange })
     ])
     if (logs) renderLogs(logs)
@@ -694,6 +705,15 @@ export function createProxyPage(config) {
     document.querySelectorAll(`[data-${prefix}-copy]`).forEach((button) => {
       button.addEventListener('click', () => void copyValue(button.dataset[copyKey]))
     })
+    // 預設收起；展開狀態記在 localStorage，下次進來維持
+    const logsKey = `${prefix}LogsOpen`
+    setLogsOpen(localStorage.getItem(logsKey) === '1')
+    byId('LogsToggle')?.addEventListener('click', () => {
+      const open = !logsOpen()
+      setLogsOpen(open)
+      localStorage.setItem(logsKey, open ? '1' : '0')
+      if (open) refreshFiltered()
+    })
     byId('ProtocolFilter')?.addEventListener('change', refreshFiltered)
     byId('ErrorsOnly')?.addEventListener('change', refreshFiltered)
     byId('RangeGroup')?.addEventListener('click', (event) => {
@@ -718,9 +738,9 @@ export function createProxyPage(config) {
       }
       await refreshAll()
       if (gen !== pageGen) return
-      // 只有設定頁的這一區看得到時才輪詢
+      // 設定頁是一整頁：這一區看不看得到由 app.js 的 IntersectionObserver 呼叫 refresh／cooldown 決定，
+      // 區塊本身不會有 active（以前檢查它，輪詢從來沒開過）
       if (!document.getElementById('page-settings')?.classList.contains('active')) return
-      if (!document.getElementById(`set-${prefix}`)?.classList.contains('active')) return
       startPolling()
     })()
   }

@@ -15,6 +15,8 @@
  * 載入失敗（檔案被排掉、CSP 擋住）時整支回 null，呼叫端退回原本的 `<textarea>`。
  */
 
+import { isLightTheme } from '../../shared/app-themes.mjs'
+
 /** monaco 的 AMD 根目錄。dev 走 vite 的 http、打包版走 file://，兩邊都是相對這支檔案 */
 const VS = new URL('../../../node_modules/monaco-editor/min/vs', import.meta.url).href
 
@@ -133,7 +135,7 @@ export function extendThemes(monaco, extra) {
  */
 function applyTheme(monaco) {
   if (!monaco) return
-  const light = document.documentElement.getAttribute('data-theme') === 'light'
+  const light = isLightTheme(document.documentElement.getAttribute('data-theme'))
   monaco.editor.setTheme(light ? 'axondeck-light' : 'axondeck-dark')
 }
 

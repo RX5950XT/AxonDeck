@@ -9,6 +9,7 @@
  */
 
 const path = require('path')
+const { isLightTheme } = require('../shared/app-themes.mjs')
 const crypto = require('crypto')
 const { DEV_URL } = require('./dev-url')
 const { BrowserWindow, ipcMain, dialog, clipboard } = require('electron')
@@ -110,7 +111,7 @@ async function open(file, opts = {}) {
 }
 
 function createWindow(file) {
-  const theme = options.theme() === 'light' ? 'light' : 'dark'
+  const theme = isLightTheme(options.theme()) ? 'light' : 'dark'
   const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1100,
@@ -209,7 +210,7 @@ async function load(entry, encoding) {
   if (encoding !== undefined && !Object.hasOwn(DECODERS, String(encoding))) throw fail('BAD_ENCODING', '不支援這個編碼')
   const stat = await fsp.stat(entry.file).catch(() => null)
   if (!stat?.isFile()) throw fail('NOT_FOUND', '找不到這個檔案')
-  const theme = options.theme() === 'light' ? 'light' : 'dark'
+  const theme = isLightTheme(options.theme()) ? 'light' : 'dark'
   // 超過 Monaco 的上限：不整份讀進來，頁面改用唯讀分段檢視（`big-text.js`）
   if (stat.size > MAX_BYTES) {
     entry.encoding = 'big'

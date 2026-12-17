@@ -2,6 +2,7 @@ import { adminCopy, setAdminCopy } from './terminal-admin-copy.js'
 import { electronAPI, showToast, hideToast, setChatPaneMode, openInFilesPage } from './app.js'
 import { initBrowserActions, refreshBrowserActions } from './browser-actions.js'
 import { showGuest } from './webview-warm.js'
+import { setInitialGuestSrc } from './browser-guest-src.js'
 import { isInternalBrowserUrl } from '../../shared/browser-url.mjs'
 import { renderMarkdown, resolveLinkPath, previewSlice, PREVIEW_MAX_CHARS } from './markdown.js'
 import { showMenu } from './ws-menu.js'
@@ -2725,14 +2726,6 @@ export function forgetProjectBrowsers(projectId) {
  * @param {WsTab} tab
  * @returns {Electron.WebviewTag | null}
  */
-let wsExtensionsReadyPromise = null
-function ensureWsBrowserExtensions() {
-  if (!wsExtensionsReadyPromise) {
-    wsExtensionsReadyPromise = Promise.resolve(electronAPI.workspace?.extensionActions?.(-1)).catch(() => [])
-  }
-  return wsExtensionsReadyPromise
-}
-
 function ensureBrowserGuest(tab) {
   const host = el.browserFrame
   if (!host || !tab) return null
@@ -2749,17 +2742,8 @@ function ensureBrowserGuest(tab) {
   guest.setAttribute('allowpopups', '')
   const href = safeUrl(tab.url || '')
   const targetUrl = href || NEWTAB_URL
-  const needExt = targetUrl === NEWTAB_URL || targetUrl.startsWith('chrome-extension://') || targetUrl.startsWith('axon-extensions://')
-  guest.setAttribute('src', needExt ? 'about:blank' : targetUrl)
   guest.dataset.src = targetUrl
-  if (needExt) {
-    void ensureWsBrowserExtensions().then(() => {
-      if (!guest.isConnected) return
-      if (guest.getAttribute('src') === 'about:blank' && guest.dataset.src === targetUrl) {
-        guest.setAttribute('src', targetUrl)
-      }
-    })
-  }
+  setInitialGuestSrc(guest, targetUrl, () => guest?.dataset.src === targetUrl)
   guest.dataset.tabId = tab.id
   guest.dataset.projectId = pid
   // 事件處理一律從 guest 自己的 `data-tab-id` 找回分頁：背景分頁也會導航

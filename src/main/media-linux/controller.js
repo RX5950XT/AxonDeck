@@ -14,6 +14,7 @@
  */
 
 const path = require('path')
+const { isLightTheme } = require('../../shared/app-themes.mjs')
 const fs = require('fs')
 const rawFs = require('../raw-fs')
 const { spawn } = require('child_process')
@@ -98,7 +99,7 @@ function createController(deps) {
     return {
       seq: state.seq,
       index: state.index,
-      theme: theme() === 'light' ? 'light' : 'dark',
+      theme: isLightTheme(theme()) ? 'light' : 'dark',
       tools: { mpv: Boolean(t.mpv), ffplay: Boolean(t.ffplay) },
       items: state.items.map((item, i) => ({
         name: item.name,
@@ -292,7 +293,7 @@ function createController(deps) {
       minHeight: 320,
       title: 'AxonDeck 播放器',
       icon: ICON,
-      backgroundColor: theme() === 'light' ? '#f4f4f5' : '#0d1012',
+      backgroundColor: isLightTheme(theme()) ? '#f4f4f5' : '#0d1012',
       autoHideMenuBar: true,
       show: false,
       ...(deps.windowOptions || {}),

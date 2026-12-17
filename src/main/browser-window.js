@@ -13,6 +13,7 @@
  */
 
 const path = require('path')
+const { isLightTheme } = require('../shared/app-themes.mjs')
 const { DEV_URL } = require('./dev-url')
 const { BrowserWindow, WebContentsView, shell } = require('electron')
 
@@ -111,7 +112,7 @@ async function snapshot(guest) {
 async function open(url, title = '', guest = null, slot = 0, compatible = false) {
   await options.prepareSession?.(compatible)
   const state = await snapshot(guest)
-  const light = options.theme() === 'light'
+  const light = isLightTheme(options.theme())
   const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1200,

@@ -5,6 +5,8 @@
  * 不必把字串塞進 DOM（維持零 innerHTML）。securityLevel strict＋不用 HTML 標籤，字都是 SVG text。
  */
 
+import { isLightTheme } from '../../shared/app-themes.mjs'
+
 /** @type {Promise<(source: string, theme: string) => Promise<string>> | null} */
 let renderer = null
 /** 同一段原始碼＋主題畫過就直接用（預覽每打一個字都會整份重畫） */
@@ -13,7 +15,7 @@ const MAX_CACHE = 50
 let queue = Promise.resolve()
 
 function theme() {
-  return document.documentElement.getAttribute('data-theme') === 'light' ? 'default' : 'dark'
+  return isLightTheme(document.documentElement.getAttribute('data-theme')) ? 'default' : 'dark'
 }
 
 /**

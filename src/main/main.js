@@ -453,9 +453,12 @@ const STORE_ALLOWLIST = new Set([
 
 const TRANSLATOR_VALUES = new Set(['cloud', 'local'])
 const ASR_ENGINE_VALUES = new Set(['local', 'cloud'])
-const THEME_VALUES = new Set(['dark', 'light'])
+const THEME_VALUES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek'])
+/** 各 App 主題的視窗底色（frameless 換頁、開窗前的那一瞬間看得到） */
+const THEME_BACKGROUNDS = { dark: '#1a1a1a', black: '#000000', light: '#f5f5f5', christmas: '#160e30', deepseek: '#eef2ff' }
 /** 終端機配色。**要跟 renderer 的 `term-themes.js` 對齊**（那邊才有實際色碼） */
-const TERM_THEME_VALUES = new Set(['black', 'app', 'dracula', 'solarized'])
+const TERM_THEME_VALUES = new Set(['black', 'app', 'dracula', 'solarized', 'onedark', 'monokai', 'nord', 'gruvbox', 'tokyonight',
+  'catppuccin', 'githubdark', 'solarizedlight', 'githublight', 'christmas', 'custom'])
 
 const TRANSLATE_TARGET_LANGS = new Set(['zh-TW', 'zh-CN', 'en', 'ja', 'ko'])
 /** 本地一次送進 8192 ctx 的上限：約 2000 字原文，輸出另留空間 */
@@ -528,12 +531,12 @@ function sanitizeFontSize(val) {
 
 /**
  * 只為第一扇窗底色讀 theme，不載 electron-store。
- * @returns {'dark'|'light'}
+ * @returns {string} 'dark'|'black'|'light'|'christmas'|'deepseek'
  */
 function peekTheme() {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'))
-    return raw?.theme === 'light' ? 'light' : 'dark'
+    return THEME_VALUES.has(raw?.theme) ? raw.theme : 'dark'
   } catch {
     return 'dark'
   }
@@ -872,6 +875,7 @@ async function initStore() {
       wireChatLocalProvider()
       migrateTranslateProvider()
       migrateAsrClouds(await loadCloudAsr())
+      migrateTermCustomTheme()
       // 三個子分頁各自的模型選擇：舊版只有一組全域設定，第一次啟動時拿它當起點
       modelScope.seedFromLegacy(store)
       // 語音辨識執行緒的選項已移除（一律「自動」）：舊值留著會讓 sherpa 永遠鎖在
@@ -882,6 +886,16 @@ async function initStore() {
     })()
   }
   return storeReady
+}
+
+/**
+ * 一次性搬移：以前背景圖跟配色各自獨立（任何配色都能疊圖），現在背景圖只屬於「自訂」主題。
+ * 舊設定有圖的，改成「自訂」讓畫面維持原樣；做過一次就記下來，之後使用者自己切走不再改回。
+ */
+function migrateTermCustomTheme() {
+  if (store.get('termAppearanceV2') === true) return
+  if (termBackground.sanitizeName(store.get('termBgImage', ''))) store.set('termTheme', 'custom')
+  store.set('termAppearanceV2', true)
 }
 
 /**
@@ -1035,7 +1049,7 @@ function reconcileProviderSelection(list, providerKey, modelKey) {
  */
 function mainBackgroundColor() {
   const theme = store ? store.get('theme', 'dark') : peekTheme()
-  return theme === 'light' ? '#f5f5f5' : '#1a1a1a'
+  return THEME_BACKGROUNDS[theme] || THEME_BACKGROUNDS.dark
 }
 
 /**
@@ -1247,8 +1261,13 @@ function openInProjectBrowser(url, project = '', target = '', sourceGuestId = 0)
     shell.openExternal(url).catch(() => {})
   }
   if (!pageWindows) return outside()
-  return pageWindows.navigate({ page: 'chat', action: 'browser', full: url, project, target, sourceGuestId })
-    .then(() => showPageWindow('chat')).catch(outside)
+  // 沒指定專案、又是要開在瀏覽器（或從瀏覽器頁的分頁開出來的）：直接到瀏覽器頁，不必繞 AI 頁
+  const source = sourceGuestId > 0 ? webContents.fromId(sourceGuestId) : null
+  const browserPage = pageWindows.contents('browser')
+  const fromBrowser = Boolean(source && browserPage && source.hostWebContents === browserPage)
+  const page = !project && (target === 'browser' || fromBrowser) ? 'browser' : 'chat'
+  return pageWindows.navigate({ page, action: 'browser', full: url, project, target, sourceGuestId })
+    .then(() => showPageWindow(page)).catch(outside)
 }
 
 /** 把某個功能頁所在的那扇視窗（主視窗或它彈出去的獨立視窗）叫到前面 */
@@ -1558,7 +1577,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
     const t = THEME_VALUES.has(value) ? value : 'dark'
     store.set(key, t)
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(t === 'light' ? '#f5f5f5' : '#1a1a1a')
+      mainWindow.setBackgroundColor(THEME_BACKGROUNDS[t])
     }
     return true
   }
@@ -2337,10 +2356,10 @@ registerTerminalIpc({
     clipboardWrite: (...args) => loadTerminal().clipboardWrite(...args),
     // 貼上截圖：main 把剪貼簿的圖存成 PNG，renderer 只拿得到路徑
     clipboardImage: (...args) => loadTerminal().clipboardImage(...args),
-    // 終端機桌布（三支都要列，漏一支那顆按鈕就只會回通用錯誤）
+    // 終端機桌布（兩支都要列，漏一支那顆按鈕就只會回通用錯誤）。沒有「移除」：
+    // 換成別的主題就不顯示，圖檔留著，切回「自訂」還在
     backgroundImage: (...args) => loadTerminal().backgroundImage(...args),
-    adoptBackground: (...args) => loadTerminal().adoptBackground(...args),
-    clearBackground: (...args) => loadTerminal().clearBackground(...args)
+    adoptBackground: (...args) => loadTerminal().adoptBackground(...args)
   },
   isMainSender: assertMainWindowSender,
   dialog,

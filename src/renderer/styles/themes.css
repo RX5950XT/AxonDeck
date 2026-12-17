@@ -179,6 +179,159 @@
   --shadow-card: 0 24px 70px rgba(55, 67, 69, 0.16);
 }
 
+/* 黑暗：比深色更黑的純黑底（OLED 友善），沒列的代幣沿用 :root 那組。
+   底色全黑、不打光暈；面板只比底亮一點點，靠細邊線分層，主色沿用深色的灰藍。 */
+[data-theme="black"] {
+  color-scheme: dark;
+
+  --app-bg: #000000;
+  --app-bg-deep: #000000;
+  --app-glow-cool: transparent;
+  --app-glow-warm: transparent;
+  --surface-glass: rgba(14, 14, 15, 0.82);
+  --surface-glass-strong: rgba(8, 8, 9, 0.95);
+  --surface-subtle: rgba(255, 255, 255, 0.045);
+  --surface-hover: rgba(255, 255, 255, 0.075);
+  --surface-solid: #111112;
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-border-strong: rgba(255, 255, 255, 0.17);
+
+  --text-primary: #ececec;
+  --text-secondary: #b4b4b4;
+  --text-tertiary: #7f7f7f;
+
+  --bg-primary: rgba(0, 0, 0, 0.86);
+
+  --term-bg: #000000;
+  --term-fg: #e6e6e6;
+
+  --disk-dir: #283034;
+  --disk-gap: #000000;
+
+  --shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 12px 36px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+/* 聖誕節：以深色為底（沒列的代幣沿用上面 :root 那組），松綠面板＋燭光金＋蔓越莓紅；背景是深藍到深紫的夜空（main.css）。
+   金色當主色：它要同時當字色（連結、數值）與按鈕底（配深色字），紅色在深綠底上兩種用途都撐不住對比，
+   所以紅只拿來當點綴（accent-warm、裝飾燈串）。放在 :root 那組後面，同權重靠順序蓋過。 */
+[data-theme="christmas"] {
+  color-scheme: dark;
+
+  --app-bg: #10201a;
+  --app-bg-deep: #0a1410;
+  --app-glow-cool: rgba(150, 96, 230, 0.2);
+  --app-glow-warm: rgba(232, 187, 98, 0.14);
+  --surface-glass: rgba(20, 39, 32, 0.76);
+  --surface-glass-strong: rgba(16, 32, 26, 0.93);
+  --surface-subtle: rgba(255, 246, 228, 0.055);
+  --surface-hover: rgba(255, 246, 228, 0.09);
+  --surface-solid: #14261f;
+  --select-option-selected: #e8bb62;
+  --select-option-selected-text: #10201a;
+  --glass-border: rgba(255, 240, 214, 0.12);
+  --glass-border-strong: rgba(255, 240, 214, 0.22);
+
+  --text-primary: #fbf6ec;
+  --text-secondary: #d6cfbf;
+  --text-tertiary: #9aa898;
+
+  --accent-primary: #e8bb62;
+  --accent-hover: #f2cb7c;
+  --accent-active: #cfa14a;
+  --accent-soft: rgba(232, 187, 98, 0.17);
+  --accent-warm: #e5545c;
+
+  --success: #6fd39a;
+  --warning: #f0b84a;
+  --danger: #f2716b;
+
+  --bg-primary: rgba(10, 20, 16, 0.82);
+
+  --term-bg: #0c1814;
+  --term-fg: #f3ecdc;
+  --term-selection: rgba(232, 187, 98, 0.3);
+  --selection-bg: rgba(232, 187, 98, 0.3);
+  --syntax-keyword: #f08a8f;
+  --syntax-string: #9fd6a0;
+  --syntax-number: #f0c070;
+  --syntax-comment: #7f978a;
+  --syntax-title: #e8c27a;
+  --syntax-type: #f2a7b0;
+  --syntax-attr: #a6d8c2;
+  --syntax-meta: #c9b9a0;
+
+  --disk-dir: #2f4a3f;
+  --disk-gap: #0d1813;
+}
+
+/* DeepSeek 鯨娘：淺色，女僕圍裙的白 × 鯨魚藍（頭髮從深藍漸層到水藍）。鯨娘動畫是透明影片（deepseek-pets.js）。沒列的代幣沿用 :root（深色）那組，這裡把淺色需要的全部列齊。 */
+[data-theme="deepseek"] {
+  color-scheme: light;
+
+  --app-bg: #eef2ff;
+  --app-bg-deep: #e1e8ff;
+  --app-glow-cool: rgba(77, 107, 254, 0.2);
+  --app-glow-warm: rgba(140, 205, 255, 0.28);
+  --surface-glass: rgba(255, 255, 255, 0.62);
+  --surface-glass-strong: rgba(255, 255, 255, 0.9);
+  --surface-subtle: rgba(30, 45, 110, 0.05);
+  --surface-hover: rgba(30, 45, 110, 0.085);
+  --surface-solid: #f7f9ff;
+  --select-option-selected: #3f5ef0;
+  --select-option-selected-text: #ffffff;
+  --glass-border: rgba(40, 60, 150, 0.13);
+  --glass-border-strong: rgba(40, 60, 150, 0.22);
+
+  --text-primary: #17204a;
+  --text-secondary: #424d7c;
+  --text-tertiary: #58639a;
+
+  --accent-primary: #3f5ef0;
+  --accent-hover: #5272ff;
+  --accent-active: #2e4bd8;
+  --accent-soft: rgba(63, 94, 240, 0.12);
+  --accent-warm: #c8456f;
+
+  --success: #1b7a4f;
+  --warning: #8a5a08;
+  --danger: #b23a4a;
+
+  --disk-code: #1f5f8a;
+  --disk-cache: #8a5a08;
+  --disk-video: #7a3470;
+  --disk-image: #1b6b42;
+  --disk-audio: #2e4088;
+  --disk-doc: #2f5c6e;
+  --disk-archive: #7a5410;
+  --disk-bin: #8e342f;
+  --disk-other: #4e595c;
+  --disk-dir: #c9d3f5;
+  --disk-gap: #e6ecff;
+  --disk-ink: #142026;
+  --disk-paper: #f4f1e8;
+
+  --bg-primary: rgba(240, 244, 255, 0.86);
+
+  --term-bg: #fbfcff;
+  --term-fg: #1d2550;
+  --term-selection: rgba(63, 94, 240, 0.22);
+  --selection-bg: rgba(63, 94, 240, 0.22);
+  --syntax-keyword: #6a3fc4;
+  --syntax-string: #2f7a4a;
+  --syntax-number: #a15a10;
+  --syntax-comment: #5f6a92;
+  --syntax-title: #2a55c8;
+  --syntax-type: #7a5c0e;
+  --syntax-attr: #1f6f8a;
+  --syntax-meta: #5e4f8a;
+
+  --shadow: 0 24px 70px rgba(40, 60, 140, 0.16);
+  --shadow-sm: 0 10px 30px rgba(40, 60, 140, 0.1);
+  --shadow-card: 0 24px 70px rgba(40, 60, 140, 0.15);
+}
+
 /* 原生下拉選項底色與對比保證（OS 彈窗渲染） */
 option {
   background-color: var(--surface-solid);

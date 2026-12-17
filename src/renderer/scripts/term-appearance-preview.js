@@ -4,17 +4,20 @@ let imageName = null
 let imageUrl = ''
 let revision = 0
 
+/** xterm.js 內建的 ANSI 色（Tango）：主題沒給 16 色時，真的終端機畫的就是這組 */
+const XTERM_ANSI = { red: '#cc0000', green: '#4e9a06', yellow: '#c4a000', blue: '#3465a4', magenta: '#75507b', cyan: '#06989a' }
+
 /** Linux 的預設 shell 是 bash：提示字元換成 `~$`，不顯示 Windows 的 `PS C:\>`。 */
 function linuxPrompt(host) {
   if (!/Linux/.test(navigator.userAgent) || /Windows/.test(navigator.userAgent)) return
-  const text = host.querySelector('.term-preview-text')?.firstChild
-  if (text && text.nodeType === Node.TEXT_NODE && text.nodeValue.startsWith('PS C:')) text.nodeValue = '~$ '
+  for (const prompt of host.querySelectorAll('.term-preview-prompt')) prompt.textContent = '~$ '
 }
 
 /** Same palette, wallpaper strength and font size as the terminal; no shell is started. */
 export async function refreshTermAppearancePreview() {
   const host = document.getElementById('termAppearancePreview')
-  if (!host || !host.closest('#set-appearance.active')) return
+  // 設定頁是一整頁，區塊不會有 active：以前檢查 `#set-appearance.active`，預覽從來沒更新過
+  if (!host) return
   linuxPrompt(host)
   const current = ++revision
   const status = document.getElementById('termPreviewStatus')
@@ -46,6 +49,7 @@ export async function refreshTermAppearancePreview() {
     host.style.color = colors.foreground
     host.style.setProperty('--preview-cursor', colors.cursor)
     host.style.setProperty('--preview-selection', colors.selectionBackground)
+    for (const [name, fallback] of Object.entries(XTERM_ANSI)) host.style.setProperty(`--tp-${name}`, colors[name] || fallback)
     host.style.fontSize = `${Math.max(8, Math.min(40, Math.round(Number(fontSize) || 17)))}px`
     // 檔案不見了（userData 被清過）：退回純色底並說明，不是載入失敗
     status.textContent = appearance.image && !imageUrl ? '找不到背景圖檔，請重新選擇圖片。' : ''

@@ -229,6 +229,10 @@ pub fn shell_environment(editor: &str, editor_dir: &str, terminal_id: &str) -> V
         set_var(&mut env, "AXONDECK_NAV_JUMP", &jump);
     }
     set_opencode_plugins(&mut env);
+    // agy 的背景更新器會跳出黑視窗，更新改由 App 藏著跑（agy/credential.js 的 `updateCli`）；使用者自己設了就不動。同 pty.js
+    if !env.iter().any(|(key, value)| key.eq_ignore_ascii_case("AGY_CLI_DISABLE_AUTO_UPDATE") && !value.is_empty()) {
+        set_var(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    }
     env
 }
 
@@ -412,6 +416,7 @@ mod tests {
         let has = |key: &str| env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key));
         assert!(has("SystemRoot") && has("Path") && has("USERPROFILE") && has("TERM"));
         assert!(!has("AXONDECK_INHERITED_JUNK"));
+        assert!(env.iter().any(|(k, v)| k == "AGY_CLI_DISABLE_AUTO_UPDATE" && v == "true"));
     }
 
     #[test]

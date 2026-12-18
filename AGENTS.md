@@ -109,6 +109,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 
 ### 啟動與常駐
 - GPU 可重建圖片快取預設 64 MiB，保留明確啟動覆寫；不是總 VRAM 上限。不要用限制 tile／WebGL／模型容量或關閉硬體加速來代替。快取減少可能增加圖片重新解碼，驗收須分開合成對照與重開後數字。
+- 藏起來的功能頁滿 1 分鐘由 `page-windows.js` 的 `releaseFrame` 換成空白畫面放掉 VRAM（每頁 30–60 MB），切回先 `wake` 墊在底下畫好才換上。空白只能用 body 的 opacity（`visibility` 會讓輸入框失焦）；`capturePage` 一定要先掛回視窗，沒掛著永遠不會完成。改尺寸、模擬記憶體壓力實測都放不掉。
 - `whenReady` 立刻建窗不 await store；重模組第一次用到才 require。不可關 `setBackgroundThrottling`（`document.hidden` 會恆 false）。
 - 常駐三件套：`requestSingleInstanceLock()`；沒搶到用 `app.quit()`；`whenReady` 也 `if (!hasInstanceLock) return`。`--terminal-admin-host=` 要攔在搶鎖前。
 - `before-quit`：`workspace:flushDrafts` 排在終端機 `disconnect()` 前；`agy.shutdown()` 不是 `stop()`；風扇交還排在 `sensors.stop()` 前。
@@ -191,6 +192,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 模型只有 Opus／Sonnet／Haiku 三格（`MODEL_FIELDS`），不再寫 `ANTHROPIC_MODEL`（仍在 `claude-settings.js` 管理清單裡，切換會清掉）；舊檔的 `model` 只拿來補三格。OpenRouter 掃描走 `keepOpenRouterModel`（純文字輸出＋工具＋一年內，排除 `:batch`）。
 - AGY 送 Claude 模型：工具 schema 不能有 `anyOf`（`gemini.schemaFor` 攤平）、functionCall／functionResponse 要帶 id，少一樣 Claude Code 就整個 400。
 - AGY：憑證只讀；續期靠代跑 `agy models`（`stdio: 'ignore'`，`execFile` 會卡 stdin）；`mustRefresh` 只有 401 能設；端點順序 sandbox → daily → prod；function schema 走白名單並修三種型別錯。
+- Windows 開 agy 一律帶 `AGY_CLI_DISABLE_AUTO_UPDATE=true`（`1` 無效）：它的 `--bg-updater` 會跳出黑視窗，`windowsHide` 管不到孫程序；更新由 `credential.js` 的 `updateCli` 一天藏著跑一次。終端機環境在 `pty.js`／`shell.rs` 兩邊都要帶。
 
 ### 用量統計與額度
 - 游標 key 跟著檔案走（session 會搬進 `archived_sessions`）。Codex fork 的開頭重播一筆都不收（到第一個 `turn_context`）。

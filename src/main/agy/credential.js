@@ -8,7 +8,8 @@ const {
   parseCredential,
   readAntigravityCredential,
   refreshAccessToken,
-  tokenIsStale
+  tokenIsStale,
+  cliRenewDue
 } = require('../usage/antigravity')
 
 /**
@@ -182,12 +183,30 @@ function nudgeCli(deps) {
 const CLI_SPAWN_OPTIONS = { windowsHide: true, stdio: 'ignore' }
 
 /**
+ * Windows 上 agy 一啟動就會另開沒有主控台的 `--bg-updater`，它再跑 `agy --version` 時系統只好配一個新的
+ * 主控台——使用者看到的就是時不時跳出來的黑視窗，`windowsHide` 管不到孫程序。
+ * 值一定要是 `true`：實測 `1` 沒有作用。自動更新改由 `updateCli` 藏著跑，終端機那邊見 pty.js／shell.rs。
+ */
+const NO_BG_UPDATER = process.platform === 'win32' ? { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : {}
+const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000
+const UPDATE_TIMEOUT_MS = 5 * 60 * 1000
+let lastUpdateAt = 0
+
+/** 補上被關掉的背景更新：一天一次，子程序共用藏起來的主控台所以不會跳窗。失敗就等隔天 */
+function updateCli(exe) {
+  if (process.platform !== 'win32' || Date.now() - lastUpdateAt < UPDATE_EVERY_MS) return
+  lastUpdateAt = Date.now()
+  spawn(exe, ['update'], { ...CLI_SPAWN_OPTIONS, timeout: UPDATE_TIMEOUT_MS, env: { ...process.env, ...NO_BG_UPDATER } })
+    .on('error', (error) => console.warn(`[agy] 更新失敗：${error.code || 'SPAWN'}`))
+}
+
+/**
  * @param {string} exe
  * @returns {Promise<void>} 離開碼 0 才算成功
  */
 function runAgyCli(exe) {
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, ['models'], CLI_SPAWN_OPTIONS)
+    const child = spawn(exe, ['models'], { ...CLI_SPAWN_OPTIONS, env: { ...process.env, ...NO_BG_UPDATER } })
     let settled = false
     const finish = (fn, value) => {
       if (settled) return
@@ -201,7 +220,7 @@ function runAgyCli(exe) {
     }, NUDGE_TIMEOUT_MS)
     child.on('error', (error) => finish(reject, error))
     child.on('exit', (code) => {
-      if (code === 0) finish(resolve, undefined)
+      if (code === 0) { finish(resolve, undefined); updateCli(exe) }
       else finish(reject, new Error(`NUDGE_EXIT_${code}`))
     })
   })
@@ -264,8 +283,8 @@ async function loadToken(deps) {
   const expiryMs = Date.parse(credential.expiry)
   if (!mustRefresh && Number.isFinite(expiryMs) && expiryMs > deps.now()) {
     // 還能用，但已進入「該續期」區間：背景請 CLI 去換新，這次照常回舊 token。
-    // 使用者不必等，而下一輪讀憑證時多半就已經是新的了。
-    void nudgeCli(deps)
+    // 使用者不必等，而下一輪讀憑證時多半就已經是新的了。還太早的話 CLI 不肯換，先不叫。
+    if (cliRenewDue(credential.expiry, deps.now())) void nudgeCli(deps)
     return { token: credential.accessToken, expiresAt: expiryMs }
   }
 

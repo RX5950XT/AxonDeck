@@ -513,6 +513,8 @@ function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
     env.CODEX_MANAGED_PACKAGE_ROOT = codex.root
     env.CODEX_MANAGED_BY_NPM = '1'
   }
+  // agy 的背景更新器會跳出黑視窗，更新改由 App 藏著跑（agy/credential.js 的 `updateCli`）；使用者自己設了就不動。同 shell.rs
+  if (platform.isWindows && !env.AGY_CLI_DISABLE_AUTO_UPDATE) env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true'
   if (agent === 'claude') {
     for (const key of Object.keys(env)) if (key.toUpperCase() === 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN') delete env[key]
     env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = '1'

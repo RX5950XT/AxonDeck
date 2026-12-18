@@ -167,6 +167,15 @@ function tokenIsStale(expiry, nowMs) {
   return !Number.isFinite(expiryMs) || nowMs + 15 * 60 * 1000 >= expiryMs
 }
 
+/**
+ * 叫 agy CLI 續期有沒有用：它到最後 5 分鐘才肯換新（2026-12-18 實測，剩 5～15 分鐘時跑十次都沒換），
+ * 太早叫只是白開一堆 MCP 子程序。上游回 401 時不看這個，一律叫。
+ */
+function cliRenewDue(expiry, nowMs) {
+  const expiryMs = Date.parse(expiry)
+  return !Number.isFinite(expiryMs) || nowMs + 5 * 60 * 1000 >= expiryMs
+}
+
 function familyFor(groupName, bucketId) {
   const group = String(groupName || '').toLowerCase()
   const bucketName = String(bucketId || '').toLowerCase()
@@ -363,9 +372,9 @@ function renewViaAgyCli(env) {
 
 /**
  * 換一顆新 access token：有設 OAuth client 就自己換；沒有（一般情況）就叫 agy 續期再重讀憑證。
- * 換不到回空字串。
+ * 換不到回空字串。`useCli` 為 false 時只試自己換，不叫 agy。
  */
-async function renewAccessToken(credential, { env, fetchImpl, log, readCredential, renewViaCli }) {
+async function renewAccessToken(credential, { env, fetchImpl, log, readCredential, renewViaCli }, useCli = true) {
   try {
     const fresh = await refreshAccessToken(credential.refreshToken, env, fetchImpl)
     if (fresh) {
@@ -375,6 +384,7 @@ async function renewAccessToken(credential, { env, fetchImpl, log, readCredentia
   } catch (error) {
     log(`antigravity: refresh failed ${error.status ? `HTTP ${error.status}` : error.code}`)
   }
+  if (!useCli) return ''
   await renewViaCli(env)
   const next = parseCredential((await readCredential()) || '')
   if (!next || next.accessToken === credential.accessToken) {
@@ -444,8 +454,10 @@ async function syncAntigravity({
   let token = credential.accessToken
   let refreshed = false
   if (tokenIsStale(credential.expiry, nowMs)) {
-    const fresh = await renewAccessToken(credential, renewDeps)
-    refreshed = true
+    const useCli = cliRenewDue(credential.expiry, nowMs)
+    const fresh = await renewAccessToken(credential, renewDeps, useCli)
+    // 這次沒叫 agy 的話，等一下真的 401 還要能叫一次
+    refreshed = useCli || !!fresh
     if (fresh) token = fresh
   }
 
@@ -493,5 +505,6 @@ module.exports = {
   resolveCredentialScriptPath,
   syncAntigravity,
   tokenIsStale,
+  cliRenewDue,
   USER_AGENT
 }

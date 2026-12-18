@@ -81,6 +81,9 @@ const MAX_TAB_TITLE = 28
  *   context?: { used: number, max: number | null } | null,
  *   diffData?: { diff: string, additions: number, deletions: number },
  *   diffView?: boolean,
+ *   diffNote?: string,
+ *   reviewRef?: string,
+ *   commit?: string,
  *   loadError?: string,
   versions?: { original: string, modified: string } | null,
  *   sessionRow?: any,
@@ -224,7 +227,7 @@ async function persistTabsNow() {
     activeId,
     // 「比較」與「審閱」分頁都是臨時視角（磁碟 ⇄ 草稿、跟某條分支比），
     // 存了的話下次開專案會被當成一般的 Git diff 去打 `gitDiff`
-    tabs: tabs.filter((t) => !t.conflict && !t.reviewRef && !t.bridgeId).map((t) => ({
+    tabs: tabs.filter((t) => !t.conflict && !t.reviewRef && !t.commit && !t.bridgeId).map((t) => ({
       id: t.id,
       // 停在「變更」那一面的還是一個編輯分頁（`kind` 只是現在畫哪一面）：
       // 照 `diff` 存的話，下次開專案會拿 `e:` 的 id 去還原成 Git diff 分頁，
@@ -2345,7 +2348,42 @@ export async function openDiffTab(proj, relPath, staged = false, opts = {}) {
  * @param {{ additions?: number, deletions?: number }} [stat] 從整體比較那一份清單帶過來的 +/-
  */
 export async function openReviewTab(proj, relPath, ref, stat) {
-  const id = `v:${proj.id}:${ref}:${relPath}`
+  await openVersionsTab(proj, relPath, stat, {
+    id: `v:${proj.id}:${ref}:${relPath}`,
+    title: `[審閱] ${relPath.split('/').pop() || relPath}`,
+    reviewRef: ref
+  }, () => electronAPI.workspace.gitFileVersionsAgainst(proj.id, relPath, ref))
+}
+
+/**
+ * 某一筆提交裡這個檔案改了什麼（「最近提交」展開後點檔案）。
+ *
+ * 同一個專案只佔**一個**分頁：接著點下一個檔案就換掉它。一筆提交常常十幾個檔案，
+ * 一個一個點下去各開一頁，分頁列會被塞爆。
+ *
+ * @param {{ id: string, name: string }} proj
+ * @param {string} relPath
+ * @param {string} commit 提交編號
+ * @param {{ additions?: number, deletions?: number }} [stat]
+ */
+export async function openCommitTab(proj, relPath, commit, stat) {
+  await openVersionsTab(proj, relPath, stat, {
+    id: `h:${proj.id}:${commit}:${relPath}`,
+    title: `${relPath.split('/').pop() || relPath} (${commit})`,
+    commit
+  }, () => electronAPI.workspace.gitFileVersionsInCommit(proj.id, relPath, commit))
+}
+
+/**
+ * 審閱／提交共用：讀兩份固定的內容開成 diff 分頁。
+ * @param {{ id: string, name: string }} proj
+ * @param {string} relPath
+ * @param {{ additions?: number, deletions?: number } | undefined} stat
+ * @param {{ id: string, title: string, reviewRef?: string, commit?: string }} head
+ * @param {() => Promise<any>} load
+ */
+async function openVersionsTab(proj, relPath, stat, head, load) {
+  const { id } = head
   const existing = findTab(id)
   if (existing) {
     await activate(id)
@@ -2353,9 +2391,12 @@ export async function openReviewTab(proj, relPath, ref, stat) {
   }
   const gen = projectSwitch
   let versions = null
+  let diffNote = '讀不到這個版本的內容。'
   try {
-    const res = await electronAPI.workspace.gitFileVersionsAgainst(proj.id, relPath, ref)
-    if (res?.ok && res.data && !res.data.binary && !res.data.truncated) versions = res.data
+    const res = await load()
+    if (res?.ok && res.data?.binary) diffNote = '這是二進位檔，沒有文字差異可以看。'
+    else if (res?.ok && res.data?.truncated) diffNote = '檔案太大（超過 2MB），沒辦法並排比較。'
+    else if (res?.ok && res.data) versions = res.data
   } catch {
     versions = null
   }
@@ -2366,16 +2407,22 @@ export async function openReviewTab(proj, relPath, ref, stat) {
   }
   /** @type {WsTab} */
   const tab = {
-    id,
+    ...head,
     kind: 'diff',
-    title: `[審閱] ${relPath.split('/').pop() || relPath}`,
     projectId: proj.id,
     relPath,
-    reviewRef: ref,
     diffData: stat ? { diff: '', additions: stat.additions || 0, deletions: stat.deletions || 0 } : null,
+    diffNote: versions ? '' : diffNote,
     versions
   }
-  tabs.push(tab)
+  const last = head.commit ? tabs.find((item) => item.commit && item.projectId === proj.id) : null
+  if (last) {
+    tabs = tabs.map((item) => (item === last ? tab : item))
+    if (activeId === last.id) activeId = ''
+    disposeModel(last.id)
+  } else {
+    tabs.push(tab)
+  }
   await activate(id)
 }
 
@@ -2389,10 +2436,12 @@ function paintDiff(tab) {
       ? `[磁碟 ⇄ 未存草稿] ${tab.relPath}`
       : tab.reviewRef
         ? `[跟 ${tab.reviewRef} 比] ${tab.relPath}`
-        : `${tab.staged ? '[暫存區] ' : '[工作區] '}${tab.relPath}`
+        : tab.commit
+          ? `[提交 ${tab.commit}] ${tab.relPath}`
+          : `${tab.staged ? '[暫存區] ' : '[工作區] '}${tab.relPath}`
   }
   // 暫存鈕只對「工作區 ⇄ 暫存區」那種 diff 有意義
-  if (el.diffStageBtn) el.diffStageBtn.hidden = Boolean(tab.conflict || tab.reviewRef)
+  if (el.diffStageBtn) el.diffStageBtn.hidden = Boolean(tab.conflict || tab.reviewRef || tab.commit)
   if (el.diffOpenEditorBtn) {
     el.diffOpenEditorBtn.textContent = tab.diffView ? '回到編輯' : '在編輯器開啟'
   }
@@ -2424,7 +2473,9 @@ async function paintDiffBody(tab) {
     if (el.diffMonaco) el.diffMonaco.hidden = true
     if (el.diffContent) el.diffContent.hidden = false
     if (!el.diffContent) return
-    if (tab.diffData) {
+    if (tab.diffNote) {
+      el.diffContent.replaceChildren(hint(tab.diffNote))
+    } else if (tab.diffData) {
       renderDiffLines(el.diffContent, parseUnifiedDiff(tab.diffData.diff))
       if (tab.diffData.truncated) el.diffContent.append(hint('變更太多，只列出前面一部分（約 2MB）；上方的增減行數也只算這一部分。'))
     } else if (tab.conflict) {

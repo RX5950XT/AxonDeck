@@ -2430,6 +2430,7 @@ registerWorkspaceIpc({
     gitBranches: (...args) => loadWorkspace().gitBranches(...args),
     gitCompareBranch: (...args) => loadWorkspace().gitCompareBranch(...args),
     gitFileVersionsAgainst: (...args) => loadWorkspace().gitFileVersionsAgainst(...args),
+    gitFileVersionsInCommit: (...args) => loadWorkspace().gitFileVersionsInCommit(...args),
     worktreeList: (...args) => loadWorkspace().worktreeList(...args),
     worktreeAdd: (...args) => loadWorkspace().worktreeAdd(...args),
     worktreeAdopt: (...args) => loadWorkspace().worktreeAdopt(...args),

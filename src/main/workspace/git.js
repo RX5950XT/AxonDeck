@@ -89,6 +89,28 @@ async function ignoredPaths(cwd, rels) {
 }
 
 /**
+ * 專案裡 git 認得的檔案：追蹤中的（含 submodule）＋還沒加入的新檔，扣掉已經刪掉的。
+ * 被 `.gitignore` 排除的編譯產物不在裡面。搜尋與快速開檔先看這份。
+ *
+ * @param {string} cwd
+ * @returns {Promise<string[] | null>} 相對 cwd 的路徑（`/` 分隔）；不是 git 資料夾或讀不到回 null
+ */
+async function projectFiles(cwd) {
+  const list = (args) => run(cwd, ['ls-files', '-z', ...args])
+  let results
+  try {
+    results = await Promise.all([list(['-c', '--recurse-submodules']), list(['-o', '--exclude-standard']), list(['-d'])])
+  } catch {
+    return null
+  }
+  if (results.some((res) => res.code !== 0)) return null
+  const [tracked, fresh, deleted] = results.map((res) => res.stdout.split('\0').filter(Boolean))
+  const gone = new Set(deleted)
+  // 合併衝突中的檔案會列好幾次；`dir/` 是裡面另一個 git 儲存庫，不是檔案
+  return [...new Set([...tracked, ...fresh])].filter((rel) => !gone.has(rel) && !rel.endsWith('/'))
+}
+
+/**
  * 解析 `git status --porcelain=v2 -b -z` 的輸出。純函式，可以直接 node 測。
  *
  * 用 `-z` 是因為預設格式會把含空白／非 ASCII 的檔名加引號再跳脫，
@@ -190,7 +212,8 @@ async function rootOf(projectId) {
  */
 async function status(projectId) {
   const cwd = await rootOf(projectId)
-  const res = await run(cwd, ['status', '--porcelain=v2', '-b', '-z'])
+  // `-uall`：新資料夾要逐檔列出來。預設只回一筆 `newdir/`，面板上點不開、也捨棄不了
+  const res = await run(cwd, ['status', '--porcelain=v2', '-b', '-z', '-uall'])
   // 不是 repo 不是錯誤，是一種正常狀態（使用者就是加了一個普通資料夾）
   if (res.code !== 0) return { repo: false }
   const parsed = parseStatus(res.stdout)
@@ -532,7 +555,7 @@ async function stageAll(projectId) {
 async function discard(projectId, relPath) {
   const path = relPathOf(relPath)
   const cwd = await rootOf(projectId)
-  const stat = await run(cwd, ['--literal-pathspecs', 'status', '--porcelain=v2', '-z', '--', path])
+  const stat = await run(cwd, ['--literal-pathspecs', 'status', '--porcelain=v2', '-z', '-uall', '--', path])
   const wanted = path.replace(/\\/g, '/')
   const entry = parseStatus(stat.stdout).files.find((file) => file.path.replace(/\\/g, '/') === wanted)
   if (!entry) throw fail('BAD_PATH', '找不到這個檔案的變更')
@@ -599,7 +622,7 @@ async function diff(projectId, relPath, staged = false) {
   let diffText = truncated ? res.stdout.slice(0, res.stdout.lastIndexOf('\n') + 1) : res.stdout || ''
   if (!diffText && !staged) {
     // 檢查是否為未追蹤檔案（untracked）
-    const stat = await run(cwd, ['--literal-pathspecs', 'status', '--porcelain=v2', '-z', '--', path])
+    const stat = await run(cwd, ['--literal-pathspecs', 'status', '--porcelain=v2', '-z', '-uall', '--', path])
     const wanted = path.replace(/\\/g, '/')
     const entry = parseStatus(stat.stdout).files.find((f) => f.path.replace(/\\/g, '/') === wanted)
     if (entry && entry.index === '?' && entry.worktree === '?') {
@@ -877,6 +900,29 @@ async function fileVersionsAgainst(projectId, relPath, ref) {
     : { original: left.text, modified: right.text, binary: false, truncated: false }
 }
 
+/**
+ * 某一筆提交裡，一個檔案「改之前 → 改之後」的兩份內容（點「最近提交」底下的檔案看的就是它）。
+ *
+ * @param {string} projectId
+ * @param {string} relPath
+ * @param {unknown} hash 只收 git 自己印出來的那種十六進位 hash
+ * @returns {Promise<{ original: string, modified: string, binary: boolean, truncated: boolean }>}
+ */
+async function fileVersionsInCommit(projectId, relPath, hash) {
+  const rel = relPathOf(relPath)
+  if (typeof hash !== 'string' || !/^[0-9a-f]{4,64}$/.test(hash)) throw fail('BAD_REF', '提交編號不合法')
+  const cwd = await rootOf(projectId)
+  // 第一筆提交沒有上一版：左邊就是空的
+  const parent = await run(cwd, ['rev-parse', '--verify', '-q', `${hash}^`])
+  const left = parent.code === 0 ? await showAt(cwd, parent.stdout.trim(), rel) : { text: '', truncated: false }
+  const right = await showAt(cwd, hash, rel)
+  const truncated = left.truncated || right.truncated
+  const binary = left.text.includes('\u0000') || right.text.includes('\u0000')
+  return (binary || truncated)
+    ? { original: '', modified: '', binary, truncated }
+    : { original: left.text, modified: right.text, binary: false, truncated: false }
+}
+
 module.exports = {
   githubUrlForRemote,
   githubUrl,
@@ -887,11 +933,13 @@ module.exports = {
   unpushedCount,
   checkRef,
   ignoredPaths,
+  projectFiles,
   parseNumstat,
   attachLineCounts,
   branches,
   compareBranch,
   fileVersionsAgainst,
+  fileVersionsInCommit,
   fileVersions,
   parseStatus,
   parseLog,

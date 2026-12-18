@@ -269,6 +269,7 @@ const worktreeSetupCommand = (projectId, terminalId) => worktree.setupCommand(pr
 /** 審閱：分支清單／跟某條分支的整體比較／單一檔案對基準點的兩份內容 */
 const gitBranches = (projectId) => git.branches(projectId)
 const gitCompareBranch = (projectId, ref) => git.compareBranch(projectId, ref)
+const gitFileVersionsInCommit = (projectId, relPath, hash) => git.fileVersionsInCommit(projectId, relPath, hash)
 const gitFileVersionsAgainst = (projectId, relPath, ref) => (
   git.fileVersionsAgainst(projectId, relPath, ref)
 )
@@ -418,6 +419,7 @@ module.exports = {
   gitBranches,
   gitCompareBranch,
   gitFileVersionsAgainst,
+  gitFileVersionsInCommit,
   watchProject,
   unwatchProject,
   agentSessions,

@@ -25,6 +25,11 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
  */
 const ICONS = {
   download: { d: ['M8 2v8', 'M5 7l3 3 3-3', 'M3 11v3h10v-3'] },
+  // Git 面板：暫存、取消暫存、捨棄（退回）、一次打開所有變更
+  'git-stage': { d: ['M8 3v10', 'M3 8h10'] },
+  'git-unstage': { d: ['M3 8h10'] },
+  'git-discard': { d: ['M3 6.5h6.5a3.5 3.5 0 0 1 0 7H6', 'M6 3.5 3 6.5l3 3'] },
+  'git-open-all': { d: ['M6 3H3v10h10v-3', 'M9 3h4v4', 'M13 3 7.5 8.5'] },
   // 終端機：提示字元的 `>` 與游標底線
   shell: { d: ['M3.6 5 6.9 8l-3.3 3', 'M8.8 11.2h3.6'] },
 

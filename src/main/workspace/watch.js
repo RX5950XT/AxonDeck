@@ -16,7 +16,7 @@
  *    那裡面的 index／lock 檔每次 git 指令都在動，塞進 UI 只是雜訊。
  *    其餘 `SKIP_DIRS`（node_modules…）整段丟掉。
  * 4. **監看失敗不是錯誤**：網路磁碟與某些檔案系統不支援 recursive watch，
- *    回 `{ watching: false }` 讓 UI 安靜退回「手動重新整理」，不要跳錯誤。
+ *    回 `{ watching: false }` 讓 UI 安靜改成定時重讀，不要跳錯誤。
  */
 
 const fs = require('../raw-fs')
@@ -99,7 +99,7 @@ function start(projectId, root, send) {
   try {
     watcher = fs.watch(root, { recursive: true, persistent: false })
   } catch {
-    // 網路磁碟／不支援 recursive：安靜退回手動重新整理
+    // 網路磁碟／不支援 recursive：renderer 改成定時重讀
     return { watching: false }
   }
   const flush = () => {

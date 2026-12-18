@@ -1,7 +1,7 @@
 //! `axondeck-probe search <root> <caseSensitive 0|1> <maxHits> <maxFiles> <maxBytes> <maxMs> <maxLineChars> <skipDirs,...>`：
 //! 專案全文搜尋，對照 `src/main/workspace/search.js` 的 `walk`／`scanFile`（同樣的上限、跳過規則與命中格式）。
 //!
-//! 搜尋字串走 stdin（UTF-8，不經命令列引號）；stdout 一列 JSON `{ hits:[{rel,line,text}], truncated, scanned }`。
+//! 搜尋字串走 stdin（UTF-8，不經命令列引號）；後面接 `\0` 分隔的絕對路徑＝只掃這些、不自己走目錄（git 專案）。stdout 一列 JSON `{ hits:[{rel,line,text}], truncated, scanned }`。
 //! 快在整檔一次讀進來、不分段 await，大小寫相符時先用 memmem 篩掉沒命中的檔案。取消＝main 砍程序。
 
 use std::io::Read;
@@ -161,11 +161,14 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("usage: axondeck-probe search <root> <0|1> <maxHits> <maxFiles> <maxBytes> <maxMs> <maxLineChars> <skipDirs>");
         return 2;
     };
-    let mut query = String::new();
-    if std::io::stdin().read_to_string(&mut query).is_err() {
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
         return 2;
     }
-    let query = query.trim();
+    let (query, listed) = match input.split_once('\0') {
+        Some((query, rest)) => (query.trim(), Some(rest)),
+        None => (input.trim(), None),
+    };
     let case_sensitive = case_sensitive == "1";
     let o = Opts {
         needle: if case_sensitive { query.to_string() } else { query.to_lowercase() },
@@ -182,7 +185,14 @@ pub fn run(args: &[String]) -> i32 {
     }
     let root = Path::new(root);
     let mut candidates = Vec::new();
-    walk(root, &mut candidates, &o);
+    match listed {
+        Some(list) => candidates.extend(list.split('\0').filter(|s| !s.is_empty()).take(o.max_files).filter_map(|s| {
+            // symlink_metadata：不追 symlink，跟 walk 一樣
+            let meta = std::fs::symlink_metadata(s).ok()?;
+            meta.is_file().then(|| (PathBuf::from(s), meta.len()))
+        })),
+        None => walk(root, &mut candidates, &o),
+    }
 
     let results = scan_all(root, &candidates, &o);
     let mut hits: Vec<Hit> = Vec::new();

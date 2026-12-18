@@ -23,6 +23,7 @@ import {
   cycleTab,
   retargetTabs,
   openReviewTab,
+  openCommitTab,
   isTerminalRunnable,
   isDirectRunnable,
   runInTerminal,
@@ -73,6 +74,8 @@ let draggingAbs = new Set()
 let filesView = 'tree'
 /** 右側檔案面板放大鏡：'name' 檔名（預設）／'content' 內容 */
 let searchMode = 'name'
+/** 一次最多列幾筆（跟 main `search.js` 的 MAX_HITS 對齊，兩邊一起改） */
+const SEARCH_MAX_HITS = 200
 /** 搜尋輸入的節流計時器（打字時不要每個鍵都去掃一次磁碟） */
 let searchTimer = 0
 /** 搜尋的世代編號：慢回來的舊結果不可以蓋掉新的 */
@@ -91,6 +94,10 @@ let openRel = ''
 let reviewRef = ''
 /** 監看事件的合併計時器（npm install 一秒幾千個事件，不能每個都重畫） */
 let watchTimer = 0
+/** 監看不起來的資料夾（網路磁碟）改成定時重讀；0＝監看正常、不用輪詢 */
+let pollTimer = 0
+/** 輪詢間隔 */
+const POLL_MS = 10000
 
 /** @type {Record<string, HTMLElement | null>} */
 const el = {}
@@ -606,7 +613,8 @@ async function selectProject(id) {
   // 換專案＝上一個專案的變更清單與篩選條件全部作廢（留著會拿 A 的字去篩 B 的檔案）
   gitFilter = ''
   lastGitStatus = null
-  if (el.gitHub) { el.gitHub.disabled = true; el.gitHub.onclick = null }
+  gitPainted = ''
+  if (el.gitHub) { el.gitHub.hidden = true; el.gitHub.onclick = null }
   if (el.gitFilter) /** @type {HTMLInputElement} */ (el.gitFilter).value = ''
   setChatPaneMode('workspace')
   startWatching(project.id)
@@ -617,11 +625,33 @@ async function selectProject(id) {
 
 /**
  * 監看目前這個專案的資料夾。一次只看一個——切過去就換成新的那個。
- * 監看不起來（網路磁碟）不是錯誤，安靜退回手動重新整理。
+ * 監看不起來（網路磁碟）不是錯誤：改成每 `POLL_MS` 重讀一次，畫面上沒有重新整理鈕可以按。
+ * 已經在看的同一個專案重複呼叫沒有成本（main 會直接回「還在看」）；看到一半斷掉的會重新掛上。
  * @param {string} projectId
  */
-function startWatching(projectId) {
-  void electronAPI.workspace.watch?.(projectId).catch(() => {})
+async function startWatching(projectId) {
+  let res = null
+  try {
+    res = await electronAPI.workspace.watch?.(projectId)
+  } catch {
+    res = null
+  }
+  if (projectId !== currentId) return
+  window.clearTimeout(pollTimer)
+  pollTimer = 0
+  // `ok: false`＝資料夾不見了之類，輪詢只會一直跳錯誤
+  if (!res?.ok || res.data?.watching) return
+  pollTimer = window.setTimeout(() => {
+    if (el.panelFiles?.parentElement?.offsetParent && !document.hidden) refreshVisiblePanel()
+    void startWatching(projectId)
+  }, POLL_MS)
+}
+
+/** 右側欄現在開著的那一面重讀一次（檔案樹／Git），捲動位置與展開狀態都留著。 */
+function refreshVisiblePanel() {
+  if (!currentProject()) return
+  if (panel === 'git') void renderGit()
+  else if (panel === 'files' && filesView === 'tree') void refreshTreeKeepingScroll()
 }
 
 /**
@@ -636,8 +666,7 @@ function onProjectChanged(payload) {
   watchTimer = window.setTimeout(() => {
     const project = currentProject()
     if (!project) return
-    if (panel === 'git') void renderGit()
-    else if (panel === 'files' && filesView === 'tree') void refreshTreeKeepingScroll()
+    refreshVisiblePanel()
     // 編輯器那邊自己決定要不要跳提示條（它知道哪個檔案開著、草稿動過沒有）
     document.dispatchEvent(new CustomEvent('ws:files-changed', { detail: payload }))
   }, 350)
@@ -735,10 +764,11 @@ async function loadTreeGitStatus(project, seq, request) {
     const parts = rel.split('/')
     for (let i = 1; i < parts.length; i += 1) {
       const dir = parts.slice(0, i).join('/')
-      const previous = dirs.get(dir) || { count: 0, files: [] }
+      const previous = dirs.get(dir) || { count: 0, fresh: 0, files: [] }
       // 提示只印得下前 DIR_SAMPLES 個，所以不留整份清單——
       // `[...previous.files, rel]` 每個檔案每一層都複製一次成長中的陣列（O(n²)）。
       previous.count += 1
+      if (row.index === '?') previous.fresh += 1
       if (previous.files.length < DIR_SAMPLES) previous.files.push(rel)
       dirs.set(dir, previous)
     }
@@ -771,9 +801,7 @@ function treeStatusInfo(entry) {
     }
   }
   if (entry.dir) {
-    // 整個資料夾都是新的時候，git 只回**一筆** `? newdir/`（沒有底下的檔案），
-    // 所以它落在 files 而不是 dirs。只查 dirs 的話，新增一整個資料夾在樹上
-    // 完全看不出來——連裡面的檔案也不會有標記。
+    // 裡面另有一個 git 儲存庫的新資料夾，git 只回一筆 `? newdir/`（不會逐檔列）
     if (file) {
       return { label: GIT_LABELS['?'] || '新', className: 'is-new', title: '整個資料夾都還沒加入版控' }
     }
@@ -781,9 +809,10 @@ function treeStatusInfo(entry) {
     if (info?.count) {
       const paths = info.files.join('、')
       const more = info.count > info.files.length ? '…' : ''
+      const allNew = info.fresh === info.count
       return {
-        label: `改 ${info.count}`,
-        className: 'is-folder',
+        label: `${allNew ? '新' : '改'} ${info.count}`,
+        className: allNew ? 'is-new' : 'is-folder',
         title: `底下有變更：${paths}${more}`
       }
     }
@@ -1940,14 +1969,18 @@ function setSearchMode(mode) {
   const input = /** @type {HTMLInputElement | null} */ (el.searchInput)
   if (input) {
     if (searchMode === 'name') {
-      input.placeholder = '找檔名…（例如 Candy）'
+      input.placeholder = '找檔名…'
       input.setAttribute('aria-label', '搜尋檔名')
     } else {
-      input.placeholder = '在這個專案裡找內容…（至少兩個字）'
+      input.placeholder = '找檔案內容…（至少兩個字）'
       input.setAttribute('aria-label', '搜尋內容')
     }
   }
-  if (filesView === 'search' && input?.value.trim()) queueSearch()
+  // 換一邊就是換一種結果：舊的先收掉，有字就重搜；游標留在搜尋框，接著打就好
+  el.searchResults?.replaceChildren()
+  if (filesView !== 'search') return
+  input?.focus()
+  if (input?.value.trim()) queueSearch()
 }
 
 /**
@@ -2013,6 +2046,7 @@ function renderSearchHits(project, found) {
         ? `掃了 ${found.scanned} 個檔案，沒有符合的檔名。`
         : `掃了 ${found.scanned} 個檔案，沒有找到。`
     ))
+    if (found.truncated) host.appendChild(note('檔案太多，沒有全部掃完。'))
     return
   }
   for (const hit of found.hits) {
@@ -2037,7 +2071,9 @@ function renderSearchHits(project, found) {
     })
     host.appendChild(row)
   }
-  if (found.truncated) host.appendChild(note('命中太多，只列出前面一部分。'))
+  if (found.truncated) {
+    host.appendChild(note(found.hits.length >= SEARCH_MAX_HITS ? '命中太多，只列出前面一部分。' : '檔案太多，沒有全部掃完。'))
+  }
 }
 
 // ===== 本機 Port =====
@@ -2209,30 +2245,75 @@ function gitLineTotals(files) {
 }
 
 /**
- * 「變更」區段標題右邊那組總 +/−。篩選只動清單，總數仍看整包。
- * @param {Array<object>} files
+ * Git 面板的圖示鈕（每一列與每組標題共用）。
+ * **常駐、平常淡一點**，不做「hover 才出現」：鍵盤與觸控會完全按不到。
+ * @param {string} icon `ws-tool-icons.js` 的名字
+ * @param {string} title
+ * @param {(btn: HTMLButtonElement) => void} handler
+ * @returns {HTMLButtonElement}
  */
-function paintGitChangesStat(files) {
-  const host = el.gitChangesStat
-  if (!host) return
-  host.replaceChildren()
-  // 已暫存＋未暫存＋新檔全部加起來，跟下面各列的數字對得上
-  const totals = gitLineTotals(files.flatMap((f) => [gitSideLines(f, 'staged'), gitSideLines(f, f.index === '?' ? 'untracked' : 'worktree')]))
-  const counts = totals ? gitLineCounts(totals) : null
-  if (!counts) {
-    host.hidden = true
-    return
-  }
-  host.appendChild(counts)
-  host.hidden = false
+function gitAct(icon, title, handler) {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = 'ws-git-act'
+  btn.title = title
+  btn.setAttribute('aria-label', title)
+  const svg = toolIcon(icon)
+  if (svg) btn.appendChild(svg)
+  btn.addEventListener('click', (event) => {
+    event.stopPropagation()
+    handler(btn)
+  })
+  return btn
 }
 
 /**
- * Git 面板的一列。`side` 決定徽章跟動作：staged（取消暫存）、
- * worktree（暫存／捨棄）、untracked（暫存／捨棄）、conflict（解決了）。
- *
- * 動作鈕**常駐**不做「hover 才出現」：面板很窄，滑鼠沒經過就等於沒有那顆按鈕
- * （鍵盤與觸控更是完全按不到）。
+ * 捨棄救不回來：第一下變「確定？」，3 秒內再按才真的做（跟聊天刪除同一套）。
+ * @param {HTMLButtonElement} btn
+ * @param {() => void} run
+ */
+function armGitDiscard(btn, run) {
+  if (btn.dataset.armed === '1') {
+    run()
+    return
+  }
+  const icon = [...btn.childNodes]
+  btn.dataset.armed = '1'
+  btn.textContent = '確定？'
+  btn.classList.add('is-armed')
+  window.setTimeout(() => {
+    btn.dataset.armed = ''
+    btn.replaceChildren(...icon)
+    btn.classList.remove('is-armed')
+  }, 3000)
+}
+
+/**
+ * 檔名＋（撞名或明講要）所在資料夾。
+ * @param {string} relPath
+ * @param {boolean} withDir
+ * @returns {HTMLElement}
+ */
+function gitFileName(relPath, withDir) {
+  const { name: fileName, dir } = splitGitPath(relPath)
+  const name = document.createElement('span')
+  name.className = 'ws-git-name'
+  const base = document.createElement('span')
+  base.className = 'ws-git-basename'
+  base.textContent = fileName
+  name.appendChild(base)
+  if (dir && withDir) {
+    const parent = document.createElement('span')
+    parent.className = 'ws-git-dir'
+    parent.textContent = dir
+    name.appendChild(parent)
+  }
+  return name
+}
+
+/**
+ * Git 面板的一列（排法照 VS Code）：檔名、增刪行數、動作圖示，最右邊是狀態。
+ * `side` 決定動作：staged（取消暫存）、worktree／untracked（捨棄、暫存）、conflict（解決了）。
  *
  * @param {{ id: string }} project
  * @param {{ path: string, index: string, worktree: string, from: string, added?: number, removed?: number, binary?: boolean }} file
@@ -2241,96 +2322,54 @@ function paintGitChangesStat(files) {
  * @returns {HTMLElement}
  */
 function gitRow(project, file, side, ambiguous) {
+  const letter = side === 'staged' ? file.index : file.worktree
+  const kind = letter === '?' ? 'untracked' : letter.toLowerCase()
   const row = document.createElement('div')
   row.className = 'ws-git-row'
+  if (letter === 'D') row.classList.add('is-deleted')
   row.title = file.from ? `${file.from} → ${file.path}` : file.path
 
-  const letter = side === 'staged' ? file.index : file.worktree
-  const badge = document.createElement('span')
-  badge.className = `ws-git-badge ws-git-${letter === '?' ? 'untracked' : letter.toLowerCase()}`
-  badge.textContent = GIT_LABELS[letter] || letter
-
-  const { name: fileName, dir } = splitGitPath(file.path)
-  const name = document.createElement('span')
-  name.className = 'ws-git-name'
-  const base = document.createElement('span')
-  base.className = 'ws-git-basename'
-  base.textContent = fileName
-  name.appendChild(base)
-  // 目錄**只在檔名撞名時才印**（跟 VS Code 一樣）：那一格扣掉徽章、行數與兩顆動作鈕
-  // 只剩一百多 px，每一列都掛一段路徑的話，被截掉的會是真正要認的檔名
-  // （實測畫面上一排 `e2e-termina…`／`workspac…`，完全認不出是哪一支）。
-  if (dir && ambiguous?.has(fileName)) {
-    const parent = document.createElement('span')
-    parent.className = 'ws-git-dir'
-    parent.textContent = dir
-    name.appendChild(parent)
-  }
-  row.append(badge, name)
+  // 整列都點得到；裡面這顆真按鈕是給鍵盤用的（click 會冒泡到整列）
+  const open = document.createElement('button')
+  open.type = 'button'
+  open.className = 'ws-git-open'
+  // 目錄**只在檔名撞名時才印**（跟 VS Code 一樣），不然被截掉的會是真正要認的檔名
+  open.appendChild(gitFileName(file.path, Boolean(ambiguous?.has(splitGitPath(file.path).name))))
   const counts = gitLineCounts(gitSideLines(file, side))
-  if (counts) row.appendChild(counts)
+  if (counts) open.appendChild(counts)
+  row.appendChild(open)
   row.addEventListener('click', () => void openDiffTab(project, file.path, side === 'staged'))
 
-  /** 捨棄的 3 秒二次確認（跟聊天刪除同一套：第一下變「確定？」，逾時收） */
-  const armDiscard = (btn, run) => {
-    if (btn.dataset.armed === '1') {
-      run()
-      return
-    }
-    btn.dataset.armed = '1'
-    btn.textContent = '確定？'
-    btn.classList.add('is-armed')
-    window.setTimeout(() => {
-      btn.dataset.armed = ''
-      btn.textContent = '捨棄'
-      btn.classList.remove('is-armed')
-    }, 3000)
-  }
-
-  const act = (label, title, handler) => {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'ws-git-act'
-    btn.textContent = label
-    btn.title = title
-    btn.addEventListener('click', (event) => {
-      event.stopPropagation()
-      handler(btn)
-    })
-    return btn
-  }
-
   const git = electronAPI.workspace
-  const refresh = () => void renderGit()
   // main 失敗回 { ok: false } 不會 throw：走 call() 才會跳出原因，不然按了沒反應也沒訊息
-  const runGit = (promise, message) => void call(promise, message).catch(() => {}).finally(refresh)
-  const untracked = side === 'untracked'
+  const runGit = (btn, promise, message) => {
+    btn.disabled = true
+    void call(promise, message).catch(() => {}).finally(() => void repaintGit())
+  }
+  const stageBtn = (title, message) => (
+    gitAct('git-stage', title, (btn) => runGit(btn, git.gitStage(project.id, file.path), message))
+  )
   if (side === 'conflict') {
-    // 衝突檔案只給一顆「解決了」＝`git add`。捨棄不放在這裡：
-    // 合併到一半按下去救不回來，而且那不是這一列該做的事
-    row.append(act('解決了', '把這個檔案標成已解決（git add）', (btn) => {
-      btn.disabled = true
-      runGit(git.gitStage(project.id, file.path), '標成已解決失敗')
-    }))
+    // 衝突只給「解決了」（＝`git add`）：合併到一半按捨棄救不回來
+    row.append(stageBtn('解決好了，標成已解決', '標成已解決失敗'))
   } else if (side === 'staged') {
-    row.append(act('取消', '取消暫存', (btn) => {
-      btn.disabled = true
-      runGit(git.gitUnstage(project.id, file.path), '取消暫存失敗')
-    }))
+    row.append(gitAct('git-unstage', '取消暫存', (btn) => (
+      runGit(btn, git.gitUnstage(project.id, file.path), '取消暫存失敗')
+    )))
   } else {
+    const title = side === 'untracked' ? '刪掉這個新檔案（救不回來）' : '捨棄變更，退回上一次的版本（救不回來）'
     row.append(
-      act('暫存', '加入暫存區', (btn) => {
-        btn.disabled = true
-        runGit(git.gitStage(project.id, file.path), '暫存失敗')
-      }),
-      act(untracked ? '刪' : '捨棄', untracked ? '刪掉這個未追蹤的檔案' : '退回上一次提交的版本（救不回來）', (btn) => {
-        armDiscard(btn, () => {
-          btn.disabled = true
-          runGit(git.gitDiscard(project.id, file.path), '捨棄失敗')
-        })
-      })
+      gitAct('git-discard', title, (btn) => (
+        armGitDiscard(btn, () => runGit(btn, git.gitDiscard(project.id, file.path), '捨棄失敗'))
+      )),
+      stageBtn('暫存', '暫存失敗')
     )
   }
+
+  const badge = document.createElement('span')
+  badge.className = `ws-git-badge ws-git-${kind}`
+  badge.textContent = GIT_LABELS[letter] || letter
+  row.appendChild(badge)
   return row
 }
 
@@ -2343,83 +2382,113 @@ let gitFilter = ''
 /** 上一次讀到的 git status；篩選重畫時拿它，不重跑一次 `git status` */
 let lastGitStatus = null
 
+/** 變更清單現在畫的是哪一份。自動重讀讀到一樣的就不重畫，「確定？」按到一半才不會被洗掉 */
+let gitPainted = ''
+/** 重讀的世代編號：自動重讀跟按按鈕會疊在一起，慢回來的舊狀態不可以蓋掉新的 */
+let gitSeq = 0
+
 /**
- * 面板最上面那一行：分支名 ＋ 狀態 chip。
+ * 面板最上面那一行：分支名，以及還沒跟遠端同步的筆數（↑ 點了推送、↓ 點了拉取）。
+ * 未提交的檔案數寫在下面各組標題上，這裡不重複。
  *
- * 以前只有領先／落後的 `↑2 ↓1`，三種狀態看不出來：① 檔案改了還沒提交（看下面清單才知道有幾筆）；
- * ② 已經提交、還沒推送（沒有上游時 ahead 永遠是 0，整疊提交直接隱形）；
- * ③ 沒有上游（只藏在 title 裡，滑鼠不移上去等於沒寫）。
- * 現在四顆各自上色、一眼分得出哪個是要提交、哪個是要推、哪個是要拉。
- *
- * @param {{ branch?: string, upstream?: string, ahead?: number, behind?: number, unpushed?: number }} status
- * @param {number} [uncommitted] 還沒提交的檔案數（暫存區＋變更＋未追蹤，含衝突）
+ * @param {{ branch?: string, upstream?: string, ahead?: number, behind?: number, unpushed?: number, files?: Array<object> }} status
  */
-function paintGitBranch(status, uncommitted = 0) {
+function paintGitBranch(status) {
   if (!el.gitBranch) return
-  el.gitBranch.replaceChildren()
   const name = document.createElement('span')
   name.className = 'ws-git-branch-name'
-  name.textContent = status.branch || '（detached HEAD）'
-  el.gitBranch.appendChild(name)
+  name.textContent = status.branch || '（不在任何分支上）'
+  el.gitBranch.replaceChildren(name)
+  el.gitBranch.title = status.upstream ? `遠端分支：${status.upstream}` : '這個分支還沒有對應的遠端分支'
 
-  const chip = (text, cls, title) => {
-    const span = document.createElement('span')
-    span.className = `ws-git-chip ${cls}`
-    span.textContent = text
-    span.title = title
-    return span
+  const chip = (text, cls, title, run) => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `ws-git-chip ${cls}`
+    btn.textContent = text
+    btn.title = title
+    btn.setAttribute('aria-label', title)
+    btn.addEventListener('click', () => void run())
+    el.gitBranch.appendChild(btn)
   }
-  if (uncommitted > 0) {
-    el.gitBranch.appendChild(chip(`●${uncommitted} 未提交`, 'is-uncommitted', `${uncommitted} 個檔案改了還沒提交（暫存區＋變更＋未追蹤）`))
-  }
-  const unpushed = Number(status.unpushed) || Number(status.ahead) || 0
-  if (unpushed > 0) {
-    el.gitBranch.appendChild(chip(`↑${unpushed} 未推送`, 'is-ahead', `有 ${unpushed} 筆已提交、還沒推送`))
-  }
-  if (status.behind) el.gitBranch.appendChild(chip(`↓${status.behind} 待拉`, 'is-behind', `上游多了 ${status.behind} 筆還沒拉下來`))
-  if (!status.upstream) {
-    el.gitBranch.appendChild(chip('無上游', 'is-no-upstream', '這個分支沒有對應的遠端分支，推送前要先設上游'))
-  }
-  el.gitBranch.title = status.upstream ? `上游：${status.upstream}` : '沒有設定上游'
+  const unpushed = unpushedOf(status)
+  if (unpushed && status.branch) chip(`↑${unpushed}`, 'is-ahead', `${unpushed} 筆已提交、還沒推送，點一下推送`, pushCurrent)
+  if (status.behind) chip(`↓${status.behind}`, 'is-behind', `遠端多了 ${status.behind} 筆，點一下拉取`, pullCurrent)
 }
+
+/** 已提交、還沒推送的筆數（沒有上游時 ahead 永遠是 0，要看 main 另外數的 unpushed） */
+const unpushedOf = (status) => Number(status?.unpushed) || Number(status?.ahead) || 0
 
 /** 暫存區有沒有東西（衝突不算：那是還沒解完） */
 const isStagedFile = (f) => f.index !== '.' && f.index !== '?' && f.index !== 'U' && f.worktree !== 'U'
 
+/** 主按鈕正在跑的動作（提交／推送／拉取）顯示的字；跑完前重畫不可以把它改回來 */
+let gitBusy = ''
+
 /**
- * 三顆動作鈕的字跟能不能按，照狀態走：按鈕上直接寫「會做什麼、做幾個」，
- * 不用先懂暫存區才知道要按哪一顆。
- * @param {{ files?: Array<object>, upstream?: string, unpushed?: number, ahead?: number } | null} status
+ * 主按鈕只有一顆，照狀態換成現在該做的那件事（跟 VS Code 一樣）：
+ * 有變更＝提交，提交完＝拉取／發布／推送，都沒有就不能按。
+ * @param {{ branch?: string, files?: Array<object>, upstream?: string, unpushed?: number, ahead?: number, behind?: number } | null} status
  */
 function paintGitActions(status) {
+  const btn = /** @type {HTMLButtonElement | null} */ (el.gitMainBtn)
+  if (!btn) return
+  const action = gitMainAction(status)
+  btn.textContent = gitBusy || action.text
+  btn.title = action.title
+  btn.disabled = Boolean(gitBusy) || !action.run
+  btn.onclick = action.run ? () => void action.run() : null
+}
+
+/** @returns {{ text: string, title: string, run: (() => Promise<void>) | null }} */
+function gitMainAction(status) {
   const files = status?.files || []
+  const conflicts = files.filter((f) => f.index === 'U' || f.worktree === 'U').length
   const staged = files.filter(isStagedFile).length
-  const unstaged = files.filter((f) => f.worktree !== '.').length
-  const unpushed = Number(status?.unpushed) || Number(status?.ahead) || 0
-  const commit = /** @type {HTMLButtonElement | null} */ (el.gitCommitBtn)
-  const push = /** @type {HTMLButtonElement | null} */ (el.gitPushBtn)
-  const stage = /** @type {HTMLButtonElement | null} */ (el.gitStageAllBtn)
-  if (commit) {
-    commit.disabled = !files.length
-    commit.textContent = staged ? `提交 ${staged} 個` : files.length ? `全部提交 ${files.length} 個` : '提交'
-    commit.title = staged ? '只提交暫存區的檔案（Ctrl+Enter）' : '沒有暫存的檔案，會把全部變更一起提交（Ctrl+Enter）'
+  const unpushed = unpushedOf(status)
+  if (conflicts) return { text: `先解決 ${conflicts} 個衝突`, title: '衝突改好後，按那一列的＋標成已解決', run: null }
+  if (staged) return { text: `提交已暫存的 ${staged} 個檔案`, title: '只提交「已暫存」那一組（Ctrl+Enter）', run: commitStaged }
+  if (files.length) return { text: `提交 ${files.length} 個檔案`, title: '全部變更一起提交（Ctrl+Enter）', run: commitStaged }
+  if (status?.behind) return { text: `拉取 ↓${status.behind}`, title: `遠端多了 ${status.behind} 筆`, run: pullCurrent }
+  if (status?.branch && !status.upstream) return { text: '發布分支', title: '這個分支還沒在遠端：推上去', run: pushCurrent }
+  if (status?.branch && unpushed) return { text: `推送 ↑${unpushed}`, title: `把 ${unpushed} 筆提交推上遠端`, run: pushCurrent }
+  return { text: '提交', title: '沒有變更', run: null }
+}
+
+/**
+ * 跑一個主按鈕動作：期間按鈕鎖住並寫著正在做什麼，做完（不管成不成功）重讀一次。
+ * @param {string} busy
+ * @param {() => Promise<void>} run 失敗會丟錯（`call` 已經報過）
+ */
+async function runGitAction(busy, run) {
+  if (gitBusy) return
+  gitBusy = busy
+  paintGitActions(lastGitStatus)
+  try {
+    await run()
+  } catch {
+    // call() 已經提示過了
+  } finally {
+    gitBusy = ''
+    paintGitActions(lastGitStatus)
+    await repaintGit()
   }
-  if (stage) stage.hidden = !staged || !unstaged // 沒暫存時「提交」已經會全部帶走，這顆只在混著時才有用
-  if (push) {
-    const publish = Boolean(status) && !status.upstream
-    push.disabled = !status || (!publish && !unpushed)
-    push.textContent = publish ? '發布分支' : unpushed ? `推送 ↑${unpushed}` : '推送'
-    push.title = publish ? '這個分支還沒在遠端：推上去並設定上游' : unpushed ? `把 ${unpushed} 筆提交推上遠端` : '沒有要推送的提交'
-  }
+}
+
+/** 動過 git 之後重讀，而且一定重畫（失敗時也要把鎖住的按鈕換回來）。 */
+function repaintGit() {
+  gitPainted = ''
+  return renderGit()
 }
 
 async function renderGit() {
   const project = currentProject()
   if (!project || !el.gitFiles) return
-  // 每一個會動到 git 的操作（暫存／取消／捨棄／全部暫存／提交／推送／拉取）
+  // 每一個會動到 git 的操作（暫存／取消／捨棄／提交／推送／拉取）
   // 最後都會回到這裡重畫，所以共用快取的失效點放這一個就夠。
   invalidateGitStatus()
   const seq = projectSeq
+  const request = ++gitSeq
   let status
   try {
     status = await call(electronAPI.workspace.gitStatus(project.id), '讀不到 Git 狀態')
@@ -2427,41 +2496,56 @@ async function renderGit() {
     return
   }
   // 讀取期間可能已經換過專案：畫下去等於把 A 的變更清單掛在 B 上
-  if (!isCurrentProject(project, seq)) return
+  if (!isCurrentProject(project, seq) || request !== gitSeq) return
   if (el.gitHub) {
-    el.gitHub.disabled = !status.githubUrl
-    el.gitHub.title = status.githubUrl ? '開啟 GitHub 倉庫' : '沒有 GitHub 遠端倉庫'
+    el.gitHub.hidden = !status.githubUrl
     el.gitHub.onclick = status.githubUrl
       ? () => void openBrowserTab(status.githubUrl)
       : null
   }
+  el.panelGit?.classList.toggle('is-not-repo', !status.repo)
   if (!status.repo) {
-    if (el.gitBranch) el.gitBranch.replaceChildren(document.createTextNode('不是 git 儲存庫'))
     lastGitStatus = null
+    gitPainted = ''
+    if (el.gitBranch) {
+      el.gitBranch.title = ''
+      el.gitBranch.replaceChildren(document.createTextNode('這個資料夾沒有用 Git'))
+    }
     if (el.gitFilter) el.gitFilter.hidden = true
     el.gitFiles.replaceChildren()
-    const note = document.createElement('p')
-    note.className = 'ws-tree-note'
-    note.textContent = '不是 git 儲存庫'
-    el.gitFiles.appendChild(note)
+    el.gitLog?.replaceChildren()
     el.worktrees?.replaceChildren()
-    // 審閱那一區也要跟著清掉：留著的話上一個專案的分支還列在那裡，
-    // 按「比較」會拿別的 repo 的分支名去比，錯誤訊息是「沒有共同的起點」
+    // 留著的話上一個專案的分支還列在那裡，會拿別的 repo 的分支名去比
     el.reviewRef?.replaceChildren()
     el.reviewFiles?.replaceChildren()
     reviewRef = ''
-    paintGitChangesStat([])
-    paintGitActions(null)
-    void renderGitLog()
     return
   }
-  paintGitBranch(status, Array.isArray(status.files) ? status.files.length : 0)
   lastGitStatus = status
-  paintGitActions(status)
-  paintGitFiles(project, status)
-  void renderWorktrees()
-  void renderGitLog()
-  void renderBranches()
+  const key = JSON.stringify([project.id, status])
+  if (key !== gitPainted) {
+    gitPainted = key
+    paintGitBranch(status)
+    paintGitActions(status)
+    paintGitFiles(project, status)
+  }
+  for (const name of Object.keys(GIT_SECTION_RENDER)) renderGitSection(name)
+}
+
+/** 下面三段各自的重讀。收起來的不讀（每次存檔都會走到這裡），展開的那一下才讀。 */
+const GIT_SECTION_RENDER = {
+  log: () => renderGitLog(),
+  review: async () => {
+    await renderBranches()
+    if (reviewRef) await runCompare()
+  },
+  worktree: () => renderWorktrees()
+}
+
+/** @param {string} name */
+function renderGitSection(name) {
+  const open = document.querySelector(`.ws-git-sec[data-sec="${name}"] .ws-git-sec-toggle`)?.getAttribute('aria-expanded')
+  if (open === 'true') void GIT_SECTION_RENDER[name]?.()
 }
 
 /**
@@ -2478,8 +2562,8 @@ function paintGitFiles(project, status) {
   const conflicts = status.files.filter((file) => file.index === 'U' || file.worktree === 'U')
   const rest = status.files.filter((file) => !conflicts.includes(file))
   const staged = rest.filter((file) => file.index !== '.' && file.index !== '?')
-  const changed = rest.filter((file) => file.worktree !== '.' && file.worktree !== '?')
-  const untracked = rest.filter((file) => file.index === '?' && file.worktree === '?')
+  // 新檔跟改過的放同一組（跟 VS Code 一樣）：右邊的「新」就看得出來，不用再分一組
+  const changed = rest.filter((file) => file.worktree !== '.')
 
   // 篩選框只有在真的有一堆檔案時才有意義；三五個檔案還要先打字反而礙事
   if (el.gitFilter) el.gitFilter.hidden = status.files.length < GIT_FILTER_MIN_FILES
@@ -2501,13 +2585,11 @@ function paintGitFiles(project, status) {
   const ambiguous = new Set([...seen].filter(([, paths]) => paths.size > 1).map(([base]) => base))
 
   el.gitFiles.replaceChildren()
-  paintGitChangesStat(status.files)
-  /** @type {Array<[Array<object>, 'conflict' | 'staged' | 'worktree' | 'untracked']>} */
+  /** @type {Array<[Array<object>, 'conflict' | 'staged' | 'worktree']>} */
   const groups = [
     [keep(conflicts), 'conflict'],
     [keep(staged), 'staged'],
-    [keep(changed), 'worktree'],
-    [keep(untracked), 'untracked']
+    [keep(changed), 'worktree']
   ]
   const shown = groups.reduce((sum, [files]) => sum + files.length, 0)
   const note = (text) => {
@@ -2538,18 +2620,17 @@ async function renderBranches() {
     return
   }
   if (!isCurrentProject(project, seq)) return
-  const list = data?.branches || []
-  select.replaceChildren()
-  if (!list.length) {
-    const opt = document.createElement('option')
-    opt.value = ''
-    opt.textContent = '（沒有其他分支）'
-    select.appendChild(opt)
-    return
-  }
+  // 自己那條不必列（跟自己比沒有東西）
+  const list = (data?.branches || []).filter((branch) => branch.name !== data.current)
+  // 一樣的清單不重建：自動重讀時下拉選單可能正開著
+  const key = JSON.stringify([project.id, list])
+  if (select.options.length && select.dataset.key === key) return
+  select.dataset.key = key
+  const first = document.createElement('option')
+  first.value = ''
+  first.textContent = list.length ? '選一條分支…' : '（沒有其他分支）'
+  select.replaceChildren(first)
   for (const branch of list) {
-    // 自己那條不必列（跟自己比沒有東西）
-    if (branch.name === data.current) continue
     const opt = document.createElement('option')
     opt.value = branch.name
     opt.textContent = branch.remote ? `${branch.name}（遠端）` : branch.name
@@ -2557,6 +2638,10 @@ async function renderBranches() {
   }
   // `custom-select.js` 自己掛了 MutationObserver，選項換掉它會自己跟上
   if (reviewRef && list.some((one) => one.name === reviewRef)) select.value = reviewRef
+  else {
+    reviewRef = ''
+    el.reviewFiles?.replaceChildren()
+  }
 }
 
 /**
@@ -2568,8 +2653,9 @@ async function runCompare() {
   const select = /** @type {HTMLSelectElement | null} */ (el.reviewRef)
   if (!project || !select || !el.reviewFiles) return
   const ref = select.value
+  reviewRef = ref
   if (!ref) {
-    showToast('先選一條要比的分支', 'error')
+    el.reviewFiles.replaceChildren()
     return
   }
   const seq = projectSeq
@@ -2577,10 +2663,14 @@ async function runCompare() {
   try {
     data = await call(electronAPI.workspace.gitCompareBranch(project.id, ref), '比較失敗')
   } catch {
+    // 別留著：之後每次自動重讀都會再跳一次同樣的錯誤
+    if (reviewRef === ref) {
+      reviewRef = ''
+      select.value = ''
+    }
     return
   }
-  if (!isCurrentProject(project, seq)) return
-  reviewRef = ref
+  if (!isCurrentProject(project, seq) || reviewRef !== ref) return
   el.reviewFiles.replaceChildren()
   const files = data?.files || []
   if (!files.length) {
@@ -2765,30 +2855,19 @@ async function adoptWorktree(project, tree) {
   }
 }
 
-/** 每一組的標題文字（e2e 按這個找，先不要改字） */
-const GIT_GROUP_LABELS = {
-  conflict: '衝突',
-  staged: '暫存區',
-  worktree: '變更',
-  untracked: '未追蹤'
-}
-
-/** 每一組標題的說明：滑鼠移上去看得到「這組是什麼狀態」 */
-const GIT_GROUP_TITLES = {
-  conflict: '合併衝突還沒解完，一次只能一列一列按「解決了」',
-  staged: '已經暫存、還沒提交：按「提交」就會進下一筆',
-  worktree: '還沒暫存：按「暫存」先進暫存區；每一列的徽章是改／刪／新',
-  untracked: '新增、還沒追蹤：按「暫存」開始追蹤；刪掉救不回來'
+/** 每一組的標題與滑鼠說明 */
+const GIT_GROUPS = {
+  conflict: { label: '衝突', title: '合併衝突還沒解完，改好後逐一按＋' },
+  staged: { label: '已暫存', title: '按「提交」就會進下一筆' },
+  worktree: { label: '變更', title: '改過、還沒暫存的檔案' }
 }
 
 /**
- * 四組清單的共用殼：標題、這組有幾個檔案、以及整組一次做完的那顆按鈕。
- *
- * 「整組暫存／整組取消」是這個面板最常做的兩件事，以前只能一列一列按。
- * 衝突與未追蹤刻意沒有整組操作：前者一次全 `add` 等於盲簽，後者整組刪救不回來。
+ * 一組檔案：標題（這組幾個、一次全做的圖示）＋每一列。
+ * 衝突沒有整組操作：一次全 `add` 等於盲簽。
  *
  * @param {Array<object>} files
- * @param {'staged' | 'worktree' | 'untracked' | 'conflict'} side
+ * @param {'staged' | 'worktree' | 'conflict'} side
  * @param {{ id: string }} project
  * @param {HTMLElement} host
  * @param {Set<string>} [ambiguous] 撞名的檔名（往下傳給每一列）
@@ -2798,47 +2877,61 @@ function gitGroup(files, side, project, host, ambiguous) {
   const head = document.createElement('div')
   head.className = 'ws-git-group'
   if (side === 'conflict') head.classList.add('is-conflict')
-  if (GIT_GROUP_TITLES[side]) head.title = GIT_GROUP_TITLES[side]
+  head.title = GIT_GROUPS[side].title
 
   const label = document.createElement('span')
   label.className = 'ws-git-group-label'
-  label.textContent = GIT_GROUP_LABELS[side] || side
+  label.textContent = GIT_GROUPS[side].label
+  const sideOf = (file) => (side === 'worktree' && file.index === '?' ? 'untracked' : side)
+  const totals = gitLineTotals(files.map((f) => gitSideLines(f, sideOf(f))))
+  const totalCounts = totals ? gitLineCounts(totals) : null
+  head.appendChild(label)
+  if (totalCounts) head.appendChild(totalCounts)
+
+  if (side === 'worktree') {
+    head.append(
+      gitAct('git-open-all', '打開所有變更', () => void openAllChanged()),
+      gitAct('git-stage', '全部暫存', (btn) => void stageGroup(btn, project, files))
+    )
+  } else if (side === 'staged') {
+    head.appendChild(gitAct('git-unstage', '全部取消暫存', (btn) => (
+      void eachGitFile(btn, files, (file) => electronAPI.workspace.gitUnstage(project.id, file.path))
+    )))
+  }
   const count = document.createElement('span')
   count.className = 'ws-git-group-count'
   count.textContent = String(files.length)
   count.title = `${files.length} 個檔案`
-  head.append(label, count)
-  const totals = gitLineTotals(files.map((f) => gitSideLines(f, side)))
-  const totalCounts = totals ? gitLineCounts(totals) : null
-  if (totalCounts) head.appendChild(totalCounts)
-
-  const bulk = side === 'staged'
-    ? { text: '整組取消', title: '把這一組整個移出暫存區', run: (id, rel) => electronAPI.workspace.gitUnstage(id, rel) }
-    : side === 'worktree'
-      ? { text: '整組暫存', title: '把這一組整個加入暫存區', run: (id, rel) => electronAPI.workspace.gitStage(id, rel) }
-      : null
-  if (bulk) {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'ws-git-act ws-git-group-act'
-    btn.textContent = bulk.text
-    btn.title = bulk.title
-    btn.addEventListener('click', async () => {
-      btn.disabled = true
-      // 一個一個送：main 的 stage/unstage 只吃單一相對路徑，而且失敗的那個不該把整組拖下水
-      // 要排隊不能同時送：N 個 git 一起搶 `.git/index.lock`，會有幾個直接失敗
-      let failed = 0
-      for (const file of files) {
-        try { if (!(await bulk.run(project.id, file.path))?.ok) failed += 1 } catch { failed += 1 }
-      }
-      if (failed) showToast(`${failed} 個檔案沒處理成功`, 'error')
-      void renderGit()
-    })
-    head.appendChild(btn)
-  }
+  head.appendChild(count)
 
   host.appendChild(head)
-  for (const file of files) host.appendChild(gitRow(project, file, side, ambiguous))
+  for (const file of files) host.appendChild(gitRow(project, file, sideOf(file), ambiguous))
+}
+
+/** 「變更」整組暫存。正在篩選或有衝突時只能一個一個送，`add -A` 會連看不到的一起帶走。 */
+async function stageGroup(btn, project, files) {
+  const partial = gitFilter || (lastGitStatus?.files || []).some((f) => f.index === 'U' || f.worktree === 'U')
+  if (partial) {
+    await eachGitFile(btn, files, (file) => electronAPI.workspace.gitStage(project.id, file.path))
+    return
+  }
+  btn.disabled = true
+  await call(electronAPI.workspace.gitStageAll(project.id), '暫存失敗').catch(() => {})
+  await repaintGit()
+}
+
+/**
+ * 一個一個送：main 的 stage／unstage 只吃單一路徑，失敗的那個不該把整組拖下水；
+ * 也不能同時送，N 個 git 一起搶 `.git/index.lock` 會有幾個直接失敗。
+ */
+async function eachGitFile(btn, files, run) {
+  btn.disabled = true
+  let failed = 0
+  for (const file of files) {
+    try { if (!(await run(file))?.ok) failed += 1 } catch { failed += 1 }
+  }
+  if (failed) showToast(`${failed} 個檔案沒處理成功`, 'error')
+  await repaintGit()
 }
 
 /**
@@ -2846,7 +2939,7 @@ function gitGroup(files, side, project, host, ambiguous) {
  * 所以展開不用再打一趟 git——點一下就畫得出來。
  *
  * @param {{ id: string, name: string }} project
- * @param {{ files?: Array<{ path: string, added: number, removed: number, binary: boolean }>, more?: number }} entry
+ * @param {{ short: string, files?: Array<{ path: string, added: number, removed: number, binary: boolean }>, more?: number }} entry
  * @returns {HTMLElement}
  */
 function gitLogFiles(project, entry) {
@@ -2864,26 +2957,13 @@ function gitLogFiles(project, entry) {
     const row = document.createElement('button')
     row.type = 'button'
     row.className = 'ws-git-log-file'
-    row.title = `${file.path}\n點一下開啟這個檔案`
-    const { name: fileName, dir } = splitGitPath(file.path)
-    const name = document.createElement('span')
-    name.className = 'ws-git-name'
-    const base = document.createElement('span')
-    base.className = 'ws-git-basename'
-    base.textContent = fileName
-    name.appendChild(base)
-    if (dir) {
-      const parent = document.createElement('span')
-      parent.className = 'ws-git-dir'
-      parent.textContent = dir
-      name.appendChild(parent)
-    }
-    row.appendChild(name)
+    row.title = file.path
+    row.appendChild(gitFileName(file.path, true))
     const counts = gitLineCounts(file)
     if (counts) row.appendChild(counts)
-    // 開的是「現在磁碟上那一份」：這裡沒有歷史版本的檢視器，
-    // 假裝點得開舊版本反而會讓人以為自己在看那筆提交的內容
-    row.addEventListener('click', () => void openEditorTab(project, file.path))
+    row.addEventListener('click', () => void openCommitTab(project, file.path, entry.short, {
+      additions: file.added, deletions: file.removed
+    }))
     box.appendChild(row)
   }
   if (entry.more) {
@@ -2896,80 +2976,74 @@ function gitLogFiles(project, entry) {
 }
 
 /**
- * 最近提交的一列：主旨整段看得到、作者、相對時間、這筆的增刪。
- * hash 是常駐按鈕，點一下複製；主旨那一塊點下去展開這筆改了哪些檔案。
+ * 最近提交的一列：主旨＋時間。點一下展開作者、編號與這筆改了哪些檔案。
  *
  * @param {{ id: string, name: string }} project
  * @param {{ short: string, subject: string, at: number, author?: string, added?: number, removed?: number, files?: Array<object>, more?: number }} entry
+ * @param {boolean} open 一開始就展開（重畫前本來就開著）
  * @returns {HTMLElement}
  */
-function gitLogRow(project, entry) {
+function gitLogRow(project, entry, open) {
   const row = document.createElement('div')
   row.className = 'ws-git-log-row'
-  const when = entry.at ? new Date(entry.at * 1000) : null
-  row.title = [entry.subject, entry.author, when?.toLocaleString('zh-TW', { hour12: false })]
-    .filter(Boolean)
-    .join('\n')
+  row.dataset.commit = entry.short
 
   const top = document.createElement('button')
   top.type = 'button'
   top.className = 'ws-git-log-top'
-  top.setAttribute('aria-expanded', 'false')
-  const caret = document.createElement('span')
-  caret.className = 'ws-git-log-caret'
-  caret.textContent = '▸'
-  top.appendChild(caret)
+  top.title = entry.at ? new Date(entry.at * 1000).toLocaleString('zh-TW', { hour12: false }) : ''
   const subject = document.createElement('span')
   subject.className = 'ws-git-log-subject'
   subject.textContent = entry.subject || '（無訊息）'
-  top.appendChild(subject)
-  const counts = gitLineCounts({ added: entry.added, removed: entry.removed })
-  if (counts) {
-    counts.title = `這筆提交新增 ${entry.added} 行、刪除 ${entry.removed} 行`
-    top.appendChild(counts)
-  }
-  // 清單第一次展開才建（十筆提交 × 幾百個檔案全部先畫出來是白工）
-  let files = null
-  top.addEventListener('click', () => {
-    const open = top.getAttribute('aria-expanded') === 'true'
-    if (!open && !files) {
-      files = gitLogFiles(project, entry)
-      row.appendChild(files)
-    }
-    top.setAttribute('aria-expanded', open ? 'false' : 'true')
-    caret.textContent = open ? '▸' : '▾'
-    if (files) files.hidden = open
-  })
+  const time = document.createElement('span')
+  time.className = 'ws-git-log-time'
+  time.dataset.at = String(entry.at)
+  time.textContent = gitTimeOf(entry.at)
+  top.append(subject, time)
+  row.appendChild(top)
 
+  // 清單第一次展開才建（三十筆提交 × 幾百個檔案全部先畫出來是白工）
+  /** @type {HTMLElement | null} */
+  let detail = null
+  const setOpen = (next) => {
+    if (next && !detail) {
+      detail = document.createElement('div')
+      detail.className = 'ws-git-log-detail'
+      detail.append(gitLogMeta(entry), gitLogFiles(project, entry))
+      row.appendChild(detail)
+    }
+    top.setAttribute('aria-expanded', String(next))
+    if (detail) detail.hidden = !next
+  }
+  setOpen(open)
+  top.addEventListener('click', () => setOpen(top.getAttribute('aria-expanded') !== 'true'))
+  return row
+}
+
+/** 展開後第一行：作者、這筆的增刪、編號（點一下複製）。 */
+function gitLogMeta(entry) {
   const meta = document.createElement('div')
   meta.className = 'ws-git-log-meta'
+  const author = document.createElement('span')
+  author.className = 'ws-git-log-author'
+  author.textContent = entry.author || ''
+  meta.appendChild(author)
+  const counts = gitLineCounts({ added: entry.added, removed: entry.removed })
+  if (counts) meta.appendChild(counts)
   const hash = document.createElement('button')
   hash.type = 'button'
   hash.className = 'ws-git-log-hash'
   hash.textContent = entry.short
   hash.title = `複製 ${entry.short}`
   hash.setAttribute('aria-label', `複製 ${entry.short}`)
-  hash.addEventListener('click', (event) => {
-    event.stopPropagation()
+  hash.addEventListener('click', () => {
     void navigator.clipboard.writeText(entry.short).then(
       () => showToast(`已複製 ${entry.short}`),
       () => showToast('複製失敗', 'error')
     )
   })
   meta.appendChild(hash)
-  if (entry.author) {
-    const author = document.createElement('span')
-    author.className = 'ws-git-log-author'
-    author.textContent = entry.author
-    meta.appendChild(author)
-  }
-  const time = document.createElement('span')
-  time.className = 'ws-git-log-time'
-  time.textContent = gitTimeOf(entry.at)
-  meta.appendChild(time)
-
-  row.append(top, meta)
-  return row
+  return meta
 }
 
 /** 最近提交最多列幾筆（跟 main `git.js` 的 LOG_LIMIT 對齊，兩邊一起改） */
@@ -2986,6 +3060,15 @@ async function renderGitLog() {
     return
   }
   if (!isCurrentProject(project, seq)) return
+  // 沒有新提交就不重畫（別人每存一次檔都會走到這裡），只把「幾分鐘前」更新掉
+  const key = JSON.stringify([project.id, log.map((entry) => entry.short)])
+  if (el.gitLog.childElementCount && el.gitLog.dataset.key === key) {
+    for (const node of el.gitLog.querySelectorAll('.ws-git-log-time')) node.textContent = gitTimeOf(Number(node.dataset.at))
+    return
+  }
+  el.gitLog.dataset.key = key
+  const opened = new Set([...el.gitLog.querySelectorAll('.ws-git-log-top[aria-expanded="true"]')]
+    .map((node) => node.parentElement?.dataset.commit))
   el.gitLog.replaceChildren()
   if (!log.length) {
     const note = document.createElement('p')
@@ -2994,24 +3077,13 @@ async function renderGitLog() {
     el.gitLog.appendChild(note)
     return
   }
-  for (const entry of log) el.gitLog.appendChild(gitLogRow(project, entry))
+  for (const entry of log) el.gitLog.appendChild(gitLogRow(project, entry, opened.has(entry.short)))
   if (log.length >= GIT_LOG_LIMIT) {
     const note = document.createElement('p')
     note.className = 'ws-tree-note'
     note.textContent = `只列出最近 ${GIT_LOG_LIMIT} 筆，再舊的請在終端機看 git log`
     el.gitLog.appendChild(note)
   }
-}
-
-async function stageAll() {
-  const project = currentProject()
-  if (!project) return
-  try {
-    await call(electronAPI.workspace.gitStageAll(project.id), '暫存失敗')
-  } catch {
-    return
-  }
-  await renderGit()
 }
 
 /**
@@ -3040,47 +3112,40 @@ async function openAllChanged() {
 
 async function commitStaged() {
   const project = currentProject()
-  const message = /** @type {HTMLTextAreaElement | null} */ (el.gitMessage)?.value || ''
-  if (!project) return
+  const input = /** @type {HTMLTextAreaElement | null} */ (el.gitMessage)
+  const message = input?.value || ''
+  // Ctrl+Enter 也走這裡：沒東西可提交、或衝突還沒解完就不動
+  if (!project || gitMainAction(lastGitStatus).run !== commitStaged) return
   if (!message.trim()) {
     showToast('先寫一句提交訊息', 'error')
-    el.gitMessage?.focus()
+    input?.focus()
     return
   }
-  // 暫存區空的就全部一起提交（跟 VS Code 的 smart commit 一樣），不再要先按「全部暫存」
+  // 暫存區空的就全部一起提交（跟 VS Code 的 smart commit 一樣）
   const stageAll = !(lastGitStatus?.files || []).some(isStagedFile)
-  try {
+  await runGitAction('提交中…', async () => {
     await call(electronAPI.workspace.gitCommit(project.id, message, stageAll), '提交失敗')
-  } catch {
-    return
-  }
-  if (el.gitMessage) /** @type {HTMLTextAreaElement} */ (el.gitMessage).value = ''
-  showToast('已提交')
-  await renderGit()
+    if (input && input.value === message) input.value = ''
+    showToast('已提交')
+  })
 }
 
 async function pushCurrent() {
   const project = currentProject()
   if (!project) return
-  try {
+  await runGitAction('推送中…', async () => {
     await call(electronAPI.workspace.gitPush(project.id), '推送失敗')
-  } catch {
-    return
-  }
-  showToast('已推送')
-  await renderGit()
+    showToast('已推送')
+  })
 }
 
 async function pullCurrent() {
   const project = currentProject()
   if (!project) return
-  try {
+  await runGitAction('拉取中…', async () => {
     await call(electronAPI.workspace.gitPull(project.id), '拉取失敗')
-  } catch {
-    return
-  }
-  showToast('已拉取')
-  await renderGit()
+    showToast('已拉取')
+  })
 }
 
 // ===== AI 對話記錄（清單在專案側欄，見 ws-project-sessions.js）=====
@@ -3153,11 +3218,11 @@ function onGlobalKeydown(event) {
   void openQuickOpen(project, (rel) => void openEditorTab(project, rel))
 }
 
-/** Git 面板的收合狀態存這裡（每一段一個布林；預設變更與審閱展開） */
+/** Git 面板的收合狀態存這裡（每一段一個布林；預設只有「最近提交」展開） */
 const GIT_SECTIONS_KEY = 'wsGitSections'
 
 /**
- * 四段各自可展開收起。狀態存 localStorage，切專案／重畫都不會被洗掉
+ * 下面三段各自可展開收起。狀態存 localStorage，切專案／重畫都不會被洗掉
  * （收合走 `hidden`，而 `.ws-git-sec-body` 有作者的 `display: flex`，
  * 所以 CSS 那邊要自己補 `[hidden] { display: none }`）。
  */
@@ -3179,6 +3244,7 @@ function initGitSections() {
     btn.addEventListener('click', () => {
       const next = btn.getAttribute('aria-expanded') !== 'true'
       setGitSection(btn, body, next)
+      if (next) renderGitSection(key)
       saved[key] = next
       try {
         localStorage.setItem(GIT_SECTIONS_KEY, JSON.stringify(saved))
@@ -3234,13 +3300,10 @@ function initWorkspacePage() {
   el.gitBranch = document.getElementById('wsGitBranch')
   el.gitHub = document.getElementById('wsGitHubBtn')
   el.gitFiles = document.getElementById('wsGitFiles')
-  el.gitChangesStat = document.getElementById('wsGitChangesStat')
   el.gitFilter = document.getElementById('wsGitFilter')
   el.gitMessage = document.getElementById('wsGitMessage')
   el.gitLog = document.getElementById('wsGitLog')
-  el.gitCommitBtn = document.getElementById('wsGitCommitBtn')
-  el.gitPushBtn = document.getElementById('wsGitPushBtn')
-  el.gitStageAllBtn = document.getElementById('wsGitStageAllBtn')
+  el.gitMainBtn = document.getElementById('wsGitMainBtn')
   el.worktrees = document.getElementById('wsWorktrees')
   el.reviewRef = document.getElementById('wsReviewRef')
   el.reviewFiles = document.getElementById('wsReviewFiles')
@@ -3262,8 +3325,6 @@ function initWorkspacePage() {
   })
   document.getElementById('wsFilesRevealBtn')?.addEventListener('click', () => void revealProject())
   el.tree?.addEventListener('contextmenu', (event) => void openTreeBlankMenu(event))
-  document.getElementById('wsFilesRefreshBtn')?.addEventListener('click', () => void renderTree())
-  document.getElementById('wsGitRefreshBtn')?.addEventListener('click', () => void renderGit())
   // 篩選只動畫面，不重問 main（狀態已經在手上了，但重畫最省事也最不會不同步）
   el.gitFilter?.addEventListener('input', () => {
     gitFilter = String(/** @type {HTMLInputElement} */ (el.gitFilter).value || '').trim().toLowerCase()
@@ -3271,9 +3332,6 @@ function initWorkspacePage() {
     if (project && lastGitStatus) paintGitFiles(project, lastGitStatus)
   })
   document.getElementById('wsWorktreeAddBtn')?.addEventListener('click', () => void addWorktree())
-  document.getElementById('wsGitOpenAllBtn')?.addEventListener('click', () => void openAllChanged())
-  document.getElementById('wsGitStageAllBtn')?.addEventListener('click', () => void stageAll())
-  document.getElementById('wsGitCommitBtn')?.addEventListener('click', () => void commitStaged())
   el.gitMessage?.addEventListener('keydown', (event) => {
     const e = /** @type {KeyboardEvent} */ (event)
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
@@ -3281,11 +3339,9 @@ function initWorkspacePage() {
       void commitStaged()
     }
   })
-  document.getElementById('wsGitPushBtn')?.addEventListener('click', () => void pushCurrent())
   document.getElementById('wsGitPullBtn')?.addEventListener('click', () => void pullCurrent())
   document.getElementById('wsPortsRefreshBtn')?.addEventListener('click', () => void renderPorts())
-  document.getElementById('wsReviewCompareBtn')?.addEventListener('click', () => void runCompare())
-  document.getElementById('wsReviewRefreshBtn')?.addEventListener('click', () => void renderBranches())
+  el.reviewRef?.addEventListener('change', () => void runCompare())
   document.getElementById('wsFilesSearchBtn')?.addEventListener('click', () => {
     setFilesView(filesView === 'search' ? 'tree' : 'search')
     if (filesView === 'tree') void renderTree()
@@ -3318,9 +3374,10 @@ function initWorkspacePage() {
   document.addEventListener('paste', onDocumentPaste, true)
   // 資料夾被別人改了（AI 跑完、git 換分支、另一個編輯器存檔）→ 自己更新
   electronAPI.workspace.onChanged?.(onProjectChanged)
-  // 回到視窗時 Git 狀態多半已經不一樣了（剛在別的地方 commit 過）
+  // 回到視窗時多半已經不一樣了（剛在別的地方 commit 過）；監看半路斷掉的也趁這時重新掛上
   window.addEventListener('focus', () => {
-    if (panel === 'git' && currentProject()) void renderGit()
+    refreshVisiblePanel()
+    if (currentId) void startWatching(currentId)
   })
   // 終端機裡那一行指令跑完了（多半是 agent 收工）→ 重讀一次 Git
   document.addEventListener('ws:terminal-idle', () => {

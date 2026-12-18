@@ -546,6 +546,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     gitFileVersionsAgainst: (id, relPath, ref) => (
       ipcRenderer.invoke('workspace:gitFileVersionsAgainst', id, relPath, ref)
     ),
+    gitFileVersionsInCommit: (id, relPath, hash) => (
+      ipcRenderer.invoke('workspace:gitFileVersionsInCommit', id, relPath, hash)
+    ),
     /** diff 編輯器要的 original／modified 兩份完整內容 */
     gitFileVersions: (id, relPath, staged) => ipcRenderer.invoke('workspace:gitFileVersions', id, relPath, staged),
     agentSessions: (id) => ipcRenderer.invoke('workspace:agentSessions', id),

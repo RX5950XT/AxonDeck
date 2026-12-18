@@ -180,6 +180,9 @@ function registerWorkspaceIpc({ ipcMain, service, isMainSender, dialog, getWindo
   ipcMain.handle('workspace:gitFileVersionsAgainst', (event, id, relPath, ref) => (
     invoke(event, () => service.gitFileVersionsAgainst(id, relPath, ref))
   ))
+  ipcMain.handle('workspace:gitFileVersionsInCommit', (event, id, relPath, hash) => (
+    invoke(event, () => service.gitFileVersionsInCommit(id, relPath, hash))
+  ))
   ipcMain.handle('workspace:gitFileVersions', (event, id, relPath, staged) => (
     invoke(event, () => service.gitFileVersions(id, relPath, staged))
   ))

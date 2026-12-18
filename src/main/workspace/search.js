@@ -11,6 +11,11 @@
  * 本 repo 查不到的字從 3.7～8.5 秒降到約 0.6 秒）；沒建或起不來才退回下面自己走目錄逐檔比對。
  * 兩邊上限、跳過規則與命中格式相同。
  *
+ * 掃哪些檔案：git 專案先看 git 認得的（`git.projectFiles`）。以前一律照資料夾順序走，
+ * 被 `.gitignore` 排除的編譯產物（Rust `target/` 動輒上萬個）會先把 `MAX_SCAN_FILES` 吃光，
+ * 真正的原始碼反而搜不到。`name` 模式後面再補走一趟資料夾，被排除的檔案照樣找得到檔名；
+ * `content` 不補（跟 VS Code 一樣不搜被排除的檔案）。不是 git 的資料夾維持走資料夾。
+ *
  * 邊界一律在這裡收：`resolveIn` 決定走得到哪裡，其餘上限決定會不會把 UI 弄死。
  */
 
@@ -20,6 +25,7 @@ const { StringDecoder } = require('string_decoder')
 const { spawn } = require('child_process')
 const { resolveProbeExe } = require('../native-probe')
 const files = require('./files')
+const git = require('./git')
 const { fail } = require('../user-error')
 
 /** 最多回幾筆命中（UI 一次也讀不完更多） */
@@ -69,6 +75,32 @@ async function walk(root, dirFull, out, state) {
     }
     // symlink 一律不追（跟 listDir 同一條規則，免得繞著循環走）
   }
+}
+
+/**
+ * git 認得的檔案（絕對路徑）；不是 git 資料夾回 null。跳過規則跟 `walk` 同一份。
+ * @param {string} base
+ * @returns {Promise<string[] | null>}
+ */
+async function gitCandidates(base) {
+  const rels = await git.projectFiles(base)
+  return rels && rels
+    .filter((rel) => !rel.split('/').some((part) => files.SKIP_DIRS.has(part.toLowerCase())))
+    .map((rel) => path.join(base, rel))
+}
+
+/**
+ * 找檔名用的清單：git 認得的排前面，再補走一趟資料夾（上限只算補的這一段）。
+ * @param {string} root
+ * @param {string} base
+ * @param {{ scanned: number, deadline: number }} state
+ * @returns {Promise<{ paths: string[], truncated: boolean }>}
+ */
+async function nameCandidates(root, base, state) {
+  /** @type {string[]} */
+  const walked = []
+  const [known] = await Promise.all([gitCandidates(base), walk(root, base, walked, state)])
+  return { paths: [...new Set([...(known || []), ...walked])], truncated: walked.length >= MAX_SCAN_FILES }
 }
 
 /**
@@ -133,13 +165,11 @@ async function searchNamesOnce(root, query, rawCaseSensitive, version) {
   const needle = caseSensitive ? query : query.toLowerCase()
   const base = files.resolveIn(root, '')
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS, version }
-  /** @type {string[]} */
-  const candidates = []
-  await walk(root, base, candidates, state)
+  const { paths: candidates, truncated: partial } = await nameCandidates(root, base, state)
 
   /** @type {Array<{ rel: string, line: number, text: string, kind: string }>} */
   const hits = []
-  let truncated = candidates.length >= MAX_SCAN_FILES
+  let truncated = partial
   for (const full of candidates) {
     if (hits.length >= MAX_HITS || isStopped(state)) {
       truncated = true
@@ -179,15 +209,17 @@ async function searchOnce(root, query, rawCaseSensitive, version) {
 
   const base = files.resolveIn(root, '')
   if (version !== searchVersion) return { query, mode: 'content', hits: [], truncated: false, scanned: 0, cancelled: true }
+  const known = await gitCandidates(base)
+  if (version !== searchVersion) return { query, mode: 'content', hits: [], truncated: false, scanned: 0, cancelled: true }
   const exe = resolveProbeExe()
-  const native = exe ? await searchNative(exe, base, query, caseSensitive) : null
+  const native = exe ? await searchNative(exe, base, query, caseSensitive, known) : null
   if (version !== searchVersion) return { query, mode: 'content', hits: [], truncated: false, scanned: 0, cancelled: true }
   if (native) return { query, mode: 'content', ...native }
 
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS, version }
   /** @type {string[]} */
-  const candidates = []
-  await walk(root, base, candidates, state)
+  const candidates = known ? known.slice(0, MAX_SCAN_FILES) : []
+  if (!known) await walk(root, base, candidates, state)
 
   /** @type {Array<{ rel: string, line: number, text: string }>} */
   const hits = []
@@ -200,12 +232,12 @@ async function searchOnce(root, query, rawCaseSensitive, version) {
     }
     let stat
     try {
-      stat = await fsp.stat(full)
+      stat = await fsp.lstat(full) // 不追 symlink（git 清單裡會有）
     } catch {
       continue
     }
     if (isStopped(state)) break
-    if (stat.size > MAX_FILE_BYTES) continue
+    if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue
     let fileHits
     try {
       fileHits = await scanFile(full, needle, caseSensitive, files.toRel(root, full), state, buffer, MAX_HITS - hits.length)
@@ -223,10 +255,10 @@ async function searchOnce(root, query, rawCaseSensitive, version) {
 }
 
 /**
- * 原生版：搜尋字串走 stdin，stdout 一列 JSON。起不來、被砍或輸出壞掉都回 null（交回 JS 版或由 caller 判斷已取消）。
+ * 原生版：搜尋字串（有 `known` 就接著 `\0` 分隔的檔案清單，不自己走目錄）走 stdin，stdout 一列 JSON。起不來、被砍或輸出壞掉都回 null（交回 JS 版或由 caller 判斷已取消）。
  * @returns {Promise<{ hits: Array<{ rel: string, line: number, text: string }>, truncated: boolean, scanned: number } | null>}
  */
-function searchNative(exe, base, query, caseSensitive) {
+function searchNative(exe, base, query, caseSensitive, known) {
   return new Promise((resolve) => {
     let child
     try {
@@ -245,7 +277,7 @@ function searchNative(exe, base, query, caseSensitive) {
     const chunks = []
     child.stdout.on('data', (chunk) => chunks.push(chunk))
     child.stdin.on('error', () => {})
-    child.stdin.end(query)
+    child.stdin.end(known ? [query.replaceAll('\0', ''), ...known].join('\0') + '\0' : query)
     const done = (value) => {
       clearTimeout(timer)
       if (nativeChild === child) nativeChild = null
@@ -311,9 +343,9 @@ async function scanFile(full, needle, caseSensitive, rel, state, buffer, limit) 
 /**
  * 專案裡所有檔案的相對路徑，給「快速開檔」（Ctrl+P）用。
  *
- * 走的是跟全文搜尋同一份 `walk`，跳過的資料夾與上限都一致——
+ * 跟檔名搜尋共用 `nameCandidates`，跳過的資料夾與上限都一致——
  * 「搜尋找得到但快速開檔找不到」這種怪事不會發生。清單只給路徑不讀內容，
- * 所以幾千個檔案也只是一趟 readdir。
+ * 所以幾千個檔案也只是一趟 readdir 加一趟 git。
  *
  * @param {string} root 專案根目錄
  * @returns {Promise<{ paths: string[], truncated: boolean }>}
@@ -321,12 +353,10 @@ async function scanFile(full, needle, caseSensitive, rel, state, buffer, limit) 
 async function listFiles(root) {
   const base = files.resolveIn(root, '')
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS }
-  /** @type {string[]} */
-  const found = []
-  await walk(root, base, found, state)
+  const found = await nameCandidates(root, base, state)
   return {
-    paths: found.map((full) => files.toRel(root, full)),
-    truncated: found.length >= MAX_SCAN_FILES || Date.now() > state.deadline
+    paths: found.paths.map((full) => files.toRel(root, full)),
+    truncated: found.truncated || Date.now() > state.deadline
   }
 }
 

@@ -694,9 +694,6 @@
                         <path d="M15 15l5 5" />
                       </svg>
                     </button>
-                    <button type="button" id="wsFilesRefreshBtn" class="btn-icon" title="重新整理" aria-label="重新整理檔案樹">
-                      ⟳
-                    </button>
                   </div>
                   <div class="ws-tree" id="wsTree" aria-label="檔案總管"></div>
                   <div class="ws-search" id="wsSearch" hidden>
@@ -704,9 +701,13 @@
                       type="search"
                       id="wsSearchInput"
                       class="input input-sm"
-                      placeholder="在這個專案裡找…（至少兩個字）"
-                      aria-label="搜尋字串"
+                      placeholder="找檔名…"
+                      aria-label="搜尋檔名"
                     />
+                    <div class="ws-search-modes" role="group" aria-label="要搜尋什麼">
+                      <button type="button" id="wsSearchModeName" class="ws-search-mode is-on" aria-pressed="true">檔名</button>
+                      <button type="button" id="wsSearchModeContent" class="ws-search-mode" aria-pressed="false">內容</button>
+                    </div>
                     <div class="ws-search-results" id="wsSearchResults" aria-label="搜尋結果"></div>
                   </div>
                 </div>
@@ -714,55 +715,50 @@
                 <div class="ws-right-body" id="wsPanelGit" role="tabpanel" hidden>
                   <div class="ws-right-head">
                     <span class="ws-git-branch" id="wsGitBranch">—</span>
-                    <button type="button" id="wsGitHubBtn" class="btn-icon" title="沒有 GitHub 遠端倉庫" aria-label="開啟 GitHub 倉庫" disabled><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></button>
-                    <button type="button" id="wsGitOpenAllBtn" class="btn-icon" title="開啟所有變更 (Review)" aria-label="開啟所有變更">⇗</button>
-                    <button type="button" id="wsGitPullBtn" class="btn-icon" title="拉取（ff-only）" aria-label="拉取上游">⇣</button>
-                    <button type="button" id="wsGitRefreshBtn" class="btn-icon" title="重新整理" aria-label="重新整理 Git 狀態">
-                      ⟳
+                    <button type="button" id="wsGitHubBtn" class="btn-icon" title="開啟 GitHub 倉庫" aria-label="開啟 GitHub 倉庫" hidden><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></button>
+                    <button type="button" id="wsGitPullBtn" class="btn-icon" title="從遠端拉取更新" aria-label="從遠端拉取更新">
+                      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8M4.8 7.4 8 10.6l3.2-3.2M3 13.5h10" /></svg>
                     </button>
                   </div>
-                  <!-- 四段各自可展開收起（狀態存 localStorage），整個面板只有一條捲軸 -->
+                  <!-- 版面照 VS Code 的原始檔控制：最上面提交，接著變更清單，其餘各段可收合；整個面板只有一條捲軸 -->
                   <div class="ws-git-scroll">
-                    <section class="ws-git-sec" data-sec="changes">
+                    <div class="ws-git-commit">
+                      <textarea
+                        id="wsGitMessage"
+                        class="input ws-git-message"
+                        rows="1"
+                        placeholder="這次改了什麼？（Ctrl+Enter 提交）"
+                        aria-label="提交訊息"
+                      ></textarea>
+                      <!-- 只有一顆：有變更＝提交，提交完＝推送／發布／拉取（paintGitActions） -->
+                      <button type="button" id="wsGitMainBtn" class="btn btn-primary btn-sm">提交</button>
+                    </div>
+                    <input
+                      type="search"
+                      id="wsGitFilter"
+                      class="input input-sm ws-git-filter"
+                      placeholder="篩選檔名…"
+                      aria-label="篩選變更的檔案"
+                      hidden
+                    />
+                    <div class="ws-git-files" id="wsGitFiles" aria-label="變更的檔案"></div>
+
+                    <section class="ws-git-sec" data-sec="log">
                       <div class="ws-git-sec-head">
-                        <button type="button" class="ws-git-sec-toggle" aria-expanded="true" aria-controls="wsGitSecChanges">變更</button>
-                        <span class="ws-git-sec-stat" id="wsGitChangesStat" hidden></span>
+                        <button type="button" class="ws-git-sec-toggle" aria-expanded="true" aria-controls="wsGitSecLog">最近提交</button>
                       </div>
-                      <div class="ws-git-sec-body" id="wsGitSecChanges">
-                        <div class="ws-git-commit">
-                          <textarea
-                            id="wsGitMessage"
-                            class="input ws-git-message"
-                            rows="2"
-                            placeholder="這次改了什麼？（Ctrl+Enter 提交）"
-                            aria-label="提交訊息"
-                          ></textarea>
-                          <div class="ws-git-actions">
-                            <button type="button" id="wsGitStageAllBtn" class="btn btn-secondary btn-sm">全部暫存</button>
-                            <button type="button" id="wsGitCommitBtn" class="btn btn-primary btn-sm">提交</button>
-                            <button type="button" id="wsGitPushBtn" class="btn btn-secondary btn-sm">推送</button>
-                          </div>
-                        </div>
-                        <input
-                          type="search"
-                          id="wsGitFilter"
-                          class="input input-sm ws-git-filter"
-                          placeholder="篩選檔名…"
-                          aria-label="篩選變更的檔案"
-                        />
-                        <div class="ws-git-files" id="wsGitFiles" aria-label="變更的檔案"></div>
+                      <div class="ws-git-sec-body" id="wsGitSecLog">
+                        <div class="ws-git-log" id="wsGitLog" aria-label="最近提交"></div>
                       </div>
                     </section>
 
                     <section class="ws-git-sec" data-sec="review">
                       <div class="ws-git-sec-head">
-                        <button type="button" class="ws-git-sec-toggle" aria-expanded="false" aria-controls="wsGitSecReview">跟哪條分支比</button>
-                        <button type="button" id="wsReviewRefreshBtn" class="btn-icon" title="重新讀分支清單" aria-label="重新讀分支清單">⟳</button>
+                        <button type="button" class="ws-git-sec-toggle" aria-expanded="false" aria-controls="wsGitSecReview">跟其他分支比較</button>
                       </div>
                       <div class="ws-git-sec-body" id="wsGitSecReview" hidden>
                         <div class="ws-review-bar">
                           <select id="wsReviewRef" class="select" aria-label="要比較的分支"></select>
-                          <button type="button" id="wsReviewCompareBtn" class="btn btn-secondary btn-sm">比較</button>
                         </div>
                         <div class="ws-review-files" id="wsReviewFiles" aria-label="跟分支相比的變更"></div>
                       </div>
@@ -775,15 +771,6 @@
                       </div>
                       <div class="ws-git-sec-body" id="wsGitSecWorktree" hidden>
                         <div class="ws-worktrees" id="wsWorktrees" aria-label="git 工作樹"></div>
-                      </div>
-                    </section>
-
-                    <section class="ws-git-sec" data-sec="log">
-                      <div class="ws-git-sec-head">
-                        <button type="button" class="ws-git-sec-toggle" aria-expanded="false" aria-controls="wsGitSecLog">最近提交</button>
-                      </div>
-                      <div class="ws-git-sec-body" id="wsGitSecLog" hidden>
-                        <div class="ws-git-log" id="wsGitLog" aria-label="最近提交"></div>
                       </div>
                     </section>
                   </div>

@@ -24,13 +24,22 @@ const WEBVIEW_PAGES = new Set(['chat', 'browser'])
 /** 非活動功能頁隱藏超過這段時間（且無背景工作）就回收 renderer 省記憶體 */
 const IDLE_RETIRE_MS = 10 * 60 * 1000
 const IDLE_CHECK_MS = 2 * 60 * 1000
+/** 藏起來超過這段時間就放掉畫面佔的 VRAM（頁面照常活著）；太短的話來回切頁會一直重畫 */
+const RELEASE_FRAME_MS = 60 * 1000
+const FRAME_TIMEOUT_MS = 3000
+/** 切回放掉畫面的頁時，最多等它畫這麼久再換上來 */
+const REPAINT_WAIT_MS = 300
+const REPAINTED = 'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))'
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** 只用 opacity：visibility／display 會讓輸入框失焦、讓終端機重量尺寸 */
+const blankCss = (color) => `html{background:${color}!important}html::before,html::after{display:none!important}body{opacity:0!important;transition:none!important}`
 const pageNames = [...navHtml.matchAll(/class="nav-tab[^"]*" data-page="(\w+)"/g)].map((m) => m[1]).concat([...POPUP_ONLY])
 /** 彈出視窗的標題（工作列看的就是它）：沿用導覽列那顆的 aria-label */
 const pageLabels = new Map([...navHtml.matchAll(/class="nav-tab[^"]*" data-page="(\w+)"[^>]*aria-label="([^"]+)"/g)].map((m) => [m[1], m[2]])
   .concat([['telegram', 'Telegram'], ['arena', 'Arena']]))
 
 /** 每頁只有一份 renderer；收回只搬 view，不重載、不複製草稿或工作。 */
-function createPageWindows({ main, isDev, icon, background, secure, hidden, onShown = () => {}, canRetire = () => true, idleRetireMs = IDLE_RETIRE_MS }) {
+function createPageWindows({ main, isDev, icon, background, secure, hidden, onShown = () => {}, canRetire = () => true, idleRetireMs = IDLE_RETIRE_MS, releaseFrameMs = RELEASE_FRAME_MS }) {
   const entries = new Map()
   let current = null
   let disposed = false
@@ -63,8 +72,61 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     })
   }
 
+  /**
+   * 放掉藏起來那頁的畫面。Chromium 會替最近幾個藏起來的頁留著最後一張畫面（整個視窗大，一頁 30–60 MB VRAM），
+   * 沒有 API 可以叫它丟，所以讓頁面用空白畫面把它換掉：`stayHidden` 擷取會逼它畫一格，
+   * 但 `visibilityState` 全程是 hidden。一定要先掛回視窗（墊最底、不可見），沒掛著擷取永遠不會完成。
+   */
+  async function releaseFrame(entry) {
+    const contents = entry.view.webContents
+    const parked = () => !disposed && !main.isDestroyed() && !contents.isDestroyed()
+      && entries.get(entry.page) === entry && current !== entry && !entry.popup && !entry.waking
+    if (!parked() || entry.blankKey) return
+    if (!main.isVisible() || main.isMinimized()) { scheduleRelease(entry); return }
+    const key = await contents.insertCSS(blankCss(background()))
+    if (!parked()) {
+      if (!contents.isDestroyed()) await contents.removeInsertedCSS(key)
+      return
+    }
+    entry.blankKey = key
+    main.contentView.addChildView(entry.view, 0)
+    try {
+      await Promise.race([contents.capturePage({ x: 0, y: 0, width: 1, height: 1 }, { stayHidden: true }), wait(FRAME_TIMEOUT_MS)])
+    } finally {
+      if (parked()) main.contentView.removeChildView(entry.view)
+    }
+  }
+
+  function scheduleRelease(entry) {
+    clearTimeout(entry.releaseTimer)
+    entry.releaseTimer = setTimeout(() => { releaseFrame(entry).catch(() => {}) }, releaseFrameMs)
+    entry.releaseTimer.unref?.()
+  }
+
+  /** 畫面放掉過的頁：先墊在目前這頁底下畫好再換上來，使用者看不到空白那一下 */
+  async function wake(entry, underCurrent) {
+    const key = entry.blankKey
+    if (!key) return
+    entry.blankKey = ''
+    entry.waking = true
+    const contents = entry.view.webContents
+    try {
+      if (underCurrent) {
+        main.contentView.addChildView(entry.view, 0)
+        resize(entry)
+        entry.view.setVisible(true)
+      }
+      await contents.removeInsertedCSS(key)
+      if (underCurrent) await Promise.race([contents.executeJavaScript(REPAINTED), wait(REPAINT_WAIT_MS)])
+    } finally {
+      entry.waking = false
+    }
+  }
+
   function visibility(entry, visible) {
     entry.lastHiddenAt = visible ? 0 : Date.now()
+    clearTimeout(entry.releaseTimer)
+    if (!visible) scheduleRelease(entry)
     entry.view.setVisible(visible)
     send(entry, 'pages:visibility', visible)
   }
@@ -95,7 +157,8 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       preload: path.join(__dirname, '../preload/preload.js')
     } })
     view.setBackgroundColor(background())
-    const entry = { page, view, popup: null, ready: null, resolve: null, isReady: false, lastHiddenAt: Date.now() }
+    const entry = { page, view, popup: null, ready: null, resolve: null, isReady: false, lastHiddenAt: Date.now(),
+      releaseTimer: null, blankKey: '', waking: false }
     entry.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('功能頁載入逾時')), 30000)
       entry.resolve = () => { clearTimeout(timer); entry.isReady = true; resolve() }
@@ -150,6 +213,17 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       throw error
     }
     if (disposed || sequence !== revision) return false
+    const underCurrent = !detach && !entry.popup && current !== entry
+    await wake(entry, underCurrent).catch(() => {})
+    if (disposed) return false
+    if (sequence !== revision) {
+      // 等畫面時使用者又切去別頁：收回去，除非那一次切的就是它
+      if (underCurrent && current !== entry && !entry.popup) {
+        visibility(entry, false)
+        main.contentView.removeChildView(entry.view)
+      }
+      return false
+    }
     pendingPage = ''
     if (detach) pop(entry)
     else if (entry.popup) {
@@ -184,6 +258,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   /** 裡面的網頁先導走再關：Web A 只在 beforeunload 交棒，直接關會讓之後開的格子卡在連線中 */
   function retire(entry) {
     entries.delete(entry.page)
+    clearTimeout(entry.releaseTimer)
     const contents = entry.view.webContents
     const guests = webContents.getAllWebContents().filter((wc) => wc.hostWebContents === contents)
     const unloaded = Promise.allSettled(guests.map((guest) => guest.loadURL('about:blank')))
@@ -292,6 +367,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     disposed = true
     if (idleTimer) clearInterval(idleTimer)
     for (const entry of entries.values()) {
+      clearTimeout(entry.releaseTimer)
       if (entry.popup && !entry.popup.isDestroyed()) entry.popup.destroy()
       if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
     }

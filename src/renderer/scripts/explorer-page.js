@@ -706,7 +706,7 @@ function bindOnce() {
   $('exSecondBack')?.addEventListener('click', () => void secondHistory(-1))
   $('exSecondForward')?.addEventListener('click', () => void secondHistory(1))
   $('exSecondUp')?.addEventListener('click', () => void secondGoUp())
-  $('exSecondTabAddBtn')?.addEventListener('click', () => void newSecondTab(secondPane.cwd))
+  $('exSecondTabAddBtn')?.addEventListener('click', () => void newSecondTab())
   $('exSecondPathBar')?.addEventListener('click', (e) => {
     if (e.target.closest('.ex-crumb')) return
     beginEditSecondPath()
@@ -1371,9 +1371,29 @@ function paintSecondTabs() {
   })
 }
 
-/** @param {string} [target] */
+/** 右欄版的 `jumpToOpenTab`：只看右欄自己的分頁，兩欄本來就可以停在同一個資料夾。 */
+async function jumpToSecondTab(target) {
+  const key = pathKey(target)
+  const same = pathKey(secondPane.cwd) === key
+    ? currentSecondTab()
+    : secondTabs.find((tab) => tab.id !== secondActiveId && pathKey(tab.cwd) === key)
+  if (!same) return false
+  if (same.id === secondActiveId) {
+    secondPane.search = ''
+    secondPane.hits = []
+  } else {
+    same.search = ''
+    same.hits = []
+    await switchSecondTab(same.id)
+  }
+  await loadSecond(secondPane.cwd, { pushHistory: false })
+  return true
+}
+
+/** @param {string} [target] 不給＝按＋，一律開新的「本機」（跟左欄一樣） */
 async function newSecondTab(target) {
   ensureSecondTabs()
+  if (target && await jumpToSecondTab(target)) return
   syncSecondTab()
   const next = target || THIS_PC
   const tab = {
@@ -1976,6 +1996,7 @@ function paintSecondDrives() {
 
 async function secondNavigate(dirPath) {
   if (!dualPane) return
+  if (pathKey(dirPath) !== pathKey(secondPane.cwd) && await jumpToSecondTab(dirPath)) return
   if (secondInSearch()) {
     secondPane.search = ''
     secondPane.hits = []
@@ -2509,9 +2530,31 @@ function reorderTabs(list, ids, done) {
 }
 
 /**
- * @param {string} [target]
+ * 同一個路徑不開第二個分頁：已經有分頁停在那裡就跳過去。
+ * 上一頁／下一頁不走這裡（那是這個分頁自己的歷史）。
+ * @param {string} target
+ * @returns {Promise<boolean>} 有沒有跳成
+ */
+async function jumpToOpenTab(target) {
+  const key = pathKey(target)
+  if (currentTab() && pathKey(cwd) === key) {
+    // 就在這一頁：把搜尋收掉、重讀一次，確定看到的是那個資料夾
+    await navigate(target, { skipHistory: true })
+    return true
+  }
+  const same = tabs.find((tab) => tab.id !== activeId && pathKey(tab.cwd) === key)
+  if (!same) return false
+  // 那一頁可能停在搜尋結果上；要看的是資料夾本身
+  same.state = { ...same.state, search: '' }
+  await switchTab(same.id)
+  return true
+}
+
+/**
+ * @param {string} [target] 不給＝使用者按＋，一律開新的「本機」
  */
 async function newTab(target) {
+  if (target && await jumpToOpenTab(target)) return
   syncTab()
   saveSecondPaneState()
   const tab = normalizeBrowseTab({
@@ -2790,6 +2833,7 @@ async function loadDir(dirPath, opts = {}) {
 }
 
 async function navigate(dirPath, opts = {}) {
+  if (pathKey(dirPath) !== pathKey(cwd) && await jumpToOpenTab(dirPath)) return
   const tabId = activeId
   clearSearchInput()
   if (!await loadDir(dirPath) || tabId !== activeId) return
@@ -4452,13 +4496,7 @@ async function consumePendingOpen() {
   const job = pendingOpen
   pendingOpen = null
   if (!job?.target) return
-  if (job.newTab) {
-    const same = tabs.find((tab) => pathKey(tab.id === activeId ? cwd : tab.cwd) === pathKey(job.target))
-    if (same) await switchTab(same.id)
-    else await newTab(job.target)
-  } else {
-    await navigate(job.target)
-  }
+  await (job.newTab ? newTab(job.target) : navigate(job.target))
   if (!job.select) return
   selected = new Set([job.select])
   anchor = job.select

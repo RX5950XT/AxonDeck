@@ -265,6 +265,11 @@ function list() {
   return withStore(async () => Promise.all((await readAll()).map(toView)))
 }
 
+/** 現在清單上的專案 id；不碰磁碟（`list` 會逐個檢查資料夾在不在） */
+function ids() {
+  return withStore(async () => (await readAll()).map((item) => item.id))
+}
+
 /**
  * @param {string} id
  * @returns {Promise<{ id: string, name: string, path: string } | null>}
@@ -457,6 +462,7 @@ module.exports = {
   removeFolder,
   reorderFolders,
   sanitizeTabsState,
+  ids,
   saveTabsState,
   getTabsState
 }

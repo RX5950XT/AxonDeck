@@ -7,7 +7,7 @@
 import '../styles/explorer.css'
 import '../styles/explorer-operations.css'
 import { electronAPI, showToast, switchPage, openFolderInWorkspace } from './app.js'
-import { askConfirm, askInput } from './app-dialog.js'
+import { askConfirm, askInput, deleteOrExplain } from './app-dialog.js'
 import { editInline } from './inline-edit.js'
 import { showMenu } from './ws-menu.js'
 import { createListReorder } from './list-reorder.js'
@@ -3601,21 +3601,21 @@ async function deleteItems(items, opts = {}) {
     const batch = []
     for (const item of items) {
       if (recycle && item.recycleKey) {
-        await call(electronAPI.explorer.purgeEntry(item.recycleKey), '刪不掉')
+        await deleteOrExplain(electronAPI.explorer.purgeEntry(item.recycleKey))
       } else if (item.phone) {
-        await call(electronAPI.explorer.removeEntry(item.path, { permanent }), '刪不掉')
+        await deleteOrExplain(electronAPI.explorer.removeEntry(item.path, { permanent }))
       } else {
         batch.push(item.path)
       }
     }
     // 操作中心一筆最多 50 個
     for (let i = 0; i < batch.length; i += 50) {
-      await call(electronAPI.explorer.removeEntries(batch.slice(i, i + 50), { permanent }), '刪不掉')
+      await deleteOrExplain(electronAPI.explorer.removeEntries(batch.slice(i, i + 50), { permanent }))
     }
     selected = new Set()
     await refreshAfterMutate()
   } catch {
-    // toast 已顯示
+    // 彈窗已講原因
   }
 }
 
@@ -4189,7 +4189,7 @@ async function handleDrop(e, toDir) {
   try {
     if (mode === 'trash') {
       // 丟回收筒救得回來，不問
-      await call(electronAPI.explorer.dropEntries(paths, RECYCLE_CWD, 'move'), '刪不掉')
+      await deleteOrExplain(electronAPI.explorer.dropEntries(paths, RECYCLE_CWD, 'move'))
     } else {
       const done = await call(electronAPI.explorer.dropEntries(paths, toDir, mode), '搬不過去')
       const landed = (done && done.paths) || []

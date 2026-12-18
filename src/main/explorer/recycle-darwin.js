@@ -13,6 +13,7 @@ const fsp = require('../raw-fs').promises
 const os = require('node:os')
 const path = require('node:path')
 const paths = require('./paths')
+const { deleteError } = require('../delete-reason')
 
 const META_FILE = '.axondeck-trash-meta.json'
 const SKIP_NAMES = new Set(['.DS_Store', META_FILE, '.localized'])
@@ -142,8 +143,8 @@ async function trash(full, dir = trashDir()) {
     }
     try {
       await fsp.rename(full, dest)
-    } catch {
-      throw paths.fail('DELETE_FAILED', '刪不掉')
+    } catch (error) {
+      throw await deleteError(full, error)
     }
   } else {
     // Electron trashItem 可能因撞名而加上時間戳後綴；比對前後差異找回實際檔名
@@ -205,7 +206,7 @@ async function purge(recycleKey, dir = trashDir()) {
   try {
     await paths.removeLinkOrTree(loc.full)
   } catch (error) {
-    if (!error || error.code !== 'NOT_FOUND') throw paths.fail('DELETE_FAILED', '刪不掉')
+    if (!error || error.code !== 'NOT_FOUND') throw await deleteError(loc.full, error)
   }
   const meta = await readMeta(dir)
   if (Object.hasOwn(meta, loc.name)) {

@@ -152,3 +152,17 @@ export async function askInput(title, opts = {}) {
 export async function showAlert(title, opts = {}) {
   await openDialog({ title, desc: opts.desc, confirmText: opts.confirmText || '知道了' }).done
 }
+
+/**
+ * 等一個刪除類的 IPC 回來；沒刪成就用彈窗講原因（誰抓著、在哪個檔案），toast 三秒就不見，看不完。
+ *
+ * @param {Promise<{ ok: boolean, data?: any, error?: { message?: string } }>} promise
+ * @param {string} [title]
+ */
+export async function deleteOrExplain(promise, title = '刪除失敗') {
+  const result = await promise
+  if (result && result.ok) return result.data
+  const message = result?.error?.message || '系統沒有回應，再試一次'
+  void showAlert(title, { desc: message })
+  throw new Error(message)
+}

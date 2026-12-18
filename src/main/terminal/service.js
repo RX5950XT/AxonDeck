@@ -99,8 +99,28 @@ function bridgeTakesOver() {
   return Boolean(editorBridge.shimCommand()) && !editorBridge.isRealEditor(picked)
 }
 
+let orphansClosed = false
+
+/**
+ * 專案已經從清單移除的終端機：畫面上沒有入口能再打開，卻會一直抓著資料夾讓使用者刪不掉。
+ * 每次開 App 收一次。專案清單是空的就不動，免得清單讀壞時把全部終端機關掉。
+ */
+async function closeOrphans(items) {
+  if (orphansClosed) return items
+  orphansClosed = true
+  try {
+    const known = new Set(await require('../workspace/store').ids())
+    const orphans = known.size ? items.filter(item => item.projectId && !known.has(item.projectId)) : []
+    for (const item of orphans) await deleteSession(item.id)
+    return orphans.length ? store.list() : items
+  } catch {
+    console.error('[terminal] ORPHAN_CLOSE_FAILED')
+    return items
+  }
+}
+
 async function listSessions() {
-  const items = await store.list()
+  const items = await closeOrphans(await store.list())
   const states = IN_PROCESS
     ? terminal.sessionStates()
     : (await getClient().request('list') || [])

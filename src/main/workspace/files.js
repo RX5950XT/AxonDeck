@@ -16,6 +16,7 @@ const fsp = require('../raw-fs').promises
 const path = require('path')
 const { removeTreeSync } = require('../safe-rm')
 const { fail } = require('../user-error')
+const { deleteError } = require('../delete-reason')
 
 /** 單層目錄最多列幾筆（`node_modules` 那種一層幾千個的不要把 UI 弄死） */
 const MAX_ENTRIES = 2000
@@ -517,8 +518,8 @@ async function removeEntry(root, relPath) {
   if (full === path.resolve(root)) throw fail('BAD_PATH', '不能刪掉專案資料夾本身')
   try {
     await fsp.rm(full, { recursive: true, force: false })
-  } catch {
-    throw fail('DELETE_FAILED', '刪不掉')
+  } catch (error) {
+    throw await deleteError(full, error)
   }
   return { rel: toRel(root, full) }
 }

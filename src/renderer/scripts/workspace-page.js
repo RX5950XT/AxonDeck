@@ -4,8 +4,9 @@ import { createListReorder } from './list-reorder.js'
 import { mergeVisibleOrder } from './usage-reorder.js'
 import { createProjectFolders } from './ws-project-folders.js'
 import { createProjectSessions } from './ws-project-sessions.js'
-import { askConfirm, showAlert } from './app-dialog.js'
+import { askConfirm, showAlert, deleteOrExplain } from './app-dialog.js'
 import { terminalStatuses } from './ws-terminal-status.js'
+import { terminalTabTitle } from './term-title.js'
 import { toolIcon, terminalStateIcon } from './ws-tool-icons.js'
 import {
   initWsTabs,
@@ -377,8 +378,7 @@ function startRename(row, item) {
 /**
  * 專案列的右鍵選單（取代以前 hover 才出現的三顆小鈕——hover 在觸控裝置上等於沒有）。
  *
- * 移除仍然是兩步：選了之後再開一次選單問「確定移除」，
- * 免得右鍵手滑就把專案從側欄弄不見。
+ * 移除仍然是兩步：選了之後再問一次，免得右鍵手滑就把專案從側欄弄不見。
  *
  * @param {{ x: number, y: number }} at
  * @param {HTMLElement} row
@@ -400,24 +400,35 @@ function showProjectMenu(at, row, item) {
     ...(adminCopy().supported ? [{ label: adminCopy().context, onSelect: () => void launchProjectTerminal(item, true) }] : []),
     { label: '重新命名', onSelect: () => startRename(row, item) },
     { label: '移至資料夾…', onSelect: () => projectFolders.moveMenu(row, item, at) },
-    {
-      label: '從清單移除…',
-      danger: true,
-      onSelect: () => showMenu(at, [
-        { label: `確定移除「${item.name}」`, danger: true, onSelect: () => void removeProject(item) }
-      ])
-    }
+    { label: '從清單移除…', danger: true, onSelect: () => void removeProject(item) }
   ])
 }
 
 /**
- * **只從清單移除，不碰磁碟上的資料夾**。
- * @param {{ id: string }} item
+ * **只從清單移除，不碰磁碟上的資料夾**，但要把它放手：專案的終端機留著的話沒有入口能再打開，
+ * 還會一直抓著資料夾讓使用者刪不掉。
+ * @param {{ id: string, name: string }} item
  */
 async function removeProject(item) {
   try {
+    const sessions = (await call(electronAPI.terminal.list(), '讀不到終端機狀態，暫時不能移除'))
+      .filter((session) => session.projectId === item.id)
+    const running = sessions.filter((session) => session.state === 'running' || session.state === 'idle')
+    const names = running.slice(0, 8).map((session) => terminalTabTitle(session) || '終端機')
+    if (running.length > names.length) names.push(`…還有 ${running.length - names.length} 個`)
+    const yes = await askConfirm(`把「${item.name}」從清單移除？`, {
+      desc: '資料夾和檔案會留在電腦上。' + (running.length
+        ? `${NEWLINE}這 ${running.length} 個終端機會關掉，正在跑的工作會中斷：${NEWLINE}${names.join(NEWLINE)}`
+        : ''),
+      confirmText: running.length ? '關閉並移除' : '移除',
+      danger: true
+    })
+    if (!yes) return
+    const terminalPage = await import('./terminal-page.js')
+    for (const session of sessions) await terminalPage.deleteTerminalSession(session.id)
     await call(electronAPI.workspace.removeProject(item.id), '移除失敗')
-  } catch {
+  } catch (error) {
+    showToast(error?.message || '移除失敗', 'error')
     return
   }
   if (currentId === item.id) {
@@ -1704,7 +1715,7 @@ async function removeEntry(project, entry) {
   if (!yes) return
   const seq = projectSeq
   try {
-    await call(electronAPI.workspace.removeEntry(project.id, entry.rel), '刪不掉')
+    await deleteOrExplain(electronAPI.workspace.removeEntry(project.id, entry.rel))
     if (!isCurrentProject(project, seq)) return
     expanded.delete(entry.rel)
     await renderTree(project, seq)
@@ -1734,7 +1745,7 @@ async function removeMany(project, rels) {
   let done = 0
   for (const rel of rels) {
     try {
-      await call(electronAPI.workspace.removeEntry(project.id, rel), '刪不掉')
+      await deleteOrExplain(electronAPI.workspace.removeEntry(project.id, rel))
       done += 1
     } catch {
       break
@@ -2729,7 +2740,7 @@ async function removeWorktree(project, tree) {
   })
   if (!yes) return
   try {
-    await call(electronAPI.workspace.worktreeRemove(project.id, tree.path), '移不掉')
+    await deleteOrExplain(electronAPI.workspace.worktreeRemove(project.id, tree.path), '移不掉這棵工作樹')
     showToast('已移除工作樹')
     await reloadList()
     await renderWorktrees()

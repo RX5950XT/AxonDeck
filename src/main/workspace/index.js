@@ -41,7 +41,20 @@ const listProjects = () => store.list()
 const addProject = (req) => store.create(req)
 const addDropped = (paths) => store.addDropped(paths)
 const renameProject = (id, name) => store.rename(id, name)
-const removeProject = (id) => store.remove(id)
+
+/**
+ * 從清單移除，並放掉 App 自己抓著的東西（資料夾監看、大檔索引），使用者才刪得掉那個資料夾。
+ * 終端機由 renderer 先問過再關。
+ */
+async function removeProject(id) {
+  const project = await store.get(id)
+  await store.remove(id)
+  watch.stopProject(id)
+  if (project) require('../explorer/watch').release(project.path)
+  for (const key of [...bigIndexes.keys()]) if (key.startsWith(`${id}\0`)) bigIndexes.delete(key)
+  return true
+}
+
 const reorderProjects = (ids) => store.reorder(ids)
 const listFolders = () => store.listFolders()
 const createFolder = (name) => store.createFolder(name)

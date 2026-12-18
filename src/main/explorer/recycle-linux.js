@@ -13,6 +13,7 @@ const fsp = require('../raw-fs').promises
 const path = require('path')
 const { execFile } = require('child_process')
 const paths = require('./paths')
+const { deleteError } = require('../delete-reason')
 const platform = require('../platform')
 
 const RECYCLE_CWD = 'recyclebin'
@@ -198,8 +199,8 @@ async function trash(full) {
   }
   try {
     await trashNative(full)
-  } catch {
-    throw paths.fail('DELETE_FAILED', '刪不掉')
+  } catch (error) {
+    throw await deleteError(full, error)
   }
 }
 
@@ -270,12 +271,12 @@ async function purge(recycleKey) {
   try {
     await paths.removeLinkOrTree(loc.rPath)
   } catch (error) {
-    if (!error || error.code !== 'NOT_FOUND') throw paths.fail('DELETE_FAILED', '刪不掉')
+    if (!error || error.code !== 'NOT_FOUND') throw await deleteError(loc.rPath, error)
   }
   try {
     await fsp.rm(loc.iPath, { force: true })
-  } catch {
-    throw paths.fail('DELETE_FAILED', '刪不掉')
+  } catch (error) {
+    throw await deleteError(loc.iPath, error)
   }
   return { path: loc.rPath, permanent: true }
 }

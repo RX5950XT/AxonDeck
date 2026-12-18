@@ -10,6 +10,7 @@ const path = require('path')
 const paths = require('./paths')
 const recycle = require('./recycle')
 const dirSizes = require('./dir-sizes')
+const { deleteError } = require('../delete-reason')
 const { NATIVE_MIN_ENTRIES, listNative } = require('./list-native')
 
 const MAX_ENTRIES = 2000
@@ -834,13 +835,14 @@ async function removeEntry(target, rawOpts) {
   const full = paths.resolveExisting(target)
   paths.assertMutable(full)
   const permanent = Boolean(rawOpts && typeof rawOpts === 'object' && rawOpts.permanent === true)
+  // 檔案頁自己監看著它底下的資料夾時，Windows 不准搬走上層，要先放手
+  const resume = require('./watch').release(full)
   try {
     if (permanent) await paths.removeLinkOrTree(full)
     else await recycle.trash(full)
   } catch (error) {
-    if (error && error.code === 'PROTECTED') throw error
-    if (error && error.code === 'DELETE_FAILED') throw error
-    throw paths.fail('DELETE_FAILED', '刪不掉')
+    resume()
+    throw error?.userMessage ? error : await deleteError(full, error)
   }
   invalidateListCache(path.dirname(full))
   return { path: full, permanent }

@@ -410,7 +410,8 @@ async function remove(projectId, treePath) {
 
   const res = await run(cwd, ['worktree', 'remove', state.path])
   if (res.code !== 0) {
-    throw fail('REMOVE_FAILED', '移不掉（git 拒絕了，細節看終端機）')
+    const inUse = await require('../delete-reason').whoIsUsing(state.path)
+    throw inUse || fail('REMOVE_FAILED', '移不掉（git 拒絕了，細節看終端機）')
   }
   try {
     const wanted = keyOf(state.path)

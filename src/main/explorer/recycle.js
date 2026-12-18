@@ -15,6 +15,7 @@ const path = require('path')
 const { execFile } = require('../proc-broker')
 const paths = require('./paths')
 const drives = require('./drives')
+const { deleteError, whoIsUsing } = require('../delete-reason')
 const platform = require('../platform')
 const { powershellExe, psQuote } = require('../powershell')
 
@@ -313,18 +314,18 @@ async function trashNative(full) {
 /**
  * @param {string} full
  * @param {boolean} isDir
+ * @returns {Promise<boolean>} 有沒有丟成
  */
 async function trashViaPS(full, isDir) {
   const method = isDir ? 'DeleteDirectory' : 'DeleteFile'
   const script = 'Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::'
     + method + '(' + psQuote(full) + ',' + "'OnlyErrorDialogs'" + ',' + "'SendToRecycleBin'" + ')'
   // 非同步：大資料夾丟回收筒要好幾秒，同步等的話整個 App 會卡住
-  const failed = await new Promise((resolve) => {
+  return new Promise((resolve) => {
     execFile(powershellExe(), [
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script
-    ], { windowsHide: true, timeout: 30_000, encoding: 'utf8' }, (error) => resolve(Boolean(error)))
+    ], { windowsHide: true, timeout: 30_000, encoding: 'utf8' }, (error) => resolve(!error))
   })
-  if (failed) throw paths.fail('DELETE_FAILED', '刪不掉')
 }
 
 /**
@@ -349,13 +350,18 @@ async function trash(full) {
       // 退回自己搬進 $Recycle.Bin
     }
   }
+  let nativeError = null
   try {
     await trashNative(full)
     return
-  } catch {
+  } catch (error) {
+    nativeError = error
+    // 有程式抓著就直接講是誰：FileIO 一樣丟不掉，還會跳系統視窗等半分鐘
+    const inUse = await whoIsUsing(full)
+    if (inUse) throw inUse
     // 跨磁碟 rename 失敗時改走 FileIO
   }
-  await trashViaPS(full, isDir)
+  if (!await trashViaPS(full, isDir)) throw await deleteError(full, nativeError)
 }
 
 /**
@@ -417,7 +423,12 @@ async function restore(recycleKey) {
  */
 async function purge(recycleKey) {
   if (process.platform === 'darwin') return require('./recycle-darwin').purge(recycleKey)
-  return purgeAt(await parseKey(recycleKey))
+  const loc = await parseKey(recycleKey)
+  try {
+    return await purgeAt(loc)
+  } catch (error) {
+    throw error?.userMessage ? error : await deleteError(loc.rPath, error, '這個項目')
+  }
 }
 
 /**
@@ -428,12 +439,13 @@ async function purgeAt(loc) {
   try {
     await paths.removeLinkOrTree(loc.rPath)
   } catch (error) {
-    if (!error || error.code !== 'NOT_FOUND') throw paths.fail('DELETE_FAILED', '刪不掉')
+    if (!error || error.code !== 'NOT_FOUND') throw error
   }
   try {
     await fsp.rm(loc.iPath, { force: true })
   } catch {
-    throw paths.fail('DELETE_FAILED', '刪不掉')
+    // 內容已經清掉，只剩回收筒自己的紀錄檔被鎖住
+    throw paths.fail('DELETE_FAILED', '內容已刪除，但回收筒的紀錄被占用清不掉，重新整理後再試')
   }
   return { path: loc.rPath, permanent: true }
 }

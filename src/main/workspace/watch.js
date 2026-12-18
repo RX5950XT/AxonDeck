@@ -65,6 +65,11 @@ function stop() {
   active = null
 }
 
+/** 專案從清單移除了：還在監看它就放手（監看著的資料夾刪不乾淨） */
+function stopProject(projectId) {
+  if (active?.projectId === projectId) stop()
+}
+
 /**
  * 這條相對路徑要不要理。
  * @param {string} rel
@@ -135,5 +140,6 @@ module.exports = {
   MAX_WAIT_MS,
   classify,
   start,
-  stop
+  stop,
+  stopProject
 }

@@ -9,6 +9,7 @@
 //! - `axondeck-probe disk-tree <path> …` ＝ 系統監控的磁碟空間（`sysmon/disktree.js`）。
 //! - `axondeck-probe search <root> …` ＝ 專案全文搜尋（`workspace/search.js`），搜尋字串走 stdin。
 //! - `axondeck-probe procs-json` ＝ 終端機認 AI 對話用的整機程序清單（`terminal/agent-processes.js`）。
+//! - `axondeck-probe who-locks <path>` ＝ 刪不掉時查是哪支程式抓著（`delete-reason.js`）。
 //! - `axondeck-probe raise-window <reuse,…>` ＝ Ctrl+G 開出來的編輯器抬到最前面（`terminal/foreground.js`）。
 //! - `axondeck-probe list-dir <path>` ＝ 檔案頁列一層資料夾，一趟拿大小／時間／隱藏（`explorer/fs.js`）。
 //! - `axondeck-probe hook [--key 0xA5]` ＝ 語音輸入的全域熱鍵（取代 .NET 的 AxonDeckHook.exe，見 hook.rs）。
@@ -51,6 +52,8 @@ mod tick;
 mod usage;
 #[cfg(windows)]
 mod util;
+#[cfg(windows)]
+mod who_locks;
 
 #[cfg(windows)]
 use std::io::{BufRead, Write};
@@ -140,6 +143,8 @@ fn main() {
         #[cfg(windows)]
         Some("procs-json") => std::process::exit(procs_json::run()),
         #[cfg(windows)]
+        Some("who-locks") => std::process::exit(who_locks::run(&args[2..])),
+        #[cfg(windows)]
         Some("raise-window") => std::process::exit(raise::run(&args[2..])),
         Some("list-dir") => std::process::exit(listdir::run(&args[2..])),
         #[cfg(windows)]
@@ -147,7 +152,7 @@ fn main() {
         Some("claude-hook") => std::process::exit(claude_hook::run()),
         Some("statusline") => std::process::exit(statusline::run()),
         _ => {
-            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|dir-size|disk-tree|search|procs-json|raise-window|list-dir|hook|claude-hook|statusline");
+            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|dir-size|disk-tree|search|procs-json|who-locks|raise-window|list-dir|hook|claude-hook|statusline");
             std::process::exit(2);
         }
     }

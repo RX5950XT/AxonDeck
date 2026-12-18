@@ -7,6 +7,7 @@
  * 解壓縮時把畫面刷死。
  */
 
+const path = require('path')
 const fs = require('../raw-fs')
 const paths = require('./paths')
 
@@ -30,6 +31,24 @@ function closeAll(map) {
 function stop() {
   closeAll(active)
   active = new Map()
+}
+
+/**
+ * 放掉某個資料夾（含底下）的監看，讓它刪得掉。
+ * @param {string} root 絕對路徑
+ * @returns {() => void} 沒刪成時叫它把監看接回去
+ */
+function release(root) {
+  const inside = (dir) => {
+    const rel = path.relative(paths.cacheKey(root), paths.cacheKey(dir))
+    return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel))
+  }
+  const closed = new Map([...active].filter(([, item]) => inside(item.dir)))
+  closeAll(closed)
+  active = new Map([...active].filter(([key]) => !closed.has(key)))
+  return () => {
+    if (closed.size) startMany([...active.values(), ...closed.values()].map((item) => ({ path: item.dir, send: item.send })))
+  }
 }
 
 /**
@@ -102,4 +121,4 @@ function startMany(list) {
   return out
 }
 
-module.exports = { DEBOUNCE_MS, start, startMany, stop }
+module.exports = { DEBOUNCE_MS, start, startMany, release, stop }

@@ -10,7 +10,7 @@ import { bindClickToCursor } from './term-click-cursor.js'
 import { blockMouseReporting } from './term-mouse.js'
 import { bindTermCopy, handleCopyKey } from './term-copy.js'
 import { applyAppearance, normalizeAppearance, DEFAULT_TERM_BG_OPACITY } from './term-themes.js'
-import { detectScreen, mergeState, viewportLines } from './term-agent.js'
+import { detectScreen, mergeState, strayLog, viewportLines } from './term-agent.js'
 import { terminalTabTitle } from './term-title.js'
 import { bindConversationNav } from './term-conversation.js'
 import { bindTermScrollbar, scrollAiViewport } from './term-scrollbar.js'
@@ -66,7 +66,7 @@ let catalog = { shells: [], presets: [], maxSessions: 20, supportsAdmin: true, d
 /**
  * @typedef {{
  *   term: Terminal, fit: FitAddon, search: SearchAddon, pane: HTMLElement, disposeIme: () => void,
- *   webgl: import('@xterm/addon-webgl').WebglAddon | null, rendererUsedAt?: number,
+ *   webgl: import('@xterm/addon-webgl').WebglAddon | null, rendererUsedAt?: number, strayLog?: string,
  *   conversation: ReturnType<typeof bindConversationNav>,
  *   seq: number, ready: boolean, writing: boolean, queue: Array<{ seq: number, data: string }>
  * }} Pane
@@ -300,12 +300,24 @@ function noteSettled(item, prev, next) {
   electronAPI.terminal.notifyAgent(item.id, next === 'waiting' ? 'waiting' : 'done', displayTitle(item)).catch(() => {})
 }
 
+/** 高度縮一列多久才還原；太短 CLI 只看得到最後的尺寸，不會重畫 */
+const NUDGE_MS = 120
+
 /**
- * @param {import('@xterm/xterm').Terminal} term
- * @returns {'working' | 'waiting' | 'idle' | null}
+ * agy 自己印出來的 log 會卡在輸入框裡，要等 resize 它才整片重畫：替它把高度抖一下。
+ * 同一行只抖一次（對話內容剛好有這串字時才不會一直重畫）；不動寬度，免得舊內容重新折行。
+ * @param {string} id
+ * @param {Pane} entry
+ * @param {string[]} lines
  */
-function readScreen(term) {
-  return detectScreen(viewportLines(term?.buffer?.active, term?.rows || 0))
+function clearStrayLog(id, entry, lines) {
+  const hit = strayLog(lines)
+  if (!hit || entry.strayLog === hit) return
+  entry.strayLog = hit
+  void electronAPI.terminal.resize(id, entry.term.cols, entry.term.rows - 1)
+  setTimeout(() => {
+    if (panes.get(id) === entry) void electronAPI.terminal.resize(id, entry.term.cols, entry.term.rows)
+  }, NUDGE_MS)
 }
 
 /**
@@ -315,7 +327,9 @@ function scanScreen(id) {
   const item = items.find((entry) => entry.id === id)
   if (!item) return
   const entry = panes.get(id)
-  const screen = entry ? readScreen(entry.term) : null
+  const lines = entry ? viewportLines(entry.term.buffer?.active, entry.term.rows || 0) : []
+  if (entry && (item.preset === 'agy' || item.preset === 'shell')) clearStrayLog(id, entry, lines)
+  const screen = entry ? detectScreen(lines) : null
   if ((item.screen ?? null) === screen) return
   const prev = viewOf(item)
   item.screen = screen
@@ -1359,6 +1373,8 @@ function onData(payload) {
   if (!entry) return
   entry.queue.push(payload)
   void drainOutput(entry)
+  // agy 在跑時輸出不會停，等不到 scheduleScreenScan 的安靜空檔
+  if (payload.data.includes('Read loop (req ')) setTimeout(() => scanScreen(payload.id), SCREEN_MS)
 }
 
 /**

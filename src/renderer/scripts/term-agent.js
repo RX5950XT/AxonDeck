@@ -134,6 +134,18 @@ function matchRule(lines, rule) {
   return null
 }
 
+/** agy 的 Remote Control 每小時重連一次，Go 的 log 直接把這行印到畫面上（agy 1.6.0 實測） */
+const STRAY_LOG = /\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d Read loop \(req \d+\): err=/
+
+/**
+ * 畫面上最底下那行 agy 雜訊；沒有就是空字串。
+ * @param {string[]} lines
+ * @returns {string}
+ */
+export function strayLog(lines) {
+  return lines.map((line) => STRAY_LOG.exec(line)?.[0]).filter(Boolean).pop() || ''
+}
+
 /**
  * @param {string[]} lines 由上到下的畫面列（空行會被忽略）
  * @returns {AgentState | null}

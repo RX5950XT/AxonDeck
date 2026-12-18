@@ -167,6 +167,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 不要攔截 CLI 滑鼠模式（`term-mouse.js` 只把 Ctrl+滾輪留給字級）；Shift+拖曳仍是本地選取；必須給 `linkHandler`（OSC 8）。
 - 剪貼簿一律跟 main 要（`navigator.clipboard` 沒焦點會 reject）；截圖落檔貼路徑；有選取 Ctrl+C／右鍵＝複製。Shift+Enter 送 `\x1b\r`。
 - 切回終端機走 `fitAndSync`；分割不搬 DOM、每格各自 fit；狀態變動就地改那一列不 `renderList()`。標題／cwd 欄位叫 `osTitle`／`liveCwd`；連結：`provideLinks` 是整份緩衝區 1-based 列號、x 是 cell 欄位；路徑先問 main 存不存在再畫底線。
+- agy 的 Remote Control 每小時重連，Go log 直接印進輸入框（`Read loop (req N): err=…`）：`clearStrayLog` 只對 ConPTY 把高度縮一列再還原，逼它整片重畫。不能從資料流濾掉（ConPTY 自己的畫面已經有了，會錯位）；同一行只抖一次，測試時指令裡別寫出整串字。
 - 進出 alternate screen 不可改終端機寬度（只藏捲軸）：Claude Code 的 Ctrl+G 會進出一次，寬度一變連送兩次 resize，畫面疊出重複的行。
 - Ctrl+G 橋接：batch 只能 ASCII、路徑不出 batch；`EDITOR=notepad` 不算使用者選過；`EDITOR`／`VISUAL` 都要蓋；存檔不收分頁、關分頁才放走；放走過的請求進忽略名單。
 - 桌布：store 只存檔名、renderer 轉 `blob:`（CSS 塞 data URI 超過約 2M 字元會安靜失效）；強度下限 10；管理員終端機用 `Start-Process -Verb RunAs` 開 host；host 模式 userData 指到暫存。

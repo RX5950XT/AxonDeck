@@ -6723,13 +6723,13 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   box-shadow: 0 0 8px var(--success, #4ade80);
 }
 
-/* 工作區是高密度工具：只收外框與內容間距，聊天頁維持原本的呼吸感。 */
-.chat-layout.is-workspace {
+/* 外框與側欄的間距 Agent／Chat 共用同一組：跟著主區模式變的話，切換時側欄會縮放一圈。 */
+.chat-layout:not(.is-browser) {
   gap: 2px;
   padding: 2px;
 }
 
-.chat-layout.is-workspace .chat-sidebar,
+.chat-layout:not(.is-browser) .chat-sidebar,
 .chat-layout.is-workspace .ws-right {
   gap: 6px;
   padding: 4px;
@@ -6763,12 +6763,12 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 }
 
 @media (max-width: 640px) {
-  .chat-layout.is-workspace {
+  .chat-layout:not(.is-browser) {
     gap: 8px;
     padding: 8px;
   }
 
-  .chat-layout.is-workspace .chat-sidebar {
+  .chat-layout:not(.is-browser) .chat-sidebar {
     gap: 10px;
     padding: 10px;
   }

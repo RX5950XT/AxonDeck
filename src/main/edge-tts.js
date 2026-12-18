@@ -18,6 +18,9 @@ const {
 const MAX_CHUNK_CHARS = 1800
 const MAX_TOTAL_CHARS = 8000
 const TTS_TIMEOUT_MS = 20000
+/** 微軟會隨機回 429（連續幾秒約三成），被擋只要 0.2 秒就知道，隔一下再試幾乎都會過 */
+const RETRY_DELAYS_MS = [300, 600, 1200, 2400]
+const TRANSIENT_ERROR = /response: (429|50[234])|econnreset|socket hang up|websocket closed/i
 
 /** @type {number} 作廢 in-flight 合成 */
 let ttsGen = 0
@@ -42,6 +45,7 @@ function classifyError(err) {
   }
   if (
     lower.includes('timeout') ||
+    lower.includes('timed out') ||
     lower.includes('etimedout') ||
     lower.includes('aborted')
   ) {
@@ -128,13 +132,32 @@ function sanitizeTtsRate(val) {
 }
 
 /**
+ * 暫時性錯誤自動重試；已取消就不再試
+ * @param {() => Promise<void>} run
+ * @param {() => boolean} isCancelled
+ */
+async function withRetry(run, isCancelled) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run()
+    } catch (err) {
+      const delay = RETRY_DELAYS_MS[attempt]
+      if (delay === undefined || isCancelled() || !TRANSIENT_ERROR.test(err?.message || '')) throw err
+      await new Promise((resolve) => setTimeout(resolve, delay))
+      if (isCancelled()) throw err
+    }
+  }
+}
+
+/**
  * 單塊合成 → Uint8Array
  * @param {string} text
  * @param {string} voice
- * @param {string} [rate] Edge rate 字串
+ * @param {string} rate Edge rate 字串
+ * @param {() => boolean} isCancelled
  * @returns {Promise<Uint8Array>}
  */
-async function synthesizeChunk(text, voice, rate = 'default') {
+async function synthesizeChunk(text, voice, rate, isCancelled) {
   const trimmed = (text || '').trim()
   if (!trimmed) {
     const e = new Error('EMPTY')
@@ -165,7 +188,7 @@ async function synthesizeChunk(text, voice, rate = 'default') {
   })
 
   try {
-    await tts.ttsPromise(trimmed, tmp)
+    await withRetry(() => tts.ttsPromise(trimmed, tmp), isCancelled)
     const buf = await fs.promises.readFile(tmp)
     if (!buf || buf.length === 0) {
       const e = new Error('EMPTY')
@@ -214,7 +237,7 @@ async function synthesize(req) {
   const idx = Math.max(0, Math.min(chunks.length - 1, Math.trunc(Number(req.chunkIndex) || 0)))
   const myGen = ++ttsGen
 
-  const data = await synthesizeChunk(chunks[idx], voice, rate)
+  const data = await synthesizeChunk(chunks[idx], voice, rate, () => myGen !== ttsGen)
   if (myGen !== ttsGen) {
     const e = new Error('語音請求已取消')
     // @ts-ignore

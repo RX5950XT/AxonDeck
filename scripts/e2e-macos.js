@@ -128,7 +128,7 @@ function seedUserData(userData, seed) {
 }
 
 /** 走 App 自己的下載→解壓→啟動 llama-server 流程，聽寫 macOS `say` 產生的英文錄音 */
-async function localAsrCheck(probe, tmp, check, report) {
+async function localAsrCheck(probe, mainCdp, tmp, check, report) {
   const call = (body, ms) => probe.eval(`(async () => { try { return { ok: true, r: await (async () => { ${body} })() } }
     catch (e) { return { ok: false, error: String(e && e.message || e) } } })()`, ms).catch((err) => ({ ok: false, error: err.message }))
   report.localAi = {}
@@ -151,18 +151,30 @@ async function localAsrCheck(probe, tmp, check, report) {
   report.localAi.transcribe = { ...res, ms: Date.now() - t0 }
   console.log(`[e2e-macos] AI    聽寫 ${Date.now() - t0}ms ${text.slice(0, 400)}`)
   check('本機語音轉文字（llama.cpp Metal）聽得懂', /hello/i.test(text) && /test/i.test(text), text.slice(0, 300))
-  // 跟語音轉文字頁做完一樣放掉聽寫模型：arm64 runner 只有 7 GB 記憶體，留著會把後面的 Breeze 擠到一直換頁
+  // 跟語音轉文字頁做完一樣放掉聽寫模型，不跟後面的 Breeze 搶記憶體（arm64 runner 只有 7 GB）
   const released = await call("return window.electronAPI.engine.release('file')", 60000)
-  console.log(`[e2e-macos] AI    釋放聽寫模型 ${JSON.stringify(released).slice(0, 300)}`)
-  await localTtsCheck(probe, call, check, report)
+  check('聽寫模型用完放得掉', released.r?.unloaded === true, JSON.stringify(released).slice(0, 300))
+  await localTtsCheck(mainCdp, call, check, report)
 }
 
-/** 語音生成期間每分鐘記一次進度與資源，逾時才分得出是慢（秒數有在動）還是卡住（秒數不動） */
-function watchTts(probe, timeline) {
+/**
+ * 語音生成期間每分鐘記一次進度與資源，逾時才分得出是慢（秒數有在動）還是卡住（秒數不動）。
+ * 進度在主程序直接收：arm64 runner 的 CPU 被 Breeze 吃滿時，功能頁整段沒回應，問頁面問不到。
+ */
+async function watchTts(mainCdp, timeline) {
   const run = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', timeout: 10000 }).trim() } catch (err) { return err.message } }
   const t0 = Date.now()
+  await mainCdp.eval(`(() => {
+    const m = process.mainModule
+    const breeze = m.require(m.require('path').join(m.require('electron').app.getAppPath(), 'src', 'main', 'breeze-tts', 'index.js'))
+    const t0 = Date.now()
+    globalThis.__e2eTts = []
+    breeze.init({ send: (channel, p) => {
+      if (channel === 'breeze:progress') globalThis.__e2eTts.push([Math.round((Date.now() - t0) / 1000), p.phase, p.seconds])
+    } })
+  })()`)
   const timer = setInterval(async () => {
-    const progress = await probe.eval('window.__e2eTts || null').catch((err) => ({ error: err.message }))
+    const progress = await mainCdp.eval('globalThis.__e2eTts.slice(-1)[0] || null').catch((err) => ({ error: err.message }))
     const server = run('/bin/ps', ['-axo', 'pid,pcpu,rss,command']).split('\n').filter((l) => l.includes('breeze-server')).map((l) => l.trim().slice(0, 60))
     const row = { sec: Math.round((Date.now() - t0) / 1000), progress, server, swap: run('/usr/sbin/sysctl', ['-n', 'vm.swapusage']) }
     timeline.push(row)
@@ -192,7 +204,7 @@ async function waitForMacUpdateInfo() {
 }
 
 /** 語音生成：App 自己下載 macOS 版 Breeze＋模型（約 3.6 GB）。runner 的虛擬 GPU 跑 Metal 必掛，正好驗「自動改 CPU 重試」 */
-async function localTtsCheck(probe, call, check, report) {
+async function localTtsCheck(mainCdp, call, check, report) {
   for (const key of ['breezeruntime', 'breezetts2q8']) {
     const t0 = Date.now()
     const res = await call(`const r = await window.electronAPI.models.download(${JSON.stringify(key)}); return r?.models?.[${JSON.stringify(key)}]`, 20 * 60000)
@@ -201,16 +213,17 @@ async function localTtsCheck(probe, call, check, report) {
   }
   const t0 = Date.now()
   const timeline = []
-  const stopWatch = watchTts(probe, timeline)
-  const res = await call(`window.electronAPI.breeze.onProgress((p) => { window.__e2eTts = { phase: p.phase, seconds: p.seconds } })
-    const r = await window.electronAPI.breeze.generate({ mode: 'design', reqId: 'e2e-tts',
+  const stopWatch = await watchTts(mainCdp, timeline)
+  const res = await call(`const r = await window.electronAPI.breeze.generate({ mode: 'design', reqId: 'e2e-tts',
       text: '你好，這是 AxonDeck 在 Mac 上的語音測試。', instruction: '溫柔知性的年輕女性，聲音清澈柔和，語速適中。' })
     const d = r?.data ?? r
     const status = await window.electronAPI.breeze.status()
     return { audioChars: d?.audioBase64?.length || 0, keys: Object.keys(d || {}), error: r?.error, backend: (status?.data ?? status)?.backend }`, 30 * 60000)
   stopWatch()
   if (!res.ok) sampleBreeze()
-  report.localAi.tts = { ...res, ms: Date.now() - t0, timeline }
+  const progress = await mainCdp.eval('globalThis.__e2eTts').catch((err) => err.message)
+  report.localAi.tts = { ...res, ms: Date.now() - t0, timeline, progress }
+  console.log(`[e2e-macos] AI    生成進度［秒，階段，已出聲秒數］ ${JSON.stringify(progress).slice(0, 1500)}`)
   console.log(`[e2e-macos] AI    語音生成 ${Date.now() - t0}ms ${JSON.stringify(res).slice(0, 400)}`)
   // 24 kHz 16-bit 一秒 48000 bytes，base64 再乘 4/3：至少一秒聲音
   check('本機語音生成（Breeze，Metal 掛掉自動改 CPU）', (res.r?.audioChars || 0) > 64000, JSON.stringify(res.r ?? res).slice(0, 300))
@@ -388,7 +401,7 @@ async function main() {
     check('ad-hoc 簽章版更新改走手動下載 DMG（Squirrel.Mac 不收）', manualUpdate === true, String(manualUpdate))
 
     // 放在等更新資訊前面：等的時間多半被本機 AI 測試吃掉
-    if (LOCAL_AI) await localAsrCheck(probe, tmp, check, report)
+    if (LOCAL_AI) await localAsrCheck(probe, mainCdp, tmp, check, report)
 
     await waitForMacUpdateInfo()
     // 收得到更新：把這份當成 0.0.1 跟 GitHub 最新 Release 的 latest-mac.yml 比，要跳出新版，而且按鈕會開的 DMG 網址真的存在

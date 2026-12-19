@@ -154,7 +154,10 @@ function createAsr(key) {
       generation++
       loaded = false
       await pending
-      if (hfmodels.endpoint()) await hfmodels.unloadModel(key)
+      if (!hfmodels.endpoint()) return { ok: true, warnings: [] }
+      // asr-select 會把兩顆一起收，但通常只載了一顆：對沒載入的那顆送卸載，router 回 400
+      const row = (await hfmodels.listModels()).find((item) => item.id === key)
+      if (row && row.status?.value !== 'unloaded') await hfmodels.unloadModel(key)
       return { ok: true, warnings: [] }
     },
     transcribe: async (req) => {

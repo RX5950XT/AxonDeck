@@ -950,6 +950,7 @@ module.exports = {
   runtimeStatus: runtime.status,
   dashboard,
   endpoint: runtime.endpoint,
+  listModels: runtime.listModels,
   loadModel: runtime.loadModel,
   unloadModel: runtime.unloadModel,
   refreshModels: () => runtime.listModels({ reload: true }),

@@ -3,7 +3,8 @@
 /* 四種 token 的顏色（dataviz 參考色盤前四格，依深淺主題各一組，已驗過色盲區分）。
    淺色主題下快取兩色對比不到 3:1，靠圖例的文字與數字補足 */
 [data-theme="light"] .cu-root,
-[data-theme="deepseek"] .cu-root {
+[data-theme="deepseek"] .cu-root,
+[data-theme="nailong"] .cu-root {
   --cu-input: #2a78d6;
   --cu-output: #eb6834;
   --cu-cacheRead: #1baf7a;

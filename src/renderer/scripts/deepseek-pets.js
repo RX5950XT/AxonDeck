@@ -5,15 +5,14 @@
  * CC BY-NC-SA 4.0（原型 @上善無形、DeepSeek 版 @ZipZipPipe）。**不打包進 App**：主題開著才從 jsDelivr
  * 載（釘在某個 commit，內容不會變），離線就只少了動畫。CSP 的 media-src 只多開這一個主機。
  *
- * 每支影片 640×360、10 秒循環，人物在正中間。只在主題是 deepseek 時掛上；
- * 看不到的（那一格不是空的、頁面藏起來）就暫停，換掉主題就整個拆掉，不留解碼器。
+ * 每支影片 640×360、10 秒循環，人物在正中間。掛上、暫停、拆掉都在 theme-pets.js。
  */
 
 const BASE = 'https://cdn.jsdelivr.net/gh/PC2005-cloud/dsh-pet@41adc398ee51c7cd966e01f8d97a906c7a363199/dsh-pet/assets/webm/'
 
 /**
  * host：掛在哪個「不會被重畫」的元素裡；kind：版型（main.css 的 .ds-pet--<kind>）
- * @type {{ host: string, action: string, kind: string, where?: 'prepend' | 'after' }[]}
+ * @type {import('./theme-pets.js').PetSpot[]}
  */
 const SPOTS = [
   { host: '.header-drag-spacer', action: '', kind: 'peek' },
@@ -41,65 +40,10 @@ const PEEK_BY_PAGE = {
   settings: '哈欠连天',
 }
 
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-/** @type {IntersectionObserver | null} */
-let observer = null
-
-function onVisibility(entries) {
-  for (const entry of entries) {
-    const video = /** @type {HTMLVideoElement} */ (entry.target.firstElementChild)
-    if (entry.isIntersecting && !document.hidden && !reduceMotion.matches) video.play().catch(() => {})
-    else video.pause()
-  }
-}
-
-function mount() {
-  observer = new IntersectionObserver(onVisibility)
-  const page = document.querySelector('section.page')?.id.replace(/^page-/, '') ?? ''
-  for (const spot of SPOTS) {
-    const host = document.querySelector(spot.host)
-    const action = spot.action || PEEK_BY_PAGE[page] || '东张西望'
-    if (!host) continue
-    const wrap = document.createElement('div')
-    wrap.className = `ds-pet ds-pet--${spot.kind}`
-    wrap.setAttribute('aria-hidden', 'true')
-    const video = document.createElement('video')
-    Object.assign(video, { muted: true, loop: true, playsInline: true, preload: 'auto', disablePictureInPicture: true })
-    video.src = BASE + encodeURIComponent(action) + '.webm'
-    wrap.append(video)
-    if (spot.where === 'prepend') host.prepend(wrap)
-    else if (spot.where === 'after') host.after(wrap)
-    else host.append(wrap)
-    observer.observe(wrap)
-  }
-}
-
-function unmount() {
-  observer?.disconnect()
-  observer = null
-  for (const wrap of document.querySelectorAll('.ds-pet')) {
-    const video = wrap.querySelector('video')
-    video?.pause()
-    video?.removeAttribute('src')
-    video?.load()
-    wrap.remove()
-  }
-}
-
-document.addEventListener('visibilitychange', () => {
-  if (!observer) return
-  observer.takeRecords()
-  for (const wrap of document.querySelectorAll('.ds-pet')) {
-    observer.unobserve(wrap)
-    observer.observe(wrap)
-  }
-})
-
-/** @param {string} theme */
-export function syncDeepseekPets(theme) {
-  if (theme === 'deepseek') {
-    if (!observer) mount()
-  } else if (observer) {
-    unmount()
-  }
+export default {
+  prefix: 'ds-pet',
+  spots: SPOTS,
+  peekByPage: PEEK_BY_PAGE,
+  peekDefault: '东张西望',
+  src: (action) => BASE + encodeURIComponent(action) + '.webm',
 }

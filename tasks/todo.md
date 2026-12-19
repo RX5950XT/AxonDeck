@@ -1,11 +1,11 @@
 # AxonDeck todo
-最後更新：2026-12-18
+最後更新：2026-12-19
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.93.1（2026-12-15）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.95.0（2026-12-19）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
 - 十頁 `data-page`：`chat`（SI：Agent／Chat，主區 `setChatPaneMode('chat'|'workspace'|'web'|'telegram'|'tools')`）、`browser`、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、四顆入口 `#quotaDock` 搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／Skills 是 `tools` 主畫面、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
 - 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。2026-12-18：背景頁滿 1 分鐘放掉畫面＋外殼被蓋住不畫，各頁逛過後停在設定頁實測 306→82 MB；agy 背景更新器跳黑視窗已關；agy 輸入框卡 `Read loop` 雜訊會自動重畫清掉（三者都還沒發版）。
@@ -41,7 +41,7 @@
 - 翻譯：PDF worker 逐頁 PP-DocLayoutV3→翻譯→替換；OCR 只能單序列（`parallel = 1`、`special = on`）；掃描擦字用蓋色矩形；`pdfruntime` 固定 Python 3.12.12／Paddle 3.3.1／PyMuPDF 1.28.2，`--require-hashes`。`node-edge-tts` 固定 1.2.12；微軟會隨機回 429，`edge-tts.js` 自動重試 4 次。
 - 文字轉語音：Breeze 只聽 loopback 隨機埠、不進 router；每句過 `audio-clean.js`（runaway 換種子重做 ≤2 次）；串流 `speech-stream.js`；版本最多 50。
 - 語音轉文字：即時字幕每次重辨識整句、停頓定稿；值格式 `local:<key>`／`cloud:<設定 id>:<模型 id>`。語音輸入（v1.92.0）：`audio.js` 80Hz 高通＋訊號層靜音守門＋正規化、`autoDetect: true` 支援中英夾雜、常用詞熱詞表（本地 Qwen3-ASR 走 `/chat/completions` `system` context）、前後補音與 `dictationRawMic`、前景視窗情境整理。
-- 外觀（2026-12-17）：App 主題 `dark`／`black`（純黑）／`light`／`christmas`／`deepseek`（淺色。`deepseek-pets.js` 依頁掛透明 webm 小女僕動畫：標題列探頭每頁換動作，各頁空狀態放配合用途的動作；素材是 dsh-pet（MIT，形象 CC BY-NC-SA）從 jsDelivr 釘 commit 載、不打包，CSP media-src 只多開 cdn.jsdelivr.net；看不到就暫停、換主題就拆掉）（main `THEME_VALUES`＋`THEME_BACKGROUNDS`；深淺判斷一律用 `src/shared/app-themes.mjs` 的 `isLightTheme`，別再寫死 `=== 'light'`；聖誕是松綠面板＋深藍→深紫夜空＋綠松林（使用者不要全綠也不要全藍），場景是四層 z-index -1 偽元素：`html::before` 松林、`body::before/after`＋`html::after` 三層雪只動 transform／translate，燈串 `.header::after` 是內含 SMIL 的 SVG，減少動態時換靜態版）。終端機主題 15 種含 16 色 ANSI（key 要跟 main `TERM_THEME_VALUES` 對齊），背景圖只屬於 `custom`，沒有「移除」（`clearBackground` IPC 已刪），舊設定有圖的由 `migrateTermCustomTheme` 一次改成 custom。設定頁是一整頁，區塊不會有 `.active`：別再拿它判斷可見（預覽與反代輪詢曾因此從不更新）。
+- 外觀（2026-12-17）：App 主題 `dark`／`black`（純黑）／`light`／`christmas`／`nailong`（2026-12-19，淺色：蛋黃鋪底＋眼睛綠當主色；代幣在 themes.css、場景與角色在 `theme-nailong.css`、每頁動作在 `nailong-pets.js`；22 支透明 webm 在 `src/renderer/assets/nailong/` 隨 App 打包，Grok 生關鍵格＋RIFE 補幀＋藍底去背、裁到底邊＝腳底；角色權利屬第七印象，同人非商用）／`deepseek`（淺色。兩款角色主題共用 `theme-pets.js` 掛載／暫停／拆除；`deepseek-pets.js` 依頁掛透明 webm 小女僕動畫：標題列探頭每頁換動作，各頁空狀態放配合用途的動作；素材是 dsh-pet（MIT，形象 CC BY-NC-SA）從 jsDelivr 釘 commit 載、不打包，CSP media-src 只多開 cdn.jsdelivr.net；看不到就暫停、換主題就拆掉）（main `THEME_VALUES`＋`THEME_BACKGROUNDS`；深淺判斷一律用 `src/shared/app-themes.mjs` 的 `isLightTheme`，別再寫死 `=== 'light'`；聖誕是松綠面板＋深藍→深紫夜空＋綠松林（使用者不要全綠也不要全藍），場景是四層 z-index -1 偽元素：`html::before` 松林、`body::before/after`＋`html::after` 三層雪只動 transform／translate，燈串 `.header::after` 是內含 SMIL 的 SVG，減少動態時換靜態版）。終端機主題 15 種含 16 色 ANSI（key 要跟 main `TERM_THEME_VALUES` 對齊），背景圖只屬於 `custom`，沒有「移除」（`clearBackground` IPC 已刪），舊設定有圖的由 `migrateTermCustomTheme` 一次改成 custom。設定頁是一整頁，區塊不會有 `.active`：別再拿它判斷可見（預覽與反代輪詢曾因此從不更新）。
 - 瀏覽器（2026-12-17）：從 SI 側欄搬成獨立頁 `page-browser`（導覽列第二顆，main `KEEP_ALIVE`＋`WEBVIEW_PAGES`），沿用 chat-layout 的側欄樣式；外連路由：AI 頁沒專案的轉 `navigate({ page: 'browser' })`，main `openInProjectBrowser` 從瀏覽器頁分頁開的直接到瀏覽器頁。webview 第一個網址走 `browser-guest-src.js`：擴充已載好就直接設，否則等擴充＋`did-attach` 才換（v1.93.0 新分頁全白的根因）。
 - 安裝分頁：Windows 後端共用名額 `PARALLEL=3`（`acquire`／`release`，其餘 `queued`），全部更新也走同一佇列；做完的重查合併（`rescan` 的 `followUp`）且不重查官方版本；前端逐卡鎖定與卡片內進度（`syncRows`），清單只在 `checkedAt` 變才重畫。
 - 系統監控：取樣器看著時 2 秒、沒人看 30 秒；處理程序分應用程式／背景（`apps.rs`），記憶體欄＝私有工作集。

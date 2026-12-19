@@ -1,0 +1,136 @@
+/* ===== 奶龍主題的場景與角色（只在 data-theme="nailong" 生效；配色代幣在 themes.css）=====
+   背景是奶油底＋淡淡的小腳印；標題列底邊是一排蛋黃色的圓頭，奶龍從後面探頭。
+   每頁一隻配合用途的奶龍（nailong-pets.js 掛上的 .nl-pet > video）：影片已裁到貼齊角色，框的底邊就是腳底。 */
+
+:root {
+  --nl-bumps: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='6' viewBox='0 0 44 6'%3E%3Cpath d='M0 6V5C5 5 6 0 13 0s9 4 13 4 5-2.6 9-2.6S40 5 44 5v1z' fill='%23f8c93f'/%3E%3C/svg%3E");
+  --nl-paws: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='220' viewBox='0 0 260 220'%3E%3Cg fill='%23d99a12' fill-opacity='.085'%3E%3Cg transform='translate(46 52) rotate(-18)'%3E%3Cellipse rx='11' ry='13'/%3E%3Ccircle cx='-9' cy='-16' r='3.6'/%3E%3Ccircle cy='-19' r='3.8'/%3E%3Ccircle cx='9' cy='-16' r='3.6'/%3E%3C/g%3E%3Cg transform='translate(92 118) rotate(14)'%3E%3Cellipse rx='11' ry='13'/%3E%3Ccircle cx='-9' cy='-16' r='3.6'/%3E%3Ccircle cy='-19' r='3.8'/%3E%3Ccircle cx='9' cy='-16' r='3.6'/%3E%3C/g%3E%3Cg transform='translate(186 74) rotate(24)'%3E%3Cellipse rx='8' ry='9.5'/%3E%3Ccircle cx='-6.5' cy='-12' r='2.7'/%3E%3Ccircle cy='-14' r='2.9'/%3E%3Ccircle cx='6.5' cy='-12' r='2.7'/%3E%3C/g%3E%3Cg transform='translate(216 176) rotate(-10)'%3E%3Cellipse rx='11' ry='13'/%3E%3Ccircle cx='-9' cy='-16' r='3.6'/%3E%3Ccircle cy='-19' r='3.8'/%3E%3Ccircle cx='9' cy='-16' r='3.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+}
+
+[data-theme="nailong"] body {
+  background:
+    radial-gradient(circle at 8% 0%, var(--app-glow-cool), transparent 34rem),
+    radial-gradient(circle at 92% 0%, var(--app-glow-warm), transparent 30rem),
+    linear-gradient(160deg, #fffaec 0%, #fff3d2 55%, #ffe9ae 100%);
+}
+
+[data-theme="nailong"] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--nl-paws) 0 0 / 260px 220px;
+}
+
+/* 標題列：圓頭波浪畫在標題列裡面，不蓋到底下的內容 */
+[data-theme="nailong"] .header { border-bottom-color: #f8c93f; }
+[data-theme="nailong"] .header::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  pointer-events: none;
+  background: var(--nl-bumps) 0 0 / 44px 6px repeat-x;
+}
+
+[data-theme="nailong"] .nav-tab.active {
+  border-color: #e9b01f;
+  background: linear-gradient(180deg, #ffe07a, #f9cb45);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.55), 0 3px 10px -5px rgba(190, 130, 10, 0.6);
+}
+
+/* 主要按鈕：蛋黃配可可色字 */
+[data-theme="nailong"] .btn-primary {
+  border-color: #e0a51a;
+  background: linear-gradient(180deg, #ffdc6b 0%, #f7c33a 100%);
+  color: #3a2810;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.6), 0 4px 12px -6px rgba(190, 130, 10, 0.65);
+}
+
+/* 捲軸滑到上面變成一條西瓜 */
+[data-theme="nailong"] *::-webkit-scrollbar-thumb:vertical:hover {
+  background: linear-gradient(90deg, #2f8f46 0 30%, #fff6df 30% 38%, #ef5a4c 38%);
+  background-clip: padding-box;
+}
+[data-theme="nailong"] *::-webkit-scrollbar-thumb:horizontal:hover {
+  background: linear-gradient(0deg, #2f8f46 0 30%, #fff6df 30% 38%, #ef5a4c 38%);
+  background-clip: padding-box;
+}
+
+/* ---- 角色 ---- */
+[data-theme="nailong"] .nl-pet { pointer-events: none; }
+[data-theme="nailong"] .nl-pet video { display: block; width: auto; height: 100%; max-width: none; margin: 0 auto; }
+
+/* 標題列探頭：躲在圓頭波浪後面 */
+[data-theme="nailong"] .header-drag-spacer { position: relative; }
+[data-theme="nailong"] .nl-pet--peek { position: absolute; right: 14px; bottom: 0; height: 46px; }
+@media (max-width: 1180px) {
+  [data-theme="nailong"] .nl-pet--peek { display: none; }
+}
+
+/* 空工作區、生圖還沒裝好：坐在標題上面 */
+[data-theme="nailong"] .nl-pet--hero { height: 190px; margin-bottom: 12px; }
+
+/* 聊天：空對話時站在輸入框上緣 */
+[data-theme="nailong"] .nl-pet--chat { display: none; flex-shrink: 0; height: min(230px, 28vh); margin-bottom: -10px; }
+[data-theme="nailong"] #chatMessages:has(> .chat-empty) + .nl-pet--chat { display: block; }
+
+/* 瀏覽器：側欄展開才站在底部，收成一條時不放 */
+[data-theme="nailong"] .nl-pet--browser { height: 120px; margin-top: auto; padding-top: 12px; }
+[data-theme="nailong"] .chat-layout.is-browser:not(.browser-pinned) .chat-sidebar:not(.bt-open) .nl-pet--browser { display: none; }
+
+/* 檔案：詳情欄沒選東西時抱著檔案箱；空資料夾時發呆 */
+[data-theme="nailong"] :has(> #exDetail + .nl-pet) { position: relative; }
+[data-theme="nailong"] #exDetail + .nl-pet--explorer {
+  position: absolute;
+  right: calc(var(--ex-detail-w, 280px) / 2);
+  bottom: 14px;
+  translate: 50% 0;
+  height: 170px;
+}
+[data-theme="nailong"] #exDetail:not(:has(> .setting-hint:only-child)) + .nl-pet--explorer { display: none; }
+[data-theme="nailong"] .nl-pet--folder { height: 150px; margin: 8vh auto 0; }
+[data-theme="nailong"] #exEmpty[hidden] + .nl-pet--folder { display: none; }
+
+/* 語音轉文字：墊在卡片後面，清單長了就蓋過牠，不擋操作 */
+[data-theme="nailong"] .stt-column { position: relative; isolation: isolate; }
+[data-theme="nailong"] .nl-pet--column { position: absolute; z-index: -1; left: 50%; bottom: 64px; translate: -50% 0; height: 168px; }
+
+/* 翻譯：開始打字就讓位 */
+[data-theme="nailong"] .translate-pane { position: relative; }
+[data-theme="nailong"] .nl-pet--pane { position: absolute; right: 30px; bottom: 66px; height: 132px; }
+[data-theme="nailong"] .translate-pane:has(.pane-textarea:not(:placeholder-shown)) .nl-pet--pane { display: none; }
+
+/* 文字轉語音：稿子空著時唱歌，站在工具列那條線上 */
+[data-theme="nailong"] .speech-compose { position: relative; background: var(--surface-glass); }
+[data-theme="nailong"] .nl-pet--compose { position: absolute; right: 28px; bottom: 58px; height: 190px; }
+[data-theme="nailong"] .speech-compose:has(#speechText:not(:placeholder-shown)) .nl-pet--compose,
+[data-theme="nailong"] .speech-compose:has(#speechText[hidden]) .nl-pet--compose { display: none; }
+
+/* 系統監控：硬體清單底下搧風；磁碟還沒掃描時拿放大鏡 */
+[data-theme="nailong"] .nl-pet--rail { flex-shrink: 0; height: 130px; margin-top: 14px; }
+[data-theme="nailong"] .nl-pet--disk { position: absolute; left: 50%; bottom: calc(50% + 22px); translate: -50% 0; height: min(150px, 38%); }
+[data-theme="nailong"] #diskEmpty.hidden ~ .nl-pet--disk { display: none; }
+
+/* Local SI：坐在分頁那條線上吃西瓜；探索還沒選模型時拿放大鏡 */
+[data-theme="nailong"] .nl-pet--tabs { height: 56px; margin: -18px 22px 0 auto; }
+[data-theme="nailong"] .hf-split { position: relative; }
+[data-theme="nailong"] .nl-pet--model { position: absolute; right: 28px; bottom: 20px; height: 170px; }
+[data-theme="nailong"] #hfDetail:not(:has(> .setting-hint:only-child)) + .nl-pet--model { display: none; }
+
+/* 設定：目錄底下睡午覺 */
+[data-theme="nailong"] .nl-pet--nav { flex-shrink: 0; width: 100%; margin-top: auto; padding: 0 6px; }
+[data-theme="nailong"] .nl-pet--nav video { width: 100%; height: auto; }
+
+@media (max-height: 680px) {
+  [data-theme="nailong"] :is(.nl-pet--nav, .nl-pet--rail, .nl-pet--column) { display: none; }
+}
+
+/* 設定頁的主題縮圖 */
+.theme-swatch[data-swatch="nailong"] { --sw-bg: radial-gradient(circle at 0 0, rgba(255, 214, 92, 0.6), transparent 60%), linear-gradient(160deg, #fffaec, #ffe9ae); --sw-rail: rgba(150, 100, 10, 0.06); --sw-line: rgba(150, 100, 20, 0.16); --sw-text: #3a2810; --sw-accent: #f7c33a; }
+.theme-swatch[data-swatch="nailong"]::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 6px; pointer-events: none; background: var(--nl-bumps) 0 0 / 44px 6px repeat-x; }
+.theme-swatch[data-swatch="nailong"]::after { content: ''; position: absolute; right: 8px; bottom: 0; width: 66px; height: 62px; pointer-events: none; background: url("../assets/nailong/swatch.webp") center bottom / contain no-repeat; }

@@ -180,7 +180,8 @@
 .speech-play:active:not(:disabled) { transform: scale(.96); }
 .speech-play:disabled { opacity: .4; cursor: default; }
 [data-theme="light"] .speech-play,
-[data-theme="deepseek"] .speech-play { color: #fff; }
+[data-theme="deepseek"] .speech-play,
+[data-theme="nailong"] .speech-play { color: #fff; }
 /* 邊生成邊播放：還沒有版本時也露出播放鍵，外圈提示正在串流 */
 .speech-play.live { box-shadow: 0 0 0 4px var(--accent-soft); }
 .speech-dock[data-empty] .speech-play.live { display: grid; }

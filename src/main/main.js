@@ -453,9 +453,9 @@ const STORE_ALLOWLIST = new Set([
 
 const TRANSLATOR_VALUES = new Set(['cloud', 'local'])
 const ASR_ENGINE_VALUES = new Set(['local', 'cloud'])
-const THEME_VALUES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek'])
+const THEME_VALUES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek', 'nailong'])
 /** 各 App 主題的視窗底色（frameless 換頁、開窗前的那一瞬間看得到） */
-const THEME_BACKGROUNDS = { dark: '#1a1a1a', black: '#000000', light: '#f5f5f5', christmas: '#160e30', deepseek: '#eef2ff' }
+const THEME_BACKGROUNDS = { dark: '#1a1a1a', black: '#000000', light: '#f5f5f5', christmas: '#160e30', deepseek: '#eef2ff', nailong: '#fff6dc' }
 /** 終端機配色。**要跟 renderer 的 `term-themes.js` 對齊**（那邊才有實際色碼） */
 const TERM_THEME_VALUES = new Set(['black', 'app', 'dracula', 'solarized', 'onedark', 'monokai', 'nord', 'gruvbox', 'tokyonight',
   'catppuccin', 'githubdark', 'solarizedlight', 'githublight', 'christmas', 'custom'])
@@ -531,7 +531,7 @@ function sanitizeFontSize(val) {
 
 /**
  * 只為第一扇窗底色讀 theme，不載 electron-store。
- * @returns {string} 'dark'|'black'|'light'|'christmas'|'deepseek'
+ * @returns {string} 'dark'|'black'|'light'|'christmas'|'deepseek'|'nailong'
  */
 function peekTheme() {
   try {

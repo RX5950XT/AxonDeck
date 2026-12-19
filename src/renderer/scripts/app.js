@@ -577,8 +577,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 // ===== 主題管理 =====
 
-/** App 主題；要跟 main.js 的 `THEME_VALUES` 對齊。黑暗、聖誕節、鯨娘都以深色為底，其他模組只認 light，其餘一律當深色 */
-const APP_THEMES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek'])
+/** App 主題；要跟 main.js 的 `THEME_VALUES` 對齊。深淺底一律問 app-themes.mjs */
+const APP_THEMES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek', 'nailong'])
 const normalizeTheme = (value) => (APP_THEMES.has(value) ? value : 'dark')
 
 /** 設定頁主題卡片的選取狀態（radiogroup：只有選中那張在 Tab 順序裡） */
@@ -598,13 +598,28 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', t)
   paintThemePicker(t)
   refreshTermPreviewIfPresent()
-  // 鯨娘動畫只有 deepseek 用得到：沒選過就不載這支模組；選過再換走要通知它拆掉
-  if (t === 'deepseek' || deepseekPetsLoaded) {
-    deepseekPetsLoaded = true
-    import('./deepseek-pets.js').then((m) => m.syncDeepseekPets(t)).catch((err) => console.warn('[theme] 鯨娘動畫載入失敗', err))
+  void syncPets(t)
+}
+
+/** 有動畫角色的主題：選到才載那支模組 */
+const PET_THEMES = {
+  deepseek: () => import('./deepseek-pets.js'),
+  nailong: () => import('./nailong-pets.js'),
+}
+let petsLoaded = false
+
+/** 沒選過有角色的主題就什麼都不載；選過再換走要通知它拆掉 @param {string} theme */
+async function syncPets(theme) {
+  if (!PET_THEMES[theme] && !petsLoaded) return
+  petsLoaded = true
+  try {
+    const [{ syncThemePets }, pets] = await Promise.all([import('./theme-pets.js'), PET_THEMES[theme]?.()])
+    // 載入途中又換了主題就不掛，交給後面那次
+    if (document.documentElement.getAttribute('data-theme') === theme) syncThemePets(pets?.default ?? null)
+  } catch (err) {
+    console.warn('[theme] 主題角色載入失敗', err)
   }
 }
-let deepseekPetsLoaded = false
 
 async function initTheme() {
   applyTheme(await electronAPI.store.get('theme', 'dark'))

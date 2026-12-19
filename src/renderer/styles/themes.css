@@ -332,6 +332,80 @@
   --shadow-card: 0 24px 70px rgba(40, 60, 140, 0.15);
 }
 
+/* 奶龍：淺色，身體的蛋黃 × 肚皮的奶油 × 眼睛的綠。
+   黃色在奶油底上當不了字色，所以主色（連結、進度、開關）用眼睛的綠，黃色拿來鋪：選取底、主要按鈕（配可可色字）。
+   圓角整組放大，跟角色一樣圓滾滾。場景與角色在 theme-nailong.css。沒列的代幣沿用 :root，這裡把淺色需要的全部列齊。 */
+[data-theme="nailong"] {
+  color-scheme: light;
+
+  --app-bg: #fff8e4;
+  --app-bg-deep: #ffedbd;
+  --app-glow-cool: rgba(255, 214, 92, 0.42);
+  --app-glow-warm: rgba(255, 190, 70, 0.26);
+  --surface-glass: rgba(255, 253, 246, 0.74);
+  --surface-glass-strong: rgba(255, 252, 243, 0.94);
+  --surface-subtle: rgba(150, 100, 10, 0.06);
+  --surface-hover: rgba(214, 150, 10, 0.15);
+  --surface-solid: #fffaec;
+  --select-option-selected: #f9d04c;
+  --select-option-selected-text: #3a2810;
+  --glass-border: rgba(150, 100, 20, 0.16);
+  --glass-border-strong: rgba(150, 100, 20, 0.28);
+
+  --text-primary: #3a2810;
+  --text-secondary: #67502c;
+  --text-tertiary: #7a6136;
+
+  --accent-primary: #2a7438;
+  --accent-hover: #358a46;
+  --accent-active: #205c2c;
+  --accent-soft: rgba(249, 200, 50, 0.34);
+  --accent-warm: #b03c26;
+
+  --success: #24703a;
+  --warning: #8a5606;
+  --danger: #b5382c;
+
+  --disk-code: #1f5f8a;
+  --disk-cache: #8a5a08;
+  --disk-video: #7a3470;
+  --disk-image: #1b6b42;
+  --disk-audio: #2e4088;
+  --disk-doc: #2f5c6e;
+  --disk-archive: #7a5410;
+  --disk-bin: #8e342f;
+  --disk-other: #4e595c;
+  --disk-dir: #f0dca0;
+  --disk-gap: #fff2cc;
+  --disk-ink: #142026;
+  --disk-paper: #f4f1e8;
+
+  --bg-primary: rgba(255, 249, 232, 0.88);
+
+  --term-bg: #fffcf2;
+  --term-fg: #3a2c14;
+  --term-selection: rgba(247, 201, 72, 0.45);
+  --selection-bg: rgba(247, 201, 72, 0.5);
+  --syntax-keyword: #a03a22;
+  --syntax-string: #2f7336;
+  --syntax-number: #955408;
+  --syntax-comment: #786a4c;
+  --syntax-title: #1f6670;
+  --syntax-type: #765a06;
+  --syntax-attr: #4a6a12;
+  --syntax-meta: #7a4a6a;
+
+  --shadow: 0 24px 70px rgba(140, 96, 20, 0.17);
+  --shadow-sm: 0 10px 30px rgba(140, 96, 20, 0.11);
+  --shadow-card: 0 24px 70px rgba(140, 96, 20, 0.15);
+
+  --radius-sm: 11px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-control: 14px;
+  --radius-card: 20px;
+}
+
 /* 原生下拉選項底色與對比保證（OS 彈窗渲染） */
 option {
   background-color: var(--surface-solid);

@@ -1,7 +1,7 @@
 {
   "name": "axondeck",
   "desktopName": "axondeck",
-  "version": "1.94.1",
+  "version": "1.95.0",
   "description": "AxonDeck - Windows Desktop AI Workbench",
   "main": "src/main/main.js",
   "scripts": {
@@ -102,6 +102,7 @@
       "**/node_modules/monaco-editor/min/**",
       "!dist/**",
       "dist/renderer/**",
+      "!src/renderer/assets/**",
       "!dist-*/**",
       "!designs/**",
       "!binary-backups/**",

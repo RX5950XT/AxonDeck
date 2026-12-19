@@ -274,11 +274,6 @@ function bindOnce() {
     updateHint()
   })
 
-  const langSelect = /** @type {HTMLSelectElement | null} */ ($('dictationLangSelect'))
-  langSelect?.addEventListener('change', async () => {
-    await electronAPI.store.set('dictationLang', langSelect.value)
-  })
-
   const rawMicInput = /** @type {HTMLInputElement | null} */ ($('dictationRawMicInput'))
   rawMicInput?.addEventListener('change', async () => {
     await electronAPI.store.set('dictationRawMic', rawMicInput.checked)
@@ -411,9 +406,6 @@ export async function refreshDictationPage() {
 
   const llmSelect = /** @type {HTMLSelectElement | null} */ ($('dictationLlmSelect'))
   fillSelect(llmSelect, cleanupOptions(settings), settings.dictationLlm || '')
-
-  const langSelect = /** @type {HTMLSelectElement | null} */ ($('dictationLangSelect'))
-  if (langSelect) langSelect.value = settings.dictationLang || 'zh-TW'
 
   const rawMicInput = /** @type {HTMLInputElement | null} */ ($('dictationRawMicInput'))
   if (rawMicInput) rawMicInput.checked = settings.dictationRawMic === true

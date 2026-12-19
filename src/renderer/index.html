@@ -1730,7 +1730,7 @@
             </dialog>
           </section>
 
-          <!-- 語音轉文字：轉錄、錄音、即時字幕、語音輸入同一頁。語音輸入的模型與輸出語言獨立 -->
+          <!-- 語音轉文字：轉錄、錄音、即時字幕、語音輸入同一頁。語音輸入的模型獨立 -->
           <section id="page-stt" class="page">
             <div class="stt-board" id="stt-file">
             <div class="scope-models stt-models" id="fileModelBar">
@@ -1915,7 +1915,7 @@
                       <span class="dict-switch-label">啟用語音輸入</span>
                     </label>
                     <p class="setting-hint">
-                      按住右 <kbd>Alt</kbd> 講話，放開自動貼上；快速點一下＝開始／結束，錄音中 <kbd>Esc</kbd> 取消。
+                      按住右 <kbd>Alt</kbd> 講話，放開貼上；點一下＝開始／結束，<kbd>Esc</kbd> 取消。
                     </p>
                     <p id="dictationHotkeyTipLinux" class="setting-hint dict-hotkey-note" hidden>
                       <strong>X11：</strong>只能監聽右 Alt、無法攔截，前景程式也會收到這顆鍵。<strong>Wayland：</strong>只在 XWayland 視窗位於前景時有效。
@@ -1942,22 +1942,12 @@
                     <label for="dictationLlmSelect">整理模型</label>
                     <select id="dictationLlmSelect" class="select" aria-label="語音輸入的整理模型"></select>
                   </div>
-                  <div class="option-group">
-                    <label for="dictationLangSelect">輸出語言</label>
-                    <select id="dictationLangSelect" class="select">
-                      <option value="zh-TW">繁體中文（台灣）</option>
-                      <option value="zh-CN">簡體中文</option>
-                      <option value="en">English</option>
-                      <option value="ja">日本語</option>
-                      <option value="ko">한국어</option>
-                    </select>
-                  </div>
+                  <label class="dict-raw-mic" title="關掉瀏覽器的回音消除與降噪；用耳機或外接麥克風時，英文子音會更清楚">
+                    <input type="checkbox" id="dictationRawMicInput" />
+                    <span>原音收音</span>
+                  </label>
                   <p id="dictationHint" class="setting-hint hidden" role="status"></p>
                 </div>
-                <label class="dict-raw-mic">
-                  <input type="checkbox" id="dictationRawMicInput" />
-                  <span>原音收音（關瀏覽器回音消除與降噪，耳機／外接麥克風保留更多英文子音）</span>
-                </label>
               </div>
 
               <div class="dict-columns">
@@ -1983,7 +1973,7 @@
                   </div>
                   <div class="dict-panel-head">
                     <h3>個人字典</h3>
-                    <span class="dict-panel-note" title="同一取代出現兩次才自動收進；被整理模型改回去就退回觀察中">出現 2 次自動收進</span>
+                    <span class="dict-panel-note" title="手動加的一律照改。自動收進的只有大小寫、空格這類寫法差異會直接改，其他只給整理模型參考">出現 2 次自動收進</span>
                   </div>
                   <form class="dict-term-form" id="dictationTermForm">
                     <input type="text" id="dictationTermFrom" class="input" placeholder="聽成" maxlength="16" />

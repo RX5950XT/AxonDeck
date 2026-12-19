@@ -68,6 +68,8 @@ function sanitizeDictionary(raw) {
     const to = typeof item?.to === 'string' ? item.to.trim() : ''
     if (!from || !to || from === to || seen.has(from)) continue
     if (!text.isLearnableTerm(from) || !text.isLearnableTerm(to)) continue
+    // 舊版自動學進來的單字對（遊→瀏、那個→的）會把正常的話改壞，讀到就丟掉
+    if (item.manual !== true && text.isSingleCharPair(from, to)) continue
     seen.add(from)
     out.push({
       from,

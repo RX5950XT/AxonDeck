@@ -134,7 +134,11 @@ let dictationHudMod = null
 const loadDictationHud = () => {
   if (!dictationHudMod) {
     dictationHudMod = require('./dictation/hud')
-    dictationHudMod.configure({ isDev, preload: path.join(__dirname, '../preload/preload.js') })
+    dictationHudMod.configure({
+      isDev,
+      preload: path.join(__dirname, '../preload/preload.js'),
+      getTranslate: () => dictationMod?.translateMenu() || null
+    })
   }
   return dictationHudMod
 }
@@ -423,7 +427,6 @@ const STORE_ALLOWLIST = new Set([
   'sysmonSort',
   'sysmonSensors',
   'dictationEnabled',
-  'dictationLang',
   'dictationRawMic',
   // HF模型：資料夾可自選（大模型放不進 C 碟）、同時載入幾顆、開 App 要不要自動起 router。
   // **`hfToken` 刻意不在這裡**：它是機密，只走 `hfmodels:setToken`，renderer 讀不到
@@ -470,7 +473,6 @@ const DEFAULT_ASR_MODEL_KEY = 'qwen3asr'
 const RETIRED_MODEL_KEYS = models.RETIRED_MODEL_KEYS
 
 /** 語音輸入的整理語言（跟翻譯的目標語言同一組） */
-const DICTATION_LANGS = new Set(['zh-TW', 'zh-CN', 'en', 'ja', 'ko'])
 /** 轉錄與即時字幕共用。auto＝辨識完不翻譯 */
 const STT_LANGS = new Set(['zh-TW', 'zh-CN', 'en', 'ja', 'ko', 'auto'])
 
@@ -1497,7 +1499,6 @@ ipcMain.handle('store:get', async (event, key, defaultValue) => {
   if (key === 'chatParams') return chatParams.sanitize(val)
   if (key === 'dictationEnabled') return val === true
   if (key === 'dictationRawMic') return val === true
-  if (key === 'dictationLang') return DICTATION_LANGS.has(val) ? val : 'zh-TW'
   if (key === 'liveAudioSource') return ['mic', 'both'].includes(val) ? val : 'system'
   if (key === 'recAudioSource') return ['system', 'both'].includes(val) ? val : 'mic'
   if (key === 'sttLanguage') return STT_LANGS.has(val) ? val : 'zh-TW'
@@ -1696,10 +1697,6 @@ ipcMain.handle('store:set', async (event, key, value) => {
     }).catch((err) => {
       console.error('[dictation] refresh failed:', err?.message || err)
     })
-    return true
-  }
-  if (key === 'dictationLang') {
-    store.set(key, DICTATION_LANGS.has(value) ? value : 'zh-TW')
     return true
   }
   if (key === 'dictationRawMic') {
@@ -1922,7 +1919,7 @@ ipcMain.handle('system:installCudaEnv', async (event) => {
 })
 
 // 語音輸入的桌面指示器。
-// 狀態只信主視窗（錄音在那一側）；指示器自己只送得出 ✕／✓ 兩個動作，而且要證明
+// 狀態只信主視窗（錄音在那一側）；指示器自己只送得出 ✕／✓ 與翻譯語言，而且要證明
 // 那則訊息真的來自指示器那扇視窗——否則任何 renderer 都能偽造「使用者按了送出」。
 ipcMain.handle('dictation:hudState', (event, payload) => {
   if (!assertMainWindowSender(event)) return false
@@ -1932,6 +1929,13 @@ ipcMain.handle('dictation:hudState', (event, payload) => {
 ipcMain.handle('dictation:hudAction', (event, action) => {
   if (!dictationHudMod || !dictationHudMod.isSender(event)) return false
   if (action === 'pointerIn' || action === 'pointerOut') return dictationHudMod.setPointerOver(action === 'pointerIn')
+  if (typeof action === 'string' && action.startsWith('translate:')) {
+    const lang = action.slice('translate:'.length)
+    if (!dictationMod?.translateMenu().options.some((o) => o.value === lang)) return false
+    store.set('dictationTranslate', lang)
+    dictationHudMod.refreshTranslate()
+    return true
+  }
   if (action !== 'cancel' && action !== 'stop') return false
   if (!mainWindow || mainWindow.isDestroyed()) return false
   // 走跟全域熱鍵同一條路：主視窗的 dictation.js 已經在處理 stop／cancel

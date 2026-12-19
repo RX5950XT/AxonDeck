@@ -831,12 +831,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     // --- 桌面指示器（另一扇視窗）---
     // 主視窗把「正在錄／音量多大／出什麼錯」推給 main，main 再決定指示器要不要出現、
-    // 出現在哪一面螢幕。指示器那一側只收畫面資料，送得出去的只有 ✕／✓。
+    // 出現在哪一面螢幕。指示器那一側只收畫面資料，送得出去的只有 ✕／✓ 與翻譯語言。
     /** @param {{ state: string, level?: number, message?: string }} payload */
     hudState: (payload) => ipcRenderer.invoke('dictation:hudState', payload),
-    /** @param {'cancel'|'stop'|'pointerIn'|'pointerOut'} action */
+    /** `translate:<語言>`＝改翻譯語言，空的＝不翻譯 @param {'cancel'|'stop'|'pointerIn'|'pointerOut'|`translate:${string}`} action */
     hudAction: (action) => ipcRenderer.invoke('dictation:hudAction', action),
-    /** @param {(payload: { state: string, level: number, message: string }) => void} callback */
+    /** @param {(payload: { state: string, level: number, message: string, translate?: object }) => void} callback */
     onHud: (callback) => {
       const handler = (_event, payload) => callback(payload)
       ipcRenderer.on('dictation:hud', handler)

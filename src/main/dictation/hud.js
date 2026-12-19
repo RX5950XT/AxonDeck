@@ -26,10 +26,10 @@ const path = require('path')
  * 視窗固定這麼大，**不隨狀態改尺寸**：藥丸本身在裡面置中、寬度由內容決定，
  * 藥丸以外的區域是透明且 `pointer-events: none`，不會擋到底下的程式。
  * 這樣就不必為了「錯誤訊息比較長」去 resize——`resizable: false` 會讓 setBounds
- * 的寬高被忽略（實測過），而為了改寬臨時開 resizable 又正好踩到
+ * 的寬高被忽略（實測過），高度已含往上展開的翻譯選單，而為了改寬臨時開 resizable 又正好踩到
  * 「Windows 上 transparent × resizable 會出事」那條教訓。
  */
-const SIZE = Object.freeze({ width: 540, height: 104 })
+const SIZE = Object.freeze({ width: 540, height: 250 })
 /** 離工作區底部的距離（避開工作列，也不要壓在最下緣） */
 const MARGIN_BOTTOM = 44
 /** 錯誤訊息停留多久。使用者多半正在別的程式裡，Toast 看不到，這裡是唯一會看到的地方 */
@@ -43,16 +43,21 @@ let win = null
 let hideTimer = null
 let devMode = false
 let preloadPath = ''
+/** @type {() => object | null} 翻譯選單（語言、選項、有沒有整理模型） */
+let getTranslate = () => null
+/** @type {object | null} */
+let translate = null
 /** 頁面載好之前先把最後一次狀態存著，載好再補送（不然開窗那一瞬間的事件會掉） */
 let pending = null
 let ready = false
 
 /**
- * @param {{ isDev: boolean, preload: string }} opts
+ * @param {{ isDev: boolean, preload: string, getTranslate?: () => object }} opts
  */
 function configure(opts) {
   devMode = opts.isDev === true
   preloadPath = String(opts.preload || '')
+  if (typeof opts.getTranslate === 'function') getTranslate = opts.getTranslate
 }
 
 function clearHideTimer() {
@@ -181,11 +186,14 @@ function update(raw) {
     return true
   }
 
+  // 音量一秒來好幾次，選單內容只在剛出現時讀一次
+  if (!win || win.isDestroyed() || !win.isVisible()) translate = getTranslate()
   const levelRaw = Number(raw?.level)
   const payload = {
     state,
     level: Number.isFinite(levelRaw) ? Math.min(1, Math.max(0, levelRaw)) : 0,
-    message: state === 'error' ? String(raw?.message || '語音輸入失敗').slice(0, MAX_ERROR_CHARS) : ''
+    message: state === 'error' ? String(raw?.message || '語音輸入失敗').slice(0, MAX_ERROR_CHARS) : '',
+    translate
   }
 
   if (!win || win.isDestroyed()) create()
@@ -202,6 +210,14 @@ function update(raw) {
   clearHideTimer()
   if (state === 'error') hideTimer = setTimeout(() => update({ state: 'idle' }), ERROR_MS)
   return true
+}
+
+/** 使用者在膠囊上換了語言：重讀一次，膠囊上的字立刻跟著變 */
+function refreshTranslate() {
+  translate = getTranslate()
+  if (!pending) return
+  pending = { ...pending, translate }
+  send(pending)
 }
 
 /**
@@ -233,6 +249,6 @@ function close() {
 }
 
 module.exports = {
-  configure, warm, update, isSender, setPointerOver, close, hudBounds,
+  configure, warm, update, refreshTranslate, isSender, setPointerOver, close, hudBounds,
   SIZE, MARGIN_BOTTOM, MAX_ERROR_CHARS
 }

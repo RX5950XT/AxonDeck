@@ -432,8 +432,6 @@ const SETTING_DEFAULTS = {
   dictationEnabled: false,
   /** 語音輸入原音收音：關閉瀏覽器回音消除與降噪，保留英文高頻子音（耳機／好麥克風推薦） */
   dictationRawMic: false,
-  /** 語音輸入整理後的輸出語言 */
-  dictationLang: 'zh-TW',
   /** 語音輸入的整理模型：''（不整理）／`local:<key>`／`cloud:<供應商 id>:<模型 id>` */
   dictationLlm: ''
 }

@@ -24,6 +24,15 @@ const CLOUD_TIMEOUT_MS = 20000
 /** 長錄音（幾千字）的整理逾時 */
 const CLOUD_TIMEOUT_LONG_MS = 120000
 /**
+ * 雲端等這麼久還沒回就再送一份，用先回來的那份。同一句話實測 0.6～14 秒都有，
+ * 慢的是上游偶發卡住、不是模型在算。長的本來就算得久，整理按字數、辨識按音訊長度加。
+ */
+const HEDGE_LLM_MS = 1500
+const HEDGE_LLM_PER_CHAR_MS = 5
+const HEDGE_ASR_MS = 1800
+const HEDGE_ASR_PER_AUDIO_SEC_MS = 60
+const HEDGE_MAX_TRIES = 3
+/**
  * 送進整理模型的字數上限（超過就不整理，直接用原文）。
  * 雲端 20 分鐘的口述也吃得下；本地那顆的上限是「切完幾段」而不是「一段多長」，
  * 見 `LOCAL_CHUNK_CHARS`。
@@ -39,7 +48,13 @@ const LOCAL_CHUNK_CHARS = 500
 /** 本地一次最多切幾段（再多就是使用者講了 20 分鐘，逐段跑會等太久） */
 const LOCAL_MAX_CHUNKS = 12
 
-const LANG_VALUES = new Set(Object.keys(text.LANG_NAMES))
+/**
+ * 關掉思考的寫法，前面的不收就換下一個：`none` 真的不想；強制思考的模型會回 400，降到最低；
+ * 再不收（舊端點不認得這個參數）就不帶。只藏起來的 `exclude` 沒有用，模型照樣想、照樣慢。
+ */
+const THINK_OFF = Object.freeze([{ reasoning_effort: 'none' }, { reasoning_effort: 'minimal' }, {}])
+/** 每個「端點＋模型」收哪一種，記著就不用每次先撞一次 400 @type {Map<string, number>} */
+const thinkOffIndex = new Map()
 
 /** @type {{ get: (k: string, d?: unknown) => unknown } | null} */
 let storeRef = null
@@ -86,11 +101,27 @@ function send(type, data) {
 }
 
 /**
+ * 要翻譯成哪個語言；空字串＝不翻譯。
  * @returns {string}
  */
-function currentLang() {
-  const raw = String(storeRef?.get('dictationLang', 'zh-TW') || 'zh-TW')
-  return LANG_VALUES.has(raw) ? raw : 'zh-TW'
+function currentTranslate() {
+  const raw = String(storeRef?.get('dictationTranslate', '') || '')
+  return Object.hasOwn(text.TRANSLATE_LANGS, raw) ? raw : ''
+}
+
+/**
+ * 膠囊上的翻譯選單。翻譯靠整理模型做，沒選整理模型就不能選。
+ * @returns {{ lang: string, ready: boolean, options: Array<{ value: string, label: string }> }}
+ */
+function translateMenu() {
+  return {
+    lang: currentTranslate(),
+    ready: currentCleaner().mode !== 'off',
+    options: [
+      { value: '', label: '不翻譯' },
+      ...Object.entries(text.TRANSLATE_LANGS).map(([value, { label }]) => ({ value, label }))
+    ]
+  }
 }
 
 /**
@@ -152,7 +183,7 @@ async function refresh() {
 
 /**
  * @returns {{ enabled: boolean, listening: boolean, recording: boolean, busy: boolean,
- *             lang: string, cleaner: object }}
+ *             cleaner: object }}
  */
 function status() {
   const limits = hotkey.hotkeyLimitations()
@@ -163,11 +194,36 @@ function status() {
     mode: hotkey.currentMode(),
     recording: hotkey.isRecording(),
     busy,
-    lang: currentLang(),
     cleaner: currentCleaner(),
     display: limits.display,
     canGlobalHook: limits.canGlobalHook,
     note: limits.note
+  }
+}
+
+/**
+ * 太久沒回就補送一份（最多 HEDGE_MAX_TRIES 份），先成功的算數、其餘取消。
+ * 還沒補送就失敗（金鑰錯之類）直接拋，不重送。
+ * @param {(signal: AbortSignal) => Promise<string>} run
+ * @param {number} delayMs
+ * @returns {Promise<string>}
+ */
+async function hedged(run, delayMs) {
+  const controller = new AbortController()
+  const tries = [run(controller.signal)]
+  try {
+    for (;;) {
+      let timer
+      const waits = [Promise.any(tries).then((value) => ({ value }))]
+      if (tries.length < HEDGE_MAX_TRIES) waits.push(new Promise((resolve) => { timer = setTimeout(() => resolve(null), delayMs) }))
+      const done = await Promise.race(waits).finally(() => clearTimeout(timer))
+      if (done) return done.value
+      tries.push(run(controller.signal))
+    }
+  } catch (err) {
+    throw err?.errors?.[0] || err
+  } finally {
+    controller.abort()
   }
 }
 
@@ -177,9 +233,12 @@ function status() {
  * @param {{ apiUrl: string, apiKey: string, modelId: string }} cfg
  * @param {string} system
  * @param {string} content
+ * @param {AbortSignal} signal
  * @returns {Promise<string>}
  */
-async function cleanupCloud(cfg, system, content) {
+async function cleanupCloud(cfg, system, content, signal) {
+  const thinkKey = `${cfg.apiUrl}\n${cfg.modelId}`
+  const thinkIndex = thinkOffIndex.get(thinkKey) || 0
   let res
   try {
     res = await fetch(`${cfg.apiUrl.replace(/\/+$/, '')}/chat/completions`, {
@@ -194,16 +253,14 @@ async function cleanupCloud(cfg, system, content) {
         // 整理後長度跟原文差不多。寫死 1200 的話，長錄音會被切掉後半段
         // （20 分鐘的口述有好幾千字）
         max_tokens: Math.min(16000, Math.max(1200, content.length * 2)),
-        // 整理不需要思考內容。`exclude` 而不是 `enabled: false`——後者對強制思考的
-        // 模型會回 400（跟雲端翻譯同一個坑，見 local-llm.translateCloud）
-        reasoning: { exclude: true },
+        ...THINK_OFF[thinkIndex],
         messages: [
           { role: 'system', content: system },
           { role: 'user', content }
         ]
       }),
       // 長錄音整理本來就要跑比較久，用固定 20 秒會把它砍在半路
-      signal: AbortSignal.timeout(content.length > 2000 ? CLOUD_TIMEOUT_LONG_MS : CLOUD_TIMEOUT_MS)
+      signal: AbortSignal.any([signal, AbortSignal.timeout(content.length > 2000 ? CLOUD_TIMEOUT_LONG_MS : CLOUD_TIMEOUT_MS)])
     })
   } catch (e) {
     if (e?.name === 'TimeoutError' || e?.name === 'AbortError') {
@@ -212,6 +269,10 @@ async function cleanupCloud(cfg, system, content) {
     throw new Error('整理服務連線失敗')
   }
   const body = await res.text()
+  if (res.status === 400 && thinkIndex < THINK_OFF.length - 1) {
+    thinkOffIndex.set(thinkKey, thinkIndex + 1)
+    return cleanupCloud(cfg, system, content, signal)
+  }
   if (!res.ok) {
     console.error(`[dictation] 整理 API error: HTTP ${res.status}`)
     throw new Error(`整理 API 錯誤: ${res.status}`)
@@ -237,9 +298,10 @@ async function cleanupCloud(cfg, system, content) {
  * @param {string} content 已套過字典的文字
  * @param {string} system
  * @param {string} modelKey
+ * @param {boolean} translating
  * @returns {Promise<string>}
  */
-async function cleanupLocalChunked(content, system, modelKey) {
+async function cleanupLocalChunked(content, system, modelKey, translating) {
   const localLlm = require('../local-llm')
   // ponytail: 重寫模式下每一段各自重組，跨段的合併與搬移做不到（本地那顆 context 就 2048）。
   // 想要整篇一起重組就得挑雲端模型，或換一顆 context 更大的本地模型。
@@ -256,10 +318,10 @@ async function cleanupLocalChunked(content, system, modelKey) {
       text: chunk,
       system,
       modelKey,
-      maxTokens: Math.min(1024, Math.max(160, Math.ceil(chunk.length * 1.4)))
+      maxTokens: Math.min(1024, Math.max(160, Math.ceil(chunk.length * (translating ? 2 : 1.4))))
     })
     const cleaned = text.cleanupOutput(out, chunk)
-    parts.push(text.looksReasonable(cleaned, chunk) ? cleaned : chunk)
+    parts.push(text.looksReasonable(cleaned, chunk, translating) ? cleaned : chunk)
   }
   // 段與段之間留空行：`joinSegments` 是給 ASR 逐段辨識用的（直接黏起來），
   // 拿來接整理後的段落會把排好的版整成一行。切點本來就找句末標點（見 splitForCleanup），
@@ -276,9 +338,10 @@ async function cleanupLocalChunked(content, system, modelKey) {
  */
 async function cleanup(raw, opts = {}) {
   const dictionary = Array.isArray(opts.dictionary) ? opts.dictionary : await store.listDictionary()
-  const active = text.activeEntries(dictionary)
+  const active = text.directEntries(dictionary)
   const dictApplied = text.applyDictionary(raw, active)
   const cleaner = currentCleaner()
+  const translate = currentTranslate()
   if (cleaner.mode === 'off' || !dictApplied.trim()) {
     // 使用者本來有選整理模型、只是那組供應商被刪掉了 → 要講一句，不能無聲退回
     return {
@@ -300,7 +363,7 @@ async function cleanup(raw, opts = {}) {
   // 本地那條是切段逐段跑的，模式要在**切段之前**用整段長度決定，不然每一段都被當成短句。
   const mode = text.cleanupMode(dictApplied)
   const system = text.buildSystemPrompt({
-    lang: currentLang(),
+    translate,
     dictionary,
     hotwords,
     context: opts.context || '',
@@ -310,21 +373,23 @@ async function cleanup(raw, opts = {}) {
   try {
     let finalText = ''
     if (cleaner.mode === 'local') {
-      finalText = await cleanupLocalChunked(dictApplied, system, cleaner.modelKey)
+      finalText = await cleanupLocalChunked(dictApplied, system, cleaner.modelKey, Boolean(translate))
     } else {
       // readLlm 已對「目前真的存在」的供應商與模型驗過，這裡只需檢查有沒有填金鑰
       if (!cleaner.apiUrl || !cleaner.apiKey) throw new Error('整理用的雲端供應商還沒設好')
-      const out = await cleanupCloud(
-        { apiUrl: cleaner.apiUrl, apiKey: cleaner.apiKey, modelId: cleaner.modelId },
-        system,
-        dictApplied
+      const cfg = { apiUrl: cleaner.apiUrl, apiKey: cleaner.apiKey, modelId: cleaner.modelId }
+      const out = await hedged(
+        (signal) => cleanupCloud(cfg, system, dictApplied, signal),
+        HEDGE_LLM_MS + dictApplied.length * HEDGE_LLM_PER_CHAR_MS
       )
       finalText = text.cleanupOutput(out, dictApplied)
     }
     // 模型回答了問題、加了前言或整段複誦時，長度會明顯偏離原文 → 當作沒整理過
-    if (!text.looksReasonable(finalText, dictApplied)) {
+    if (!text.looksReasonable(finalText, dictApplied, Boolean(translate))) {
       return { text: dictApplied, cleaned: false, warning: '整理結果看起來不像原本那段話，已使用原文' }
     }
+    // 譯文跟原文是兩種語言：不能拿來學詞，中文字典也不能往上套
+    if (translate) return { text: finalText, cleaned: true }
     // 學詞用「套字典後 → 整理後」比對：已經在字典裡的詞不會被重複學一次。
     // 現有字典要一起傳進去，才擋得掉反向對與接力對（見 text.learnPairs）
     if (finalText && finalText !== dictApplied) {
@@ -352,11 +417,10 @@ async function submit(req) {
   send('processing', {})
   try {
     if (!transcribeFn) return { ok: false, error: '語音轉文字尚未就緒' }
-    const lang = currentLang()
     const sampleRate = Number(req?.sampleRate) || 16000
     const rawSamples = normalizeSamples(req?.samples)
-    // 訊號層靜音守門＋高通濾波＋頭尾裁切＋音量正規化：沒講話或純底噪直接擋掉，不給模型腦補幻聽
-    const prepared = audio.prepareSpeechAudio(rawSamples, sampleRate)
+    // 沒有人聲（呼吸、打字、底噪）直接擋掉，不給模型腦補；有的話只留說話的部分
+    const prepared = await audio.prepareSpeechAudio(rawSamples)
     if (!prepared.hasSpeech) {
       return { ok: false, error: '沒有聽到說話內容', silent: true }
     }
@@ -369,19 +433,17 @@ async function submit(req) {
     const context = text.describeAppContext(getContextFn ? getContextFn() : null)
 
     const segments = text.splitSamples(prepared.samples, sampleRate)
+    const cloudAsr = modelScope.readAsr(storeRef, 'dictation').engine === 'cloud'
     /** @type {string[]} */
     const parts = []
     for (let i = 0; i < segments.length; i++) {
       if (segments.length > 1) send('processing', { part: i + 1, total: segments.length })
       const prompt = text.buildAsrPrompt(hotwords, text.joinSegments(parts))
-      // autoDetect: true 解除語言鎖定，中英夾雜時不會把英文硬聽成中文諧音；lang 僅控制繁簡與整理習慣
-      const piece = String(await transcribeFn({
-        samples: segments[i],
-        sampleRate,
-        lang,
-        autoDetect: true,
-        prompt
-      }) || '')
+      // autoDetect: true 解除語言鎖定，中英夾雜時不會把英文硬聽成中文諧音；lang 只讓聽到的中文轉成繁體
+      const transcribeOnce = () => transcribeFn({ samples: segments[i], sampleRate, lang: 'zh-TW', autoDetect: true, prompt })
+      const piece = String(await (cloudAsr
+        ? hedged(transcribeOnce, HEDGE_ASR_MS + segments[i].length / sampleRate * HEDGE_ASR_PER_AUDIO_SEC_MS)
+        : transcribeOnce()) || '')
       const cleaned = text.cleanAsrOutput(piece, prompt)
       if (cleaned) parts.push(cleaned)
     }
@@ -398,7 +460,7 @@ async function submit(req) {
       raw,
       text: finalText,
       durationMs: Number(req?.durationMs) || 0,
-      asr: modelScope.readAsr(storeRef, 'dictation').engine === 'cloud' ? '雲端' : '本地',
+      asr: cloudAsr ? '雲端' : '本地',
       llm: result.cleaned ? '已整理' : '未整理',
       inserted: pasted.ok
     })
@@ -436,6 +498,7 @@ module.exports = {
   configure,
   refresh,
   status,
+  translateMenu,
   submit,
   cleanup,
   shutdown,

@@ -18,8 +18,11 @@
 
       body {
         display: flex;
+        flex-direction: column;
         align-items: center;
-        justify-content: center;
+        justify-content: flex-end;
+        gap: 8px;
+        padding-bottom: 30px;
         font-family: "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
         -webkit-user-select: none;
         user-select: none;
@@ -27,7 +30,7 @@
         pointer-events: none;
       }
 
-      /* 視窗是固定的大方框，藥丸在裡面置中、寬度由內容撐開。
+      /* 視窗是固定的大方框，藥丸貼著下緣置中、寬度由內容撐開，翻譯選單往上展開。
          方框其餘部分透明且不吃滑鼠，所以做大一點不會擋到底下的程式。 */
       .pill {
         display: flex;
@@ -86,6 +89,55 @@
         transition: height 110ms ease-out;
       }
 
+      /* 翻譯語言：沒選時只是一顆圓鈕，選了就把語言寫出來，錄音中一眼看得到 */
+      .lang-btn {
+        width: auto;
+        min-width: 32px;
+        padding: 0 8px;
+        gap: 5px;
+        border-radius: 16px;
+        font: inherit;
+        font-size: 12.5px;
+        white-space: nowrap;
+        transition: transform 120ms ease;
+      }
+      .lang-btn svg { flex: 0 0 auto; width: 16px; height: 16px; }
+      .lang-btn.is-on { color: #0b2530; background: #8fd0e6; }
+      .lang-btn.is-on:hover { background: #a9dcee; }
+      .lang-label:empty { display: none; }
+
+      .menu {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 2px;
+        width: 288px;
+        padding: 6px;
+        border-radius: 14px;
+        background: rgba(24, 24, 27, 0.97);
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.1) inset;
+        pointer-events: auto;
+      }
+      .menu[hidden] { display: none; }
+      .menu button {
+        height: 32px;
+        border: 0;
+        border-radius: 9px;
+        cursor: pointer;
+        color: rgba(255, 255, 255, 0.86);
+        background: transparent;
+        font: inherit;
+        font-size: 13px;
+      }
+      .menu button:hover { background: rgba(255, 255, 255, 0.14); }
+      .menu button[aria-checked="true"] { color: #0b2530; background: #8fd0e6; font-weight: 600; }
+      .menu p {
+        grid-column: 1 / -1;
+        padding: 8px;
+        color: rgba(255, 255, 255, 0.86);
+        font-size: 13px;
+        text-align: center;
+      }
+
       /* 處理中：沒有音量可畫，改成一道跑馬燈。
          兩顆按鈕一起收掉——這時候已經送出去了，取消與再送出都做不到，
          留著只會讓人按了沒反應；順帶讓「還在講」和「在處理」一眼分得出來。 */
@@ -114,7 +166,7 @@
 
       .pill.is-error { background: rgba(74, 22, 26, 0.96); }
       .pill.is-error .wave { display: none; }
-      .pill.is-error .hud-btn.is-primary { display: none; }
+      .pill.is-error .hud-btn.is-primary, .pill.is-error .lang-btn { display: none; }
       /* 三行以內講完；main 那邊已先截到 MAX_ERROR_CHARS */
       .pill.is-error .msg { display: -webkit-box; }
 
@@ -125,6 +177,7 @@
     </style>
   </head>
   <body>
+    <div class="menu" id="hudLangMenu" role="radiogroup" aria-label="翻譯成" hidden></div>
     <div class="pill" id="pill" role="status" aria-live="polite">
       <button type="button" class="hud-btn" id="hudCancel" title="取消（Esc）" aria-label="取消語音輸入">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -133,6 +186,12 @@
       </button>
       <div class="wave" id="hudWave" aria-hidden="true"></div>
       <p class="msg" id="hudMsg"></p>
+      <button type="button" class="hud-btn lang-btn" id="hudLang" title="翻譯成…" aria-label="選擇翻譯語言" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6" />
+        </svg>
+        <span class="lang-label" id="hudLangLabel"></span>
+      </button>
       <button type="button" class="hud-btn is-primary" id="hudStop" title="完成並插入" aria-label="結束並送出">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 8.5 6.5 12 13 4.5" />

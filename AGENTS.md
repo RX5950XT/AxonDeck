@@ -184,7 +184,9 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - `asr-select.js` 是本地 ASR 唯一選擇點；`model-scope.js` 是三子分頁模型唯一解析點。本地 GPU ASR 只能走 llama-server 且要帶 `--device`；三支 ASR 都套 `s2twp`。
 - 焦點在自己視窗時不走剪貼簿（`insertIntoOwnWindow`）；自動化測試一律把 `insert` 換成 stub。右 Alt 只能用低階鍵盤 hook；HUD `focusable: false`＋`showInactive()`；`await` rAF 一定配逾時（視窗被遮住 rAF 不跑）。
 - 字幕的 `lang` 是翻譯目標，不可當辨識語言送（實測 1.2 秒英文被聽成「今天我們會說」）；中途結果失敗不算錯、不佔連續失敗；字幕視窗更新只能就地改字（換節點會清掉使用者的選取）。
-- 整理：失敗退回原文；字典送前送後各套一次、單趟掃描；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
+- 語音輸入有沒有說話只由 `dictation/vad.js`（Silero VAD 純 JS，權重在 `silero-vad/`）判斷，不要改回音量門檻：呼吸、打字聲會過關，Whisper 一定編字。
+- 整理模型關思考用 `THINK_OFF`（`reasoning_effort: none` → 400 就 `minimal` → 不帶）；`reasoning.exclude` 只是藏起來，模型照想照慢。翻譯語言在膠囊上選（`dictationTranslate`，main 直接寫，不進 allowlist），由同一次整理完成；譯文不學詞、不套字典。
+- 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 
 ### CC Proxy／AGY反代
 - 轉換閘道沒有手動開關：`ccswitch/index.js` 的 `activateProvider` 依目標路由自動開（gateway）／關（直連、官方訂閱），開機由 `autoStartGateway` 接續。切到 `agy` 那家時 AGY 沒開就先 `start()`；AGY 只在執行中才自動播種成供應商。

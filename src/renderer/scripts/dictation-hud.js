@@ -1,7 +1,7 @@
 /**
  * AxonDeck - 語音輸入桌面指示器（Renderer）
  *
- * 只做兩件事：把 main 送來的狀態畫成波形／訊息，以及把 ✕ ✓ 轉成一則 IPC。
+ * 只做兩件事：把 main 送來的狀態畫成波形／訊息，以及把 ✕ ✓ 與翻譯語言轉成一則 IPC。
  * 這裡沒有麥克風、沒有模型、沒有金鑰——錄音在主視窗，其餘都在 main。
  */
 
@@ -12,6 +12,14 @@ const history = new Array(BAR_COUNT).fill(0)
 const pill = document.getElementById('pill')
 const wave = document.getElementById('hudWave')
 const msg = document.getElementById('hudMsg')
+const langBtn = document.getElementById('hudLang')
+const langLabel = document.getElementById('hudLangLabel')
+const menu = document.getElementById('hudLangMenu')
+/** 游標離開多久就收起選單（這扇拿不到焦點，收不到「點到別處」） */
+const MENU_CLOSE_MS = 700
+/** @type {number | undefined} */
+let menuTimer
+let translateKey = ''
 
 /** @type {HTMLElement[]} */
 const bars = []
@@ -52,14 +60,54 @@ function reset() {
   paint()
 }
 
+/** @param {boolean} open */
+function toggleMenu(open) {
+  menu.hidden = !open
+  langBtn.setAttribute('aria-expanded', String(open))
+}
+
 /**
- * @param {{ state?: string, level?: number, message?: string }} payload
+ * 每個音量 frame 都會帶一份，內容沒變就不重畫。
+ * @param {{ lang: string, ready: boolean, options: Array<{ value: string, label: string }> } | null} translate
+ */
+function renderTranslate(translate) {
+  const key = JSON.stringify(translate || null)
+  if (key === translateKey) return
+  translateKey = key
+  const { lang = '', ready = false, options = [] } = translate || {}
+  const active = ready && lang !== ''
+  langBtn.classList.toggle('is-on', active)
+  langLabel.textContent = active ? options.find((o) => o.value === lang)?.label || '' : ''
+  if (!ready) {
+    const note = document.createElement('p')
+    note.textContent = '要翻譯，請先到「語音輸入」頁選整理模型'
+    menu.replaceChildren(note)
+    return
+  }
+  menu.replaceChildren(...options.map((o) => {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.setAttribute('role', 'radio')
+    item.setAttribute('aria-checked', String(o.value === lang))
+    item.textContent = o.label
+    item.addEventListener('click', () => {
+      toggleMenu(false)
+      fire(`translate:${o.value}`)
+    })
+    return item
+  }))
+}
+
+/**
+ * @param {{ state?: string, level?: number, message?: string, translate?: any }} payload
  */
 function render(payload) {
   const state = payload?.state || 'idle'
   pill.classList.toggle('is-processing', state === 'processing')
   pill.classList.toggle('is-error', state === 'error')
   pill.classList.add('is-shown')
+  renderTranslate(payload?.translate)
+  if (state !== 'recording') toggleMenu(false)
 
   if (state === 'recording') {
     history.shift()
@@ -75,7 +123,7 @@ function render(payload) {
   }
 }
 
-/** @param {'cancel'|'stop'} action */
+/** @param {'cancel'|'stop'|`translate:${string}`} action */
 function fire(action) {
   window.electronAPI?.dictation?.hudAction(action)
 }
@@ -84,8 +132,17 @@ document.getElementById('hudCancel').addEventListener('click', () => fire('cance
 document.getElementById('hudStop').addEventListener('click', () => fire('stop'))
 // 視窗平常整片讓滑鼠穿過去（main 的 setIgnoreMouseEvents），只有游標進到藥丸才收回來，
 // 錄音中使用者才點得到底下的輸入框、換位置填字。
-pill.addEventListener('mouseenter', () => window.electronAPI?.dictation?.hudAction('pointerIn'))
-pill.addEventListener('mouseleave', () => window.electronAPI?.dictation?.hudAction('pointerOut'))
+for (const el of [pill, menu]) {
+  el.addEventListener('mouseenter', () => {
+    clearTimeout(menuTimer)
+    window.electronAPI?.dictation?.hudAction('pointerIn')
+  })
+  el.addEventListener('mouseleave', () => {
+    menuTimer = setTimeout(() => toggleMenu(false), MENU_CLOSE_MS)
+    window.electronAPI?.dictation?.hudAction('pointerOut')
+  })
+}
+langBtn.addEventListener('click', () => toggleMenu(menu.hidden))
 
 window.electronAPI?.dictation?.onHud(render)
 reset()

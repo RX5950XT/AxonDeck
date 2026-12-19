@@ -183,12 +183,12 @@ async function watchTts(mainCdp, timeline) {
   return () => clearInterval(timer)
 }
 
-/** 逾時當下 breeze-server 還活著：抓它的呼叫堆疊，看停在哪 */
-function sampleBreeze() {
+/** 抓某個程序的呼叫堆疊，看停在哪 */
+function sampleProcess(pattern, file) {
   try {
-    const pid = execFileSync('/usr/bin/pgrep', ['-n', 'breeze-server'], { encoding: 'utf8', timeout: 10000 }).trim()
-    execFileSync('/usr/bin/sample', [pid, '5', '-file', path.join(OUT, 'breeze-sample.txt')], { timeout: 60000, stdio: 'ignore' })
-  } catch (err) { console.log(`[e2e-macos] AI    抓不到 breeze-server 堆疊：${err.message}`) }
+    const pid = execFileSync('/usr/bin/pgrep', ['-n', '-f', pattern], { encoding: 'utf8', timeout: 10000 }).trim()
+    execFileSync('/usr/bin/sample', [pid, '5', '-file', path.join(OUT, file)], { timeout: 60000, stdio: 'ignore' })
+  } catch (err) { console.log(`[e2e-macos] AI    抓不到 ${pattern} 的堆疊：${err.message}`) }
 }
 
 /** 發版時這支跟 release-macos 同時開跑，latest-mac.yml 要等那邊打包完才會上傳：先等它出現再驗 */
@@ -214,13 +214,23 @@ async function localTtsCheck(mainCdp, call, check, report) {
   const t0 = Date.now()
   const timeline = []
   const stopWatch = await watchTts(mainCdp, timeline)
-  const res = await call(`const r = await window.electronAPI.breeze.generate({ mode: 'design', reqId: 'e2e-tts',
+  // 直接叫主程序生成：arm64 runner 的虛擬 GPU 被 Metal 弄掛後，功能頁會整段沒回應，
+  // 有一次聲音 811 秒就好了、頁面卻一直沒把結果交回來，白等到逾時
+  const res = await mainCdp.eval(`(async () => {
+    const m = process.mainModule
+    const breeze = m.require(m.require('path').join(m.require('electron').app.getAppPath(), 'src', 'main', 'breeze-tts', 'index.js'))
+    const d = await breeze.generate({ mode: 'design', reqId: 'e2e-tts',
       text: '你好，這是 AxonDeck 在 Mac 上的語音測試。', instruction: '溫柔知性的年輕女性，聲音清澈柔和，語速適中。' })
-    const d = r?.data ?? r
-    const status = await window.electronAPI.breeze.status()
-    return { audioChars: d?.audioBase64?.length || 0, keys: Object.keys(d || {}), error: r?.error, backend: (status?.data ?? status)?.backend }`, 30 * 60000)
+    return { audioChars: d.audioBase64.length, backend: (await breeze.status()).backend }
+  })()`, 30 * 60000).then((r) => ({ ok: true, r }), (err) => ({ ok: false, error: err.message }))
   stopWatch()
-  if (!res.ok) sampleBreeze()
+  if (!res.ok) sampleProcess('breeze-server', 'breeze-sample.txt')
+  const page = await call('return document.visibilityState', 30000)
+  console.log(`[e2e-macos] AI    生成完功能頁有沒有回應 ${JSON.stringify(page)}`)
+  if (!page.ok) {
+    sampleProcess('type=renderer', 'renderer-sample.txt')
+    sampleProcess('type=gpu-process', 'gpu-sample.txt')
+  }
   const progress = await mainCdp.eval('globalThis.__e2eTts').catch((err) => err.message)
   report.localAi.tts = { ...res, ms: Date.now() - t0, timeline, progress }
   console.log(`[e2e-macos] AI    生成進度［秒，階段，已出聲秒數］ ${JSON.stringify(progress).slice(0, 1500)}`)

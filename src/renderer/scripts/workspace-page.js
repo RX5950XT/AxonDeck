@@ -2078,21 +2078,47 @@ function renderSearchHits(project, found) {
 
 // ===== 本機 Port =====
 
+const PORTS_POLL_MS = 5000
+let portsOpen = false
+let portsTimer = 0
+let portsLoaded = false
+let lastPortsKey = ''
+
 /**
- * 這台機器正在聽的本機 TCP 埠。跟專案無關，放在底下額度條的「Port」抽屜（quota-bar.js 打開時叫）——
- * dev server 起來之後點一下就用內建瀏覽器開。
+ * 抽屜打開時立刻查一次並定時自動更新，收起來就停；畫面上不留手動重新整理鈕。
+ * @param {boolean} next
  */
-export async function renderPorts() {
+export function setPortsOpen(next) {
+  portsOpen = Boolean(next)
+  window.clearInterval(portsTimer)
+  portsTimer = 0
+  if (!portsOpen) return
+  void renderPorts()
+  portsTimer = window.setInterval(() => {
+    if (portsOpen && !document.hidden) void renderPorts({ silent: true })
+  }, PORTS_POLL_MS)
+}
+
+/**
+ * 這台機器正在聽的本機 TCP 埠。跟專案無關，與資源佔用整合在底下額度條的「Port · 資源」抽屜——
+ * dev server 起來之後點一下就用內建瀏覽器開。
+ * @param {{ silent?: boolean }} [options]
+ */
+export async function renderPorts({ silent = false } = {}) {
   const host = el.portList
   if (!host) return
-  host.replaceChildren(note('查詢中…'))
+  if (!portsLoaded && !silent) host.replaceChildren(note('查詢中…'))
   let ports
   try {
     ports = await call(electronAPI.workspace.listPorts(), '查不到 Port')
   } catch {
-    host.replaceChildren()
+    if (!portsLoaded) host.replaceChildren()
     return
   }
+  const key = JSON.stringify(ports)
+  if (portsLoaded && key === lastPortsKey) return
+  portsLoaded = true
+  lastPortsKey = key
   host.replaceChildren()
   if (!ports.length) {
     host.appendChild(note('現在沒有本機服務在監聽。'))
@@ -3340,7 +3366,6 @@ function initWorkspacePage() {
     }
   })
   document.getElementById('wsGitPullBtn')?.addEventListener('click', () => void pullCurrent())
-  document.getElementById('wsPortsRefreshBtn')?.addEventListener('click', () => void renderPorts())
   el.reviewRef?.addEventListener('change', () => void runCompare())
   document.getElementById('wsFilesSearchBtn')?.addEventListener('click', () => {
     setFilesView(filesView === 'search' ? 'tree' : 'search')

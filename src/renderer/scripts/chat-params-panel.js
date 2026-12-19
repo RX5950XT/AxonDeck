@@ -1,11 +1,13 @@
 /**
- * 對話參數面板（Temperature／Top P／Max tokens／Stop）。
+ * 對話參數彈窗（Temperature／Top P／Max tokens／上下文訊息數／Stop）。
  *
- * 只放幾乎每家 OpenAI 相容端點都吃的參數；每一列先勾才生效，沒勾的完全不送。
+ * 比照「思考」選單（chat-menu.js）：貼著參數鈕開一個輕量浮動彈窗（不開頂層 modal 遮蓋畫面），
+ * 調整後自動儲存、點外面或按 Esc 就收起。
  * 範圍表只是 UI；main 的 `chat-params.js` 會再夾一次，那邊才是邊界。
  */
 
 import { electronAPI, showToast, cleanIpcError } from './app.js'
+import { closeChatMenu } from './chat-menu.js'
 
 /**
  * @typedef {{ key: string, label: string, hint: string, min: number, max: number, step: number,
@@ -19,6 +21,13 @@ const ROWS = [
   { key: 'contextCount', label: '上下文訊息數', hint: '只帶最近幾則訊息給模型', min: 1, max: 500, sliderMax: 100, step: 1, def: 20 }
 ]
 
+const SAVE_DELAY_MS = 220
+const DEFAULT_STATUS = '調整即自動儲存'
+
+/** @type {{ el: HTMLElement, anchor: HTMLElement, conversationId: string, flush: () => void, cleanup: () => void } | null} */
+let active = null
+let openSeq = 0
+
 /**
  * 有幾個參數被打開（composer 那顆按鈕上的數字）
  * @param {Record<string, unknown> | undefined} params
@@ -28,32 +37,106 @@ export function countParams(params) {
   return params && typeof params === 'object' ? Object.keys(params).length : 0
 }
 
+/** 關掉目前的參數彈窗（若有未落盤的調整立刻寫出） */
+export function closeParamsPopover() {
+  openSeq += 1
+  if (!active) return
+  const current = active
+  active = null
+  current.flush()
+  current.cleanup()
+  current.el.remove()
+  current.anchor.setAttribute('aria-expanded', 'false')
+}
+
 /**
+ * 貼著 `anchor` 切換對話參數彈窗；再點一次同一顆按鈕就收起。
+ * @param {HTMLElement} anchor
  * @param {string} conversationId
- * @returns {Promise<Record<string, unknown> | null>} 套用後的參數；取消回 null
+ * @param {(params: Record<string, unknown>) => void} onSaved
  */
-export async function openParamsDialog(conversationId) {
+export async function toggleParamsPopover(anchor, conversationId, onSaved) {
+  const toggleOff = active?.anchor === anchor && active?.conversationId === conversationId
+  closeParamsPopover()
+  closeChatMenu()
+  if (toggleOff || !conversationId) return
+
+  const seq = ++openSeq
   const conv = await electronAPI.chat.get(conversationId)
-  if (!conv) return null
-  const dialog = document.createElement('dialog')
-  dialog.className = 'app-dialog chat-params-dialog'
-  dialog.setAttribute('aria-label', '對話參數')
+  if (!conv || seq !== openSeq || !anchor.isConnected) return
+
+  const el = document.createElement('div')
+  el.className = 'chat-params-popover'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', '對話參數')
 
   const head = document.createElement('div')
-  head.className = 'dialog-head'
-  const title = document.createElement('h2')
-  title.className = 'dialog-title'
+  head.className = 'chat-params-head'
+  const title = document.createElement('span')
+  title.className = 'chat-params-title'
   title.textContent = '對話參數'
-  const desc = document.createElement('p')
-  desc.className = 'dialog-desc'
-  desc.textContent = '只套用在這個對話；勾選的才會送出。'
-  head.append(title, desc)
+  const status = document.createElement('span')
+  status.className = 'chat-params-status'
+  status.setAttribute('role', 'status')
+  status.setAttribute('aria-live', 'polite')
+  status.textContent = DEFAULT_STATUS
+  head.append(title, status)
 
   const body = document.createElement('div')
   body.className = 'chat-params-body'
-  const controls = ROWS.map((row) => buildRow(row, conv.params?.[row.key]))
+
+  let saveTimer = 0
+  let hintTimer = 0
+  let dirty = false
+  let saveSeq = 0
+
+  const persist = async () => {
+    dirty = false
+    const params = collect()
+    const mySeq = ++saveSeq
+    try {
+      const saved = await electronAPI.chat.setParams(conversationId, params)
+      if (mySeq !== saveSeq) return
+      if (saved) onSaved(saved)
+      if (el.isConnected) {
+        status.textContent = '已儲存'
+        status.classList.add('is-saved')
+        window.clearTimeout(hintTimer)
+        hintTimer = window.setTimeout(() => {
+          status.textContent = DEFAULT_STATUS
+          status.classList.remove('is-saved')
+        }, 1400)
+      }
+    } catch (e) {
+      showToast(cleanIpcError(e), 'error')
+    }
+  }
+
+  const scheduleSave = (immediate = false) => {
+    dirty = true
+    onSaved(collect())
+    window.clearTimeout(saveTimer)
+    if (immediate) {
+      saveTimer = 0
+      void persist()
+      return
+    }
+    saveTimer = window.setTimeout(() => {
+      saveTimer = 0
+      void persist()
+    }, SAVE_DELAY_MS)
+  }
+
+  const flush = () => {
+    window.clearTimeout(saveTimer)
+    window.clearTimeout(hintTimer)
+    saveTimer = 0
+    if (dirty) void persist()
+  }
+
+  const controls = ROWS.map((row) => buildRow(row, conv.params?.[row.key], () => scheduleSave()))
   body.append(...controls.map((c) => c.el))
-  const stop = buildStopRow(conv.params?.stop)
+  const stop = buildStopRow(conv.params?.stop, () => scheduleSave())
   body.append(stop.el)
 
   const collect = () => {
@@ -64,52 +147,77 @@ export async function openParamsDialog(conversationId) {
     return out
   }
 
-  const actions = document.createElement('div')
-  actions.className = 'dialog-actions'
-  const reset = dialogButton('全部不送', 'btn-secondary', () => {
+  const foot = document.createElement('div')
+  foot.className = 'chat-params-foot'
+  const reset = actionButton('全部不送', () => {
     for (const c of controls) c.reset()
     stop.reset()
+    scheduleSave(true)
   })
-  reset.classList.add('chat-params-left')
-  const saveDefault = dialogButton('存為新對話預設', 'btn-secondary', async () => {
+  const saveDefault = actionButton('存為新對話預設', async () => {
     await electronAPI.store.set('chatParams', collect())
-    showToast('之後新開的對話會套用這組參數')
+    showToast('之後新開的對話會套用這組參數', 'success')
   })
-  // 按鈕直接結算，不等 `close` 事件：視窗被遮住時 Chromium 會延後派發它（Esc 才走那條）
-  let settle = (_ok) => {}
-  const confirmed = new Promise((resolve) => {
-    settle = (ok) => {
-      settle = () => {}
-      if (dialog.open) dialog.close()
-      resolve(ok)
-    }
-  })
-  const cancel = dialogButton('取消', 'btn-secondary', () => settle(false))
-  const apply = dialogButton('套用', 'btn-primary', () => settle(true))
-  actions.append(reset, saveDefault, cancel, apply)
-  dialog.append(head, body, actions)
-  dialog.addEventListener('close', () => settle(false))
-  document.body.appendChild(dialog)
-  dialog.showModal()
-  // 不指定的話焦點會落在可捲動的清單本身，整塊冒出一圈焦點框
-  body.querySelector('input')?.focus()
-  const ok = await confirmed
-  const params = collect()
-  dialog.remove()
-  if (!ok) return null
-  try {
-    return (await electronAPI.chat.setParams(conversationId, params)) || null
-  } catch (e) {
-    showToast(cleanIpcError(e), 'error')
-    return null
+  foot.append(reset, saveDefault)
+  el.append(head, body, foot)
+
+  document.body.appendChild(el)
+  place(el, anchor)
+  anchor.setAttribute('aria-expanded', 'true')
+
+  const onPointer = (event) => {
+    const target = event.target instanceof Node ? event.target : null
+    if (!target || (!el.contains(target) && !anchor.contains(target))) closeParamsPopover()
   }
+  const onKey = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeParamsPopover()
+      anchor.focus()
+    }
+  }
+  const onResize = () => { if (active?.el === el) place(el, anchor) }
+  document.addEventListener('pointerdown', onPointer, true)
+  document.addEventListener('keydown', onKey, true)
+  window.addEventListener('resize', onResize)
+  window.addEventListener('blur', closeParamsPopover)
+
+  active = {
+    el,
+    anchor,
+    conversationId,
+    flush,
+    cleanup: () => {
+      document.removeEventListener('pointerdown', onPointer, true)
+      document.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('blur', closeParamsPopover)
+    }
+  }
+}
+
+/**
+ * 貼在 anchor 正上方（空間不夠才往下翻），左右夾在視窗內
+ * @param {HTMLElement} el
+ * @param {HTMLElement} anchor
+ */
+function place(el, anchor) {
+  const rect = anchor.getBoundingClientRect()
+  const w = el.offsetWidth
+  const h = el.offsetHeight
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - w - 8))
+  const above = rect.top - h - 6
+  const top = above >= 8 ? above : Math.min(window.innerHeight - h - 8, rect.bottom + 6)
+  el.style.left = `${Math.round(left)}px`
+  el.style.top = `${Math.round(Math.max(8, top))}px`
 }
 
 /**
  * @param {Row} row
  * @param {unknown} value 目前的值（沒設＝undefined）
+ * @param {() => void} onChange
  */
-function buildRow(row, value) {
+function buildRow(row, value, onChange) {
   const on = typeof value === 'number'
   const el = document.createElement('div')
   el.className = 'chat-param-row'
@@ -145,15 +253,26 @@ function buildRow(row, value) {
     Object.assign(range, { min: String(row.min), max: String(row.sliderMax ?? row.max), step: String(row.step) })
     range.value = number.value
     range.setAttribute('aria-label', row.label)
-    range.addEventListener('input', () => { number.value = range.value })
-    number.addEventListener('input', () => { range.value = number.value })
+    range.addEventListener('input', () => {
+      number.value = range.value
+      onChange()
+    })
+    number.addEventListener('input', () => {
+      range.value = number.value
+      onChange()
+    })
+  } else {
+    number.addEventListener('input', onChange)
   }
   const sync = () => {
     number.disabled = !check.checked
     if (range) range.disabled = !check.checked
     el.classList.toggle('is-off', !check.checked)
   }
-  check.addEventListener('change', sync)
+  check.addEventListener('change', () => {
+    sync()
+    onChange()
+  })
   sync()
   el.append(check, label)
   if (range) el.appendChild(range)
@@ -172,8 +291,11 @@ function buildRow(row, value) {
   }
 }
 
-/** @param {unknown} value */
-function buildStopRow(value) {
+/**
+ * @param {unknown} value
+ * @param {() => void} onChange
+ */
+function buildStopRow(value, onChange) {
   const el = document.createElement('div')
   el.className = 'chat-param-row chat-param-row-wide'
   const label = document.createElement('label')
@@ -191,6 +313,7 @@ function buildStopRow(value) {
   input.className = 'input chat-param-stop'
   input.rows = 2
   input.value = Array.isArray(value) ? value.join('\n') : ''
+  input.addEventListener('input', onChange)
   el.append(label, input)
   return {
     el,
@@ -204,13 +327,12 @@ function buildStopRow(value) {
 
 /**
  * @param {string} text
- * @param {string} variant
  * @param {() => void} onClick
  */
-function dialogButton(text, variant, onClick) {
+function actionButton(text, onClick) {
   const btn = document.createElement('button')
   btn.type = 'button'
-  btn.className = `btn ${variant} btn-sm`
+  btn.className = 'btn btn-secondary btn-sm'
   btn.textContent = text
   btn.addEventListener('click', onClick)
   return btn

@@ -271,6 +271,10 @@
   padding: 0 8px;
 }
 
+.ws-right-dock .quota-dash-btn:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 @container ws-right-dock (max-width: 200px) {
   .ws-right-dock .quota-dash {
     grid-template-columns: minmax(0, 1fr);
@@ -449,6 +453,18 @@
   box-shadow: 0 10px 28px rgb(0 0 0 / 0.3);
 }
 
+/* Port 與資源整合抽屜的分段 */
+.quota-monitor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quota-monitor-section + .quota-monitor-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+}
+
 /* 資源：部分｜程序數｜CPU｜記憶體，記憶體佔比條排在該列下面 */
 .res-list {
   display: flex;
@@ -541,21 +557,6 @@
 .quota-bar-btn:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
-}
-
-#quotaSyncBtn[aria-busy='true'] {
-  animation: quota-spin 900ms linear infinite;
-}
-
-@keyframes quota-spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #quotaSyncBtn[aria-busy='true'] {
-    animation: none;
-    opacity: 0.5;
-  }
 }
 
 /* 詳情：popover 在 top layer，不受外層 backdrop-filter／overflow 影響；位置由 JS 貼著那一顆 */

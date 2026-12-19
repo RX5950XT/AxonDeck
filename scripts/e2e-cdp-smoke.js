@@ -192,7 +192,8 @@ async function main() {
         hasApi: typeof window.electronAPI.usage?.load === 'function',
         noUsagePage: !document.getElementById('page-usage'),
         barInStage: !!bar && bar.closest('.chat-stage') !== null,
-        hasSync: !!document.getElementById('quotaSyncBtn'),
+        noSyncBtn: !document.getElementById('quotaSyncBtn'),
+        hasMonitor: !!document.querySelector('#quotaBar #quotaDrawerResources #wsPortList') && !!document.querySelector('#quotaBar #quotaDrawerResources #resList'),
         hasSettings: !!document.getElementById('quotaDrawerSettings'),
         noDiagnostics: !document.getElementById('usageDiagnosticsDialog') && !document.getElementById('quotaDiagnosticsBtn'),
         statsInBar: !!document.querySelector('#quotaBar #quotaDrawerStats #cuKpis'),
@@ -208,7 +209,8 @@ async function main() {
         usageUi.hasApi &&
         usageUi.noUsagePage &&
         usageUi.barInStage &&
-        usageUi.hasSync &&
+        usageUi.noSyncBtn &&
+        usageUi.hasMonitor &&
         usageUi.hasSettings &&
         usageUi.noDiagnostics &&
         usageUi.statsInBar &&

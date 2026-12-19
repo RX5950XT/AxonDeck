@@ -157,7 +157,7 @@ function formatCountdown(resetAt, nowMs = Date.now(), kind = '', used = NaN) {
   const target = Date.parse(resetAt)
   if (!Number.isFinite(target)) return '上游未提供重置時間'
   const remaining = target - nowMs
-  if (remaining <= 0) return '可重新整理'
+  if (remaining <= 0) return '即將同步'
   const totalMinutes = Math.floor(remaining / 60_000)
   const days = Math.floor(totalMinutes / 1440)
   const hours = Math.floor(totalMinutes % 1440 / 60)
@@ -574,7 +574,10 @@ function paintOverflow() {
 
 function updateCountdowns() {
   const now = Date.now()
+  let expired = false
   document.querySelectorAll('#quotaItems [data-short-reset-at]').forEach((element) => {
+    const target = Date.parse(element.dataset.shortResetAt || '')
+    if (Number.isFinite(target) && target <= now) expired = true
     element.textContent = shortCountdown(element.dataset.shortResetAt, now)
   })
   document.querySelectorAll('#quotaPopover [data-reset-at]').forEach((element) => {
@@ -582,6 +585,7 @@ function updateCountdowns() {
     element.textContent = rowCountdown(resetAt, now, windowKind, windowUsed)
     element.title = formatCountdown(resetAt, now, windowKind, windowUsed)
   })
+  if (expired && !syncing && Date.now() - lastAttemptAt >= 15_000) void runSync()
 }
 
 function isBarVisible() {
@@ -589,28 +593,20 @@ function isBarVisible() {
   return Boolean(bar && bar.offsetParent !== null && !document.hidden)
 }
 
-// ===== 同步 =====
+// ===== 自動同步 =====
 
-/**
- * @param {{ manual?: boolean }} [options]
- */
-async function runSync({ manual = false } = {}) {
+async function runSync() {
   if (syncing) return
   syncing = true
   lastAttemptAt = Date.now()
-  const button = byId('quotaSyncBtn')
-  button?.setAttribute('aria-busy', 'true')
   renderLastSync()
   try {
     state = unwrap(await electronAPI.usage.sync())
     lastError = ''
-    if (manual) showToast('額度同步完成', 'success')
   } catch (error) {
     lastError = error.message || '額度同步失敗'
-    if (manual) showToast(lastError, 'error')
   } finally {
     syncing = false
-    button?.removeAttribute('aria-busy')
     render()
   }
 }
@@ -639,7 +635,6 @@ function startTimers() {
 const DRAWERS = {
   providers: { button: 'quotaProviderBtn', panel: 'quotaDrawerProviders' },
   stats: { button: 'quotaStatsBtn', panel: 'quotaDrawerStats' },
-  ports: { button: 'quotaPortsBtn', panel: 'quotaDrawerPorts' },
   resources: { button: 'quotaResBtn', panel: 'quotaDrawerResources' },
   settings: { button: 'quotaSettingsBtn', panel: 'quotaDrawerSettings' }
 }
@@ -654,7 +649,7 @@ function setDrawer(name) {
   const drawer = byId('quotaDrawer')
   if (drawer) {
     drawer.hidden = !name
-    drawer.classList.toggle('is-narrow', name === 'ports' || name === 'resources')
+    drawer.classList.toggle('is-narrow', name === 'resources')
     // 供應商、額度設定：對齊按鈕的小面板，高度跟著內容走（fitDrawer 只給上限）
     drawer.classList.toggle('is-fit', FIT_DRAWERS.has(name))
     drawer.classList.toggle('is-settings', name === 'settings')
@@ -669,8 +664,9 @@ function setDrawer(name) {
   // 兩塊都是第一次打開才載模組；用量統計會掃本機記錄，不開就不碰
   if (name === 'providers') void import('./ccswitch-page.js').then((mod) => mod.refreshProviders())
   if (name === 'stats') void import('./code-usage-page.js').then((mod) => mod.refreshCodeUsagePage())
-  if (name === 'ports') void import('./workspace-page.js').then((mod) => mod.renderPorts())
-  void import('./app-resources-bar.js').then((mod) => mod.setResourcesOpen(name === 'resources'))
+  const monitorOpen = name === 'resources'
+  void import('./workspace-page.js').then((mod) => mod.setPortsOpen(monitorOpen))
+  void import('./app-resources-bar.js').then((mod) => mod.setResourcesOpen(monitorOpen))
 }
 
 /**
@@ -822,7 +818,6 @@ function scheduleAutosave() {
 }
 
 function bindControls() {
-  byId('quotaSyncBtn')?.addEventListener('click', () => void runSync({ manual: true }))
   // ⚙ 的開關由抽屜管（DRAWERS.settings）；這裡只管自動儲存
   byId('quotaDrawerSettings')?.addEventListener('change', scheduleAutosave)
 
@@ -863,6 +858,7 @@ async function initQuotaBar() {
   }
   render()
   startTimers()
+  if (isBarVisible() && isStale()) void runSync()
   void import('./app-resources-bar.js').then((mod) => mod.initResourcesBar(isBarVisible))
 }
 

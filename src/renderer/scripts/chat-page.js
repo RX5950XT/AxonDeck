@@ -14,7 +14,7 @@ import { noteLocation, registerChatHistoryBridge } from './nav-history.js'
 import { initChatLaunchers } from './chat-launchers.js'
 import { renderMarkdown } from './markdown.js'
 import { createChatSidebar } from './chat-sidebar.js'
-import { openParamsDialog, countParams } from './chat-params-panel.js'
+import { toggleParamsPopover, closeParamsPopover, countParams } from './chat-params-panel.js'
 import { initComposerMenus, refreshComposerMenus, setImageMode } from './chat-composer-menus.js'
 import { openImageViewer } from './image-viewer.js'
 import { classifyModel, MODEL_TYPES } from '../../shared/cloud-model-types.mjs'
@@ -309,6 +309,7 @@ async function openConversation(id) {
  * @param {{ id: string, messages: Array<object>, params?: Record<string, unknown> }} conv
  */
 function showConversation(conv) {
+  closeParamsPopover()
   const stream = streams.get(conv.id)
   liveView = null
   renderMessages(stream?.regenerate ? withoutTrailingAssistant(conv.messages) : conv.messages)
@@ -354,10 +355,9 @@ async function handleNew(folderId = '', site = '') {
   inputEl?.focus()
 }
 
-async function handleParams() {
-  if (!currentId) return
-  const params = await openParamsDialog(currentId)
-  if (params) paintParamsBtn(params)
+function handleParams() {
+  if (!currentId || !paramsBtn) return
+  void toggleParamsPopover(paramsBtn, currentId, paintParamsBtn)
 }
 
 /**

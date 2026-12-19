@@ -318,7 +318,7 @@ async function cleanupLocalChunked(content, system, modelKey, translating) {
       text: chunk,
       system,
       modelKey,
-      maxTokens: Math.min(1024, Math.max(160, Math.ceil(chunk.length * (translating ? 2 : 1.4))))
+      maxTokens: Math.min(1024, Math.max(160, Math.ceil(chunk.length * (translating ? 2 : 1.8))))
     })
     const cleaned = text.cleanupOutput(out, chunk)
     parts.push(text.looksReasonable(cleaned, chunk, translating) ? cleaned : chunk)

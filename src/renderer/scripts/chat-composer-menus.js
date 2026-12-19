@@ -7,6 +7,7 @@
 
 import { electronAPI } from './app.js'
 import { openChatMenu, closeChatMenu } from './chat-menu.js'
+import { closeParamsPopover } from './chat-params-panel.js'
 
 /** @type {Array<{ value: string, label: string, hint: string }>} */
 const THINK_LEVELS = [
@@ -32,25 +33,31 @@ let imageOptions = { aspectRatio: 'auto', resolution: 'auto' }
 export function initComposerMenus() {
   thinkBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('chatThinkBtn'))
   imageBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById('chatImageBtn'))
-  thinkBtn?.addEventListener('click', () => openChatMenu(thinkBtn, THINK_LEVELS.map((level) => ({
-    label: level.label,
-    hint: level.hint,
-    checked: level.value === thinking,
-    onSelect: () => void setThinking(level.value)
-  }))))
-  imageBtn?.addEventListener('click', () => openChatMenu(imageBtn, [
-    ...ASPECTS.map((value) => ({
-      label: value === 'auto' ? '比例：自動' : `比例 ${value}`,
-      checked: value === imageOptions.aspectRatio,
-      onSelect: () => void setImageOptions({ ...imageOptions, aspectRatio: value })
-    })),
-    { separator: true },
-    ...RESOLUTIONS.map((value) => ({
-      label: value === 'auto' ? '解析度：自動' : `解析度 ${value}`,
-      checked: value === imageOptions.resolution,
-      onSelect: () => void setImageOptions({ ...imageOptions, resolution: value })
-    }))
-  ]))
+  thinkBtn?.addEventListener('click', () => {
+    closeParamsPopover()
+    openChatMenu(thinkBtn, THINK_LEVELS.map((level) => ({
+      label: level.label,
+      hint: level.hint,
+      checked: level.value === thinking,
+      onSelect: () => void setThinking(level.value)
+    })))
+  })
+  imageBtn?.addEventListener('click', () => {
+    closeParamsPopover()
+    openChatMenu(imageBtn, [
+      ...ASPECTS.map((value) => ({
+        label: value === 'auto' ? '比例：自動' : `比例 ${value}`,
+        checked: value === imageOptions.aspectRatio,
+        onSelect: () => void setImageOptions({ ...imageOptions, aspectRatio: value })
+      })),
+      { separator: true },
+      ...RESOLUTIONS.map((value) => ({
+        label: value === 'auto' ? '解析度：自動' : `解析度 ${value}`,
+        checked: value === imageOptions.resolution,
+        onSelect: () => void setImageOptions({ ...imageOptions, resolution: value })
+      }))
+    ])
+  })
 }
 
 export async function refreshComposerMenus() {

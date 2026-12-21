@@ -1,4 +1,4 @@
-//! AxonDeck 檔案總管 Windows 殼層 sidecar（Rust 版，取代原本 33.5MB / 120MB RAM 的 .NET 8 AxonDeckShell.exe）。
+//! AxonDeck 檔案總管 Windows 殼層 sidecar。
 //!
 //! 協定與原版完全一致：啟動先輸出 `READY`，stdin 一行一個 JSON 請求，stdout 一行一個 JSON 回覆，stdin EOF 即結束。
 //! 主執行緒跑 STA + Win32 訊息迴圈（讓殼層擴充對話框能跨執行緒叫回）；縮圖／圖示／關聯／列目錄交給 4 條 STA worker 平行處理。

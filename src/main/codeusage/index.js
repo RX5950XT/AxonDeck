@@ -17,7 +17,6 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const pricing = require('./pricing')
-const parsers = require('./parsers')
 const scan = require('./scan')
 const dbSources = require('./db-sources')
 const { createSerialStore } = require('../serial-store')
@@ -205,13 +204,11 @@ function jsonlSources(extra = {}) {
   return [
     {
       provider: 'claude',
-      // 有 axondeck-probe.exe 就走原生解析（usage.rs），規則與 parsers.js 一致
+      // 解析規則在 native/axondeck-probe/src/usage.rs
       native: 'claude',
       roots: [path.join(home, '.claude', 'projects')],
       knownIds: extra.knownIds,
       match: (name) => name.endsWith('.jsonl'),
-      parseLine: parsers.parseClaudeLine,
-      newState: parsers.newState,
       // 檔名＝session UUID，跟著檔案走
       keyOf: (file) => path.basename(file)
     },
@@ -224,8 +221,6 @@ function jsonlSources(extra = {}) {
       ],
       // 新版 Codex 會把舊 session 壓成 `.jsonl.zst`（實測本機九成的 session 都是）
       match: (name) => name.endsWith('.jsonl') || name.endsWith('.jsonl.zst'),
-      parseLine: parsers.parseCodexLine,
-      newState: parsers.newState,
       // 檔名含 UUID；session 會被搬進 archived_sessions、也會被壓縮，游標不能認絕對路徑或副檔名
       keyOf: (file) => path.basename(file).replace(/\.zst$/, '')
     },
@@ -237,8 +232,6 @@ function jsonlSources(extra = {}) {
         path.join(home, '.grok', 'archived_sessions')
       ],
       match: (name) => name === 'updates.jsonl',
-      parseLine: parsers.parseGrokLine,
-      newState: parsers.newState,
       // 檔名一律叫 updates.jsonl，session 身分在上一層資料夾名
       keyOf: (file) => path.basename(path.dirname(file)),
       // 子代理預設不算（母 session 已含），母那一輪沒含到的才照算
@@ -287,7 +280,7 @@ function sync(options = {}) {
  * @param {{ onProgress?: (payload: object) => void }} options
  */
 /**
- * Grok 要另外算的子代理：母 session 解析時定案的（`parsers.js#resolveSubagents`），
+ * Grok 要另外算的子代理：母 session 解析時定案的（usage.rs 的 `grok_resolve_subagents`），
  * 加上開了一天、母那一輪還沒結束的（母那一輪大概永遠不會記到用量了）。
  * @param {Record<string, object>} cursors
  * @returns {Set<string>}
@@ -381,18 +374,15 @@ async function runSync(options) {
   // 游標是結束時間（antigravityEnd）；舊版只存開始時間，沿用一次當起點
   const agySince = Number(dbCursors.antigravityEnd) || Number(dbCursors.antigravity) || 0
   const opencodeSince = Number(dbCursors.opencode) || 0
-  const dbRead = await dbSources.readAllInWorker({
-    agyRoot: path.join(homeDir(), '.gemini', 'antigravity-cli'),
-    agyIdx,
-    agySig,
-    agyModels: { ...dbCursors.agyModels },
-    opencodeSince,
-    agyDb,
-    agySince
-  })
+  const [{ opencodeEvents, agyEvents }, agyCli] = await Promise.all([
+    dbSources.readAllInWorker({ opencodeSince, agyDb, agySince }),
+    dbSources.readAntigravityCli({
+      root: path.join(homeDir(), '.gemini', 'antigravity-cli'), idx: agyIdx, sig: agySig, models: { ...dbCursors.agyModels }
+    })
+  ])
 
   // Antigravity CLI：一份對話檔一個游標。CLI 會自己刪對話檔，刪掉時靠 contrib 封存，整份重讀才不會少算
-  const { agyFiles, agyModels, opencodeEvents, agyEvents } = dbRead
+  const { files: agyFiles, models: agyModels } = agyCli
   let agyCliEvents = 0
   for (const file of agyFiles) {
     const key = `antigravity:${file.id}`

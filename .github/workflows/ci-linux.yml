@@ -41,6 +41,9 @@ jobs:
       - name: 靜態檢查
         run: npm run lint
 
+      - name: 編 axondeck-probe（說話偵測、用量解析、搜尋、資料夾大小；單元測試要用）
+        run: npm run build:probe:mac
+
       - name: 單元測試
         run: node scripts/run-tests.js
 

@@ -413,7 +413,8 @@ function waitFinished(events, id) {
 }
 
 function wiring() {
-  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8')
+  // Windows checkout（autocrlf）是 \r\n，比對前統一成 \n
+  const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8').replace(/\r\n/g, '\n')
   const index = read('src/main/explorer/index.js')
   for (const name of ['linuxShellConfirm', 'linuxProperties', 'linuxPropertiesSize', 'linuxPropertiesCancel', 'linuxChmod']) {
     assert.match(index, new RegExp(`function ${name}\\([^)]*\\) \\{\\n  linuxOnly\\(\\)`), `${name} 要先 linuxOnly()`)

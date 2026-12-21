@@ -1,7 +1,6 @@
 //! 共用小工具：WMI 取值（格式跟 PowerShell 字串內插一模一樣）、時間換算、登錄檔。
 //!
-//! **輸出格式是跟 `probe.ps1` 對過的契約**（`metrics.js` 逐格解析），改這裡之前
-//! 先用 `scripts/probe-native-probe-parity.js` 對一次兩邊的輸出。
+//! **輸出格式是契約**（`metrics.js` 逐格解析），改這裡要同步改 `metrics.js`。
 
 use std::ffi::c_void;
 

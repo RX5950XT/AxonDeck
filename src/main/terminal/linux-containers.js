@@ -5,7 +5,6 @@
  * 解析指令輸出、不執行 enter；真正開 shell 由 pty.js 依 key 組參數。
  */
 
-const { execFile } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
@@ -55,17 +54,6 @@ function parseNames(text) {
   return names
 }
 
-function run(cmd, args, execFileFn = execFile) {
-  return new Promise((resolve) => {
-    try {
-      execFileFn(cmd, args, { timeout: 8000, maxBuffer: 1024 * 1024, encoding: 'utf8', windowsHide: true },
-        (error, stdout) => resolve(error ? '' : String(stdout || '')))
-    } catch {
-      resolve('')
-    }
-  })
-}
-
 /**
  * @param {string} key
  * @returns {{ kind: 'distrobox'|'toolbox', name: string } | null}
@@ -78,33 +66,6 @@ function parseKey(key) {
 
 function labelOf(kind, name) {
   return kind === 'toolbox' ? `Toolbox：${name}` : `Distrobox：${name}`
-}
-
-/**
- * @param {{ env?: NodeJS.ProcessEnv, execFileFn?: typeof execFile, hasCommand?: (name: string) => boolean }} [opts]
- * @returns {Promise<Array<{ key: string, label: string, exe: string, args: string[], kind: string, name: string }>>}
- */
-async function listContainers(opts = {}) {
-  const env = opts.env || process.env
-  const has = opts.hasCommand || ((name) => hasCommand(name, env))
-  const execFileFn = opts.execFileFn || execFile
-  const out = []
-  for (const kind of /** @type {const} */ (['distrobox', 'toolbox'])) {
-    const def = KINDS[kind]
-    if (!has(def.bin)) continue
-    const text = await run(def.bin, def.args, execFileFn)
-    for (const name of parseNames(text)) {
-      out.push({
-        key: `${kind}:${name}`,
-        label: labelOf(kind, name),
-        exe: def.bin,
-        args: def.enter(name),
-        kind,
-        name
-      })
-    }
-  }
-  return out
 }
 
 /**
@@ -156,4 +117,4 @@ function listContainersSync(opts = {}) {
   return out
 }
 
-module.exports = { parseNames, parseKey, commandFor, listContainers, listContainersSync, hasCommand, NAME_RE, KINDS }
+module.exports = { parseNames, parseKey, commandFor, listContainersSync, hasCommand, NAME_RE, KINDS }

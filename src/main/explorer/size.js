@@ -6,27 +6,21 @@
  * 不跟著 symlink／junction 走；同一時間只算一個，新請求會取消舊的。
  * 路徑過 `paths.resolveExisting`，讀檔用 `raw-fs`。
  *
- * 呼叫端給 `exe`（axondeck-probe.exe）就走原生版 `dir-size`（native/axondeck-probe/src/dirsize.rs）：
- * Windows 列目錄本身就帶大小，不必每個檔案 lstat 一次。實測 node_modules 1.6 萬檔 2.6s → 0.2s，
- * `C:\Program Files` JS 8 秒逾時只算到 4.5 萬檔 → 原生 3.5 秒算完 21.5 萬檔。規則跟這裡的 `walk` 一樣。
+ * 實際走目錄的是 Rust `axondeck-probe dir-size`（native/axondeck-probe/src/dirsize.rs，呼叫端給 `exe`）：
+ * Windows 列目錄本身就帶大小，不必每個檔案 lstat 一次（node_modules 1.6 萬檔約 0.2 秒）。
  */
 
 const { spawn } = require('child_process')
 const fs = require('../raw-fs')
-const fsp = require('../raw-fs').promises
-const path = require('path')
 const paths = require('./paths')
 
-/** 超過就停：約等於一個中型 node_modules，再大的只報「至少」。 */
-const MAX_FILES = 50_000
-/** 原生版的上限：實際上由 MAX_MS 決定停在哪 */
-const NATIVE_MAX_FILES = 10_000_000
+/** 檔案數上限：實際上由 MAX_MS 決定停在哪 */
+const MAX_FILES = 10_000_000
 /** 32 層已超過一般專案；再深多半是循環或異常巢狀。 */
 const MAX_DEPTH = 32
 /** 詳情面板不該空轉十幾秒；SSD 上 5 萬筆約 1–2 秒，8 秒是 HDD／網路的上限。 */
 const MAX_MS = 8_000
 const PROGRESS_MS = 200
-const YIELD_EVERY = 32
 
 /** @type {{ token: string, cancelled: boolean } | null} */
 let current = null
@@ -50,10 +44,6 @@ function clamp(raw, fallback, min, max) {
   const n = Number(raw)
   if (!Number.isFinite(n)) return fallback
   return Math.min(max, Math.max(min, Math.floor(n)))
-}
-
-function pause() {
-  return new Promise((resolve) => setImmediate(resolve))
 }
 
 /**
@@ -99,82 +89,12 @@ function markIncomplete(state, reason) {
 }
 
 /**
- * @param {any} state
- * @param {number} depth
- * @returns {boolean}
- */
-function hitLimit(state, depth) {
-  if (state.job.cancelled) {
-    state.incomplete = true
-    state.reason = 'cancel'
-    return true
-  }
-  if (Date.now() - state.started > state.maxMs) {
-    state.incomplete = true
-    state.reason = 'time'
-    return true
-  }
-  if (depth > state.maxDepth) {
-    state.incomplete = true
-    state.reason = 'depth'
-    return true
-  }
-  if (state.files >= state.maxFiles) {
-    state.incomplete = true
-    state.reason = 'files'
-    return true
-  }
-  return false
-}
-
-/**
- * @param {string} full
- * @param {number} depth
- * @param {any} state
- */
-async function walk(full, depth, state) {
-  if (hitLimit(state, depth)) return
-  let entries
-  try {
-    entries = await fsp.readdir(full, { withFileTypes: true })
-  } catch {
-    if (depth === 0) throw paths.fail('READ_FAILED', '沒有權限讀這個資料夾')
-    markIncomplete(state, 'read')
-    return
-  }
-  if (hitLimit(state, depth)) return
-  for (const ent of entries) {
-    if (hitLimit(state, depth)) return
-    state.seen += 1
-    if (state.seen % YIELD_EVERY === 0) await pause()
-    if (hitLimit(state, depth)) return
-    const child = path.join(full, ent.name)
-    let st
-    try {
-      st = await fsp.lstat(child)
-    } catch {
-      markIncomplete(state, 'read')
-      continue
-    }
-    if (st.isSymbolicLink()) continue
-    if (st.isDirectory()) {
-      state.dirs += 1
-      await walk(child, depth + 1, state)
-      continue
-    }
-    state.files += 1
-    state.bytes += Number(st.size) || 0
-    emitProgress(state, false)
-  }
-}
-
-/**
- * 原生版：`P bytes files dirs` 進度、`D bytes files dirs incomplete reason` 結束、`E read` 根目錄讀不到。
- * 取消＝砍程序（`job.kill`）。回 false ＝ 根本沒跑起來（例如 exe 被刪），交回 JS `walk`。
+ * `P bytes files dirs` 進度、`D bytes files dirs incomplete reason` 結束、`E read` 根目錄讀不到。
+ * 取消＝砍程序（`job.kill`）。
  * @param {string} exe
  * @param {string} full
  * @param {any} state
- * @returns {Promise<boolean>}
+ * @returns {Promise<void>}
  */
 function walkNative(exe, full, state) {
   return new Promise((resolve, reject) => {
@@ -192,7 +112,7 @@ function walkNative(exe, full, state) {
         stdio: ['ignore', 'pipe', 'ignore']
       })
     } catch {
-      resolve(false)
+      reject(paths.fail('SIZE_FAILED', '算不了資料夾大小'))
       return
     }
     state.job.kill = () => child.kill()
@@ -222,12 +142,12 @@ function walkNative(exe, full, state) {
         pending = pending.slice(index + 1)
       }
     })
-    child.on('error', () => settle(resolve, finished))
+    child.on('error', () => settle(reject, paths.fail('SIZE_FAILED', '算不了資料夾大小')))
     child.on('close', () => {
       if (rootFailed) return settle(reject, paths.fail('READ_FAILED', '沒有權限讀這個資料夾'))
       // 被取消或中途當掉：已經數到的留著，標成不完整
       if (!finished) markIncomplete(state, state.job.cancelled ? 'cancel' : 'read')
-      return settle(resolve, true)
+      return settle(resolve)
     })
   })
 }
@@ -271,7 +191,6 @@ function doneEmpty(full, job, onProgress) {
 }
 
 function newState(full, job, input) {
-  const fileCap = input.exe ? NATIVE_MAX_FILES : MAX_FILES
   return {
     path: full,
     job,
@@ -280,10 +199,8 @@ function newState(full, job, input) {
     dirs: 0,
     incomplete: false,
     reason: '',
-    seen: 0,
-    started: Date.now(),
     lastEmit: 0,
-    maxFiles: clamp(input.maxFiles, fileCap, 1, fileCap),
+    maxFiles: clamp(input.maxFiles, MAX_FILES, 1, MAX_FILES),
     maxDepth: clamp(input.maxDepth, MAX_DEPTH, 0, 64),
     maxMs: clamp(input.maxMs, MAX_MS, 100, 60_000),
     onProgress: input.onProgress
@@ -299,7 +216,7 @@ function newState(full, job, input) {
  *   maxMs?: number,
  *   exe?: string,
  *   onProgress?: (info: object) => void
- * }} [opts] `exe` 給 axondeck-probe.exe 的路徑就走原生版
+ * }} [opts] `exe`＝axondeck-probe 的路徑（沒有就丟 SIZE_UNAVAILABLE）
  */
 async function folderSize(dirPath, token, opts) {
   if (current) cancelJob(current)
@@ -335,10 +252,10 @@ async function folderSize(dirPath, token, opts) {
  * @param {{ maxFiles?: number, maxDepth?: number, maxMs?: number, exe?: string, onProgress?: (info: object) => void }} input
  */
 async function measure(full, job, input) {
+  if (!input.exe) throw paths.fail('SIZE_UNAVAILABLE', '找不到算大小的程式（沒跑 npm run build:probe）')
   const state = newState(full, job, input)
   try {
-    const native = input.exe ? await walkNative(input.exe, full, state) : false
-    if (!native) await walk(full, 0, state)
+    await walkNative(input.exe, full, state)
   } finally {
     if (job.cancelled) {
       state.incomplete = true

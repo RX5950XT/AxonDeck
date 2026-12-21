@@ -95,13 +95,14 @@ jobs:
           GOT="$(node -p process.arch)"
           [ "$GOT" = "$ARCH" ] || { echo "::error::runner 是 $GOT，matrix 要 $ARCH"; exit 1; }
 
-      - name: 編影音引擎（收音與鏡頭頁的 Linux 降噪麥克風）
+      - name: 編原生程式（收音與鏡頭頁的降噪麥克風＋axondeck-probe：語音輸入說話偵測、搜尋、用量掃描）
         run: |
           if ! command -v cargo >/dev/null; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           npm run build:studio:linux
+          npm run build:probe:mac
 
       - name: 打 AppImage／deb／rpm（不發佈，上傳交給後面）
         run: npm run electron:build:linux

@@ -20,7 +20,6 @@ const fsp = fs.promises
 const path = require('path')
 
 const PP_OVERDRIVE_MASK = 0x4000
-const PERF_LEVELS = ['auto', 'low', 'high', 'manual', 'profile_standard', 'profile_min_sclk', 'profile_min_mclk', 'profile_peak']
 
 async function readText(file) {
   try {
@@ -263,7 +262,6 @@ async function readBootId(procRoot) {
 
 module.exports = {
   PP_OVERDRIVE_MASK,
-  PERF_LEVELS,
   parseOdTable,
   topLevel,
   scanAmdGpus,

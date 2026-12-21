@@ -7,7 +7,7 @@
  * 而不是每輪 spawn 一次（spawn 一次約 100～200ms，跟真正要的資料一樣貴）。
  *
  * 沒有 NVIDIA 卡就整個安靜地不啟用：使用率／VRAM 仍有 Windows 的 GPU 效能計數器
- * （見 probe.ps1 的 GPUEngine／GPUProcessMemory），只是拿不到溫度與功耗。
+ * （axondeck-probe 的 GPUEngine／GPUProcessMemory），只是拿不到溫度與功耗。
  * 那不是 bug，Windows 沒有廠商中立的 GPU 溫度介面。
  */
 

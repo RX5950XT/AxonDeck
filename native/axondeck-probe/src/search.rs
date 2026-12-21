@@ -3,6 +3,9 @@
 //!
 //! 搜尋字串走 stdin（UTF-8，不經命令列引號）；後面接 `\0` 分隔的絕對路徑＝只掃這些、不自己走目錄（git 專案）。stdout 一列 JSON `{ hits:[{rel,line,text}], truncated, scanned }`。
 //! 快在整檔一次讀進來、不分段 await，大小寫相符時先用 memmem 篩掉沒命中的檔案。取消＝main 砍程序。
+//!
+//! `axondeck-probe walk <root> <maxFiles> <maxMs> <skipDirs,...>`：只走目錄、列出檔案（檔名搜尋與快速開檔用，
+//! 比對與排序留在 search.js），stdout 一列 JSON `{ paths:[絕對路徑], truncated }`。
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -28,7 +31,7 @@ struct Opts {
     deadline: Instant,
 }
 
-/// search.js 的 walk：readdir 順序深度優先，不追 symlink／junction，跳過 SKIP_DIRS
+/// readdir 順序深度優先，不追 symlink／junction，跳過 SKIP_DIRS（檔案總管同一份）
 fn walk(dir: &Path, out: &mut Vec<(PathBuf, u64)>, o: &Opts) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
@@ -48,7 +51,7 @@ fn walk(dir: &Path, out: &mut Vec<(PathBuf, u64)>, o: &Opts) {
     }
 }
 
-/// search.js 的 trimLine（以字元而非 UTF-16 單位切，不會切出半個 emoji）
+/// 命中行太長時以命中處為中心截斷（以字元切，不會切出半個 emoji）
 fn trim_line(line: &str, at_byte: usize, max: usize) -> String {
     let len = line.chars().count();
     if len <= max {
@@ -60,7 +63,7 @@ fn trim_line(line: &str, at_byte: usize, max: usize) -> String {
     format!("{}{body}…", if start > 0 { "…" } else { "" })
 }
 
-/// 回 None＝二進位檔（含 NUL），跟 JS 一樣整檔不列
+/// 回 None＝二進位檔（含 NUL），整檔不列
 fn scan_file(bytes: &[u8], rel: &str, o: &Opts, limit: usize) -> Option<Vec<Hit>> {
     if memchr::memchr(0, bytes).is_some() {
         return None;
@@ -77,7 +80,7 @@ fn scan_file(bytes: &[u8], rel: &str, o: &Opts, limit: usize) -> Option<Vec<Hit>
         let at = if o.case_sensitive {
             line.find(&o.needle)
         } else {
-            // 小寫後長度可能變（İ → i̇），位置只拿來置中摘要，跟 JS 一樣容許這點偏差
+            // 小寫後長度可能變（İ → i̇），位置只拿來置中摘要，容許這點偏差
             line.to_lowercase().find(&o.needle)
         };
         if let Some(at) = at {
@@ -152,6 +155,34 @@ fn scan_all(root: &Path, candidates: &[(PathBuf, u64)], o: &Opts) -> Vec<Option<
     slots.into_iter().map(|slot| slot.into_inner().unwrap()).collect()
 }
 
+fn skip_list(arg: &str) -> Vec<String> {
+    arg.split(',').filter(|s| !s.is_empty()).map(str::to_lowercase).collect()
+}
+
+/// `walk` 子命令
+pub fn run_walk(args: &[String]) -> i32 {
+    let [root, max_files, max_ms, skip] = args else {
+        eprintln!("usage: axondeck-probe walk <root> <maxFiles> <maxMs> <skipDirs>");
+        return 2;
+    };
+    let o = Opts {
+        needle: String::new(),
+        case_sensitive: false,
+        max_hits: 0,
+        max_files: max_files.parse().unwrap_or(8000),
+        max_bytes: 0,
+        max_line_chars: 0,
+        skip: skip_list(skip),
+        deadline: Instant::now() + Duration::from_millis(max_ms.parse().unwrap_or(15_000)),
+    };
+    let mut found = Vec::new();
+    walk(Path::new(root), &mut found, &o);
+    let paths: Vec<_> = found.iter().map(|(p, _)| p.to_string_lossy()).collect();
+    let truncated = found.len() >= o.max_files || Instant::now() > o.deadline;
+    println!("{}", serde_json::json!({ "paths": paths, "truncated": truncated }));
+    0
+}
+
 fn rel_of(root: &Path, full: &Path) -> String {
     full.strip_prefix(root).unwrap_or(full).to_string_lossy().replace('\\', "/")
 }
@@ -177,7 +208,7 @@ pub fn run(args: &[String]) -> i32 {
         max_files: max_files.parse().unwrap_or(8000),
         max_bytes: max_bytes.parse().unwrap_or(1024 * 1024),
         max_line_chars: max_line_chars.parse().unwrap_or(200),
-        skip: skip.split(',').filter(|s| !s.is_empty()).map(str::to_lowercase).collect(),
+        skip: skip_list(skip),
         deadline: Instant::now() + Duration::from_millis(max_ms.parse().unwrap_or(15_000)),
     };
     if o.needle.is_empty() {

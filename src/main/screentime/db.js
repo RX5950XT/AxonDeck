@@ -7,7 +7,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { powershellExe } = require('../powershell')
+const { resolveProbeExe } = require('../native-probe')
 
 const BUSY_TIMEOUT_MS = 2000
 const MARKER = 'imported.json'
@@ -120,18 +120,19 @@ function findTaiDataDir() {
     const data = dataDirOf(root)
     if (data) return data
   }
+  const probe = process.platform === 'win32' ? resolveProbeExe() : ''
+  if (!probe) return ''
   try {
+    // 跑著的 Tai.exe：指令列第一段就是執行檔（axondeck-probe procs-json，幾十毫秒）
     const { execFileSync } = require('child_process')
-    const ps = powershellExe()
-    const out = execFileSync(ps, [
-      '-NoProfile', '-NonInteractive', '-Command',
-      '(Get-CimInstance Win32_Process -Filter "Name=\'Tai.exe\'" | Select-Object -First 1 -ExpandProperty ExecutablePath)'
-    ], { windowsHide: true, timeout: 8000, encoding: 'utf8' }).trim()
-    if (out) {
-      const data = dataDirOf(path.dirname(out))
-      if (data) return data
-    }
-  } catch { /* 沒裝 Tai 或沒在跑 */ }
+    const rows = JSON.parse(execFileSync(probe, ['procs-json'], { windowsHide: true, timeout: 8000, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }))
+    const cmd = String((Array.isArray(rows) ? rows : []).find((row) => /^tai\.exe$/i.test(String(row?.Name)))?.CommandLine || '')
+    const exe = (/^"([^"]+)"/.exec(cmd) || /^(\S+\.exe)/i.exec(cmd) || [])[1]
+    const data = exe ? dataDirOf(path.dirname(exe)) : ''
+    if (data) return data
+  } catch (error) {
+    console.warn('[screentime] 找 Tai 失敗：', error && error.message)
+  }
   return ''
 }
 

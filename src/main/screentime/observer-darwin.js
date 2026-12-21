@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * macOS 前景視窗與使用者閒置時間觀測器（取代 Windows observer.ps1）。
+ * macOS 前景視窗與使用者閒置時間觀測器（Windows 是 axondeck-probe observer）。
  *
  * - 前景 App：透過 JXA `NSWorkspace.sharedWorkspace.frontmostApplication` 取得名稱、bundle 執行檔路徑與 PID（免輔助使用權限即可讀前景 App！）。
  * - 閒置毫秒數：讀取 `ioreg -c IOHIDSystem` 的 `HIDIdleTime`（奈秒 → 毫秒）。

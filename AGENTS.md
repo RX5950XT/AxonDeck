@@ -15,16 +15,16 @@ npm run electron:dev     # 開發（vite + electron）
 npm run dev:sandbox      # 沙箱實例（%APPDATA%\axondeck-dev），不干擾使用中那份
 npm run electron:pack    # 免安裝預覽 → dist/win-unpacked（UI／功能改完必跑；打到磁碟根→驗 asar→同步→清理）
 npm run electron:build   # 正式 NSIS（pack-preview --release），只在發版時打
-npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe → resources/probe/
+npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe＋axondeck-shell.exe → resources/probe/（Mac／Linux 用 build:probe:mac，只編 axondeck-probe）
 npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭）
 npm run build:studio:linux  # Linux：只編 axondeck-studio（麥克風），release-linux.yml 會跑
-npm run build:shell      # .NET 殼層 sidecar → resources/shell/（改 C# 後必跑）
-npm run build:sensors / build:hook / build:media   # 感測器 sidecar／熱鍵退路／原生媒體 runtime
+npm run build:shell      # 只重編 Rust 殼層 sidecar axondeck-shell.exe → resources/probe/
+npm run build:sensors / build:media   # 感測器 sidecar（.NET）／原生媒體 runtime
 npm run electron:pack:mac / electron:build:mac       # macOS（只能在 Mac 或 CI 跑）：.app 預覽／DMG＋ZIP
 npm run electron:pack:linux / electron:build:linux   # Linux（只能在 Linux 或 CI 跑）：AppImage／＋deb＋rpm
 ```
 
-`resources/{sensors,hook,shell,probe,media,studio}/` 不進版控；沒建也打得起來，只是對應功能降級。打包前關掉 `dist/win-unpacked/AxonDeck.exe`。
+`resources/{sensors,probe,media,studio}/` 不進版控；沒建也打得起來，只是對應功能降級（沒有 probe：系統監控、使用時長、語音輸入說話偵測、用量統計、內容搜尋、資料夾大小都不能用，磁碟清單只剩代號，熱鍵退回 uiohook）。舊的 JS／PowerShell／.NET 退路已全刪，別再加回來。打包前關掉 `dist/win-unpacked/AxonDeck.exe`。
 
 ### 開預覽給使用者看（唯一正確做法）
 - 一律 `node scripts/dev-sandbox.js --packed`（背景執行）：沙箱 `%APPDATA%\axondeck-dev` 複製設定與專案清單，`models`／`hf-models` 以 junction 接回真資料，並關掉 AGY／語音輸入熱鍵／感測器等會影響整機的功能。重新打包前先關掉它（`CommandLine` 含 `axondeck-dev` 的 AxonDeck.exe）。
@@ -186,7 +186,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - `asr-select.js` 是本地 ASR 唯一選擇點；`model-scope.js` 是三子分頁模型唯一解析點。本地 GPU ASR 只能走 llama-server 且要帶 `--device`；三支 ASR 都套 `s2twp`。
 - 焦點在自己視窗時不走剪貼簿（`insertIntoOwnWindow`）；自動化測試一律把 `insert` 換成 stub。右 Alt 只能用低階鍵盤 hook；HUD `focusable: false`＋`showInactive()`；`await` rAF 一定配逾時（視窗被遮住 rAF 不跑）。
 - 字幕的 `lang` 是翻譯目標，不可當辨識語言送（實測 1.2 秒英文被聽成「今天我們會說」）；中途結果失敗不算錯、不佔連續失敗；字幕視窗更新只能就地改字（換節點會清掉使用者的選取）。
-- 語音輸入有沒有說話只由 `dictation/vad.js`（Silero VAD 純 JS，權重在 `silero-vad/`）判斷，不要改回音量門檻：呼吸、打字聲會過關，Whisper 一定編字。
+- 語音輸入有沒有說話只由 Silero VAD 判斷（Rust `axondeck-probe vad`，`dictation/vad.js` 只負責把權重＋樣本送過去；權重在 `silero-vad/`），不要改回音量門檻：呼吸、打字聲會過關，Whisper 一定編字。probe 失敗時 `audio.js` 整段照送。
 - 整理模型關思考用 `THINK_OFF`（`reasoning_effort: none` → 400 就 `minimal` → 不帶）；`reasoning.exclude` 只是藏起來，模型照想照慢。翻譯語言在膠囊上選（`dictationTranslate`，main 直接寫，不進 allowlist），由同一次整理完成；譯文不學詞、不套字典。
 - 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 
@@ -203,13 +203,13 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 
 ### 用量統計與額度
 - 游標 key 跟著檔案走（session 會搬進 `archived_sessions`）。Codex fork 的開頭重播一筆都不收（到第一個 `turn_context`）。
-- 加錯差十倍：Codex 用 `last_token_usage`；Claude 串流照 `message.id` 去重（resume／fork 會把舊訊息複製進新檔，要跨檔去重）；Grok ticks 一律 1 USD = 1e10；Grok 母 session 的 usage 已含子代理，子代理自己的檔不能再算（例外見 tasks/todo.md）；Codex 舊 session 會被壓成 `.jsonl.zst`。parsers.js 與 `usage.rs` 規則必須一致（跑 `probe-usage-native-parity.js`；它的真實資料段在有 session 正在寫時可能偶發位元組數不同，重跑即可）。快取讀／寫分開計價；沒單價回 `null` 不是 0；改 `normalizeModel` 要 `RULES_VERSION` +1。
+- 加錯差十倍：Codex 用 `last_token_usage`；Claude 串流照 `message.id` 去重（resume／fork 會把舊訊息複製進新檔，要跨檔去重）；Grok ticks 一律 1 USD = 1e10；Grok 母 session 的 usage 已含子代理，子代理自己的檔不能再算（例外見 tasks/todo.md）；Codex 舊 session 會被壓成 `.jsonl.zst`。逐行解析只有 Rust（`usage.rs`；Antigravity CLI 是 `agy.rs`），回歸在 `test-code-usage.js`（直接跑 probe，要先 build:probe）。快取讀／寫分開計價；沒單價回 `null` 不是 0；改 `normalizeModel` 要 `RULES_VERSION` +1。
 - `mergeExpectedWindows` 只能由 `usage/index.js` 呼叫，空窗不 merge（會生出假的 100%）。Codex 重置兌換只走官方 `codex app-server`，測試絕不真的兌換。Grok `tier: 1`＝SuperGrok，其他不猜。
 - Claude token 自己續（`usage/claude-auth.js`）：兩把鎖、鎖內重讀、CAS 寫回、原子替換；額度 API 要報 `claude-code/<版本>` UA，429 不重試並冷卻。Grok／Antigravity 靠代跑 CLI 續期並確認 token 真的換了。
 - Claude 多帳號（`usage/claude-accounts.js`）：使用中的帳號以 CLI 檔案為準、每次同步／切換前抄回快照，**快照絕不拿去續期**；只有沒在用的帳號由我們續、寫回自己的 store。續期、抄快照、切換排同一條隊，切換另拿 claude-auth 的兩把鎖。新增帳號在暫存 `CLAUDE_CONFIG_DIR` 跑 `claude auth login --claudeai`。回歸 `test-claude-accounts.js`。
 ### 系統監控／風扇／效能調整
 - 一律 `Win32_PerfRawData_*`（配 `Timestamp_Sys100NS` 差值）；GPU 引擎 key 含 LUID＋索引；不顯示 Idle。
-- 取樣優先 Rust `axondeck-probe.exe`，退路 `probe.ps1`；兩邊格式完全一致，改任一邊跑 `probe-native-probe-parity.js`；`usage.rs` 改了跑 `probe-usage-native-parity.js`。probe 是 GUI 子系統（不掛 conhost）。
+- 取樣只走 Rust `axondeck-probe.exe sysmon`，輸出格式是 `metrics.js` 逐格解析的契約，改了跑 `cargo test`。probe 是 GUI 子系統（不掛 conhost）。
 - 取樣器開機常駐、沒人看走 `idle()`；nvidia-smi 看門狗從 spawn 就武裝。讀不到值不可用 0 佔位；有 `LIMIT` 的清單不拿來算總數。
 - 感測器 sidecar：只有它提權、AboveNormal＋Highest、斷線指數退避一直重拉；看門狗不算 `_inCommand`、只交還不結束；寫管道 `lock (writer)`；管道 `PipeOptions.Asynchronous`。硬碟溫度排除 `Warning|Critical` 門檻值。
 - 風扇手動 PWM 會留在晶片：`minPwm` ≥20、5 秒看門狗、目標值每秒重送。效能調整卡住要還原、≥95°C 立刻還原、開機不自動套用、CDP 不准按套用。
@@ -239,9 +239,9 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 | 編輯器／瀏覽器 | `probe-editor-formats.js` `e2e-browser-extensions.js` |
 | 檔案總管 | `probe-explorer-watch-scroll-cdp.js` |
 | 終端機 | `test-term-agent.js`（fixtures 在 `scripts/fixtures/term-agent/`） |
-| 用量／額度 | `test-code-usage.js` `test-claude-accounts.js` `probe-usage-native-parity.js` |
+| 用量／額度 | `test-code-usage.js` `test-claude-accounts.js` |
 | Grok 反代 | `test-grok-proxy.js` |
-| 系統監控 | `probe-native-probe-parity.js` `cargo test` |
+| 系統監控 | `cargo test` |
 | 原生媒體 | `cargo test --bin axondeck-media` |
 | macOS（`ci-macos.yml`，推 master 自動跑 arm64＋x64） | `test-macos-port.js`（哪裡都能跑）`smoke-macos.js`（原生工具＋App 啟動）`e2e-macos.js`（打包版逐頁截圖、例外、檔案頁、終端機、本機聽寫、Breeze 生成；截圖與 `report.json` 在 artifact `e2e-macos-<arch>`，`gh run download` 取回看） |
 | Linux（`ci-linux.yml`，推 master 自動在 Ubuntu 跑 lint＋全部單元測試） | `test-*-linux.js` 系列、`test-release-linux.js`、`test-linux-packaging.js`；打包版 `check-linux-artifacts.js` |

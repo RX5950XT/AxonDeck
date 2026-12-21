@@ -266,13 +266,6 @@ async function createBackend(deps = {}) {
 }
 
 /**
- * @param {{ before: object[], after: object[], reuse?: string[] }} input
- */
-function detectRaiseTargets(input) {
-  return pickNewWindows(input.before || [], input.after || [], input.reuse || [])
-}
-
-/**
  * @param {object} [deps]
  * @returns {Promise<boolean>} 有沒有真的開始等
  */
@@ -309,7 +302,6 @@ module.exports = {
   parseWmctrlList,
   pickNewWindows,
   isReuseProcess,
-  detectRaiseTargets,
   createBackend,
   startWaiter,
   DEFAULT_TIMEOUT_MS,

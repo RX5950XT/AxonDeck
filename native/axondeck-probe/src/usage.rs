@@ -1,9 +1,15 @@
-//! `axondeck-probe usage-scan <claude|codex|grok>`：用量統計的逐行解析，
-//! 對照 `src/main/codeusage/parsers.js`（三個 parse*Line）＋ `scan.js` 的 `streamFile`。
+//! `axondeck-probe usage-scan <claude|codex|grok>`：用量統計的逐行解析（唯一實作；呼叫端是 `codeusage/scan.js`）。
 //!
 //! stdin 一份 JSON 工作清單 `[{ file, offset, state }]`（路徑全由 main 決定），
 //! stdout 一份同順序的 `[{ next, state, events }]`。檔案之間互不相干，所以多執行緒一起讀。
-//! **規則逐條照 parsers.js 搬**；改任何一邊都要跑 `scripts/probe-usage-native-parity.js`。
+//! 規則的回歸在 `scripts/test-code-usage.js`（直接跑這支執行檔）。
+//!
+//! 三家都是 JSONL，形狀完全不同，各有一個很容易搞錯的地方：
+//! - **Claude Code**：`assistant` 訊息的 `message.usage`。同一則訊息會因為串流重複出現好幾行，
+//!   要靠 `message.id`（或 `requestId`）去重，否則 token 會被算好幾倍。
+//! - **Codex**：`token_count` 帶兩份數字——`total_token_usage` 是**累計**、`last_token_usage` 是**這一輪**。
+//!   要加的是後者；把累計值逐行相加會得到天文數字。
+//! - **Grok**：`turn_completed` 的 `usage` 是**這一輪的總量**，直接相加就對；自帶 `costUsdTicks`（1 USD = 1e10 ticks）。
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -16,7 +22,8 @@ use memchr::memmem;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// 同 parsers.js 的 MAX_LINE（那邊量的是 UTF-16 長度，這裡是位元組，只差在 16MB 那條邊上）
+/// 一行的長度上限：本機實測有 4.2MB 的單行（貼了整份大檔的工具結果），太小會把那一行的 usage 一起丟掉。
+/// 只是防「整個檔案就是一行」的異常；不含 `"usage"` 的行在 parse 之前就被位元組比對擋掉了。
 const MAX_LINE: usize = 16 * 1024 * 1024;
 const USD_TICKS: f64 = 1e10;
 
@@ -29,7 +36,7 @@ struct State {
     is_fork: bool,
     session_start_ms: f64,
     last_total_tokens: f64,
-    /// Grok：`[子 session id, 跑完了沒, 開的時間]`，見 parsers.js#trackSubagent
+    /// Grok：`[子 session id, 跑完了沒, 開的時間]`，見 `grok_track_subagent`
     subagents: Vec<(String, bool, f64)>,
     /// Grok：母那一輪沒含到、要讀它自己的檔照算的子代理
     count_children: Vec<String>,
@@ -106,7 +113,7 @@ fn js_number(v: Option<&Value>) -> Option<f64> {
     (!n.is_nan()).then_some(n)
 }
 
-/// parsers.js 的 `num`：有限且非負，否則 0
+/// 有限且非負，否則 0
 fn num(v: Option<&Value>) -> f64 {
     js_number(v).filter(|n| n.is_finite() && *n >= 0.0).unwrap_or(0.0)
 }
@@ -157,7 +164,7 @@ fn parse_date(s: &str) -> f64 {
         .map_or(0.0, |d| d.and_utc().timestamp_millis() as f64)
 }
 
-/// parsers.js 的 `toMs`
+/// ISO 字串或秒／毫秒數字 → 毫秒
 fn to_ms(v: Option<&Value>) -> f64 {
     match v {
         Some(Value::Number(n)) => match n.as_f64() {
@@ -169,7 +176,7 @@ fn to_ms(v: Option<&Value>) -> f64 {
     }
 }
 
-/// parsers.js 的 `uuidv7Ms`：第 15 個字是 '7' 才算，前 48 位元是毫秒
+/// UUIDv7 的時間：第 15 個字是 '7' 才算，前 48 位元是毫秒
 fn uuidv7_ms(v: Option<&Value>) -> f64 {
     let Some(Value::String(s)) = v else { return 0.0 };
     let b = s.as_bytes();
@@ -191,6 +198,9 @@ fn at<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
 
 // ===== 三家解析器 =====
 
+/// `~/.claude/projects/<專案>/<session>.jsonl`：只有 `type: 'assistant'` 的行帶 `message.usage`。
+/// `<synthetic>` 是 Claude Code 出錯／中斷時補的假訊息，不算。快取寫入分 5m／1h 兩種存活時間，價錢不同；
+/// 沒有 `cache_creation` 細目（舊版）就整包當 5m。thinking 已含在 output 裡，另外記只是給人看。
 fn claude(row: &Value, sc: &mut Scan) -> Vec<Event> {
     if at(row, "/type").and_then(Value::as_str) != Some("assistant") {
         return vec![];
@@ -225,6 +235,13 @@ fn claude(row: &Value, sc: &mut Scan) -> Vec<Event> {
     }]
 }
 
+/// `~/.codex/{sessions,archived_sessions}/<年>/<月>/<日>/rollout-*.jsonl`：模型名在 `turn_context.payload.model`
+/// （舊版只有 `session_meta`），token 在 `token_count` 的 `info.last_token_usage`；input 已含 cached，要扣掉。
+///
+/// **子代理／fork 的 rollout 開頭是「母 thread 整份歷史的重播」**（`session_meta` 帶 `forked_from_id`／`parent_thread_id`），
+/// 每一行都蓋上 fork 當下的時間戳、也讀不到模型。照收會把同一批用量算第二次（實測 7.8 萬筆假請求全記成 unknown）。
+/// 重播結束點是第一個時間戳 ≥ `session_start_ms - 500` 的 `turn_context`。另外每輪前後各有一次 token_count 快照，
+/// 累計總量沒增加的不算。
 fn codex(row: &Value, sc: &mut Scan) -> Vec<Event> {
     let st = &mut sc.st;
     let kind = row.get("type").and_then(Value::as_str);
@@ -330,7 +347,7 @@ fn grok_ts(row: &Value) -> f64 {
     if ts == 0.0 { to_ms(at(row, "/params/_meta/agentTimestampMs")) } else { ts }
 }
 
-/// parsers.js#trackSubagent
+/// 記下開了哪些子代理、跑完沒
 fn grok_track_subagent(update: &Value, ts: f64, st: &mut State) {
     let child = first_truthy(&[update.get("child_session_id"), update.get("subagent_id")], "");
     if child.is_empty() {
@@ -348,7 +365,7 @@ fn grok_track_subagent(update: &Value, ts: f64, st: &mut State) {
     }
 }
 
-/// parsers.js#resolveSubagents
+/// 母的一輪結束：這一輪開的子代理在這裡定案（`counted`＝這一輪有沒有真的記到用量）
 fn grok_resolve_subagents(st: &mut State, counted: bool) {
     for (child, finished, _) in std::mem::take(&mut st.subagents) {
         if (!counted || !finished) && !st.count_children.contains(&child) {
@@ -357,6 +374,12 @@ fn grok_resolve_subagents(st: &mut State, counted: bool) {
     }
 }
 
+/// `~/.grok/{sessions,archived_sessions}/<編碼過的 cwd>/<session>/updates.jsonl`：`turn_completed` 的 `usage` 是這一輪總量，
+/// 有 `modelUsage` 細目就照細目拆，沒有就記整輪；`prompt_id` 去重；input 含 cachedRead 要扣掉；全 0 token 的取消輪不算。
+///
+/// **子代理**：這一輪的 `usage` 已含「這一輪結束前跑完的子代理」，子代理自己的 session 預設不算。開出來之後的下一個
+/// `turn_completed` 就是它所屬的那一輪（`parent_prompt_id` 跟 `prompt_id` 不是同一套 id）；那一輪結束時還沒跑完、
+/// 或那一輪沒有用量的，記進 `count_children` 讓它自己的檔照算。
 fn grok(row: &Value, sc: &mut Scan) -> Vec<Event> {
     let Some(update) = at(row, "/params/update") else { return vec![] };
     let kind = update.get("sessionUpdate").and_then(Value::as_str);

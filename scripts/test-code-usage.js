@@ -16,9 +16,36 @@ const fs = require('fs')
 
 const ROOT = path.join(__dirname, '..')
 const pricing = require(path.join(ROOT, 'src/main/codeusage/pricing.js'))
-const parsers = require(path.join(ROOT, 'src/main/codeusage/parsers.js'))
 const scan = require(path.join(ROOT, 'src/main/codeusage/scan.js'))
 const codeusage = require(path.join(ROOT, 'src/main/codeusage/index.js'))
+
+/**
+ * 用量解析只有 Rust 版（native/axondeck-probe/src/usage.rs）：一行寫進暫存檔，叫 `axondeck-probe usage-scan` 解，
+ * 跨行狀態原地更新——跟以前 JS 的 `parse*Line(line, state)` 同一個用法。
+ */
+const PROBE = require(path.join(ROOT, 'src/main/native-probe.js')).resolveProbeExe()
+if (!PROBE) {
+  console.log('FAIL 找不到 axondeck-probe：先跑 npm run build:probe（Mac／Linux 用 build:probe:mac）')
+  process.exit(1)
+}
+const parseDir = tempDir('usage-parse-')
+const nativeParse = (parser) => (line, state) => {
+  const file = path.join(parseDir, 'line.jsonl')
+  fs.writeFileSync(file, `${line}\n`)
+  const res = require('child_process').spawnSync(PROBE, ['usage-scan', parser], {
+    input: JSON.stringify([{ file, offset: 0, state }]), encoding: 'utf8', windowsHide: true
+  })
+  if (res.status !== 0) throw new Error(`usage-scan ${parser} exit ${res.status}: ${res.stderr}`)
+  const [out] = JSON.parse(res.stdout)
+  Object.assign(state, out.state)
+  return out.events
+}
+const parsers = {
+  newState: () => ({ seen: [], model: '', replay: false, isFork: false, sessionStartMs: 0, lastTotalTokens: 0, subagents: [], countChildren: [] }),
+  parseClaudeLine: nativeParse('claude'),
+  parseCodexLine: nativeParse('codex'),
+  parseGrokLine: nativeParse('grok')
+}
 
 let passed = 0
 let failed = 0
@@ -330,8 +357,6 @@ console.log('\n[C] Codex 解析')
   ok('total_tokens 推進的新輪次正常計入', c.length === 1)
 
   // UUIDv7 毫秒解析
-  ok('uuidv7Ms 解析正確', parsers.uuidv7Ms('019f6eb5-1b12-7063-9b39-5dac35754713') > 1700000000000)
-  ok('非 uuidv7 回傳 0', parsers.uuidv7Ms('not-a-uuid') === 0)
 
   // 子代理／fork 的 rollout：開頭是母 thread 整份歷史的重播（母檔已經算過），
   // 收下來就是憑空多一份用量，而且重播段落沒有 turn_context → 全記成 unknown
@@ -694,8 +719,7 @@ console.log('\n[F] 增量掃描')
       provider: 'claude',
       roots: [tmp],
       match: (name) => name.endsWith('.jsonl'),
-      parseLine: parsers.parseClaudeLine,
-      newState: parsers.newState
+      native: 'claude'
     }
     const first = []
     await scan.scanSource(source, cursors, (event) => first.push(event), 0)
@@ -760,8 +784,7 @@ console.log('\n[F] 增量掃描')
       provider: 'grok',
       roots: [grokDir],
       match: (name) => name === 'updates.jsonl',
-      parseLine: parsers.parseGrokLine,
-      newState: parsers.newState
+      native: 'grok'
     }
     const grokCursors = {}
     const grokFirst = []
@@ -793,8 +816,7 @@ console.log('\n[F] 增量掃描')
       provider: 'codex',
       roots: [tmp],
       match: (name) => name.startsWith('rollout-'),
-      parseLine: parsers.parseCodexLine,
-      newState: parsers.newState
+      native: 'codex'
     }
     const cxCursors = {}
     const cx1 = []
@@ -842,8 +864,7 @@ console.log('\n[F] 增量掃描')
       provider: 'codex',
       roots: [mvLive, mvArch],
       match: (name) => name.startsWith('rollout-'),
-      parseLine: parsers.parseCodexLine,
-      newState: parsers.newState,
+      native: 'codex',
       keyOf: (f) => path.basename(f)
     }
     const mvCursors = {}
@@ -866,7 +887,7 @@ console.log('\n[F] 增量掃描')
     const rsLine = (id) => JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id, model: 'claude-opus-5', usage: { input_tokens: 1, output_tokens: 1 } } })
     fs.writeFileSync(path.join(rsDir, 'a.jsonl'), `${rsLine('msg_r1')}\n`)
     fs.writeFileSync(path.join(rsDir, 'b.jsonl'), `${rsLine('msg_r1')}\n${rsLine('msg_r2')}\n`)
-    const rsSource = { provider: 'claude', roots: [rsDir], match: (name) => name.endsWith('.jsonl'), parseLine: parsers.parseClaudeLine, newState: parsers.newState, keyOf: (f) => path.basename(f) }
+    const rsSource = { provider: 'claude', roots: [rsDir], match: (name) => name.endsWith('.jsonl'), native: 'claude', keyOf: (f) => path.basename(f) }
     const rsCursors = {}
     const rs1 = []
     await scan.scanSource(rsSource, rsCursors, (event) => rs1.push(event), 0)
@@ -901,6 +922,34 @@ console.log('\n[F] 增量掃描')
     const dbSources = require(path.join(ROOT, 'src/main/codeusage/db-sources.js'))
     const ocEvents = dbSources.readOpencode(0, ocFile)
     ok('OpenCode 停在還在跑的訊息前', ocEvents.length === 2 && ocEvents[1].ts === ocNow - 60_000, ocEvents.map((e) => e.ts - ocNow).join())
+
+    // Antigravity CLI（agy.rs）：protobuf 用量、只有編號的模型補名稱、全 0 的最後一筆先壓著
+    const pbVarint = (n) => { const out = []; while (n >= 128) { out.push((n % 128) | 128); n = Math.floor(n / 128) } return [...out, n] }
+    const pb = (f, v) => typeof v === 'number' ? [...pbVarint(f * 8), ...pbVarint(v)] : [...pbVarint(f * 8 + 2), ...pbVarint(v.length), ...v]
+    const pbMsg = (...parts) => Buffer.from(parts.flat())
+    const agyRow = (usage, withName) => pbMsg(pb(1, pbMsg(
+      pb(2, Buffer.alloc(200_000)), pb(3, 7), pb(4, pbMsg(...usage.map(([f, n]) => pb(f, n)))),
+      ...(withName ? [pb(19, Buffer.from('gemini-x'))] : []),
+      pb(20, pbMsg(pb(1, Buffer.from('last_step_index')), pb(2, Buffer.from('1'))))
+    )))
+    const agyRoot = path.join(tmp, 'agy')
+    fs.mkdirSync(path.join(agyRoot, 'conversations'), { recursive: true })
+    const agyDb = new DatabaseSync(path.join(agyRoot, 'conversations', '11111111-2222-3333-4444-555555555555.db'))
+    agyDb.exec('CREATE TABLE gen_metadata (idx integer, data blob, PRIMARY KEY (idx)); CREATE TABLE steps (idx integer, metadata blob, PRIMARY KEY (idx))')
+    agyDb.prepare('INSERT INTO steps VALUES (1, ?)').run(pbMsg(pb(1, pbMsg(pb(1, Math.floor(ocNow / 1000))))))
+    const agyInsert = agyDb.prepare('INSERT INTO gen_metadata VALUES (?, ?)')
+    agyInsert.run(1, agyRow([[2, 100], [5, 50], [9, 3], [10, 20]], true))
+    agyInsert.run(2, agyRow([[2, 10]], false))
+    agyInsert.run(3, agyRow([], true))
+    agyDb.close()
+    const agy = await dbSources.readAntigravityCli({ root: agyRoot, idx: {}, sig: {}, models: {} })
+    const agyFile = agy.files[0]
+    const agyFirst = agyFile?.events[0]
+    ok('Antigravity CLI 用量欄位對得上',
+      agyFirst?.input === 100 && agyFirst.cacheRead === 50 && agyFirst.reasoning === 3 && agyFirst.output === 20 && agyFirst.ts === Math.floor(ocNow / 1000) * 1000,
+      JSON.stringify(agyFirst))
+    ok('Antigravity CLI 只有編號的那筆補上名稱', agyFile?.events[1]?.model === 'gemini-x' && agy.models['7'] === 'gemini-x')
+    ok('Antigravity CLI 還在跑的最後一筆不推游標', agyFile?.idx === 2 && agyFile.sig === '', `${agyFile?.idx} ${agyFile?.sig}`)
 
     const zsDir = path.join(tmp, 'zst')
     fs.mkdirSync(zsDir, { recursive: true })
@@ -952,6 +1001,7 @@ asyncSections
     console.log(`  FAIL 非同步測試拋錯 — ${error && error.message}`)
   })
   .then(() => {
+    removeTree(parseDir)
     console.log(`\n${passed} passed, ${failed} failed`)
     process.exit(failed === 0 ? 0 : 1)
   })

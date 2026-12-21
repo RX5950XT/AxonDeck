@@ -1,12 +1,11 @@
 'use strict'
 
 /**
- * AxonDeck - Windows 殼層 sidecar 的宿主（`AxonDeckShell.exe`）
+ * AxonDeck - Windows 殼層 sidecar 的宿主（Rust `axondeck-shell.exe`，native/axondeck-probe/src/bin/axondeck-shell）
  *
  * 右鍵選單裡的 7-Zip／WinRAR／Git／「傳送到」／「內容」都是 COM 動態處理常式，
  * 登錄檔裡查不到項目文字——只能真的把 `IContextMenu` 叫起來看它塞了什麼。
- * Google Drive 的綠勾也是同一顆程序用 `SHGetFileInfo` 問來的。細節見
- * `native/explorer-shell/AxonDeckShell.csproj` 的註解。
+ * Google Drive 的綠勾也是同一顆程序用 `SHGetFileInfo` 問來的。細節見該 bin 的 main.rs。
  *
  * 這裡只管：找到執行檔、拉起來、一行一個 JSON 來回、程序不見時下次再開。
  * 沒有它也不影響檔案總管——選單少掉殼層那幾項、綠勾不畫，其餘照常。
@@ -27,19 +26,16 @@ const CALL_TIMEOUT_MS = 6000
 const MAX_LINE = 8 * 1024 * 1024
 
 /**
- * sidecar 的位置。打包後在 `resources/shell/`（`extraResources`），
- * 開發時在專案的 `resources/shell/`（`npm run build:shell` 的產出）。
+ * sidecar 的位置。打包後在 `resources/probe/`（`extraResources`），
+ * 開發時在專案的 `resources/probe/`（`npm run build:shell` 的產出）。
  * @param {{ resourcesPath?: string }} [deps]
  * @returns {string}
  */
 function resolveExePath(deps = {}) {
   const resourcesPath = deps.resourcesPath || process.resourcesPath || ''
   const candidates = [
-    // 優先 Rust 版殼層 sidecar（0.33MB / ~14MB RAM），找不到才退回舊 .NET 版
     resourcesPath ? path.join(resourcesPath, 'probe', 'axondeck-shell.exe') : '',
-    path.join(__dirname, '..', '..', '..', 'resources', 'probe', 'axondeck-shell.exe'),
-    resourcesPath ? path.join(resourcesPath, 'shell', 'AxonDeckShell.exe') : '',
-    path.join(__dirname, '..', '..', '..', 'resources', 'shell', 'AxonDeckShell.exe')
+    path.join(__dirname, '..', '..', '..', 'resources', 'probe', 'axondeck-shell.exe')
   ].filter(Boolean)
   for (const candidate of candidates) {
     try {

@@ -1,17 +1,15 @@
 'use strict'
 
 /**
- * `axondeck-probe.exe`（native/axondeck-probe，Rust）：取代系統監控的 `probe.ps1`
- * 與使用時長的 `observer.ps1` 兩支常駐 PowerShell（實測 180MB＋70MB → 各幾 MB）。
- * 協定與輸出格式跟 ps1 一模一樣，所以找不到執行檔（沒跑 `npm run build:probe`）就退回
- * PowerShell，功能不變、只是比較重。
+ * `axondeck-probe`（native/axondeck-probe，Rust）：系統監控、使用時長、語音輸入說話偵測、搜尋、用量掃描等原生小程式。
+ * 找不到執行檔（沒跑 `npm run build:probe`）時對應功能降級。
  *
  * 打包後在 `resources/probe/`（`extraResources`），開發時在專案的 `resources/probe/`。
  */
 
 const fs = require('fs')
 const path = require('path')
-const { powershellExe } = require('./powershell')
+const { spawn } = require('child_process')
 
 const EXE_NAME = process.platform === 'win32' ? 'axondeck-probe.exe' : 'axondeck-probe'
 
@@ -41,25 +39,65 @@ function resolveProbeExe(deps = {}) {
 }
 
 /**
- * 要 spawn 的指令：有原生檔就用它，否則 PowerShell 跑對應的 ps1。
+ * 常駐取樣程式要 spawn 的指令。sysmon／observer 只有 Windows 版（Linux 也附 probe，
+ * 但這兩個模式走 linux-probe／自己的 observer）；沒建置也回 unsupported。
  * @param {'sysmon' | 'observer'} mode
- * @param {string} scriptPath 退路用的 .ps1（已換成 app.asar.unpacked 的路徑）
  * @param {{ exe?: string }} [deps]
- * @returns {{ file: string, args: string[], native: boolean }}
+ * @returns {{ file: string, args: string[], unsupported: boolean }}
  */
-function probeCommand(mode, scriptPath, deps = {}) {
-  const exe = deps.exe ?? resolveProbeExe()
-  if (exe) return { file: exe, args: [mode], native: true, unsupported: false }
-  // Linux／macOS：沒有 probe 二進位時不要退回 powershell.exe（會 ENOENT 重啟迴圈）
-  if (process.platform !== 'win32') {
-    return { file: '', args: [], native: false, unsupported: true }
-  }
-  return {
-    file: powershellExe(),
-    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
-    native: false,
-    unsupported: false
-  }
+function probeCommand(mode, deps = {}) {
+  const exe = process.platform === 'win32' ? deps.exe ?? resolveProbeExe() : ''
+  return exe ? { file: exe, args: [mode], unsupported: false } : { file: '', args: [], unsupported: true }
 }
 
-module.exports = { resolveProbeExe, probeCommand }
+/**
+ * 跑一次子命令：`input` 走 stdin，回整份 stdout。起不來、結束碼非 0（含被砍、逾時）都丟 Error
+ * （訊息帶 stderr 尾巴，只給 log 用，不要直接給使用者看）。
+ * @param {string} exe
+ * @param {string[]} args
+ * @param {{ input?: string | Buffer, timeoutMs?: number, onSpawn?: (child: import('child_process').ChildProcess) => void }} [opts]
+ *   `onSpawn`：要中途砍掉（新查詢取代舊的）時拿 child
+ * @returns {Promise<Buffer>}
+ */
+function runProbe(exe, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    let child
+    try {
+      child = spawn(exe, args, { windowsHide: true })
+    } catch (error) {
+      reject(error)
+      return
+    }
+    opts.onSpawn?.(child)
+    const timer = opts.timeoutMs ? setTimeout(() => child.kill(), opts.timeoutMs) : null
+    const out = []
+    let err = ''
+    child.stdout.on('data', (chunk) => out.push(chunk))
+    child.stderr.on('data', (chunk) => { err = (err + chunk).slice(-500) })
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code === 0) resolve(Buffer.concat(out))
+      else reject(new Error(`${args[0]} exit ${code} ${err.trim()}`))
+    })
+    // 子程序先掛掉時這裡會 EPIPE；原因由上面的 close（exit code ＋ stderr）回報
+    child.stdin.on('error', () => {})
+    child.stdin.end(opts.input ?? '')
+  })
+}
+
+/**
+ * {@link runProbe} 的 JSON 版：stdin 一份 JSON、stdout 一份 JSON。
+ * @param {string} exe
+ * @param {string[]} args
+ * @param {unknown} input
+ * @returns {Promise<any>}
+ */
+async function runProbeJson(exe, args, input) {
+  return JSON.parse((await runProbe(exe, args, { input: JSON.stringify(input) })).toString('utf8'))
+}
+
+module.exports = { resolveProbeExe, probeCommand, runProbe, runProbeJson }

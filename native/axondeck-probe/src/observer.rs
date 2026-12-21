@@ -1,4 +1,4 @@
-//! 前景視窗觀測＝ `screentime/observer.ps1`：每秒一列 JSON `{name, path, pid, idleMs}`。
+//! 前景視窗觀測（`screentime/observer.js` 讀）：每秒一列 JSON `{name, path, pid, idleMs}`。
 //! stdout 寫不出去（AxonDeck 已經不在了）就結束，不當孤兒。
 
 use std::io::Write;

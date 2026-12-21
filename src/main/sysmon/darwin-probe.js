@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * macOS 原生系統監控取樣器（取代 Windows probe.ps1）。
+ * macOS 原生系統監控取樣器（Windows 是 axondeck-probe sysmon）。
  *
  * 介面與 `sampler.js` 的 `createSampler` 完全一致，產出的 sample／static 結構也與
  * `metrics.js` 對齊：
@@ -465,7 +465,6 @@ function createDarwinSampler(deps = {}) {
 
   return {
     INTERVALS,
-    resolveProbePath: () => '',
     setSampleHandler(fn) { onSample = typeof fn === 'function' ? fn : () => {} },
     setErrorHandler(fn) { onError = typeof fn === 'function' ? fn : () => {} },
     start(key) {

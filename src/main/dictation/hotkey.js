@@ -181,9 +181,9 @@ function neutralizeAlt(uIOhook) {
  * 開始監聽。重複呼叫是 no-op。
  *
  * 兩條路徑，優先用第一條：
- *   1. **原生 sidecar**（`hook.js` → `AxonDeckHook.exe`）：真的把熱鍵吞掉，前景程式收不到。
+ *   1. **原生 sidecar**（`hook.js` → `axondeck-probe.exe hook`）：真的把熱鍵吞掉，前景程式收不到。
  *   2. **uiohook 退路**：只監聽、攔不下來，所以要補送 F24 中和「單獨一顆 Alt」。
- *      sidecar 沒建置（乾淨 clone 沒跑 `npm run build:hook`）或起不來時才走這條。
+ *      sidecar 沒建置（乾淨 clone 沒跑 `npm run build:probe`）或起不來時才走這條。
  *
  * @param {{ onAction: (action: 'start'|'stop'|'cancel') => void, longPressMs?: number,
  *           load?: () => { uIOhook: object }, native?: boolean,

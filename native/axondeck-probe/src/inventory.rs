@@ -1,4 +1,4 @@
-//! 一次性硬體清單（CPU-Z / AIDA64 / CrystalDiskInfo 的規格那半邊）＝ `probe.ps1` 的 Emit-Static。
+//! 一次性硬體清單（CPU-Z / AIDA64 / CrystalDiskInfo 的規格那半邊）。
 //!
 //! 每一列的欄位順序是契約（`metrics.parseStatic` 逐格取值）：**只能往後加欄位**。
 //! 註解裡的毫秒數是 PowerShell 版實測的 WMI 成本，換成 Rust 之後 WMI 那一段不變。

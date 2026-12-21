@@ -81,16 +81,17 @@ jobs:
           GOT="$(node -p process.arch)"
           [ "$GOT" = "$ARCH" ] || { echo "::error::runner 是 $GOT，matrix 要 $ARCH"; exit 1; }
 
-      - name: 執行靜態檢查與單元測試
-        run: |
-          npm run lint
-          node scripts/run-tests.js
-
+      # 單元測試要用到 axondeck-probe（用量解析、搜尋、資料夾大小、VAD 都只有 Rust 版），先編
       - name: 編譯原生 Rust axondeck-probe
         run: npm run build:probe:mac
 
       - name: 驗證 Rust 單元測試
         run: cargo test --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe
+
+      - name: 執行靜態檢查與單元測試
+        run: |
+          npm run lint
+          node scripts/run-tests.js
 
       - name: 打包 DMG 與 ZIP
         env:

@@ -1294,7 +1294,7 @@ function describeBlocks(s, inv) {
         ['系統類型', sys?.systemType || DASH],
         ['介面語言', osInfo?.languages || DASH],
         ['時區', inv?.timeZone?.caption || DASH],
-        // WMI 的 InstallDate 常常是空的，退回 Windows 目錄的建立時間（見 probe.ps1）
+        // WMI 的 InstallDate 常常是空的，退回 Windows 目錄的建立時間（見 inventory.rs）
         ['安裝日期', osInfo?.installedAt || inv?.security?.installedAt || DASH],
         ['登入使用者', sys?.user || DASH],
         [sys?.inDomain ? '網域' : '工作群組', sys?.workgroup || DASH],

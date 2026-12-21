@@ -96,7 +96,7 @@ npm run electron:build:mac  # macOS DMG＋ZIP（要在 Mac 上）
 npm run electron:build:linux  # Linux AppImage＋deb＋rpm（要在 Linux 上）
 ```
 
-原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac 用 `build:probe:mac`）、`build:studio`（Rust；收音與鏡頭，Linux 用 `build:studio:linux`，只有麥克風）、`build:media`（Rust、7-Zip、VS C++）、`build:shell`／`build:sensors`／`build:hook`（.NET，僅 Windows）。
+原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac／Linux 用 `build:probe:mac`）、`build:studio`（Rust；收音與鏡頭，Linux 用 `build:studio:linux`，只有麥克風）、`build:media`（Rust、7-Zip、VS C++）、`build:sensors`（.NET，僅 Windows）。
 
 技術棧：Electron 43.7.5、Vite＋Vanilla JS（無框架）、Rust 與 .NET 原生元件、llama.cpp、Breeze-TTS-2.cpp、xterm.js、Monaco、pdf.js、node-pty。
 

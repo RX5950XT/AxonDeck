@@ -3,16 +3,14 @@
 /**
  * AxonDeck — 系統監控取樣器的生命週期。
  *
- * 取樣器是**常駐**子程序：`axondeck-probe.exe sysmon`（Rust，native/axondeck-probe），
- * 沒建置時退回 probe.ps1（PowerShell 冷啟動 ~190ms、每輪 ~310ms、常駐 ~180MB）。
- * 兩者同一套協定：開一次、之後用 stdin 送 `tick <seq>` 驅動。
+ * 取樣器是**常駐**子程序：Windows 是 `axondeck-probe.exe sysmon`（Rust，native/axondeck-probe），
+ * Linux 是 in-process 的 linux-probe（同一套協定）：開一次、之後用 stdin 送 `tick <seq>` 驅動。
  *
  * 背壓：上一輪還沒回來就跳過這一輪（`inFlight`）。少了這個，機器忙的時候指令會在
  * stdin 排隊，畫面顯示的是好幾秒前的資料，而且排愈久愈落後。
  */
 
 const { spawn } = require('child_process')
-const path = require('path')
 const os = require('os')
 const metrics = require('./metrics')
 const { probeCommand } = require('../native-probe')
@@ -35,17 +33,6 @@ const STATIC_RETRY_MS = 60_000
 const READY_TIMEOUT_MS = 15_000
 const RESTART_BASE_MS = 1000
 const RESTART_MAX_MS = 30_000
-
-/**
- * 打包後 probe.ps1 在 app.asar 裡，而 powershell.exe 是外部程序、**執行不了 asar 內的檔案**。
- * 跟 usage/antigravity.js 的 read-windows-credential.ps1 同一個處理（builder 有 asarUnpack）。
- * @param {string} [baseDir]
- */
-function resolveProbePath(baseDir = __dirname) {
-  const script = path.join(baseDir, 'probe.ps1')
-  const asarSegment = `${path.sep}app.asar${path.sep}`
-  return script.replace(asarSegment, `${path.sep}app.asar.unpacked${path.sep}`)
-}
 
 /**
  * @param {object} [deps] 測試用的注入點
@@ -250,8 +237,7 @@ function createSampler(deps = {}) {
 
     let proc
     try {
-      // 有 axondeck-probe.exe 就用它（同一套協定），沒建置才退回 PowerShell（僅 Windows）
-      const cmd = probeCommandFn('sysmon', resolveProbePath())
+      const cmd = probeCommandFn('sysmon')
       if (!cmd.file || cmd.unsupported) {
         // Linux：in-process /proc／sys probe，協定與 Windows probe 相同
         if (process.platform === 'linux') {
@@ -260,7 +246,9 @@ function createSampler(deps = {}) {
         } else {
           onError({
             code: 'SYSMON_UNSUPPORTED',
-            message: '系統監控取樣器目前僅支援 Windows／Linux'
+            message: process.platform === 'win32'
+              ? '找不到系統監控取樣器（沒跑 npm run build:probe）'
+              : '系統監控取樣器目前僅支援 Windows／Linux'
           })
           return
         }
@@ -328,7 +316,6 @@ function createSampler(deps = {}) {
 
   return {
     INTERVALS,
-    resolveProbePath,
     /** @param {(sample: any) => void} fn */
     setSampleHandler(fn) { onSample = typeof fn === 'function' ? fn : () => {} },
     /** @param {(err: { code: string, message: string }) => void} fn */
@@ -388,4 +375,4 @@ function createSampler(deps = {}) {
   }
 }
 
-module.exports = { createSampler, resolveProbePath, INTERVALS }
+module.exports = { createSampler, INTERVALS }

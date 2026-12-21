@@ -20,13 +20,12 @@
  * 但「標題變了」對一般程式太寬鬆（瀏覽器切分頁、播影片都在改標題），所以標題這條路
  * 只認 `REUSE_WINDOW` 裡那幾支會重用視窗的編輯器。新程序開新視窗那條路照舊不設限。
  *
- * 有 axondeck-probe.exe 就跑原生版 `raise-window`（native/axondeck-probe/src/raise.rs，同一套規則），
- * 幾毫秒就拍好快照；沒建置才退回一次性 PowerShell（冷啟＋Add-Type 編譯一秒多，記事本可能已先開好而抬不到）。
+ * Windows 跑原生 `axondeck-probe raise-window`（native/axondeck-probe/src/raise.rs），幾毫秒就拍好快照；
+ * 沒建置就不抬。macOS 用 JXA（osascript），Linux 見 foreground-linux.js。
  */
 const { spawn } = require('child_process')
-const { powershellExe } = require('../powershell')
 
-/** 同一時間只留一個等待中的抬窗器（連按 Ctrl+G 不要疊出一堆 PowerShell） */
+/** 同一時間只留一個等待中的抬窗器（連按 Ctrl+G 不要疊出一堆） */
 let pending = null
 
 /**
@@ -35,76 +34,10 @@ let pending = null
  */
 const REUSE_WINDOW = ['notepad', 'code', 'code - insiders', 'cursor', 'windsurf', 'notepad++', 'sublime_text']
 
-const POWERSHELL = powershellExe()
-
-/**
- * 等新視窗出現並把它抬到前面＋置頂的腳本。
- *
- * 用 `-EncodedCommand` 送進去：不必落地成 `.ps1`（打包後在 asar 裡的檔案外部程序讀不到），
- * 也不用煩惱引號怎麼跳脫。
- */
-const SCRIPT = `
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-public class AxonDeckFg {
-  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
-  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
-  static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
-  const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001, SWP_SHOWWINDOW = 0x0040;
-  public static void Raise(IntPtr target) {
-    if (target == IntPtr.Zero) return;
-    uint junk;
-    uint front = GetWindowThreadProcessId(GetForegroundWindow(), out junk);
-    uint mine = GetCurrentThreadId();
-    // 不接上前景執行緒的輸入佇列的話，SetForegroundWindow 會被系統靜靜地忽略
-    AttachThreadInput(mine, front, true);
-    if (IsIconic(target)) ShowWindow(target, 9);
-    SetForegroundWindow(target);
-    AttachThreadInput(mine, front, false);
-    // 使用者要的是「置頂」：留在最上層，關掉那個視窗就沒事了。
-    // 只 SetForegroundWindow 的話，回頭點一下 AxonDeck 記事本就被蓋掉。
-    SetWindowPos(target, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-  }
-}
-"@
-$reuse = @(__REUSE__)
-$known = @{}
-foreach ($p in Get-Process) {
-  if ($p.MainWindowHandle -ne 0) { $known[$p.Id] = "$($p.MainWindowHandle)|$($p.MainWindowTitle)" }
-}
-$deadline = (Get-Date).AddSeconds(8)
-while ((Get-Date) -lt $deadline) {
-  foreach ($p in Get-Process) {
-    $h = $p.MainWindowHandle
-    if ($h -eq 0) { continue }
-    $now = "$h|$($p.MainWindowTitle)"
-    if (-not $known.ContainsKey($p.Id)) {
-      # 全新的程序開了視窗：不設限，這是最可靠的一條
-      [AxonDeckFg]::Raise($h)
-      exit 0
-    }
-    # 既有程序換了視窗或換了標題：只有會重用視窗的編輯器算數
-    if ($known[$p.Id] -ne $now -and $reuse -contains $p.ProcessName.ToLower()) {
-      [AxonDeckFg]::Raise($h)
-      exit 0
-    }
-  }
-  Start-Sleep -Milliseconds 150
-}
-`.replace('__REUSE__', REUSE_WINDOW.map((name) => `'${name}'`).join(','))
-
 /**
  * 開始盯著「接下來出現的新視窗」，出現就抬到最前面並置頂。
  *
- * 重複呼叫時前一個還在等就直接沿用（不重開一支 PowerShell）。
+ * 重複呼叫時前一個還在等就直接沿用（不重開一支）。
  * 失敗一律吞掉：抬不動視窗只是不方便，不該讓終端機的輸入報錯。
  *
  * @returns {boolean} 有沒有真的起了一個等待器
@@ -144,10 +77,8 @@ function raiseChildWindow() {
   if (pending && !pending.killed && pending.exitCode === null) return true
   if (process.platform === 'darwin') {
     try {
-      const probe = require('../native-probe').resolveProbeExe()
-      const child = probe
-        ? spawn(probe, ['raise-window', REUSE_WINDOW.join(',')], { stdio: 'ignore' })
-        : spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_RAISE_JXA], { stdio: 'ignore' })
+      // raise-window 只有 Windows 版（probe 在 Mac 上不認得這個指令），Mac 一律走 JXA
+      const child = spawn('/usr/bin/osascript', ['-l', 'JavaScript', '-e', MAC_RAISE_JXA], { stdio: 'ignore' })
       child.on('error', () => { pending = null })
       child.on('exit', () => { if (pending === child) pending = null })
       child.unref()
@@ -161,11 +92,8 @@ function raiseChildWindow() {
   if (process.platform !== 'win32') return false
   try {
     const probe = require('../native-probe').resolveProbeExe()
-    const child = probe
-      ? spawn(probe, ['raise-window', REUSE_WINDOW.join(',')], { stdio: 'ignore', windowsHide: true })
-      : spawn(POWERSHELL, [
-        '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')
-      ], { stdio: 'ignore', windowsHide: true })
+    if (!probe) return false
+    const child = spawn(probe, ['raise-window', REUSE_WINDOW.join(',')], { stdio: 'ignore', windowsHide: true })
     child.on('error', () => { pending = null })
     child.on('exit', () => { if (pending === child) pending = null })
     child.unref()
@@ -208,4 +136,4 @@ function raiseChildWindowLinux() {
   }
 }
 
-module.exports = { raiseChildWindow, stop, SCRIPT, REUSE_WINDOW, raiseChildWindowLinux }
+module.exports = { raiseChildWindow, stop, REUSE_WINDOW, raiseChildWindowLinux }

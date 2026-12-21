@@ -1,9 +1,9 @@
 'use strict'
 
 /**
- * AxonDeck - 語音輸入熱鍵的原生 sidecar（`AxonDeckHook.exe`）
+ * AxonDeck - 語音輸入熱鍵的原生 sidecar（`axondeck-probe.exe hook`，native/axondeck-probe/src/hook.rs）
  *
- * 它是一支 .NET 小程式，裝一個 Windows 低階鍵盤 hook（WH_KEYBOARD_LL）並**把熱鍵吞掉**：
+ * 裝一個 Windows 低階鍵盤 hook（WH_KEYBOARD_LL）並**把熱鍵吞掉**：
  * 前景程式收不到那顆鍵，所以不會再有「單獨一顆 Alt 把選單列叫出來」的副作用，
  * 也不必補送 F24 去中和（`hotkey.js` 的 uiohook 退路才需要那招）。
  *
@@ -11,13 +11,8 @@
  * 一律交給 `hotkey.createMachine`，兩條路徑共用同一個狀態機。
  *
  * 協定（sidecar 的 stdout，一行一個）：`READY` / `D` / `U` / `E`
- *
- * **優先用 Rust 版 `axondeck-probe.exe hook`**（native/axondeck-probe/src/hook.rs，同一份協定）：
- * .NET 那支光 runtime 就佔 30MB 級的工作集，Rust 版個位數 MB。找不到才退回 .NET 那支。
  */
 
-const path = require('path')
-const fs = require('fs')
 const { spawn } = require('child_process')
 
 /** 掛上 hook 的等待上限：正常 100ms 內就回 READY */
@@ -28,37 +23,14 @@ const RESTART_DELAY_MS = 1500
 const MAX_RESTARTS = 3
 
 /**
- * sidecar 的位置。打包後在 `resources/hook/`（`extraResources`），
- * 開發時在專案的 `resources/hook/`（`npm run build:hook` 的產出）。
- * @param {{ resourcesPath?: string }} [deps]
- * @returns {string}
- */
-function resolveExePath(deps = {}) {
-  const resourcesPath = deps.resourcesPath || process.resourcesPath || ''
-  const candidates = [
-    resourcesPath ? path.join(resourcesPath, 'hook', 'AxonDeckHook.exe') : '',
-    path.join(__dirname, '..', '..', '..', 'resources', 'hook', 'AxonDeckHook.exe')
-  ].filter(Boolean)
-  for (const candidate of candidates) {
-    try {
-      if (fs.existsSync(candidate)) return candidate
-    } catch {
-      // 存取不到就試下一個
-    }
-  }
-  return ''
-}
-
-/**
- * 要 spawn 什麼：有 Rust 版就 `axondeck-probe.exe hook`，否則 .NET 那支。
+ * 要 spawn 什麼：`axondeck-probe.exe hook`；沒建置（沒跑 `npm run build:probe`）回空字串，由 hotkey.js 退回 uiohook。
  * @param {{ exePath?: string, resourcesPath?: string, probeExe?: string }} [deps]
  * @returns {{ file: string, args: string[] }}
  */
 function hookCommand(deps = {}) {
   if (deps.exePath) return { file: deps.exePath, args: [] }
   const probe = deps.probeExe ?? require('../native-probe').resolveProbeExe({ resourcesPath: deps.resourcesPath })
-  if (probe) return { file: probe, args: ['hook'] }
-  return { file: resolveExePath(deps), args: [] }
+  return { file: probe, args: probe ? ['hook'] : [] }
 }
 
 /**
@@ -188,7 +160,6 @@ async function startHook(deps) {
 }
 
 module.exports = {
-  resolveExePath,
   hookCommand,
   startHook,
   READY_TIMEOUT_MS,

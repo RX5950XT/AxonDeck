@@ -3447,7 +3447,7 @@ app.on('before-quit', (e) => {
     ? Promise.resolve(typeof explorerMod.shutdown === 'function' ? explorerMod.shutdown() : explorerMod.unwatch())
       .catch(() => console.warn('[explorer] shutdown failed'))
     : Promise.resolve()
-  // 系統監控有三顆子程序（probe.ps1／nvidia-smi／感測器 sidecar），少收一顆就變孤兒。
+  // 系統監控有三顆子程序（axondeck-probe／nvidia-smi／感測器 sidecar），少收一顆就變孤兒。
   // **這條是 await 得到的**：風扇的手動 PWM 留在晶片裡，沒等它交還就退出等於把風扇
   // 釘在最後的轉速（事後 SetDefault 也救不回來，只有重開機）。
   const stopSysmon = sysmonMod

@@ -2,7 +2,7 @@
 
 /**
  * 手機／相機（MTP）：沒有磁碟代號，Node 的 fs 碰不到，全部經殼層 sidecar
- * （`native/explorer-shell/Portable.cs`）。
+ * （`native/axondeck-probe/src/bin/axondeck-shell/portable.rs`）。
  *
  * App 裡的路徑長這樣：`mtp:Pixel 6a\內部共用儲存空間\DCIM`——`mtp:` 後面第一段是裝置名稱，
  * 其餘是一層層顯示名稱。裝置名稱 → 殼層解析名稱（`::{20D04FE0…}\\\?\usb#…`）記在這裡；
@@ -61,15 +61,17 @@ function parse(target) {
  * 首頁要的裝置清單；順便更新名稱對應。兩台同名的第二台叫「名稱 (2)」。
  * @returns {Promise<Array<{ name: string, path: string, type: string }>>}
  */
-/** 「本機」底下的裝置：先問常駐殼層 sidecar（毫秒級），沒有或失敗才退回 PowerShell（冷啟約 0.8 秒） */
+/** 「本機」底下的裝置：問常駐殼層 sidecar（Rust axondeck-shell，毫秒級）；沒有或失敗就當沒插 */
 async function foundDevices() {
   if (process.platform !== 'win32') return []
   try {
     const session = await shellExt.ensure()
     const res = session ? await session.send({ op: 'devices' }, 8000) : null
-    if (res?.ok && Array.isArray(res.data?.items)) return drives.parseDevices(JSON.stringify(res.data.items))
-  } catch { /* 退回 PowerShell */ }
-  return drives.listDevices()
+    return drives.parseDevices(res?.ok ? res.data?.items : [])
+  } catch (error) {
+    console.warn('[mtp] 列裝置失敗：', error && error.message)
+    return []
+  }
 }
 
 async function listDevices() {

@@ -4,7 +4,6 @@ const path = require('node:path')
 const fs = require('../raw-fs').promises
 const { runProcess } = require('../proc-broker')
 const { isAgentSessionId } = require('./store')
-const { powershellExe } = require('../powershell')
 
 /** 只採用原 PTY 的子程序；同目錄另一個工作台的 CLI 不算。 */
 function ownedProcesses(pid, processes) {
@@ -163,24 +162,17 @@ function parseDarwinPs(stdout) {
   return rows
 }
 
-/** 有 axondeck-probe 就用原生版（同欄位，約 0.1 秒）；Linux 讀 /proc、macOS 退回 `/bin/ps`、Windows 退回 PowerShell。 */
+/** Windows 走原生 `axondeck-probe procs-json`（約 0.1 秒；沒建置回空清單）；Linux 讀 /proc、macOS 用 `/bin/ps`。 */
 async function processSnapshot() {
   if (process.platform === 'linux') return linuxProcessSnapshot()
-  const probe = require('../native-probe').resolveProbeExe()
-  if (probe) {
-    try {
-      const { stdout } = await run(probe, ['procs-json'], 16 * 1024 * 1024)
-      return validRows(JSON.parse(stdout || '[]'))
-    } catch { /* 起不來或輸出壞掉：退回系統工具 */ }
-  }
   if (process.platform === 'darwin') {
     const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,lstart=,args='], 16 * 1024 * 1024)
     return validRows(parseDarwinPs(stdout))
   }
   if (process.platform !== 'win32') return []
-  const exe = powershellExe()
-  const script = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine,@{Name='StartedAt';Expression={$_.CreationDate.ToUniversalTime().ToString('o')}} | ConvertTo-Json -Compress"
-  const { stdout } = await run(exe, ['-NoProfile', '-NonInteractive', '-Command', script], 4 * 1024 * 1024)
+  const probe = require('../native-probe').resolveProbeExe()
+  if (!probe) return []
+  const { stdout } = await run(probe, ['procs-json'], 16 * 1024 * 1024)
   return validRows(JSON.parse(stdout || '[]'))
 }
 

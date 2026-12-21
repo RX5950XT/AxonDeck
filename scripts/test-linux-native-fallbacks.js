@@ -2,10 +2,9 @@
 'use strict'
 
 /**
- * v1.64.0 把專案搜尋、終端機認對話、Ctrl+G 抬窗、大資料夾與裝置清單改走 Windows 原生
- * （axondeck-probe.exe／殼層 sidecar）。Linux 沒有這些執行檔，必須照舊走 JS／/proc／gvfs：
- * - 大資料夾（> NATIVE_MIN_ENTRIES 項）listNative 回 null，listDir 照樣列齊、點開頭的畫淡
- * - 專案內容搜尋沒有 exe 時走 JS 逐檔比對
+ * Linux 也附 axondeck-probe（`npm run build:probe:mac` 編得出 Linux 版），其餘 Windows 原生功能走 /proc／gvfs：
+ * - 大資料夾（> NATIVE_MIN_ENTRIES 項）走 probe `list-dir`，listDir 照樣列齊、點開頭的畫淡
+ * - 專案內容搜尋走 probe `search`
  * - 終端機認對話用 /proc 程序表（看得到自己）
  * - Ctrl+G 抬窗在 Linux 不做事（回 false，不 spawn PowerShell）
  * - 裝置清單走 mtp-linux（gvfs），不碰殼層 sidecar
@@ -24,7 +23,7 @@ async function bigFolder() {
     for (let i = 0; i < count; i += 1) fs.writeFileSync(path.join(dir, `f${String(i).padStart(4, '0')}.txt`), 'x')
     fs.writeFileSync(path.join(dir, '.hidden-rc'), 'x')
     fs.mkdirSync(path.join(dir, '.config'))
-    assert.equal(await listNative(dir), null, 'Linux 沒有 axondeck-probe.exe：交回 JS 版')
+    assert.ok(Array.isArray(await listNative(dir)), 'Linux 大資料夾走 axondeck-probe list-dir')
     const listed = await explorerFs.listDir(dir, { showHidden: true, limit: 2000 })
     assert.equal(listed.total, count + 2, '大資料夾全部列出（含點開頭的）')
     const dot = listed.entries.find((entry) => entry.name === '.hidden-rc')
@@ -47,7 +46,7 @@ async function projectSearch() {
     fs.writeFileSync(path.join(dir, 'src', 'a.js'), 'const one = 1\nconst needleValue = 2\n')
     fs.writeFileSync(path.join(dir, 'Candy Circuit.wav'), '')
     const content = await search.search(dir, 'needleValue', false)
-    assert.equal(content.hits.length, 1, '內容搜尋走 JS 版也找得到')
+    assert.equal(content.hits.length, 1, '內容搜尋走 axondeck-probe search')
     assert.equal(content.hits[0].rel, 'src/a.js')
     assert.equal(content.hits[0].line, 2)
     const names = await search.search(dir, 'Candy', false, 'name')

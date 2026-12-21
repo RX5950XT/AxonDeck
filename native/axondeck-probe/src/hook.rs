@@ -1,5 +1,5 @@
-//! `axondeck-probe hook [--key 0xA5]`：語音輸入的全域熱鍵（低階鍵盤 hook），取代 .NET 的 AxonDeckHook.exe
-//! （.NET runtime 一載入就是 30MB 級的工作集）。協定與行為照 `native/dictation-hook/Program.cs`：
+//! `axondeck-probe hook [--key 0xA5]`：語音輸入的全域熱鍵（低階鍵盤 hook）
+//! （.NET runtime 一載入就是 30MB 級的工作集）。協定與行為照原本 .NET 版（已刪）：
 //!
 //! stdout 一行一個事件：`READY` 掛上了／`D` 熱鍵按下（auto-repeat 會重送）／`U` 放開／`E` Esc（**不吞**）。
 //! 熱鍵的 down/up 回傳 1 吞掉；注入的按鍵（LLKHF_INJECTED）一律放行。stdin 讀到 EOF＝父程序走了，自己收工。

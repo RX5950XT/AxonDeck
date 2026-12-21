@@ -2,7 +2,7 @@
 
 /**
  * Linux 系統監控 probe：讀 /proc、/sys（可選 nvidia-smi 靜態 GPU），
- * 輸出與 probe.ps1／axondeck-probe 相同的 #READY／tick／static／detail 協定，
+ * 輸出與 axondeck-probe 相同的 #READY／tick／static／detail 協定，
  * 讓既有 sampler + metrics 路徑不用分叉。
  *
  * 風扇／超頻／PawnIO 不在這裡——那些仍走 sensors stub。

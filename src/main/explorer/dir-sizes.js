@@ -4,7 +4,7 @@
  * 清單裡子資料夾的大小（Main Process）。
  *
  * 開了「資料夾大小」時，renderer 進一個資料夾就叫 `scan`：背景一個一個算子資料夾（走 size.measure，
- * 有 axondeck-probe.exe 就用原生版），算好的記在 `cache`；`listDir` 帶 `dirSizes` 時用 `apply` 套進
+ * 也就是原生 axondeck-probe），算好的記在 `cache`；`listDir` 帶 `dirSizes` 時用 `apply` 套進
  * entry.size，排序與顯示就跟檔案一樣。左右欄各一條 lane，同一條 lane 新請求取消舊的。
  * 不跟 symlink／junction 走（readdir 的 isDirectory 對它們是 false）。
  */
@@ -69,6 +69,7 @@ function cancel(lane) {
 async function scan(dirPath, lane, opts) {
   const key = laneOf(lane)
   cancel(key)
+  if (!opts.exe) throw paths.fail('SIZE_UNAVAILABLE', '找不到算大小的程式（沒跑 npm run build:probe）')
   const job = { token: key, cancelled: false }
   lanes.set(key, job)
   const full = paths.resolveExisting(dirPath)

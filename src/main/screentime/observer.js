@@ -1,22 +1,14 @@
 'use strict'
 
 /**
- * 前景視窗觀測：常駐子程序每秒吐一列 JSON。優先用 axondeck-probe.exe（Rust），
- * 沒建置才退回 PowerShell；打包後 .ps1 在 asar 裡，powershell.exe 執行不了，路徑要換成 app.asar.unpacked。
+ * 前景視窗觀測：常駐子程序 `axondeck-probe.exe observer`（Rust）每秒吐一列 JSON；沒建置就不記使用時長。
  */
 
 const { spawn } = require('child_process')
-const path = require('path')
 const { probeCommand } = require('../native-probe')
 
 const RESTART_MIN_MS = 2000
 const RESTART_MAX_MS = 60_000
-
-function resolveScript(baseDir = __dirname) {
-  const script = path.join(baseDir, 'observer.ps1')
-  const asarSegment = `${path.sep}app.asar${path.sep}`
-  return script.replace(asarSegment, `${path.sep}app.asar.unpacked${path.sep}`)
-}
 
 /**
  * @param {{ onTick: (info: { name: string, path: string, pid: number, idleMs: number }) => void, spawnFn?: typeof spawn }} deps
@@ -42,7 +34,7 @@ function createObserver(deps = {}) {
     if (child) return
     buf = ''
     try {
-      const cmd = probeCommandFn('observer', resolveScript())
+      const cmd = probeCommandFn('observer')
       if (!cmd.file || cmd.unsupported) {
         child = null
         return
@@ -109,4 +101,4 @@ function createObserver(deps = {}) {
   }
 }
 
-module.exports = { createObserver, resolveScript }
+module.exports = { createObserver }

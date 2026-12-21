@@ -4,7 +4,7 @@
  * AxonDeck — 系統監控的純計算層。
  *
  * 這個檔案**不 require electron、不開程序、不碰檔案**，所以可以
- * 直接用 node 載入它驗證。probe.ps1 只負責把作業系統的**累計計數器**原封不動吐出來，
+ * 直接用 node 載入它驗證。取樣器（axondeck-probe 等）只負責把作業系統的**累計計數器**原封不動吐出來，
  * 「每秒多少」「百分之幾」全部在這裡算——原因是差值需要「上一輪」，而只有 main 這邊留得住。
  *
  * 計數器語意（弄錯就會得到很像真的、但完全錯的數字）：
@@ -145,7 +145,7 @@ function num(v) {
 }
 
 /**
- * probe.ps1 的輸出是 `#B <kind> <seq>` … `#E <kind> <seq>` 框住的列。
+ * 取樣器的輸出是 `#B <kind> <seq>` … `#E <kind> <seq>` 框住的列。
  * 逐行餵進來，收滿一框才回傳；框外的雜訊（PowerShell 自己印的東西）一律丟掉。
  * @returns {{ push: (line: string) => ({ kind: string, seq: number, rows: string[] } | null), ready: () => boolean }}
  */

@@ -12,7 +12,7 @@ const os = require('os')
 const path = require('path')
 const { execFile } = require('../proc-broker')
 const platform = require('../platform')
-const { powershellExe } = require('../powershell')
+const { resolveProbeExe } = require('../native-probe')
 
 /** 虛擬位置：Windows 那樣的「本機」首頁（不是真路徑，別送進 paths）。 */
 const THIS_PC = 'thispc'
@@ -213,12 +213,11 @@ function driveInfo() {
     infoPending = listDrivesLinuxInfo().finally(() => { infoPending = null })
     return infoPending
   }
-  const exe = powershellExe()
-  const script = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); Get-CimInstance Win32_LogicalDisk |'
-    + ' Select-Object DeviceID,VolumeName,FileSystem,DriveType,Size,FreeSpace,ProviderName |'
-    + ' ConvertTo-Json -Compress'
+  // Rust `axondeck-probe drives`（drives.rs，欄位沿用 Win32_LogicalDisk）；沒建置就只列代號
+  const exe = resolveProbeExe()
   infoPending = new Promise((resolve) => {
-    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', script], {
+    if (!exe) return resolve([])
+    execFile(exe, ['drives'], {
       windowsHide: true, encoding: 'utf8', timeout: 8000, maxBuffer: 256 * 1024
     }, (error, out) => resolve(error ? [] : parseDriveInfo(out)))
   }).then(async (parsed) => (parsed.length ? parsed : (await listDrives()).map(toInfo)))
@@ -325,38 +324,12 @@ function isDevicePath(raw) {
 }
 
 /**
- * 「本機」底下不是檔案系統的裝置（插著的手機、相機）。
- * Linux：交給 mtp.js 的 Linux 實作（gio mount -li／jmtpfs）。
- * @returns {Promise<Array<{ name: string, path: string, type: string }>>}
+ * 「本機」底下不是檔案系統的裝置（插著的手機、相機）：axondeck-shell `devices` 的結果只留裝置路徑。
+ * @param {unknown} list
+ * @returns {Array<{ name: string, path: string, type: string }>}
  */
-function listDevices() {
-  // macOS 沒有內建 MTP（要第三方工具），手機不列
-  if (platform.isDarwin) return Promise.resolve([])
-  if (!platform.isWindows) {
-    // Linux：手機清單由 mtp.js 的 Linux 實作（gio／jmtpfs）提供，這裡不重複列舉
-    return require('./mtp').listDevices()
-  }
-  const exe = powershellExe()
-  const script = '[Console]::OutputEncoding = [Text.UTF8Encoding]::new();'
-    + ' @((New-Object -ComObject Shell.Application).NameSpace(17).Items() | Where-Object { -not $_.IsFileSystem } |'
-    + ' ForEach-Object { @{ name = $_.Name; path = $_.Path; type = $_.Type } }) | ConvertTo-Json -Compress'
-  return new Promise((resolve) => {
-    execFile(exe, ['-NoProfile', '-NonInteractive', '-Command', script], {
-      windowsHide: true, encoding: 'utf8', timeout: 8000, maxBuffer: 256 * 1024
-    }, (error, out) => resolve(error ? [] : parseDevices(out)))
-  })
-}
-
-/** @param {string} raw */
-function parseDevices(raw) {
-  let parsed = null
-  try {
-    parsed = JSON.parse(String(raw || '').trim() || 'null')
-  } catch {
-    return []
-  }
-  const list = Array.isArray(parsed) ? parsed : (parsed ? [parsed] : [])
-  return list.filter((item) => item && isDevicePath(item.path)).map((item) => ({
+function parseDevices(list) {
+  return (Array.isArray(list) ? list : []).filter((item) => item && isDevicePath(item.path)).map((item) => ({
     name: String(item.name || '裝置').slice(0, 128),
     path: item.path,
     type: String(item.type || '').slice(0, 64)
@@ -365,5 +338,5 @@ function parseDevices(raw) {
 
 module.exports = {
   THIS_PC, isThisPc, listPlaces, listDrives, driveInfo, parseDriveInfo, isDirSoon,
-  listDevices, parseDevices, readXdgUserDirs
+  parseDevices, readXdgUserDirs
 }

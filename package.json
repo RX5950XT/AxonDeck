@@ -14,9 +14,7 @@
     "electron:build": "node scripts/pack-preview.js --release",
     "start": "electron .",
     "build:sensors": "dotnet publish native/sysmon-sensors -c Release -o resources/sensors",
-    "build:hook": "dotnet publish native/dictation-hook -c Release -o resources/hook",
     "build:shell": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-shell && node scripts/copy-probe.js --only axondeck-shell.exe",
-    "build:shell:dotnet": "dotnet publish native/explorer-shell -c Release -o resources/shell",
     "build:studio": "cargo build --release --workspace --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
     "build:studio:linux": "cargo build --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
     "build:probe": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml && node scripts/copy-probe.js",
@@ -82,9 +80,7 @@
     "asarUnpack": [
       "**/node_modules/@lydell/node-pty*/**",
       "**/node_modules/uiohook-napi/**",
-      "src/main/usage/read-windows-credential.ps1",
-      "src/main/sysmon/probe.ps1",
-      "src/main/screentime/observer.ps1"
+      "src/main/usage/read-windows-credential.ps1"
     ],
     "files": [
       "**/*",
@@ -111,9 +107,7 @@
       "!tasks/**",
       "!resources/media/**",
       "!resources/sensors/**",
-      "!resources/hook/**",
       "!resources/probe/**",
-      "!resources/shell/**",
       "!resources/studio/**",
       "!native/**",
       "!eslint.config.mjs",
@@ -262,20 +256,6 @@
         ]
       },
       {
-        "from": "resources/hook",
-        "to": "hook",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
-        "from": "resources/shell",
-        "to": "shell",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
         "from": "resources/probe",
         "to": "probe",
         "filter": [
@@ -285,6 +265,13 @@
     ],
     "linux": {
       "extraResources": [
+        {
+          "from": "resources/probe",
+          "to": "probe",
+          "filter": [
+            "axondeck-probe"
+          ]
+        },
         {
           "from": "resources/studio",
           "to": "studio",

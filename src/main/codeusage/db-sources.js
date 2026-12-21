@@ -11,14 +11,15 @@
  *   2. **AxonDeck 自己的 AGY 反代日誌** `<userData>/agy-logs.db`（`readAntigravity`）。
  *   Antigravity IDE 的對話不在這裡，算不到；這個限制要讓 UI 講清楚。
  *
- * 都用 Electron 內建 `node:sqlite`、`readOnly: true`、`allowExtension: false`
- * 與參數化固定 SQL（跟額度頁讀 OpenCode 同一套規矩）。
+ * OpenCode 與反代日誌用 Electron 內建 `node:sqlite`、`readOnly: true`、`allowExtension: false`
+ * 與參數化固定 SQL（跟額度頁讀 OpenCode 同一套規矩）；Antigravity CLI 對話檔交給 Rust（agy.rs）。
  */
 
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads')
+const { runUsageProbe } = require('./scan')
 
 /** 單次查詢的列數上限 */
 const MAX_ROWS = 50000
@@ -182,194 +183,34 @@ function readAntigravity(sinceMs, dbPath) {
 }
 
 /**
- * 最小 protobuf 解碼：欄位號 → 值陣列（varint 是數字，其餘是 Buffer）。壞資料丟例外。
- * @param {Uint8Array | undefined} input
- * @returns {Map<number, Array<number | Buffer>>}
- */
-function protoMap(input) {
-  // 不複製：gen_metadata 一筆平均 700KB（夾著整份提示詞），複製一次就多佔一份
-  const b = input ? Buffer.from(input.buffer, input.byteOffset, input.byteLength) : Buffer.alloc(0)
-  const out = new Map()
-  let i = 0
-  const varint = () => {
-    let n = 0, shift = 0, byte
-    do {
-      if (i >= b.length || shift > 63) throw new Error('BAD_PROTO')
-      byte = b[i++]
-      n += (byte & 127) * 2 ** shift
-      shift += 7
-    } while (byte & 128)
-    return n
-  }
-  while (i < b.length) {
-    const key = varint(), wire = key % 8, field = Math.floor(key / 8)
-    let value
-    if (wire === 0) value = varint()
-    else {
-      const length = wire === 2 ? varint() : wire === 1 ? 8 : wire === 5 ? 4 : -1
-      if (!field || length < 0 || i + length > b.length) throw new Error('BAD_PROTO')
-      value = b.subarray(i, i + length)
-      i += length
-    }
-    if (!out.has(field)) out.set(field, [])
-    out.get(field).push(value)
-  }
-  return out
-}
-
-/**
- * `gen_metadata` 一列＝一次模型呼叫。欄位是實測反推的（本機 2 萬筆全部吻合）：
- * 1.4 用量 {2 輸入（不含快取）, 5 快取讀取, 9 思考, 10 回答；3 = 9 + 10}；1.19 模型名，
- * 少數只有 1.3 模型編號；1.20 鍵值表的 `last_step_index` 指到 `steps`，那一步 metadata 1.1 是秒數。
- * @returns {object | null}
- */
-function agyGen(data, stepMeta) {
-  const gen = protoMap(protoMap(data).get(1)?.[0])
-  const usage = protoMap(gen.get(4)?.[0])
-  const num = (field) => Number(usage.get(field)?.[0]) || 0
-  let stepIndex = NaN
-  for (const entry of gen.get(20) || []) {
-    const pair = protoMap(entry)
-    if (String(pair.get(1)?.[0] || '') === 'last_step_index') stepIndex = Number(String(pair.get(2)?.[0] || ''))
-  }
-  const meta = Number.isInteger(stepIndex) ? stepMeta.get(stepIndex)?.metadata : null
-  const ts = Number(protoMap(protoMap(meta).get(1)?.[0]).get(1)?.[0]) * 1000
-  if (!Number.isFinite(ts) || ts <= 0) return null
-  const name = gen.get(19)?.[0]
-  return {
-    ts,
-    model: Buffer.isBuffer(name) ? name.toString('utf8') : '',
-    modelId: String(gen.get(3)?.[0] ?? ''),
-    input: num(2),
-    output: num(10),
-    reasoning: num(9),
-    cacheRead: num(5),
-    cacheWrite: 0,
-    requests: 1,
-    costUsd: null
-  }
-}
-
-/** @param {string} root */
-function agyCliFiles(root) {
-  const dir = path.join(root, 'conversations')
-  let names
-  try {
-    names = fs.readdirSync(dir)
-  } catch {
-    return []
-  }
-  return names.filter((name) => /^[0-9a-f-]{36}\.db$/.test(name)).map((name) => [name.slice(0, -3), path.join(dir, name)])
-}
-
-/**
- * 對話檔的變動簽章：`.db` 與 `-wal` 的大小＋修改時間（WAL 模式下新寫入先進 -wal，主檔不一定動）。
- * @param {string} file
- * @returns {string} 讀不到回空字串
- */
-function agySignature(file) {
-  const part = (name) => {
-    try {
-      const stat = fs.statSync(name)
-      return `${stat.size}:${stat.mtimeMs}`
-    } catch {
-      return '-'
-    }
-  }
-  const main = part(file)
-  return main === '-' ? '' : `${main}|${part(`${file}-wal`)}`
-}
-
-/**
- * 讀一份對話檔 `since` 之後的呼叫。`complete` 為真＝讀到底、沒有壓著正在跑的那筆，
- * 檔案沒變的話下次可以整份跳過。
- * @returns {{ idx: number | undefined, events: Array<object>, complete: boolean }}
- */
-function readAgyConversation(file, since, models) {
-  const out = { idx: undefined, events: [], complete: false }
-  const db = openReadOnly(file)
-  if (!db) return out
-  try {
-    // 逐列讀（iterate）：一列可達上百 MB，`.all()` 會把整份檔一次載進記憶體
-    const rows = db.prepare('SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx LIMIT ?')
-    const stepMeta = db.prepare('SELECT metadata FROM steps WHERE idx = ?')
-    const commit = (idx, event) => {
-      if (event?.model && event.modelId) models[event.modelId] = event.model
-      if (event) out.events.push(event)
-      out.idx = idx
-    }
-    // 還是 0 的那筆先壓著：後面還有列就確定它不是正在跑的最後一筆；最後一筆是它的話一天內先不推游標
-    let held = null
-    let count = 0
-    for (const row of rows.iterate(since, MAX_ROWS)) {
-      count += 1
-      if (held) commit(...held)
-      held = null
-      let event = null
-      try {
-        event = agyGen(row.data, stepMeta)
-      } catch {
-        // 這一列格式不認得：跳過，不卡住後面
-      }
-      const empty = event && !event.input && !event.output && !event.reasoning && !event.cacheRead
-      if (empty && Date.now() - event.ts < UNFINISHED_WAIT_MS) held = [row.idx, event]
-      else commit(row.idx, event)
-    }
-    out.complete = !held && count < MAX_ROWS
-  } catch {
-    // 正在寫或版本不合：這一份下次再讀（已讀到的照收，游標停在那裡）
-  } finally {
-    try {
-      db.close()
-    } catch {
-      // 已關閉
-    }
-  }
-  return out
-}
-
-/**
  * Antigravity CLI：每個對話一份 `conversations/<id>.db`。子代理也是自己一份（母對話不含它的用量，
  * 實測 1.5 萬個 request_id 跨檔零重複），所以每份照算。**CLI 會自己刪對話檔**，呼叫端要逐檔記帳。
+ * 一列可達上百 MB，交給 `axondeck-probe agy-usage`（agy.rs）用 blob 串流只讀用量欄位。
  *
- * @param {(id: string) => number | undefined} sinceOf 對話 id → 上次讀到的 `gen_metadata.idx`
- * @param {Record<string, string>} models 模型編號 → 名稱（就地更新；給只有編號的那幾筆用）
- * @param {string} root `~/.gemini/antigravity-cli`
- * @param {(id: string) => string | undefined} [sigOf] 上次讀到底時的簽章；跟現在一樣＝檔案沒動過，不開檔
- * @returns {Array<{ id: string, path: string, idx: number | undefined, events: Array<object>, sig: string }>}
+ * @param {{ root: string, idx: Record<string, number>, sig: Record<string, string>, models: Record<string, string> }} job
+ *   `idx`／`sig`：對話 id → 上次讀到的 `gen_metadata.idx`／上次讀到底時的簽章（一樣＝檔案沒動過，不開檔）；
+ *   `models`：模型編號 → 名稱（給只有編號的那幾筆用）
+ * @returns {Promise<{ models: Record<string, string>, files: Array<{ id: string, path: string, idx?: number, events: Array<object>, sig: string }> }>}
  *   `sig` 只有這次讀到底才有（空字串＝下次要再讀）
  */
-function readAntigravityCli(sinceOf, models, root, sigOf = () => undefined) {
-  const files = agyCliFiles(root).map(([id, file]) => {
-    const sig = agySignature(file)
-    if (sig && sigOf(id) === sig) return { id, path: file, idx: undefined, events: [], sig }
-    const since = sinceOf(id)
-    const { complete, ...read } = readAgyConversation(file, Number.isInteger(since) ? since : -1, models)
-    return { id, path: file, ...read, sig: complete ? sig : '' }
-  })
-  const named = ({ modelId, ...event }) => ({ ...event, model: event.model || models[modelId] || 'unknown' })
-  return files.map((file) => ({ ...file, events: file.events.map(named) }))
+function readAntigravityCli(job) {
+  return runUsageProbe(['agy-usage'], job, (out) => Boolean(out) && Array.isArray(out.files) && Boolean(out.models) &&
+    typeof out.models === 'object' && out.files.every((f) => f && typeof f.id === 'string' && Array.isArray(f.events)))
 }
 
 /**
- * 三份 SQLite 一次讀完。`agyIdx`／`agySig` 是對話 id → 上次讀到的 idx／簽章（純資料，才能傳進 worker）。
- * @param {{ agyRoot: string, agyIdx: Record<string, number>, agySig: Record<string, string>,
- *   agyModels: Record<string, string>, opencodeSince: number, agyDb: string, agySince: number }} job
+ * OpenCode 與 AGY 反代日誌一次讀完（純資料進出，才能傳進 worker）。
+ * @param {{ opencodeSince: number, agyDb: string, agySince: number }} job
  */
 function readAll(job) {
-  const agyModels = { ...job.agyModels }
-  const agyFiles = readAntigravityCli((id) => job.agyIdx[id], agyModels, job.agyRoot, (id) => job.agySig?.[id])
   return {
-    agyFiles,
-    agyModels,
     opencodeEvents: readOpencode(job.opencodeSince),
     agyEvents: job.agyDb ? readAntigravity(job.agySince, job.agyDb) : []
   }
 }
 
 /**
- * `readAll` 放到 worker thread 跑：`node:sqlite` 是同步 API，Antigravity CLI 對話檔本機實測
- * 770 份／27GB，在主程序讀每次增量卡 2 秒、整份重讀卡 29 秒，整個 App 跟著凍住。
+ * `readAll` 放到 worker thread 跑：`node:sqlite` 是同步 API，OpenCode 的資料庫大了會讓整個 App 跟著卡。
  * worker 起不來才退回主程序讀（結果一樣，只是會卡）。
  * @param {Parameters<typeof readAll>[0]} job
  * @returns {Promise<ReturnType<typeof readAll>>}
@@ -405,7 +246,6 @@ if (!isMainThread && workerData && workerData.codeusageDbJob) {
 }
 
 module.exports = {
-  MAX_ROWS,
   readOpencode,
   readAntigravity,
   readAntigravityCli,

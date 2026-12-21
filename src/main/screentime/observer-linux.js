@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * Linux 前景視窗觀測（取代 Windows 的 axondeck-probe／observer.ps1）。每秒輪詢一次「前景視窗的 PID」，
+ * Linux 前景視窗觀測（Windows 是 axondeck-probe observer）。每秒輪詢一次「前景視窗的 PID」，
  * 再從 /proc/<pid>/exe 取執行檔路徑與名稱，餵給 index.js 同一個 onTick（{ name, path, pid, idleMs }）。
  *
  * 前景 PID 的來源依工作階段自動挑（啟動時偵測一次）：

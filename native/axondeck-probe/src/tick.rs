@@ -1,4 +1,4 @@
-//! 每輪取樣＝ `probe.ps1` 的 Emit-Tick：全部是 raw 累計值，差值交給 metrics.js 算。
+//! 每輪取樣：全部是 raw 累計值，差值交給 metrics.js 算。
 //!
 //! 記憶體／磁碟／GPU 仍走 WMI 的 `Win32_PerfRawData_*`（便宜、單位跟原本完全一樣；
 //! **不要換成 Get-Counter 那類 formatted 介面**，GPU 引擎慢 80 倍）。

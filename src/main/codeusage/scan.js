@@ -9,7 +9,8 @@
  * 1. **只看 `sinceMs` 之後修改過的檔案**（呼叫端給 0 ＝全部）。
  * 2. **每個檔案記一個位移游標**，下次只從上次讀到的地方往後讀。JSONL 是附加寫入，
  *    所以位移永遠有效；檔案變小（Grok 的 rewind 會截斷）就整份重讀。
- * 3. **逐行串流**，不把整個檔案讀進記憶體；解析器自己會先用字串比對擋掉九成的行。
+ * 3. **逐行解析交給 Rust `axondeck-probe usage-scan`**（native/axondeck-probe/src/usage.rs）：串流讀、
+ *    先用位元組比對擋掉九成的行、多執行緒；這裡只管挑檔、游標與去重。
  *
  * 掃描結果不留原始事件，直接折成「每小時 × 供應商 × 模型」的桶子——原始事件有幾十萬筆，
  * 桶子只有幾千筆，存成 JSON 也才 1～2MB。
@@ -17,10 +18,8 @@
 
 const fs = require('fs')
 const path = require('path')
-const { spawn } = require('child_process')
-const zlib = require('zlib')
-const { StringDecoder } = require('string_decoder')
 const nativeProbe = require('../native-probe')
+const { fail } = require('../user-error')
 
 /**
  * 單一檔案的讀取上限。**不能設太小**：讀取是逐行串流、不佔記憶體，而超過上限的檔案
@@ -76,67 +75,9 @@ async function collectFiles(dir, match, sinceMs, out, depth = 0) {
   }
 }
 
-/**
- * 從 `offset` 開始逐行讀，把解析器吐出來的事件交給 `onEvent`。
- *
- * @param {string} file
- * @param {number} offset 上次讀到哪
- * @param {(line: string, state: object) => Array<object>} parseLine
- * @param {object} state 跨行狀態（模型名、去重集合）
- * @param {(event: object) => void} onEvent
- * @returns {Promise<number>} 這次讀到哪（下次的 offset）
- */
-async function streamFile(file, offset, parseLine, state, onEvent) {
-  let stream
-  // `.zst` 是 Codex 壓好的舊 session，不會再變；位移算解壓後的，前面讀過的直接丟掉
-  let skip = 0
-  if (isZst(file)) {
-    stream = fs.createReadStream(file).pipe(zlib.createZstdDecompress())
-    skip = offset
-  } else {
-    let size = 0
-    try {
-      size = fs.statSync(file).size
-    } catch {
-      return offset
-    }
-    if (size <= offset) return size
-    // 固定 end，這一輪只看 stat() 時已存在的位元組；新追加的內容留給下一輪。
-    stream = fs.createReadStream(file, { start: offset, end: size - 1 })
-  }
-  const decoder = new StringDecoder('utf8')
-  let pending = ''
-  let completeOffset = offset
-  try {
-    for await (let chunk of stream) {
-      if (skip > 0) {
-        const drop = Math.min(skip, chunk.length)
-        skip -= drop
-        chunk = chunk.subarray(drop)
-        if (!chunk.length) continue
-      }
-      pending += decoder.write(chunk)
-      let index
-      while ((index = pending.indexOf('\n')) >= 0) {
-        const rawLine = pending.slice(0, index)
-        pending = pending.slice(index + 1)
-        completeOffset += Buffer.byteLength(rawLine, 'utf8') + 1
-        const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
-        if (!line) continue
-        for (const event of parseLine(line, state)) onEvent(event)
-      }
-    }
-    pending += decoder.end()
-  } catch {
-    // 讀到一半檔案被砍：已交出去的完整行可以記住，下一輪會依新檔案大小判斷是否 rewind。
-    return completeOffset
-  } finally {
-    stream.destroy()
-  }
-  // 解壓後還不到上次的位移：內容跟游標對不上，維持原游標不前進
-  if (skip > 0) return offset
-  // 沒有換行的尾端可能只是尚未寫完的 JSON，不能把游標推過去。
-  return completeOffset
+/** 每個檔案一份的跨行狀態（形狀跟 usage.rs 的 `State` 一樣）。`subagents`／`countChildren` 只有 Grok 用。 */
+function newState() {
+  return { seen: [], model: '', replay: false, isFork: false, sessionStartMs: 0, lastTotalTokens: 0, subagents: [], countChildren: [] }
 }
 
 /**
@@ -150,8 +91,6 @@ async function streamFile(file, offset, parseLine, state, onEvent) {
  * @param {string} source.provider
  * @param {string[]} source.roots
  * @param {(name: string) => boolean} source.match
- * @param {(line: string, state: object) => Array<object>} source.parseLine
- * @param {() => object} source.newState
  * @param {((file: string) => string) | undefined} source.keyOf
  *   這個檔案的**穩定游標 key**。Codex／Grok 的 session 檔會從 `sessions/` 搬進
  *   `archived_sessions/`——游標若認絕對路徑，搬完之後整份檔案會從 0 重讀、
@@ -159,8 +98,7 @@ async function streamFile(file, offset, parseLine, state, onEvent) {
  *   Claude 用檔名（唯一 UUID），Grok 用上一層資料夾名（session UUID，
  *   檔名一律叫 updates.jsonl 不能用）。省略時退回絕對路徑（相容舊行為）。
  * @param {((file: string) => boolean) | undefined} [source.skipFile] 這份不算（例如已經算進母 session 的子代理）
- * @param {string} [source.native] 原生解析器名稱（`claude`／`codex`／`grok`）；有 axondeck-probe.exe 時
- *   改走 `runNative`，`parseLine` 只剩退路用途
+ * @param {'claude' | 'codex' | 'grok'} source.native 原生解析器名稱
  * @param {Record<string, { offset: number, mtimeMs: number, seen?: string[] }>} cursors 就地更新
  * @param {Iterable<string>} [source.knownIds] 已經算過、但游標已經不在的訊息 id（被刪掉的檔留下的）
  * @param {(event: object, key: string) => void} onEvent 第二個參數是游標 key（哪個檔貢獻的）
@@ -203,7 +141,7 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
         cursors[key] = { ...previous, path: file }
         continue
       }
-      jobs.push({ file, key, offset, packed: size, state: restoreState(source.newState(), previous) })
+      jobs.push({ file, key, offset, packed: size, state: restoreState(newState(), previous) })
       continue
     }
     // 檔案變小＝被截斷（Grok rewind）或換過一份，整份重讀；只留去重 id——
@@ -218,12 +156,11 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
       }
       continue
     }
-    jobs.push({ file, key, offset, state: restoreState(source.newState(), rewound ? { seen: previous?.seen } : previous) })
+    jobs.push({ file, key, offset, state: restoreState(newState(), rewound ? { seen: previous?.seen } : previous) })
   }
 
-  // 原生版一次吃整批檔案；跑不起來（沒 build、當掉）就整批退回 JS，結果一樣只是慢
-  const exe = source.native && jobs.length ? nativeProbe.resolveProbeExe() : ''
-  const results = exe ? await runNative(exe, source.native, jobs) : null
+  // 原生版一次吃整批檔案
+  const results = jobs.length ? await runNative(source.native, jobs) : []
 
   // 別的檔已經算過的訊息不再算：Claude 的 resume／fork 會把舊訊息整段複製進新檔（實測 128 則）。
   // 各檔游標本來就存了自己的 seen，合起來就是全域清單，不必另外存
@@ -244,15 +181,8 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
   let scannedBytes = 0
   for (let i = 0; i < jobs.length; i += 1) {
     const job = jobs[i]
-    let next
-    let state = job.state
-    if (results) {
-      next = results[i].next
-      state = results[i].state
-      results[i].events.forEach(emitFor(job.key))
-    } else {
-      next = await streamFile(job.file, job.offset, source.parseLine, state, emitFor(job.key))
-    }
+    const { next, state } = results[i]
+    results[i].events.forEach(emitFor(job.key))
     scannedBytes += Math.max(0, next - job.offset)
     cursors[job.key] = {
       offset: next,
@@ -262,7 +192,7 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
       isFork: state.isFork === true,
       sessionStartMs: Number(state.sessionStartMs || 0),
       lastTotalTokens: Number(state.lastTotalTokens || 0),
-      seen: seenList(state.seen),
+      seen: Array.isArray(state.seen) ? state.seen.filter((id) => typeof id === 'string') : [],
       subagents: Array.isArray(state.subagents) ? state.subagents : [],
       countChildren: Array.isArray(state.countChildren) ? state.countChildren : [],
       packed: job.packed,
@@ -295,71 +225,42 @@ function restoreState(state, previous) {
   if (previous.isFork === true) state.isFork = true
   if (Number.isFinite(previous.sessionStartMs)) state.sessionStartMs = previous.sessionStartMs
   if (Number.isFinite(previous.lastTotalTokens)) state.lastTotalTokens = previous.lastTotalTokens
-  if (Array.isArray(previous.seen) && state.seen instanceof Set) {
-    for (const id of previous.seen) {
-      if (typeof id === 'string') state.seen.add(id)
-    }
-  }
+  if (Array.isArray(previous.seen)) state.seen = previous.seen.filter((id) => typeof id === 'string')
   if (Array.isArray(previous.subagents)) state.subagents = previous.subagents.filter(Array.isArray)
   if (Array.isArray(previous.countChildren)) state.countChildren = previous.countChildren.filter((id) => typeof id === 'string')
   return state
 }
 
-/** @param {unknown} seen JS 版是 Set、原生版回陣列 */
-function seenList(seen) {
-  if (seen instanceof Set) return [...seen]
-  return Array.isArray(seen) ? seen.filter((id) => typeof id === 'string') : []
+/**
+ * 用量解析一律交給 `axondeck-probe`（usage.rs／agy.rs）：幾 GB 的 JSON.parse 不在主程序上跑、而且多執行緒
+ * （本機 2.8GB 全量約 1.3s）。沒建置丟 USAGE_SCAN_UNAVAILABLE，跑壞或輸出不合 `valid` 丟 USAGE_SCAN_FAILED。
+ * @param {string[]} args
+ * @param {unknown} input
+ * @param {(out: any) => boolean} valid
+ * @returns {Promise<any>}
+ */
+async function runUsageProbe(args, input, valid) {
+  const exe = nativeProbe.resolveProbeExe()
+  if (!exe) throw fail('USAGE_SCAN_UNAVAILABLE', '找不到用量掃描程式（沒跑 npm run build:probe）')
+  let out
+  try {
+    out = await nativeProbe.runProbeJson(exe, args, input)
+  } catch (error) {
+    console.warn(`[codeusage] 原生掃描失敗：${error && error.message}`)
+  }
+  if (out === undefined || !valid(out)) throw fail('USAGE_SCAN_FAILED', '用量掃描失敗，請稍後再試')
+  return out
 }
 
 /**
- * `axondeck-probe usage-scan <parser>`（native/axondeck-probe/src/usage.rs）：同一份解析規則，
- * 但幾 GB 的 JSON.parse 不在主程序上跑、而且多執行緒。實測本機 2.8GB 全量 28.5s → 1.3s。
- * 任何失敗都回 null（並留 log），呼叫端整批退回 JS 的 `streamFile`。
- *
- * @param {string} exe
  * @param {string} parser
  * @param {Array<{ file: string, offset: number, state: object }>} jobs
- * @returns {Promise<Array<{ next: number, state: object, events: object[] }> | null>}
+ * @returns {Promise<Array<{ next: number, state: object, events: object[] }>>}
  */
-function runNative(exe, parser, jobs) {
-  return new Promise((resolve) => {
-    const fallback = (why) => {
-      console.warn(`[codeusage] 原生掃描失敗，改用 JS：${why}`)
-      resolve(null)
-    }
-    let child
-    try {
-      child = spawn(exe, ['usage-scan', parser], { windowsHide: true })
-    } catch (error) {
-      fallback(error && error.message)
-      return
-    }
-    const out = []
-    let err = ''
-    child.stdout.on('data', (chunk) => out.push(chunk))
-    child.stderr.on('data', (chunk) => { err = (err + chunk).slice(-500) })
-    child.on('error', (error) => fallback(error && error.message))
-    child.on('close', (code) => {
-      if (code !== 0) return fallback(`exit ${code} ${err}`)
-      let results
-      try {
-        results = JSON.parse(Buffer.concat(out).toString('utf8'))
-      } catch (error) {
-        return fallback(error.message)
-      }
-      const valid = Array.isArray(results) && results.length === jobs.length && results.every((r) => (
-        r && Number.isFinite(r.next) && r.state && typeof r.state === 'object' && Array.isArray(r.events)
-      ))
-      return valid ? resolve(results) : fallback('結果格式不符')
-    })
-    // 子程序先掛掉時這裡會 EPIPE；原因由上面的 close（exit code ＋ stderr）回報
-    child.stdin.on('error', () => {})
-    child.stdin.end(JSON.stringify(jobs.map((job) => ({
-      file: job.file,
-      offset: job.offset,
-      state: { ...job.state, seen: seenList(job.state.seen) }
-    }))))
-  })
+function runNative(parser, jobs) {
+  const input = jobs.map((job) => ({ file: job.file, offset: job.offset, state: job.state }))
+  return runUsageProbe(['usage-scan', parser], input, (results) => Array.isArray(results) && results.length === jobs.length &&
+    results.every((r) => r && Number.isFinite(r.next) && r.state && typeof r.state === 'object' && Array.isArray(r.events)))
 }
 
 /**
@@ -386,5 +287,6 @@ module.exports = {
   MAX_FILE_BYTES,
   MAX_FILES,
   scanSource,
-  pruneCursors
+  pruneCursors,
+  runUsageProbe
 }

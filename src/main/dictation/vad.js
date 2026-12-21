@@ -11,8 +11,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { spawn } = require('child_process')
-const { resolveProbeExe } = require('../native-probe')
+const { resolveProbeExe, runProbe } = require('../native-probe')
 
 const FRAME = 512
 const SAMPLE_RATE = 16000
@@ -32,38 +31,20 @@ function readWeightsFile() {
  * @param {Float32Array} samples 16 kHz 單聲道
  * @returns {Promise<Float32Array>}
  */
-function speechProbabilities(samples) {
+async function speechProbabilities(samples) {
   const exe = resolveProbeExe()
-  if (!exe) return Promise.reject(new Error('找不到 axondeck-probe（沒跑 npm run build:probe）'))
+  if (!exe) throw new Error('找不到 axondeck-probe（沒跑 npm run build:probe）')
   const weights = readWeightsFile()
-  return new Promise((resolve, reject) => {
-    const child = spawn(exe, ['vad'], { windowsHide: true })
+  const head = Buffer.alloc(4)
+  head.writeUInt32LE(weights.length)
+  const out = await runProbe(exe, ['vad'], {
+    input: Buffer.concat([head, weights, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)]),
     // 正常一秒音訊約 5 ms；給到 25 ms 再加 5 秒還沒完就砍掉，語音輸入不能卡住
-    const timer = setTimeout(() => child.kill(), 5000 + (samples.length / SAMPLE_RATE) * 25)
-    const chunks = []
-    const errors = []
-    child.stdout.on('data', (chunk) => chunks.push(chunk))
-    child.stderr.on('data', (chunk) => errors.push(chunk))
-    child.stdin.on('error', () => {})
-    child.on('error', (err) => {
-      clearTimeout(timer)
-      reject(err)
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      const out = Buffer.concat(chunks)
-      if (code !== 0 || out.length !== Math.ceil(samples.length / FRAME) * 4) {
-        const why = Buffer.concat(errors).toString('utf8').trim()
-        reject(new Error(`axondeck-probe vad 失敗（exit ${code}，輸出 ${out.length} bytes）${why ? `：${why}` : ''}`))
-        return
-      }
-      // 複製一份：Float32Array 要 4 bytes 對齊
-      resolve(new Float32Array(Uint8Array.from(out).buffer))
-    })
-    const head = Buffer.alloc(4)
-    head.writeUInt32LE(weights.length)
-    child.stdin.end(Buffer.concat([head, weights, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)]))
+    timeoutMs: 5000 + (samples.length / SAMPLE_RATE) * 25
   })
+  if (out.length !== Math.ceil(samples.length / FRAME) * 4) throw new Error(`axondeck-probe vad 輸出 ${out.length} bytes，長度不對`)
+  // 複製一份：Float32Array 要 4 bytes 對齊
+  return new Float32Array(Uint8Array.from(out).buffer)
 }
 
 module.exports = { speechProbabilities, FRAME }

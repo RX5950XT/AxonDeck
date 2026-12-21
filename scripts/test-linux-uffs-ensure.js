@@ -24,7 +24,8 @@ const dir = tempDir('linux-uffs-ensure-')
     assert.equal(ensured.unsupported, false)
     assert.doesNotMatch(String(ensured.message || ''), /僅支援 Windows|資料夾內篩選/)
 
-    const src = fs.readFileSync(path.join(__dirname, '../src/main/explorer/uffs.js'), 'utf8')
+    // Windows checkout（autocrlf）是 \r\n，比對前統一成 \n
+    const src = fs.readFileSync(path.join(__dirname, '../src/main/explorer/uffs.js'), 'utf8').replace(/\r\n/g, '\n')
     assert.match(src, /if \(platform\.isLinux\) \{\n    if \(inTempUserData\(\)\) return status\(\)\n    return linuxMachine\(\)\.ensure/s)
     assert.match(src, /async function download\(onProgress\) \{\n  if \(platform\.isLinux\)/s)
     assert.match(src, /async function installBroker\(\) \{\n  if \(platform\.isLinux\) return/)

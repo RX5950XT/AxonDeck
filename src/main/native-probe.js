@@ -51,14 +51,15 @@ function probeCommand(mode, deps = {}) {
 }
 
 /**
- * 跑一次子命令：stdin 一份 JSON、stdout 一份 JSON。結束碼非 0 或輸出不是 JSON 都丟 Error
+ * 跑一次子命令：`input` 走 stdin，回整份 stdout。起不來、結束碼非 0（含被砍、逾時）都丟 Error
  * （訊息帶 stderr 尾巴，只給 log 用，不要直接給使用者看）。
  * @param {string} exe
  * @param {string[]} args
- * @param {unknown} input
- * @returns {Promise<any>}
+ * @param {{ input?: string | Buffer, timeoutMs?: number, onSpawn?: (child: import('child_process').ChildProcess) => void }} [opts]
+ *   `onSpawn`：要中途砍掉（新查詢取代舊的）時拿 child
+ * @returns {Promise<Buffer>}
  */
-function runProbeJson(exe, args, input) {
+function runProbe(exe, args, opts = {}) {
   return new Promise((resolve, reject) => {
     let child
     try {
@@ -67,23 +68,36 @@ function runProbeJson(exe, args, input) {
       reject(error)
       return
     }
+    opts.onSpawn?.(child)
+    const timer = opts.timeoutMs ? setTimeout(() => child.kill(), opts.timeoutMs) : null
     const out = []
     let err = ''
     child.stdout.on('data', (chunk) => out.push(chunk))
     child.stderr.on('data', (chunk) => { err = (err + chunk).slice(-500) })
-    child.on('error', reject)
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
     child.on('close', (code) => {
-      if (code !== 0) return reject(new Error(`${args[0]} exit ${code} ${err}`))
-      try {
-        resolve(JSON.parse(Buffer.concat(out).toString('utf8')))
-      } catch (error) {
-        reject(error)
-      }
+      clearTimeout(timer)
+      if (code === 0) resolve(Buffer.concat(out))
+      else reject(new Error(`${args[0]} exit ${code} ${err.trim()}`))
     })
     // 子程序先掛掉時這裡會 EPIPE；原因由上面的 close（exit code ＋ stderr）回報
     child.stdin.on('error', () => {})
-    child.stdin.end(JSON.stringify(input))
+    child.stdin.end(opts.input ?? '')
   })
 }
 
-module.exports = { resolveProbeExe, probeCommand, runProbeJson }
+/**
+ * {@link runProbe} 的 JSON 版：stdin 一份 JSON、stdout 一份 JSON。
+ * @param {string} exe
+ * @param {string[]} args
+ * @param {unknown} input
+ * @returns {Promise<any>}
+ */
+async function runProbeJson(exe, args, input) {
+  return JSON.parse((await runProbe(exe, args, { input: JSON.stringify(input) })).toString('utf8'))
+}
+
+module.exports = { resolveProbeExe, probeCommand, runProbe, runProbeJson }

@@ -4,9 +4,11 @@
  * 專案內搜尋（Main Process）。
  *
  * 兩種模式：
- * - `name`：只比對檔名（UFFS／檔案總管替代；Candy → Candy Circuit.wav）
+ * - `name`：只比對檔名（UFFS／檔案總管替代；Candy → Candy Circuit.wav）。走目錄交給 Rust `axondeck-probe walk`，
+ *   比對與排序在這裡。
  * - `content`：逐檔掃文字行，交給 Rust `axondeck-probe search`（native/axondeck-probe/src/search.rs：平行讀檔，
- *   不依賴 ripgrep）；上限與跳過規則由這裡傳過去。
+ *   不依賴 ripgrep）。
+ * 上限與跳過規則都由這裡傳過去。
  *
  * 掃哪些檔案：git 專案先看 git 認得的（`git.projectFiles`）。以前一律照資料夾順序走，
  * 被 `.gitignore` 排除的編譯產物（Rust `target/` 動輒上萬個）會先把 `MAX_SCAN_FILES` 吃光，
@@ -16,10 +18,8 @@
  * 邊界一律在這裡收：`resolveIn` 決定走得到哪裡，其餘上限決定會不會把 UI 弄死。
  */
 
-const fsp = require('../raw-fs').promises
 const path = require('path')
-const { spawn } = require('child_process')
-const { resolveProbeExe } = require('../native-probe')
+const { resolveProbeExe, runProbe } = require('../native-probe')
 const files = require('./files')
 const git = require('./git')
 const { fail } = require('../user-error')
@@ -40,37 +40,29 @@ let searchInflight = Promise.resolve()
 let nativeChild = null
 
 function isStopped(state) {
-  return Date.now() > state.deadline || (state.version !== undefined && state.version !== searchVersion)
+  return Date.now() > state.deadline || state.version !== searchVersion
 }
 
 /**
- * 走一層目錄，把檔案推進 `out`。跳過的規則跟檔案總管同一份（`files.SKIP_DIRS`），
- * 這樣「搜尋找得到但檔案總管看不到」的怪事不會發生。
- *
- * @param {string} root
- * @param {string} dirFull
- * @param {string[]} out
- * @param {{ scanned: number, deadline: number }} state
+ * 走目錄列出檔案（Rust `axondeck-probe walk`）。跳過的規則跟檔案總管同一份（`files.SKIP_DIRS`），
+ * 這樣「搜尋找得到但檔案總管看不到」的怪事不會發生；symlink 一律不追。
+ * @param {string} base
+ * @param {{ deadline: number }} state
+ * @returns {Promise<{ paths: string[], truncated: boolean }>}
  */
-async function walk(root, dirFull, out, state) {
-  if (out.length >= MAX_SCAN_FILES || isStopped(state)) return
-  let dirents
+async function walk(base, state) {
+  const exe = resolveProbeExe()
+  if (!exe) throw fail('SEARCH_UNAVAILABLE', '找不到搜尋程式（沒跑 npm run build:probe）')
+  const ms = Math.max(0, state.deadline - Date.now())
+  let out
   try {
-    dirents = await fsp.readdir(dirFull, { withFileTypes: true })
-  } catch {
-    return // 沒權限的資料夾安靜跳過，不要讓整趟搜尋失敗
+    const raw = await runProbe(exe, ['walk', base, String(MAX_SCAN_FILES), String(ms), [...files.SKIP_DIRS].join(',')], { timeoutMs: ms + 5000 })
+    out = JSON.parse(raw.toString('utf8'))
+  } catch (error) {
+    console.warn('[workspace] 列檔案失敗：', error && error.message)
   }
-  for (const dirent of dirents) {
-    if (out.length >= MAX_SCAN_FILES || isStopped(state)) return
-    const full = path.join(dirFull, dirent.name)
-    if (dirent.isDirectory()) {
-      if (files.SKIP_DIRS.has(dirent.name.toLowerCase())) continue
-      await walk(root, full, out, state)
-    } else if (dirent.isFile()) {
-      out.push(full)
-    }
-    // symlink 一律不追（跟 listDir 同一條規則，免得繞著循環走）
-  }
+  if (!Array.isArray(out?.paths)) throw fail('SEARCH_FAILED', '搜尋失敗，請再試一次')
+  return { paths: out.paths.filter((p) => typeof p === 'string'), truncated: out.truncated === true }
 }
 
 /**
@@ -87,16 +79,13 @@ async function gitCandidates(base) {
 
 /**
  * 找檔名用的清單：git 認得的排前面，再補走一趟資料夾（上限只算補的這一段）。
- * @param {string} root
  * @param {string} base
- * @param {{ scanned: number, deadline: number }} state
+ * @param {{ deadline: number }} state
  * @returns {Promise<{ paths: string[], truncated: boolean }>}
  */
-async function nameCandidates(root, base, state) {
-  /** @type {string[]} */
-  const walked = []
-  const [known] = await Promise.all([gitCandidates(base), walk(root, base, walked, state)])
-  return { paths: [...new Set([...(known || []), ...walked])], truncated: walked.length >= MAX_SCAN_FILES }
+async function nameCandidates(base, state) {
+  const [known, walked] = await Promise.all([gitCandidates(base), walk(base, state)])
+  return { paths: [...new Set([...(known || []), ...walked.paths])], truncated: walked.truncated }
 }
 
 /**
@@ -150,7 +139,7 @@ async function searchNamesOnce(root, query, rawCaseSensitive, version) {
   const needle = caseSensitive ? query : query.toLowerCase()
   const base = files.resolveIn(root, '')
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS, version }
-  const { paths: candidates, truncated: partial } = await nameCandidates(root, base, state)
+  const { paths: candidates, truncated: partial } = await nameCandidates(base, state)
 
   /** @type {Array<{ rel: string, line: number, text: string, kind: string }>} */
   const hits = []
@@ -208,42 +197,24 @@ async function searchOnce(root, query, rawCaseSensitive, version) {
  * 起不來、被砍或輸出壞掉都回 null（被新查詢砍掉的由 caller 判斷成已取消）。
  * @returns {Promise<{ hits: Array<{ rel: string, line: number, text: string }>, truncated: boolean, scanned: number } | null>}
  */
-function searchNative(exe, base, query, caseSensitive, known) {
-  return new Promise((resolve) => {
-    let child
-    try {
-      child = spawn(exe, ['search', base, caseSensitive ? '1' : '0', String(MAX_HITS), String(MAX_SCAN_FILES),
-        String(MAX_FILE_BYTES), String(TIMEOUT_MS), String(MAX_LINE_CHARS), [...files.SKIP_DIRS].join(',')], {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'ignore']
-      })
-    } catch {
-      resolve(null)
-      return
-    }
-    nativeChild = child
-    // 原生版自己會在 TIMEOUT_MS 收手；多給一點餘裕仍沒結束就砍
-    const timer = setTimeout(() => child.kill(), TIMEOUT_MS + 5000)
-    const chunks = []
-    child.stdout.on('data', (chunk) => chunks.push(chunk))
-    child.stdin.on('error', () => {})
-    child.stdin.end(known ? [query.replaceAll('\0', ''), ...known].join('\0') + '\0' : query)
-    const done = (value) => {
-      clearTimeout(timer)
-      if (nativeChild === child) nativeChild = null
-      resolve(value)
-    }
-    child.on('error', () => done(null))
-    child.on('close', (code) => {
-      if (code !== 0) return done(null)
-      try {
-        const out = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-        done(Array.isArray(out.hits) ? { hits: out.hits, truncated: out.truncated === true, scanned: Number(out.scanned) || 0 } : null)
-      } catch {
-        done(null)
-      }
+async function searchNative(exe, base, query, caseSensitive, known) {
+  const args = ['search', base, caseSensitive ? '1' : '0', String(MAX_HITS), String(MAX_SCAN_FILES),
+    String(MAX_FILE_BYTES), String(TIMEOUT_MS), String(MAX_LINE_CHARS), [...files.SKIP_DIRS].join(',')]
+  let child = null
+  try {
+    const raw = await runProbe(exe, args, {
+      input: known ? [query.replaceAll('\0', ''), ...known].join('\0') + '\0' : query,
+      // 原生版自己會在 TIMEOUT_MS 收手；多給一點餘裕仍沒結束就砍
+      timeoutMs: TIMEOUT_MS + 5000,
+      onSpawn: (spawned) => { child = nativeChild = spawned }
     })
-  })
+    const out = JSON.parse(raw.toString('utf8'))
+    return Array.isArray(out.hits) ? { hits: out.hits, truncated: out.truncated === true, scanned: Number(out.scanned) || 0 } : null
+  } catch {
+    return null
+  } finally {
+    if (nativeChild === child) nativeChild = null
+  }
 }
 
 /**
@@ -259,7 +230,7 @@ function searchNative(exe, base, query, caseSensitive, known) {
 async function listFiles(root) {
   const base = files.resolveIn(root, '')
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS }
-  const found = await nameCandidates(root, base, state)
+  const found = await nameCandidates(base, state)
   return {
     paths: found.paths.map((full) => files.toRel(root, full)),
     truncated: found.truncated || Date.now() > state.deadline

@@ -1,0 +1,3 @@
+# 測試用的假工具（fake-gio、fake-nvidia-smi、fake-sudo）會被 Linux 直接執行：shebang 行帶 \r 就跑不起來
+scripts/fixtures/**/*.js text eol=lf
+scripts/fixtures/**/*.sh text eol=lf

@@ -316,6 +316,9 @@ async function main() {
     exe[5] = 1
     exe.writeUInt16LE(0xb7, 18)
     fs.writeFileSync(path.join(dir, 'axondeck'), exe)
+    const studio = path.join(dir, 'resources', 'studio', 'axondeck-studio')
+    fs.mkdirSync(path.dirname(studio), { recursive: true })
+    fs.writeFileSync(studio, exe, { mode: 0o755 })
     put('@lydell/node-pty-linux-arm64/prebuilds/linux-arm64/pty.node', 0xb7)
     put('sherpa-onnx-linux-arm64/sherpa-onnx.node', 0xb7)
     put('@reflink/reflink-linux-arm64-gnu/reflink.linux-arm64-gnu.node', 0xb7)
@@ -331,6 +334,9 @@ async function main() {
     assert.match(r.errors[0], /some-addon/)
     r = lib.checkNativeArch(dir, 'x64')
     assert.ok(r.errors.some((e) => /主程式架構不對/.test(e)))
+    assert.ok(r.errors.some((e) => /影音引擎架構不對/.test(e)))
+    fs.chmodSync(studio, 0o644)
+    assert.ok(lib.checkNativeArch(dir, 'arm64').errors.some((e) => /影音引擎沒有執行權限/.test(e)))
   })
 
   await check('linux-artifacts：checkAsar 擋下打壞的 app.asar（版號、main、內容錯位）', async () => {

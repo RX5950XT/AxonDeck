@@ -1,0 +1,4 @@
+# crt-static：Frame Server 載入 DLL 時找不到 App 資料夾，使用者也不一定裝了 VC++ 可轉散發套件
+# x86-64-v2：能跑 Windows 11 的處理器都有，影像運算快約三成
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=x86-64-v2"]

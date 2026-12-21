@@ -368,6 +368,11 @@ html[data-platform="darwin"] .sysmon-tab[data-subtab="fans"] {
   display: none;
 }
 
+/* macOS 沒有收音與鏡頭：虛擬鏡頭要 Apple 付費簽章的系統延伸功能，虛擬麥克風要另裝音訊驅動 */
+html[data-platform="darwin"] .nav-tab[data-page="studio"] {
+  display: none;
+}
+
 /* 視窗控制鈕 */
 .window-controls {
   display: flex;

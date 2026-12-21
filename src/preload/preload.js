@@ -708,6 +708,29 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
+  // ===== 收音與鏡頭 =====
+  // kind 是 'mic' | 'camera'；網址、路徑與安裝參數都在 main。
+  studio: {
+    status: () => ipcRenderer.invoke('studio:status'),
+    configure: (kind, patch) => ipcRenderer.invoke('studio:configure', kind, patch || {}),
+    watch: (kind, on) => ipcRenderer.invoke('studio:watch', kind, on === true),
+    download: (kind) => ipcRenderer.invoke('studio:download', kind),
+    cancelDownload: () => ipcRenderer.invoke('studio:cancelDownload'),
+    installCable: () => ipcRenderer.invoke('studio:installCable'),
+    openCablePage: () => ipcRenderer.invoke('studio:openCablePage'),
+    openCameraSettings: () => ipcRenderer.invoke('studio:openCameraSettings'),
+    installCamera: () => ipcRenderer.invoke('studio:installCamera'),
+    uninstallCamera: () => ipcRenderer.invoke('studio:uninstallCamera'),
+    sample: () => ipcRenderer.invoke('studio:sample'),
+    pickImage: () => ipcRenderer.invoke('studio:pickImage'),
+    /** @param {(payload: any) => void} callback */
+    onEvent: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('studio:event', handler)
+      return () => ipcRenderer.removeListener('studio:event', handler)
+    }
+  },
+
   // ===== 使用時長（Tai 相容庫）=====
   // kind／range／date 是白名單；路徑與 SQL 不出 renderer。
   screentime: {

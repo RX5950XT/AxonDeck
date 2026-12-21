@@ -94,6 +94,13 @@
       ${endIf}
       Pop $0
     ${endIf}
+    ; 虛擬鏡頭登記在整台電腦上，不移除的話視訊軟體的清單會一直留著它；沒裝過就不跳 UAC
+    SetRegView 64
+    ReadRegStr $0 HKLM "Software\Classes\CLSID\{8108E29D-E2A1-44CE-8971-3022DDEE22D4}\InprocServer32" ""
+    ${if} $0 != ""
+    ${andIf} ${FileExists} "$INSTDIR\resources\studio\axondeck-studio.exe"
+      ExecShellWait "runas" "$INSTDIR\resources\studio\axondeck-studio.exe" "uninstall-vcam" SW_HIDE
+    ${endIf}
   ${endIf}
 !macroend
 

@@ -111,6 +111,13 @@ function checkNativeArch(dir, arch) {
   else if (elfMachine(readHead(exe)) !== want) errors.push(`主程式架構不對：${exe}`)
   else checked.push('axondeck')
 
+  // 收音與鏡頭頁的引擎：少了它或沒有執行權限，頁面只會說「這個版本沒有附上影音引擎」
+  const studio = path.join(dir, 'resources', 'studio', 'axondeck-studio')
+  if (!fs.existsSync(studio)) errors.push(`缺影音引擎 ${studio}`)
+  else if (elfMachine(readHead(studio)) !== want) errors.push(`影音引擎架構不對：${studio}`)
+  else if (!(fs.statSync(studio).mode & 0o111)) errors.push(`影音引擎沒有執行權限：${studio}`)
+  else checked.push('studio/axondeck-studio')
+
   const unpacked = path.join(dir, 'resources', 'app.asar.unpacked', 'node_modules')
   const tag = arch === 'x64' ? 'x64' : 'arm64'
   const required = [

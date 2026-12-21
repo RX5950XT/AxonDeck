@@ -96,7 +96,7 @@ function runPowerShell(args, timeoutMs, spawnFn) {
  * 憑證鏈與吊銷都由系統判，我們只要比對狀態與簽署者。
  * @returns {Promise<boolean>}
  */
-async function verifySignature(file, spawnFn) {
+async function verifySignature(file, spawnFn, signer = EXPECTED_SIGNER) {
   const literal = file.replace(/['\u2018-\u201b]/g, '$&$&')
   const script = [
     // git-bash 之類的環境會污染 PSModulePath，害 Security 模組載不起來（實測過）
@@ -108,7 +108,7 @@ async function verifySignature(file, spawnFn) {
   const { out } = await runPowerShell(['-ExecutionPolicy', 'Bypass', '-Command', script], 30_000, spawnFn)
   const status = /STATUS=(\w+)/.exec(out)?.[1] || ''
   const subject = /SUBJECT=(.*)/.exec(out)?.[1] || ''
-  return status === 'Valid' && subject.includes(EXPECTED_SIGNER)
+  return status === 'Valid' && subject.includes(signer)
 }
 
 /**
@@ -172,6 +172,6 @@ async function install(deps = {}) {
 }
 
 module.exports = {
-  install, isInstalled, verifySignature,
+  install, isInstalled, verifySignature, runPowerShell,
   PAWNIO_URL, SETUP_URL, EXPECTED_SIGNER, MAX_SETUP_BYTES
 }

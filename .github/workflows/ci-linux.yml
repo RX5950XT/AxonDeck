@@ -43,3 +43,6 @@ jobs:
 
       - name: 單元測試
         run: node scripts/run-tests.js
+
+      - name: 影音引擎（Linux 只有麥克風）編得過、測試過
+        run: cargo test --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml

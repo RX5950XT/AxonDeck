@@ -1,0 +1,8 @@
+[package]
+name = "axondeck-vcam-shared"
+version = "0.1.0"
+edition = "2024"
+
+# 改自 CamLights（Apache-2.0，https://github.com/pdinsd/CamLights），授權見 ../vcam/LICENSE-CamLights.txt
+[dependencies]
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Memory", "Win32_System_SystemInformation"] }

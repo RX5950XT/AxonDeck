@@ -54,6 +54,10 @@
             <span class="nav-icon" data-icon="image"></span>
             <span class="nav-text">生成圖片影像</span>
           </button>
+          <button class="nav-tab" data-page="studio" title="收音與鏡頭" aria-label="收音與鏡頭">
+            <span class="nav-icon" data-icon="webcam"></span>
+            <span class="nav-text">收音與鏡頭</span>
+          </button>
           <button class="nav-tab" data-page="sysmon" title="系統監控" aria-label="系統監控">
             <span class="nav-icon" data-icon="activity"></span>
             <span class="nav-text">系統監控</span>
@@ -1359,6 +1363,93 @@
           </section>
 
           <!-- 系統監控 -->
+          <section id="page-studio" class="page" aria-label="收音與鏡頭">
+            <div class="studio">
+              <p id="studioNotice" class="studio-notice" role="status" hidden></p>
+              <!-- 左：鏡頭 -->
+              <section id="studioCamera" class="studio-panel" aria-labelledby="studioCameraTitle">
+                <header class="studio-head">
+                  <h2 id="studioCameraTitle">鏡頭</h2>
+                  <p id="studioCameraState" class="studio-state" role="status"></p>
+                  <label class="studio-power"><span>使用虛擬鏡頭</span><input type="checkbox" class="switch" id="studioCameraOn" disabled /></label>
+                </header>
+                <ul id="studioCameraSetup" class="studio-setup" hidden>
+                  <li data-step="download"><span class="studio-step-text"><strong>下載去背與找臉模型</strong><span id="studioCameraSize"></span></span><button type="button" class="btn btn-primary btn-sm" data-action="download-camera">下載</button></li>
+                  <li data-step="install"><span class="studio-step-text"><strong>安裝虛擬鏡頭</strong><span>Windows 會問一次要不要允許。裝好後，Discord 等視訊軟體的鏡頭清單會一直有「AxonDeck Camera」可以選。</span></span><button type="button" class="btn btn-primary btn-sm" data-action="install-camera">安裝</button></li>
+                </ul>
+                <p id="studioCameraProblem" class="studio-problem" role="alert" hidden></p>
+                <div class="studio-stage" id="studioStage">
+                  <img id="studioPreview" alt="鏡頭預覽" hidden />
+                  <p id="studioStageHint">預覽只在這台電腦顯示，按下才會開鏡頭。</p>
+                </div>
+                <div class="studio-stage-bar">
+                  <button type="button" class="btn btn-secondary btn-sm" id="studioPreviewBtn" aria-pressed="false" disabled>開啟預覽</button>
+                  <span id="studioStats" class="studio-stats"></span>
+                </div>
+                <div class="studio-fields">
+                  <div class="studio-field studio-wide">
+                    <span class="studio-label" id="studioBackgroundLabel">背景</span>
+                    <div id="studioBackground" class="studio-switch" role="radiogroup" aria-labelledby="studioBackgroundLabel">
+                      <button type="button" role="radio" data-value="none">不處理</button>
+                      <button type="button" role="radio" data-value="blur">模糊</button>
+                      <button type="button" role="radio" data-value="image">圖片</button>
+                      <button type="button" role="radio" data-value="color">純色</button>
+                    </div>
+                  </div>
+                  <label class="studio-field" data-for="blur"><span class="studio-label">模糊程度</span><span class="studio-range"><input type="range" class="range-input" min="0" max="100" data-kind="camera" data-key="blur" /><output></output></span></label>
+                  <div class="studio-field" data-for="image"><span class="studio-label">背景圖片</span><span class="studio-picture"><img id="studioThumb" alt="目前的背景圖片" hidden /><button type="button" class="btn btn-secondary btn-sm" id="studioPickImage">選擇圖片</button></span></div>
+                  <label class="studio-field" data-for="color"><span class="studio-label">背景顏色</span><input type="color" class="studio-color" data-kind="camera" data-key="color" /></label>
+                  <label class="studio-field"><span class="studio-label">自動置中</span><input type="checkbox" class="switch" data-kind="camera" data-key="follow" /></label>
+                  <label class="studio-field" data-for="follow"><span class="studio-label">取景遠近</span><span class="studio-range"><input type="range" class="range-input" min="0" max="100" data-kind="camera" data-key="framing" /><output></output></span></label>
+                  <label class="studio-field"><span class="studio-label">使用的鏡頭</span><select class="select" data-kind="camera" data-key="camera"></select></label>
+                </div>
+                <p id="studioCameraUse" class="studio-hint" hidden></p>
+                <details class="studio-more">
+                  <summary>進階設定</summary>
+                  <div class="studio-fields">
+                    <label class="studio-field"><span class="studio-label">去背品質</span><select class="select" data-kind="camera" data-key="quality"><option value="auto">自動（顯示卡太忙就改輕量）</option><option value="gpu">高品質（用顯示卡）</option><option value="light">輕量（用處理器）</option></select></label>
+                    <label class="studio-field" data-for="gpu"><span class="studio-label">顯示卡</span><select class="select" data-kind="camera" data-key="gpu"></select></label>
+                    <label class="studio-field"><span class="studio-label">左右翻轉</span><input type="checkbox" class="switch" data-kind="camera" data-key="mirror" /></label>
+                    <div class="studio-field" id="studioShareCamera"><span class="studio-label">多個程式同時用</span><button type="button" class="btn btn-secondary btn-sm" data-action="camera-settings">開啟 Windows 設定</button></div>
+                    <div class="studio-field" id="studioRemoveCamera"><span class="studio-label">虛擬鏡頭</span><button type="button" class="btn btn-secondary btn-sm" data-action="uninstall-camera">從這台電腦移除</button></div>
+                  </div>
+                  <p id="studioShareHint" class="studio-hint">要讓兩個程式同時用虛擬鏡頭：在 Windows 設定點「AxonDeck Camera」，按「進階相機選項」的「編輯」，打開「允許多個應用程式同時使用相機」。</p>
+                </details>
+              </section>
+              <!-- 右：麥克風 -->
+              <section id="studioMic" class="studio-panel" aria-labelledby="studioMicTitle">
+                <header class="studio-head">
+                  <h2 id="studioMicTitle">麥克風</h2>
+                  <p id="studioMicState" class="studio-state" role="status"></p>
+                  <label class="studio-power"><span>使用降噪麥克風</span><input type="checkbox" class="switch" id="studioMicOn" disabled /></label>
+                </header>
+                <ul id="studioMicSetup" class="studio-setup" hidden>
+                  <li data-step="download"><span class="studio-step-text"><strong>下載降噪模型</strong><span id="studioMicSize"></span></span><button type="button" class="btn btn-primary btn-sm" data-action="download-mic">下載</button></li>
+                  <li data-step="install"><span class="studio-step-text"><strong>安裝虛擬麥克風</strong><span id="studioCableHint">Windows 會問一次要不要允許。裝好後，Discord 等軟體的麥克風清單會多一支「AxonDeck 麥克風」。驅動是 VB-Audio 的 VB-CABLE，從官網下載；它是捐贈軟體、不是開源，覺得好用可以到 <button type="button" class="studio-link" data-action="cable-page">www.vb-cable.com</button> 支持作者。</span></span><button type="button" class="btn btn-primary btn-sm" data-action="install-cable">安裝</button></li>
+                </ul>
+                <p id="studioMicProblem" class="studio-problem" role="alert" hidden></p>
+                <div class="studio-meters" id="studioMeters" hidden>
+                  <div><span>原本的聲音</span><span class="studio-meter" id="studioMeterIn"><i></i></span></div>
+                  <div><span>處理後</span><span class="studio-meter" id="studioMeterOut"><i></i></span></div>
+                </div>
+                <div class="studio-sample">
+                  <button type="button" class="btn btn-secondary" id="studioSampleBtn" disabled>錄 5 秒試聽</button>
+                  <p id="studioSampleHint" class="studio-hint">說幾句話，比較處理前後的差別。錄音聽完就丟，不會存檔。</p>
+                  <div id="studioSampleResult" class="studio-sample-result" hidden>
+                    <label><span>處理前</span><audio id="studioBefore" controls></audio></label>
+                    <label><span>處理後</span><audio id="studioAfter" controls></audio></label>
+                  </div>
+                </div>
+                <div class="studio-fields">
+                  <label class="studio-field"><span class="studio-label">降噪強度</span><span class="studio-range"><input type="range" class="range-input" min="0" max="100" data-kind="mic" data-key="strength" /><output></output></span></label>
+                  <label class="studio-field"><span class="studio-label">自動調整音量</span><input type="checkbox" class="switch" data-kind="mic" data-key="autoLevel" /></label>
+                  <label class="studio-field"><span class="studio-label">使用的麥克風</span><select class="select" data-kind="mic" data-key="input"></select></label>
+                </div>
+                <p id="studioMicUse" class="studio-hint" hidden></p>
+              </section>
+            </div>
+          </section>
+
           <section id="page-sysmon" class="page">
             <div class="sysmon-shell">
               <!-- 頂排：左子分頁、右操作 -->

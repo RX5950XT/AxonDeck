@@ -87,6 +87,7 @@ const { registerCodeUsageIpc } = require('./codeusage/ipc')
 const { registerDictationIpc } = require('./dictation/ipc')
 const sttArchive = require('./stt-archive')
 const { registerScreentimeIpc } = require('./screentime/ipc')
+const { registerStudioIpc } = require('./studio/ipc')
 const { registerExplorerIpc } = require('./explorer/ipc')
 
 const bootStartedAt = Date.now()
@@ -218,6 +219,7 @@ function loadBreeze() {
 }
 let sysmonMod = null
 let screentimeMod = null
+let studioMod = null
 let ccSwitchMod = null
 let codeUsageMod = null
 let hfModelsMod = null
@@ -680,6 +682,25 @@ function loadScreentime() {
     })
   }
   return screentimeMod
+}
+
+/**
+ * 收音與鏡頭：麥克風降噪、虛擬背景、自動置中。上次開著的話開機就接手，不必等使用者點開那一頁。
+ * @returns {ReturnType<typeof import('./studio').createStudioService>}
+ */
+function loadStudio() {
+  if (!studioMod) {
+    studioMod = require('./studio').createStudioService({
+      userDataPath: app.getPath('userData'),
+      pickFile: async () => {
+        const picked = await dialog.showOpenDialog(mainWindow, {
+          title: '選擇背景圖片', properties: ['openFile'], filters: [{ name: '圖片', extensions: ['jpg', 'jpeg', 'png'] }]
+        })
+        return picked.filePaths?.[0] || ''
+      }
+    })
+  }
+  return studioMod
 }
 
 /**
@@ -2760,6 +2781,27 @@ registerSysmonIpc({
   isMainSender: assertMainWindowSender
 })
 
+registerStudioIpc({
+  ipcMain,
+  service: {
+    setEmitter: (...args) => loadStudio().setEmitter(...args),
+    status: (...args) => loadStudio().status(...args),
+    configure: (...args) => loadStudio().configure(...args),
+    watch: (...args) => loadStudio().watch(...args),
+    download: (...args) => loadStudio().download(...args),
+    cancelDownload: (...args) => loadStudio().cancelDownload(...args),
+    installCable: (...args) => loadStudio().installCable(...args),
+    installCamera: (...args) => loadStudio().installCamera(...args),
+    uninstallCamera: (...args) => loadStudio().uninstallCamera(...args),
+    sample: (...args) => loadStudio().sample(...args),
+    pickImage: (...args) => loadStudio().pickImage(...args),
+    // 網址是 studio/installer.js 的固定常數
+    openCablePage: () => shell.openExternal(loadStudio().cablePage),
+    openCameraSettings: () => shell.openExternal('ms-settings:camera')
+  },
+  isMainSender: assertMainWindowSender
+})
+
 // ===== Claude Code 工作台（供應商切換／MCP／CLI 版本） =====
 // 端點與 npm 套件名都是 main 的固定表；格式值由白名單驗證後才送入路由，renderer 只送 preset key 與工具 key。
 // 寫入的是使用者家目錄的 ~/.claude/settings.json 與 ~/.claude.json，一律備份＋原子替換，
@@ -3319,6 +3361,7 @@ app.whenReady().then(() => {
       try { loadScreentime().start() } catch (err) {
         console.error('[screentime] start failed:', err?.message || err)
       }
+      loadStudio().resume().catch((err) => console.error('[studio] resume failed:', err?.code || err))
       const sysmon = loadSysmon()
       try { sysmon.start('normal', { background: true }) } catch (err) {
         console.error('[sysmon] sampler start failed:', err?.message || err)
@@ -3434,6 +3477,7 @@ app.on('before-quit', (e) => {
     pdfTranslateMod ? pdfTranslateMod.shutdown() : Promise.resolve(),
     require.cache[require.resolve('./cloud-tts')] ? loadCloudTts().shutdown() : Promise.resolve(),
     breezeMod ? breezeMod.shutdown() : Promise.resolve(),
+    studioMod ? studioMod.shutdown() : Promise.resolve(),
     miroxenMod ? miroxenMod.shutdown() : Promise.resolve(),
     stopTerminal,
     stopExplorer,

@@ -1,0 +1,15 @@
+[package]
+name = "axondeck-vcam"
+version = "0.1.0"
+edition = "2024"
+
+# Windows 11 虛擬鏡頭的 Media Foundation 來源（Frame Server 載入）。
+# 改自 CamLights（Apache-2.0，https://github.com/pdinsd/CamLights），授權見 LICENSE-CamLights.txt
+[lib]
+name = "axondeck_vcam"
+crate-type = ["cdylib"]
+
+[dependencies]
+axondeck-vcam-shared = { path = "../shared" }
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Media_KernelStreaming", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_SystemServices", "Win32_System_Variant"] }

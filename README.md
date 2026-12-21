@@ -2,11 +2,11 @@
 
 # AxonDeck
 
-桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
+桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v1.96.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v1.97.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v1.96.0**：DeepSeek 鯨娘主題改為內建精緻重繪動畫，離線可用（全 10 頁 18 處＋標題列 10 款探頭）；對話參數改成貼著按鈕的浮動彈窗、調整後自動儲存；額度條拿掉手動同步鈕，過期或太久沒同步會自動更新，Port 與資源合併成同一個會自動更新的抽屜；語音輸入達 20 字就進入深度重構模式（理清邏輯、合併重複、提煉書面表達與條列）。**v1.95.1**：語音輸入改用 Silero VAD 判斷有沒有人在說話，呼吸、打字聲不再被聽成字；膠囊可選 8 種翻譯語言；雲端卡住會自動補送、整理模型真正關閉思考；自動學到的詞不再不看前後文硬換；設定卡更精簡；安裝分頁不再把同一個程式列成兩張卡。**v1.95.0**：新增「奶龍」App 主題（每頁一隻配合用途的透明動畫奶龍，同人圖、離線可用；角色權利屬原權利人）；Git 面板精簡並自動重讀、提交裡的檔案可直接看差異；專案搜尋可找檔案內容並修正漏搜；檔案頁不重複開相同路徑；刪除失敗會說出是哪個程式抓著；背景頁降低顯示卡記憶體用量。**v1.94.1**：修正剛發版時更新下載卡在每秒幾 KB：下載中會持續測速，太慢自動換鏡像或官方來源，並更新鏡像清單。**v1.94.0**：新增「黑暗」（純黑）、「聖誕節」（月夜飄雪、燈串、綠松林）、「DeepSeek 鯨娘」（每頁配合用途的透明動畫小女僕）三款 App 主題；終端機主題增至 15 種並可自訂背景圖、設定頁即時預覽；瀏覽器移到上方導覽列，修好新分頁全白與擴充功能消失，側欄可直接新增群組、收起時圖示不再被裁；反向代理流量日誌可收合、安裝分頁可並行安裝、設定頁區塊等寬、點 logo 開 GitHub。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v1.97.0**：新增「收音與鏡頭」頁：麥克風 AI 降噪（DPDFNet，CPU）、虛擬背景（RVM，顯示卡滿載自動改用 CPU 模型）與自動置中（YuNet），像 NVIDIA Broadcast 一樣在 Discord、Meet、Teams 直接選「AxonDeck 麥克風」與 AxonDeck 鏡頭；Windows 11 全功能，Linux 支援麥克風降噪（PipeWire／PulseAudio），macOS 暫不提供。**v1.96.0**：DeepSeek 鯨娘主題改為內建精緻重繪動畫，離線可用（全 10 頁 18 處＋標題列 10 款探頭）；對話參數改成貼著按鈕的浮動彈窗、調整後自動儲存；額度條拿掉手動同步鈕，過期或太久沒同步會自動更新，Port 與資源合併成同一個會自動更新的抽屜；語音輸入達 20 字就進入深度重構模式（理清邏輯、合併重複、提煉書面表達與條列）。**v1.95.1**：語音輸入改用 Silero VAD 判斷有沒有人在說話，呼吸、打字聲不再被聽成字；膠囊可選 8 種翻譯語言；雲端卡住會自動補送、整理模型真正關閉思考；自動學到的詞不再不看前後文硬換；設定卡更精簡；安裝分頁不再把同一個程式列成兩張卡。**v1.95.0**：新增「奶龍」App 主題（每頁一隻配合用途的透明動畫奶龍，同人圖、離線可用；角色權利屬原權利人）；Git 面板精簡並自動重讀、提交裡的檔案可直接看差異；專案搜尋可找檔案內容並修正漏搜；檔案頁不重複開相同路徑；刪除失敗會說出是哪個程式抓著；背景頁降低顯示卡記憶體用量。**v1.94.1**：修正剛發版時更新下載卡在每秒幾 KB：下載中會持續測速，太慢自動換鏡像或官方來源，並更新鏡像清單。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 
@@ -20,16 +20,18 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 ## 頁面一覽
 
-導覽列共九頁，可拖曳換順序。每頁是獨立程序，一頁當掉不會拖垮整個 App。
+導覽列共十一頁，可拖曳換順序。每頁是獨立程序，一頁當掉不會拖垮整個 App。
 
 | 頁面 | 做什麼 |
 |---|---|
 | **Super Intelligence** | AI 對話（雲端／本機模型）、六家網頁版 AI、Telegram（最多 4 格並排）、專案工作區＋終端機＋內建瀏覽器 |
+| **瀏覽器** | 內建瀏覽器，支援 Chrome 擴充功能 |
 | **檔案** | 整機檔案總管：分頁、雙欄、真縮圖、資料夾大小、資源回收筒、整機搜尋、ZIP 與手機瀏覽 |
 | **語音轉文字** | 檔案轉錄、錄音機、即時字幕、全域語音輸入 |
 | **翻譯** | 文字翻譯（不限字數）、螢幕翻譯、PDF／圖片保留版面翻譯 |
 | **文字轉語音** | 本機 Breeze-TTS-2：聲音設計、語音克隆、語氣指導、字幕配音 |
 | **生成圖片影像** | 內嵌 Miroxen：Qwen-Image 生圖、MiniMax-H3 生有聲影片 |
+| **收音與鏡頭** | 麥克風降噪、虛擬背景、自動置中（取代 NVIDIA Broadcast，不限顯示卡品牌） |
 | **系統監控** | 硬體規格與即時讀數、使用時長、處理程序、風扇、效能調整、壓力測試、磁碟空間 |
 | **Local SI** | 從 Hugging Face 搜尋、下載、載入 GGUF 模型，自動決定最佳參數 |
 | **設定** | 雲端模型、外觀、反向代理（Antigravity＋Grok）、軟體安裝與更新、AI CLI 版本 |
@@ -47,6 +49,8 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | 螢幕翻譯、PDF 翻譯 | ✓ | — | 要自己編 OCR 版 llama.cpp（`scripts/build-unlimited-ocr2-linux.sh`） |
 | 生成圖片影像（Miroxen） | ✓（NVIDIA RTX 30+） | — | 要自己編 Linux 引擎 |
 | 本機模型加速 | CUDA／Vulkan | Metal | CUDA／Vulkan |
+| 麥克風降噪（虛擬麥克風） | ✓ | — | ✓（PipeWire／PulseAudio，要有 `pactl`） |
+| 虛擬背景、自動置中（虛擬鏡頭） | ✓（Windows 11） | — | — |
 | 風扇控制 | ✓ | — | ✓（授權一次） |
 | 效能調整（超頻） | ✓ | — | — |
 | 軟體安裝分頁 | WinGet | Homebrew | apt／dnf／pacman／zypper／Flatpak |
@@ -60,6 +64,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 - **語音轉文字**：檔案轉錄（最長 4 小時）、錄音機（麥克風／系統聲音混音）、即時字幕（邊聽邊修正、可翻譯）、任何程式裡按住熱鍵講話放開就貼上整理好的文字。
 - **翻譯**：不限字數文字翻譯、臺灣譯名術語表（約 21 萬條）、螢幕取景框自動 OCR 翻譯、PDF／圖片保留版面翻譯並輸出新 PDF。
 - **文字轉語音**：本機 Breeze-TTS-2（聲音設計、語音克隆、語氣指導、字幕配音、版本比較），或改用雲端 `/audio/speech`。官方模型與輸出限研究、非商業用途。
+- **收音與鏡頭**：降噪與自動音量（DPDFNet-2，只用處理器）、背景模糊／換圖／純色（Robust Video Matting 用顯示卡，沒有顯示卡改用 MediaPipe Selfie）、自動置中（YuNet）。沒有程式在用時，實體麥克風、鏡頭與模型都是關的。視訊與通話軟體直接選「AxonDeck 麥克風」「AxonDeck Camera」。Windows 的虛擬麥克風用 [VB-CABLE](https://www.vb-cable.com)（VB-Audio 的捐贈軟體，非開源；公司或機構使用要向 VB-Audio 購買授權），由使用者按下安裝才從官網下載；Linux 直接在 PipeWire／PulseAudio 建虛擬麥克風，不用驅動也不用密碼。Linux 沒有虛擬鏡頭（要另裝核心模組），macOS 兩樣都沒有（要 Apple 付費簽章與音訊驅動）。
 - **系統監控**：即時曲線與完整硬體規格、應用與網站使用時長、處理程序、風扇曲線、壓力測試、磁碟空間 treemap。
 - **Local SI**：搜尋 Hugging Face GGUF、算得出跑不跑得動、一鍵裝 llama.cpp、實測挑最快參數；載入的模型直接出現在 AI 對話，另有本機 API。
 - **反向代理**：把本機 Antigravity 與 Grok CLI 的登入轉成 OpenAI／Anthropic 相容 API（只聽 `127.0.0.1`、強制金鑰、附流量日誌）。
@@ -91,7 +96,7 @@ npm run electron:build:mac  # macOS DMG＋ZIP（要在 Mac 上）
 npm run electron:build:linux  # Linux AppImage＋deb＋rpm（要在 Linux 上）
 ```
 
-原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac 用 `build:probe:mac`）、`build:media`（Rust、7-Zip、VS C++）、`build:shell`／`build:sensors`／`build:hook`（.NET，僅 Windows）。
+原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac 用 `build:probe:mac`）、`build:studio`（Rust；收音與鏡頭，Linux 用 `build:studio:linux`，只有麥克風）、`build:media`（Rust、7-Zip、VS C++）、`build:shell`／`build:sensors`／`build:hook`（.NET，僅 Windows）。
 
 技術棧：Electron 43.7.5、Vite＋Vanilla JS（無框架）、Rust 與 .NET 原生元件、llama.cpp、Breeze-TTS-2.cpp、xterm.js、Monaco、pdf.js、node-pty。
 
@@ -101,4 +106,4 @@ CI：推 `master` 時 GitHub Actions 自動在 macOS（arm64＋x64，打包＋�
 
 ## 授權
 
-GPL-3.0（內建瀏覽器的 Chrome 擴充功能支援使用 [electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)，授權為 GPL-3.0），全文見 [LICENSE](./LICENSE)。原生媒體播放器相依元件授權見 `resources/media-NOTICE.txt`。術語庫資料來自國家教育研究院學術名詞（[政府資料開放平臺](https://data.gov.tw/)，政府資料開放授權條款第 1 版）。
+GPL-3.0（內建瀏覽器的 Chrome 擴充功能支援使用 [electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)，授權為 GPL-3.0），全文見 [LICENSE](./LICENSE)。「收音與鏡頭」的虛擬鏡頭改自 [CamLights](https://github.com/pdinsd/CamLights)（Apache-2.0），模型為 [DPDFNet](https://huggingface.co/Ceva-IP/DPDFNet)（Apache-2.0）、[Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting)（GPL-3.0）、MediaPipe Selfie（Apache-2.0）、[YuNet](https://huggingface.co/opencv/face_detection_yunet)（MIT），首次使用時才下載。原生媒體播放器相依元件授權見 `resources/media-NOTICE.txt`。術語庫資料來自國家教育研究院學術名詞（[政府資料開放平臺](https://data.gov.tw/)，政府資料開放授權條款第 1 版）。

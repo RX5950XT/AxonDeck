@@ -1,7 +1,7 @@
 {
   "name": "axondeck",
   "desktopName": "axondeck",
-  "version": "1.96.0",
+  "version": "1.97.0",
   "description": "AxonDeck - Windows Desktop AI Workbench",
   "main": "src/main/main.js",
   "scripts": {
@@ -17,6 +17,8 @@
     "build:hook": "dotnet publish native/dictation-hook -c Release -o resources/hook",
     "build:shell": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-shell && node scripts/copy-probe.js --only axondeck-shell.exe",
     "build:shell:dotnet": "dotnet publish native/explorer-shell -c Release -o resources/shell",
+    "build:studio": "cargo build --release --workspace --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
+    "build:studio:linux": "cargo build --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
     "build:probe": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml && node scripts/copy-probe.js",
     "build:probe:mac": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe && node scripts/copy-probe.js",
     "electron:pack:mac": "node scripts/pack-macos.js --dir",
@@ -112,6 +114,7 @@
       "!resources/hook/**",
       "!resources/probe/**",
       "!resources/shell/**",
+      "!resources/studio/**",
       "!native/**",
       "!eslint.config.mjs",
       "!**/__pycache__/**",
@@ -156,7 +159,16 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "assets/icon.ico"
+      "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "resources/studio",
+          "to": "studio",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -272,6 +284,15 @@
       }
     ],
     "linux": {
+      "extraResources": [
+        {
+          "from": "resources/studio",
+          "to": "studio",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
       "target": [
         "AppImage",
         "deb",
@@ -319,7 +340,8 @@
         "libglib2.0-bin",
         "gnome-keyring | kwalletmanager",
         "pkexec | policykit-1",
-        "x11-utils"
+        "x11-utils",
+        "pulseaudio-utils"
       ],
       "afterInstall": "scripts/linux/after-install.sh",
       "afterRemove": "scripts/linux/after-remove.sh"
@@ -347,7 +369,9 @@
         "--rpm-tag",
         "Recommends: polkit",
         "--rpm-tag",
-        "Recommends: xprop"
+        "Recommends: xprop",
+        "--rpm-tag",
+        "Recommends: pulseaudio-utils"
       ],
       "afterInstall": "scripts/linux/after-install.sh",
       "afterRemove": "scripts/linux/after-remove.sh"

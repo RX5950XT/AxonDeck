@@ -6,7 +6,7 @@
 ## 專案
 
 跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
-導覽九頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
+導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜收音與鏡頭（`studio`；Windows 全功能、Linux 只有麥克風、macOS 隱藏）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
 
@@ -16,13 +16,15 @@ npm run dev:sandbox      # 沙箱實例（%APPDATA%\axondeck-dev），不干擾�
 npm run electron:pack    # 免安裝預覽 → dist/win-unpacked（UI／功能改完必跑；打到磁碟根→驗 asar→同步→清理）
 npm run electron:build   # 正式 NSIS（pack-preview --release），只在發版時打
 npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe → resources/probe/
+npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭）
+npm run build:studio:linux  # Linux：只編 axondeck-studio（麥克風），release-linux.yml 會跑
 npm run build:shell      # .NET 殼層 sidecar → resources/shell/（改 C# 後必跑）
 npm run build:sensors / build:hook / build:media   # 感測器 sidecar／熱鍵退路／原生媒體 runtime
 npm run electron:pack:mac / electron:build:mac       # macOS（只能在 Mac 或 CI 跑）：.app 預覽／DMG＋ZIP
 npm run electron:pack:linux / electron:build:linux   # Linux（只能在 Linux 或 CI 跑）：AppImage／＋deb＋rpm
 ```
 
-`resources/{sensors,hook,shell,probe,media}/` 不進版控；沒建也打得起來，只是對應功能降級。打包前關掉 `dist/win-unpacked/AxonDeck.exe`。
+`resources/{sensors,hook,shell,probe,media,studio}/` 不進版控；沒建也打得起來，只是對應功能降級。打包前關掉 `dist/win-unpacked/AxonDeck.exe`。
 
 ### 開預覽給使用者看（唯一正確做法）
 - 一律 `node scripts/dev-sandbox.js --packed`（背景執行）：沙箱 `%APPDATA%\axondeck-dev` 複製設定與專案清單，`models`／`hf-models` 以 junction 接回真資料，並關掉 AGY／語音輸入熱鍵／感測器等會影響整機的功能。重新打包前先關掉它（`CommandLine` 含 `axondeck-dev` 的 AxonDeck.exe）。
@@ -78,7 +80,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 平台判斷走 `src/main/platform/`（`isWindows`／`isDarwin`／`isLinux`、`exeName`、`looksAbsolute`）。**寫三個分支，不要拿 `!isWindows` 一次代表 Mac 跟 Linux**：兩邊常不同（終端機宿主、Keychain vs libsecret、Spotlight vs 資料夾搜尋、Finder vs gvfs）。平台專屬實作放 `*-darwin.js`／`*-linux.js`，進入點懶 require，別的平台不載入。
 - 終端機三條路：Windows 走 named pipe 獨立宿主（Rust 優先）、macOS 走 Unix socket 的 Electron 宿主（兩者 App 重開終端機都還在）、Linux 直接在主程序跑 node-pty（`terminal/service.js` 的 `IN_PROCESS`）。`host-runtime.js` 的 `HOST_FILES` 會被複製進宿主執行環境：這幾支**載入時不准 require 清單外的模組**（含 `../platform`），要用就懶載入或寫在地常數（Mac CI 的終端機測試會擋）。
 - Renderer 判斷路徑用 `explorer-dnd.js` 的 `IS_POSIX`／`PATH_SEP`，main 用 `platform.looksAbsolute`；新寫的路徑檢查別只認 `C:\`。
-- 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻；Linux 的超頻。
+- 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻、收音與鏡頭（虛擬鏡頭要付費簽章的系統延伸、虛擬麥克風要音訊驅動）；Linux 的超頻、虛擬鏡頭（v4l2loopback 要 root 裝核心模組，Secure Boot 還要簽）。
 - 更新：Windows NSIS 自動；Linux AppImage 與有 pkexec 的 deb／rpm 自動，其餘手動；macOS 沒有 Apple Developer ID 簽章（目前 ad-hoc）一律手動下載 DMG（`updater.js` 的 `isMacManualUpdate`，Squirrel.Mac 換不了 ad-hoc 版）。
 - 檔名含 `linux` 的單元測試只在 Linux 跑得過，`run-tests.js` 在別的平台自動跳過：要在這台驗就用 WSL（`wsl.exe -e bash -lc "cd /mnt/d/... && node scripts/test-x.js"`）或 `ci-linux` 驗；Mac 打包版只能靠 `ci-macos`（這台沒有 Mac）。
 

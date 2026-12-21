@@ -48,9 +48,20 @@
 - Telegram：住在 SI 主區，排隊載（`loadInTurn`）、卡住 60 秒重載、閒置 1 小時第一格以外導 about:blank。webview 滑鼠按下時 main 補 `host.focus()+guest.focus()`：點訊息文字不會換焦點格、視窗回前景 Electron 把焦點給外殼，Ctrl+C／`role:'copy'` 會打錯格。
 - 狀態列：`axondeck-probe statusline`（statusline.rs）兼任 Claude／AGY／Grok 狀態列，`terminal/cli-statusline.js` 只替沒設的人裝、每家只決定一次（`claude-hook/statusline.json`）；指令不加引號（PowerShell 不認 `"x.exe" arg`）。Claude 的 `used_percentage` 分母是自動壓縮門檻 40 萬，不是 1M。
 - 更新／發版：`electron:build` 走 `pack-preview.js --release`（lint→磁碟根 NSIS→驗 asar／`app-update.yml`／latest.yml→同步回 dist）；`gh release create` 後 `release-macos.yml`／`release-linux.yml` 自動附加 Mac／Linux 資產（兩支都實跑過：v1.90.0 用 `ref=master` 補發，共 20 個檔），Mac 那支順便把 `.github/release-downloads.md` 接到發行說明。步驟與應有檔案清單見 AGENTS「發行流程」。
-- 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻；Linux 不開放超頻、OCR 要自編。合併時抓到四處 Linux 移植把 Mac 一起擋掉（安裝分頁、使用時長、Office 轉檔、預設程式查詢），新寫平台判斷照 AGENTS 寫三分支。
+- 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻、收音與鏡頭；Linux 不開放超頻、虛擬鏡頭，OCR 要自編。合併時抓到四處 Linux 移植把 Mac 一起擋掉（安裝分頁、使用時長、Office 轉檔、預設程式查詢），新寫平台判斷照 AGENTS 寫三分支。
 
 ## 待辦
+
+### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast；未發版）
+- 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。
+- 架構：`native/axondeck-studio`（Rust）`mic`／`camera` 各一支程序，stdin/stdout 一行一個 JSON，stdin 斷就自己結束；`src/main/studio/` 管下載（`<userData>/studio`）、設定（`studio.json`）、監督、安裝。沒程式在用就放掉實體裝置與模型；去背失敗時整格不送，絕不外流原背景。
+- 地雷：虛擬鏡頭共用記憶體 `Global\AxonDeckVirtualCamera` 只有 Frame Server 建得起來，自己載 DLL 測會「存取被拒」屬正常；裝 VB-CABLE 會搶預設喇叭，`guard-defaults` 負責還原；裝完由 `name-cable` 改名「AxonDeck 麥克風」（使用者原本就有的不改）；鏡頭在暗處會自己降到 5–8 張／秒，不是引擎慢。
+- 實測：降噪輸出對官方算法 SNR 74.7 dB、延遲 50 ms、約 26% 單核／52 MB；去背 720p 每張約 26 ms（顯示卡滿載時）。P3M-500-NP 抽 167 張：邊緣誤差 RVM 8.5%／輕量 14.2%，重疊率 97.0%／95.5%。
+- [ ] 自製麥克風的路：usbip-win2（BSD-2，驅動有微軟簽章）＋自己模擬一支 USB 麥克風，不需要音訊驅動。0.9.8.1 收資料路徑有確認的藍畫面（issue #209，2026-12-05 只修在 develop），等含修正的簽章版再評估。
+- Linux（2026-12-21）只有麥克風：`pactl` 建 null sink `axondeck_mic_sink`＋remap source `axondeck_mic`（不用 root；伺服器重開後，功能開著時引擎補建），收送音走 `parec`／`pacat`（pulseaudio-utils，deb／rpm 已列 Recommends），ORT 用官方 CPU tgz。WSL 私人 PipeWire／PulseAudio＋假麥克風實測：下載→建立→自動開關→試聽→補建都過，輸出對離線降噪相似度 0.97。不做虛擬鏡頭（v4l2loopback 要 root＋Secure Boot 簽章）；macOS 整頁隱藏（要 Apple 付費簽章）。真機桌面、arm64 未驗。
+- 2026-12-21 虛擬鏡頭實機驗過：Media Foundation／DirectShow 都列得到、有畫面，使用中更新、移除、重裝、App 沒開（灰畫面）都正常。「同時給兩個程式用」是 Windows 逐台鏡頭的開關（未公開 API，移除重裝會重置），頁面只帶使用者過去；打開後 Windows 會鎖定單一解析度。同一顆鏡頭對 NVIDIA Broadcast：CPU 28%／70% 單核、記憶體 488／2060 MB、顯存 182／361 MB（它的含麥克風）。
+- 地雷：隱藏視窗沒有畫面更新，`<dialog>` 的 `close` 不會觸發，自動化按完確認要先截一張圖；更新 DLL 後 Frame Server 還載著舊版，要等它閒置重啟才換新。
+- [ ] 真人講話的 Discord 通話（要使用者在場）。
 
 ### 檔案總管縮圖與類型圖示（v1.89.0）
 - [x] `native/axondeck-thumbs` DLL＋`axondeck-media/thumbs.rs` 登記，關聯 marker 升到媒體 '3'／編輯器 '5'；IShellItemImageFactory 實測 20 種格式都對。

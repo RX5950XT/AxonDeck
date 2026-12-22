@@ -912,8 +912,8 @@ function createPane(id) {
   // 用 pointerdown 不用 click：選取文字放開時 click 不一定會來。
   pane.addEventListener('pointerdown', () => {
     if (currentId === id) return
+    // 只換焦點，不重排：點一下就左右對調的話，正要點的東西會跑掉
     currentId = id
-    visibleIds = [id, ...visibleIds.filter((key) => key !== id)]
     unread.delete(id)
     paintPanes()
     pushTabState(id)
@@ -1104,9 +1104,7 @@ async function openSession(id, isActive = () => true) {
   if (!entry) entry = createPane(id)
   else {
     // 已經在並排裡的話只是把焦點換過去，不要把並排收掉
-    visibleIds = visibleIds.includes(id)
-      ? [id, ...visibleIds.filter((key) => key !== id)]
-      : [id]
+    if (!visibleIds.includes(id)) visibleIds = [id]
     paintPanes()
   }
   // 新開的那一格由下面的 `terminal.open` 直接帶尺寸過去；切回舊的要補一次 resize
@@ -1379,8 +1377,23 @@ async function checkHostRuntime() {
   }
   const result = await electronAPI.terminal.restartHost().catch(() => null)
   if (!result?.ok) { showToast('終端機背景程序重新啟動失敗'); return }
+  await reopenPanes()
   await reloadList()
   showToast('終端機背景程序已重新啟動')
+}
+
+/** 宿主重開後舊格子連著的程序都不在了：全部收掉，正看著的那幾格照原本順序重開（其他的點到再開） */
+async function reopenPanes() {
+  const shown = hostEl?.classList.contains('hidden') ? [] : [...visibleIds]
+  const focused = currentId
+  for (const id of [...panes.keys()]) disposePane(id)
+  if (!shown.length) return
+  await openSession(shown[0])
+  for (const id of shown.slice(1)) await toggleTerminalSplit(id)
+  if (!panes.has(focused)) return
+  currentId = focused
+  paintPanes()
+  panes.get(focused)?.term.focus()
 }
 
 /**

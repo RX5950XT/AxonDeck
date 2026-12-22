@@ -225,6 +225,7 @@ function createCollector(model, nowMs = Date.now()) {
     text: '',
     reasoning: '',
     calls: [],
+    images: [],
     usage: null,
     finish: '',
     roleSent: false
@@ -259,12 +260,12 @@ function consume(collector, payload) {
   const candidate = firstCandidate(inner)
   if (!candidate) return ''
 
-  const { text, reasoning, calls } = splitParts(candidate)
+  const { text, reasoning, calls, images } = splitParts(candidate, { inlineImages: !collector.imageField })
   const reason = finishReasonOf(candidate)
   if (reason) collector.finish = reason
 
   let out = ''
-  if (!collector.roleSent && (text || reasoning || calls.length)) {
+  if (!collector.roleSent && (text || reasoning || calls.length || images.length)) {
     collector.roleSent = true
     out += sse(chunkOf(collector, { role: 'assistant', content: '' }))
   }
@@ -275,6 +276,11 @@ function consume(collector, payload) {
   if (text) {
     collector.text += text
     out += sse(chunkOf(collector, { content: text }))
+  }
+  if (collector.imageField && images.length) {
+    const parts = images.map((image) => ({ type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data}` } }))
+    collector.images.push(...parts)
+    out += sse(chunkOf(collector, { images: parts }))
   }
   for (const call of calls) {
     const index = collector.calls.length
@@ -322,6 +328,7 @@ function closeStream(collector) {
 function toResponse(collector) {
   const message = { role: 'assistant', content: collector.text || null }
   if (collector.reasoning) message.reasoning_content = collector.reasoning
+  if (collector.images.length) message.images = collector.images
   if (collector.calls.length) {
     message.tool_calls = collector.calls.map((call) => ({
       id: call.id,

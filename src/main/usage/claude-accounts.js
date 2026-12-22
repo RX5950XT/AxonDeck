@@ -183,6 +183,12 @@ function activeFirst(items) {
   return [...items.filter((item) => item.active), ...items.filter((item) => !item.active)]
 }
 
+/** 現在登入的是誰；讀不到回空字串（額度照查，只是不分帳號） */
+async function liveAccountId(homeDir, env = process.env) {
+  const live = await readLive(homeDir, env).catch(() => null)
+  return live?.account.accountUuid.slice(0, 100) || ''
+}
+
 /** 把使用中的登入抄進快照（新登入的帳號也是這樣自動加進來的） */
 async function captureLive(homeDir, env) {
   const live = await readLive(homeDir, env)
@@ -420,6 +426,7 @@ module.exports = {
   cancelLogin,
   configure,
   list,
+  liveAccountId,
   remove,
   resetForTests,
   switchTo,

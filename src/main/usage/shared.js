@@ -160,6 +160,8 @@ function normalizeAccount(raw) {
     notes: safeString(raw.notes, '', 1000),
     order: Number.isInteger(order) ? Math.max(0, Math.min(PROVIDER_IDS.length - 1, order)) : fallback.order,
     ...(resetCredits ? { resetCredits } : {}),
+    // 這份額度是哪個帳號的：換帳號後不可拿上一個人的數字當快取
+    ...(raw.provider === 'claude-code' && safeString(raw.accountKey, '', 100) ? { accountKey: safeString(raw.accountKey, '', 100) } : {}),
     ...(profiles ? { profiles } : {})
   }
 }

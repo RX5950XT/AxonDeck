@@ -1223,7 +1223,7 @@
 .btn.btn-primary.sysmon-danger-btn {
   background-color: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--app-bg-deep);
 }
 
 .sysmon-table {

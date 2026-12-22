@@ -18,8 +18,8 @@ const { resolveFfmpegPath } = require('./ffmpeg-path')
 
 /** 原始檔案上限（≥100MB 需求；留 200MB 餘裕） */
 const MAX_FILE_BYTES = 200 * 1024 * 1024
-/** 時長上限：保證 2 小時；硬上限 4 小時避免無盡等待 */
-const MAX_DURATION_SEC = 4 * 60 * 60
+/** 時長上限：錄音機錄到 200MB 大約是半天，錄得出來就要轉得了 */
+const MAX_DURATION_SEC = 16 * 60 * 60
 const CHUNK_SECONDS = 28
 /** 雲端 STT 片段秒數（避開上游 ~60s timeout） */
 const CLOUD_CHUNK_SECONDS = 50
@@ -113,7 +113,7 @@ async function validateFilePath(filePath) {
  * 串流解碼並逐段 ASR
  * @param {{ filePath: string, lang: string }} req
  * @param {(p: { percent: number, text: string, chunk?: number, totalChunks?: number, durationSec?: number }) => void} [onProgress]
- * @returns {Promise<{ text: string, durationSec: number|null, chunks: number }>}
+ * @returns {Promise<{ text: string, durationSec: number|null, chunks: number, warning?: string }>}
  */
 async function transcribeFile(req, onProgress) {
   const filePath = req?.filePath
@@ -184,9 +184,22 @@ async function transcribeFile(req, onProgress) {
     const fail = (err) => {
       if (settled) return
       settled = true
+      const cancelled = killed || gen !== jobGen
       kill()
       if (activeJob && activeJob.gen === gen) activeJob = null
-      reject(err instanceof Error ? err : new Error(String(err)))
+      const error = err instanceof Error ? err : new Error(String(err))
+      // 轉到一半才壞：前面幾十分鐘的成果要留著。取消是使用者叫停，不把半成品當完成
+      if (!cancelled && parts.length > 0) {
+        resolve({
+          text: parts.join('\n'),
+          durationSec: durationSec ?? samplesDone / SAMPLE_RATE,
+          chunks: chunkIndex,
+          fileBytes: size,
+          warning: `轉到 ${formatDuration(samplesDone / SAMPLE_RATE)} 時停住：${error.message}。已保留前面完成的內容。`
+        })
+        return
+      }
+      reject(error)
     }
 
     const succeed = (result) => {

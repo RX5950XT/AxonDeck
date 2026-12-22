@@ -286,7 +286,7 @@ function renderCpu(data) {
     renderLinuxPanel(sliders, data.linux?.cpu || { folds: [], reason: '' }, 'cpu', data)
     return
   }
-  const sig = `${data.available}|${live.writable}|${live.coreCount}|${JSON.stringify(data.draft?.cpu || {})}`
+  const sig = `${data.available}|${live.writable}|${live.coreCount}|${live.factoryPpt}|${JSON.stringify(data.draft?.cpu || {})}`
   if (state.cpuSig === sig) return
   if (document.activeElement && sliders.contains(document.activeElement)) return
   state.cpuSig = sig
@@ -297,28 +297,24 @@ function renderCpu(data) {
     return
   }
   const lim = data.limits || {}
-  const factoryPpt = live.factoryPpt || live.pptW || 88
-  const factoryTdc = live.factoryTdc || live.tdcA || 60
-  const factoryEdc = live.factoryEdc || live.edcA || 90
   const pbo = foldBox(sliders, 'pbo', '功耗與電流牆（PBO）')
-  sliderRow(pbo, {
-    key: 'cpu.pptW', label: 'PPT 功耗牆', unit: ' W',
-    min: Math.max(15, Math.round(factoryPpt * 0.5)),
-    max: Math.min(400, Math.round(factoryPpt * 1.5)),
-    value: draft.pptW || factoryPpt
-  })
-  sliderRow(pbo, {
-    key: 'cpu.tdcA', label: 'TDC 電流牆', unit: ' A',
-    min: Math.max(10, Math.round(factoryTdc * 0.5)),
-    max: Math.min(500, Math.round(factoryTdc * 1.5)),
-    value: draft.tdcA || factoryTdc
-  })
-  sliderRow(pbo, {
-    key: 'cpu.edcA', label: 'EDC 峰值電流', unit: ' A',
-    min: Math.max(10, Math.round(factoryEdc * 0.5)),
-    max: Math.min(500, Math.round(factoryEdc * 1.5)),
-    value: draft.edcA || factoryEdc
-  })
+  const walls = [
+    { key: 'cpu.pptW', label: 'PPT 功耗牆', unit: ' W', factory: live.factoryPpt, value: draft.pptW, lo: 15, hi: 400 },
+    { key: 'cpu.tdcA', label: 'TDC 電流牆', unit: ' A', factory: live.factoryTdc, value: draft.tdcA, lo: 10, hi: 500 },
+    { key: 'cpu.edcA', label: 'EDC 峰值電流', unit: ' A', factory: live.factoryEdc, value: draft.edcA, lo: 10, hi: 500 }
+  ]
+  if (walls.every((wall) => wall.factory > 0)) {
+    for (const wall of walls) {
+      sliderRow(pbo, {
+        key: wall.key, label: wall.label, unit: wall.unit,
+        min: Math.max(wall.lo, Math.round(wall.factory * 0.5)),
+        max: Math.min(wall.hi, Math.round(wall.factory * 1.5)),
+        value: wall.value || wall.factory
+      })
+    }
+  } else {
+    pbo.append(el('p', 'oc-empty', '讀不到這顆處理器的出廠功耗／電流上限，改了會沒辦法還原，所以不開放調整。'))
+  }
   sliderRow(pbo, {
     key: 'cpu.scalarX100', label: 'PBO scalar', unit: '×',
     min: lim.scalarMin ?? 100, max: lim.scalarMax ?? 200, step: 25,
@@ -426,7 +422,7 @@ function renderGpu(data) {
   const lives = liveGpus(data)
   const drafts = draftGpus(data)
   const n = Math.max(lives.length, drafts.length, 1)
-  const sig = `${data.available}|${n}|${lives.map((g) => g.writable).join(',')}|${JSON.stringify(data.draft?.gpus || data.draft?.gpu || {})}`
+  const sig = `${data.available}|${n}|${lives.map((g) => `${g.writable}:${g.tempC}`).join(',')}|${JSON.stringify(data.draft?.gpus || data.draft?.gpu || {})}`
   if (state.gpuSig === sig) return
   if (document.activeElement && host.contains(document.activeElement)) return
   state.gpuSig = sig
@@ -482,11 +478,13 @@ function renderGpu(data) {
       min: limits.voltMin ?? -100, max: limits.voltMax ?? 100,
       value: draft.voltMv || 0, gpuIndex: i
     })
-    sliderRow(volt, {
-      key: 'gpu.tempC', label: 'GPU 溫度牆', unit: ' °C',
-      min: limits.gpuTempMin ?? 65, max: limits.gpuTempMax ?? 95,
-      value: draft.tempC || 90, gpuIndex: i
-    })
+    if (live.tempC > 0) {
+      sliderRow(volt, {
+        key: 'gpu.tempC', label: 'GPU 溫度牆', unit: ' °C',
+        min: limits.gpuTempMin ?? 65, max: limits.gpuTempMax ?? 90,
+        value: draft.tempC || live.tempC, gpuIndex: i
+      })
+    }
     const vfFold = el('details', 'oc-fold')
     vfFold.dataset.fold = `vf-${i}`
     vfFold.open = state.folds.has(`vf-${i}`)
@@ -1010,6 +1008,7 @@ export function onOcSample(sample) {
 
 /** 每秒拉一次狀態；套用與否由 main 決定，這裡不寫硬體。 */
 function poll() {
+  if (document.hidden) return
   electronAPI.sysmon.ocStatus().then((res) => {
     if (res?.ok) render(res.data)
   }).catch(() => {})

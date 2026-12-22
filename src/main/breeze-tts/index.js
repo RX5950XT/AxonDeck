@@ -14,7 +14,7 @@ const { hasRunaway, cleanReference } = require('./audio-clean')
 
 const MAX_RESULT_BYTES = 128 * 1024 * 1024
 // 逐句生成時各句先留在記憶體等合併，總量超過就丟最舊的
-const MAX_KEPT_RESULT_BYTES = 256 * 1024 * 1024
+const MAX_KEPT_RESULT_BYTES = 2 * 60 * 60 * 24000 * 2 + 16 * 1024 * 1024
 const PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 const TRANSCRIBE_TIMEOUT_MS = 180000
 const START_TIMEOUT_MS = 180000

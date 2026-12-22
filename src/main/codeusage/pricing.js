@@ -64,7 +64,8 @@ const PER_TOKENS = 1_000_000
 // v15：AGY 的 Claude 5.5 帶檔位後綴（`claude-opus-5-5-high`），剝掉才對得到單價。
 // v16：讀 Antigravity CLI 本機對話，它的實驗分流模型名收回本體。
 // v17：Gemini 4 的 `-xhigh`／`-tiered-high`／`-sonar` 檔位收回本體（Neon、Hydrogen），舊桶重算。
-const RULES_VERSION = 17
+// v18：Claude Code 經 AGY 反代的請求不再從反代日誌算第二次。
+const RULES_VERSION = 18
 
 /**
  * @typedef {object} Price

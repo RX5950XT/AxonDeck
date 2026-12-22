@@ -26,6 +26,8 @@ const { fail } = require('../user-error')
 
 /** 最多回幾筆命中（UI 一次也讀不完更多） */
 const MAX_HITS = 200
+/** 找檔名時每一堆（完全／開頭／中間符合）最多拿幾筆來排序 */
+const MAX_RANKED = 2000
 /** 最多掃幾個檔案（防「不小心指到 C:\\」那種） */
 const MAX_SCAN_FILES = 8000
 /** 單檔超過這個大小就跳過（多半是打包產物或資料檔） */
@@ -140,12 +142,18 @@ async function searchNamesOnce(root, query, rawCaseSensitive, version) {
   const base = files.resolveIn(root, '')
   const state = { scanned: 0, deadline: Date.now() + TIMEOUT_MS, version }
   const { paths: candidates, truncated: partial } = await nameCandidates(base, state)
+  const cancelled = () => ({ query, mode: 'name', hits: [], truncated: false, scanned: state.scanned, cancelled: true })
+  if (version !== searchVersion) return cancelled()
 
-  /** @type {Array<{ rel: string, line: number, text: string, kind: string }>} */
-  const hits = []
+  /**
+   * 完全符合／開頭符合／中間符合，三堆分開收。先湊滿 200 筆才排序的話，
+   * 走得比較後面的「完全符合」會整個不見。
+   * @type {Array<Array<{ rel: string, line: number, text: string, kind: string }>>}
+   */
+  const ranked = [[], [], []]
   let truncated = partial
   for (const full of candidates) {
-    if (hits.length >= MAX_HITS || isStopped(state)) {
+    if (isStopped(state)) {
       truncated = true
       break
     }
@@ -153,21 +161,18 @@ async function searchNamesOnce(root, query, rawCaseSensitive, version) {
     const name = path.basename(full)
     const hay = caseSensitive ? name : name.toLowerCase()
     if (!hay.includes(needle)) continue
-    const rel = files.toRel(root, full)
-    hits.push({ rel, line: 0, text: name, kind: 'name' })
+    const bucket = ranked[hay === needle ? 0 : hay.startsWith(needle) ? 1 : 2]
+    if (bucket.length >= MAX_RANKED) {
+      truncated = true
+      continue
+    }
+    bucket.push({ rel: files.toRel(root, full), line: 0, text: name, kind: 'name' })
   }
-  // 檔名完全符合／開頭符合排前面
-  hits.sort((a, b) => {
-    const an = caseSensitive ? a.text : a.text.toLowerCase()
-    const bn = caseSensitive ? b.text : b.text.toLowerCase()
-    const sa = an === needle ? 0 : an.startsWith(needle) ? 1 : 2
-    const sb = bn === needle ? 0 : bn.startsWith(needle) ? 1 : 2
-    if (sa !== sb) return sa - sb
-    return a.rel.localeCompare(b.rel, 'zh-Hant', { numeric: true, sensitivity: 'base' })
-  })
-  if (version !== searchVersion) {
-    return { query, mode: 'name', hits: [], truncated: false, scanned: state.scanned, cancelled: true }
-  }
+  if (version !== searchVersion) return cancelled()
+  const collator = new Intl.Collator('zh-Hant', { numeric: true, sensitivity: 'base' })
+  const sorted = ranked.flatMap((bucket) => bucket.sort((a, b) => collator.compare(a.rel, b.rel)))
+  const hits = sorted.slice(0, MAX_HITS)
+  if (sorted.length > hits.length) truncated = true
   return {
     query,
     mode: 'name',

@@ -39,7 +39,9 @@ function systemToText(system) {
 function toolResultText(content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return JSON.stringify(content ?? '')
+  // 圖片另外用 inlineData 送；當成文字的話，一張截圖就是幾十萬個字的亂碼
   return content
+    .filter((block) => block?.type !== 'image')
     .map((block) => (block?.type === 'text' && typeof block.text === 'string'
       ? block.text
       : JSON.stringify(block)))
@@ -56,6 +58,8 @@ function blocksToParts(content, toolNames) {
   if (!Array.isArray(content)) return []
 
   const parts = []
+  // 工具回的圖一律排在所有 functionResponse 後面：插在中間會把同一輪的工具結果拆開
+  const resultImages = []
   for (const block of content) {
     if (!block || typeof block !== 'object') continue
 
@@ -90,9 +94,12 @@ function blocksToParts(content, toolNames) {
       parts.push({
         functionResponse: { name, response: { content: toolResultText(block.content) }, ...(id ? { id } : {}) }
       })
+      if (Array.isArray(block.content)) {
+        resultImages.push(...blocksToParts(block.content.filter((item) => item?.type === 'image'), toolNames))
+      }
     }
   }
-  return parts
+  return [...parts, ...resultImages]
 }
 
 function toolsToDeclarations(tools, mapped) {

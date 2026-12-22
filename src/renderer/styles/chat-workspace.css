@@ -2441,6 +2441,8 @@ webview {
   flex-direction: column;
   gap: 6px;
   width: var(--chat-browser-w, 560px);
+  /* 視窗縮小時讓出位置，中間的對話至少留 380px */
+  max-width: max(320px, calc(100% - var(--chat-sidebar-w, 260px) - 380px));
   flex-shrink: 0;
   min-height: 0;
   padding: 6px;
@@ -4222,13 +4224,6 @@ body.is-col-resizing webview {
   background-color: var(--surface-subtle);
 }
 
-.term-cwd {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-tertiary);
-}
-
 /* 系統提示與模型選單住在輸入框那一排（上方已無工具列） */
 .chat-toolbar-group {
   display: flex;
@@ -4299,18 +4294,9 @@ body.is-col-resizing webview {
   border-radius: var(--radius-sm);
 }
 
-/* hover 才顯示，但 focus-within 讓鍵盤也到得了 */
 .chat-msg-actions {
   display: flex;
   gap: 4px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.chat-msg:hover .chat-msg-actions,
-.chat-msg-actions:focus-within,
-.chat-msg-actions:has(.chat-msg-action.is-armed) {
-  opacity: 1;
 }
 
 .chat-msg-images img {
@@ -4336,8 +4322,7 @@ body.is-col-resizing webview {
   background-color: rgba(0, 0, 0, 0.55);
   color: #ffffff;
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .chat-img-download svg {
@@ -4350,19 +4335,8 @@ body.is-col-resizing webview {
   stroke-linejoin: round;
 }
 
-.chat-img-wrap:hover .chat-img-download,
-.chat-img-download:focus-visible {
-  opacity: 1;
-}
-
 .chat-img-download:hover {
   background-color: rgba(0, 0, 0, 0.75);
-}
-
-@media (hover: none), (pointer: coarse) {
-  .chat-img-download {
-    opacity: 1;
-  }
 }
 
 /* 生成的圖是主角，不是附件縮圖 */

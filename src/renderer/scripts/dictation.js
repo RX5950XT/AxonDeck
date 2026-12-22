@@ -321,8 +321,10 @@ async function finishStop(seq, durationMs) {
 }
 
 async function stopRecording() {
+  // 正在等尾音時再收到一次停止：不能動 startSeq，否則那次收尾會被當成過期、整段錄音就丟了
+  if (stopping) return
   const seq = ++startSeq
-  if (!recording || stopping) return
+  if (!recording) return
   stopping = true
   clearMaxTimer()
   const durationMs = Date.now() - startedAt

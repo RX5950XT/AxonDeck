@@ -727,7 +727,10 @@ function bindOnce() {
     secondPane.search = String(e.target.value || '')
     saveSecondPaneState()
     if (secondPane.searchMode === 'global') scheduleSecondSearch()
-    else paintSecondPane()
+    else {
+      paintSecondPane()
+      fillSecondForFilter()
+    }
   })
   $('exSecondSearch')?.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
@@ -1573,6 +1576,7 @@ function setSecondScope(mode) {
   saveSecondPaneState()
   paintSecondPane()
   if (secondPane.searchMode === 'global' && secondPane.search.trim()) scheduleSecondSearch()
+  fillSecondForFilter()
 }
 
 function scheduleSecondSearch() {
@@ -1862,13 +1866,30 @@ async function loadSecondVisiblePages() {
     overscan: 18
   })
   const offsets = pageOffsetsForRange(range.start, range.end, BROWSE_PAGE_SIZE)
-  const pending = offsets.filter((offset) => !secondPane.loadedOffsets.has(offset)
-    && !secondPane.pendingOffsets.has(offset))
   // 跟左欄 loadVisiblePages 同理：頁都在手上也要照新位置重畫，否則捲下去整片空白（方格不虛擬化，免重畫）
-  if (!pending.length) {
+  if (offsets.every((offset) => secondPane.loadedOffsets.has(offset) || secondPane.pendingOffsets.has(offset))) {
     if (secondPane.view !== 'grid') paintSecondPane()
     return
   }
+  await loadSecondPages(offsets)
+}
+
+/** 右欄的 `loadAllPages`。正在路上的頁也重拿一次，才等得到它 */
+async function loadAllSecondPages() {
+  if (!dualPane || secondInSearch() || pathKey(secondPane.cwd) === THIS_PC || !secondPane.entries.length) return true
+  secondPane.pendingOffsets = new Set()
+  return loadSecondPages(pageOffsetsForRange(0, secondPane.total || secondPane.entries.length, BROWSE_PAGE_SIZE))
+}
+
+function fillSecondForFilter() {
+  if (secondPane.searchMode === 'filter' && secondPane.search.trim()) void loadAllSecondPages()
+}
+
+/** @param {number[]} offsets @returns {Promise<boolean>} */
+async function loadSecondPages(offsets) {
+  const pending = offsets.filter((offset) => !secondPane.loadedOffsets.has(offset)
+    && !secondPane.pendingOffsets.has(offset))
+  if (!pending.length) return true
   pending.forEach((offset) => secondPane.pendingOffsets.add(offset))
   const seq = secondPane.seq
   await Promise.all(pending.map(async (offset) => {
@@ -1888,10 +1909,10 @@ async function loadSecondVisiblePages() {
       secondPane.pendingOffsets.delete(offset)
     }
   }))
-  if (seq === secondPane.seq) {
-    saveSecondPaneState()
-    paintSecondPane()
-  }
+  if (seq !== secondPane.seq) return false
+  saveSecondPaneState()
+  paintSecondPane()
+  return true
 }
 
 async function loadSecond(dirPath, opts = {}) {
@@ -1962,6 +1983,7 @@ async function loadSecond(dirPath, opts = {}) {
     if (pathKey(secondPane.history.at(-1)) !== pathKey(secondPane.cwd)) secondPane.history.push(secondPane.cwd)
     secondPane.histIndex = secondPane.history.length - 1
   }
+  fillSecondForFilter()
   saveSecondPaneState()
   paintSecondTabs()
   paintRecycleChrome()
@@ -2089,7 +2111,8 @@ async function copyBetweenPanes(direction, mode) {
       electronAPI.explorer.dropEntries(items.map((item) => item.path), target, mode),
       mode === 'copy' ? '複製失敗' : '搬移失敗'
     )
-    if (done?.paths?.length) showToast(mode === 'copy' ? `已複製 ${done.paths.length} 個項目` : `已搬移 ${done.paths.length} 個項目`)
+    if (done?.warning) showToast(done.warning, 'error')
+    else if (done?.paths?.length) showToast(mode === 'copy' ? `已複製 ${done.paths.length} 個項目` : `已搬移 ${done.paths.length} 個項目`)
     if (fromRight) {
       await loadSecond(secondPane.cwd, { pushHistory: false })
       await loadDir(cwd, { silent: true, keepSelection: true })
@@ -2721,14 +2744,29 @@ async function loadVisiblePages() {
     overscan: 18
   })
   const offsets = pageOffsetsForRange(range.start, range.end, BROWSE_PAGE_SIZE)
-  const requestSeq = pageRequestSeq
-  const pending = offsets.filter((offset) => !loadedOffsets.has(offset))
   // 捲到的那幾頁已經在手上時也要重畫：虛擬清單只畫可見範圍，
   // 不重畫就會一直停在最初那幾列，後面全是空白。
-  if (!pending.length) {
+  if (offsets.every((offset) => loadedOffsets.has(offset))) {
     if (view !== 'grid') paintList()
     return
   }
+  await loadPages(offsets)
+}
+
+/**
+ * 篩選、全選、跳到最後一個都要看得到整個資料夾，不能只認已經捲到的那幾頁。
+ * @returns {Promise<boolean>} 等待期間換了資料夾就回 false
+ */
+async function loadAllPages() {
+  if (inHome() || inSearch() || !entries.length) return true
+  return loadPages(pageOffsetsForRange(0, directoryTotal || entries.length, BROWSE_PAGE_SIZE))
+}
+
+/** @param {number[]} offsets @returns {Promise<boolean>} */
+async function loadPages(offsets) {
+  const requestSeq = pageRequestSeq
+  const pending = offsets.filter((offset) => !loadedOffsets.has(offset))
+  if (!pending.length) return true
   await Promise.all(pending.map(async (offset) => {
     try {
       const data = await listDirectoryPage(cwd, { sort: sortBy, desc: sortDesc, showHidden }, offset)
@@ -2740,10 +2778,10 @@ async function loadVisiblePages() {
       // 該頁失敗時保留已畫出的內容，下一次捲動可重試。
     }
   }))
-  if (requestSeq === pageRequestSeq) {
-    truncated = loadedOffsets.size * BROWSE_PAGE_SIZE < directoryTotal
-    paintList()
-  }
+  if (requestSeq !== pageRequestSeq) return false
+  truncated = loadedOffsets.size * BROWSE_PAGE_SIZE < directoryTotal
+  paintList()
+  return true
 }
 
 async function loadDir(dirPath, opts = {}) {
@@ -2818,6 +2856,7 @@ async function loadDir(dirPath, opts = {}) {
     else if (query && uffs?.installed) void runSearch(query)
   }
   restoreScrollTop = 0
+  if (filterQuery()) void loadAllPages()
   paintRecycleChrome()
   syncTab()
   persistTabs()
@@ -3057,6 +3096,7 @@ function onSearchInput() {
     const hint = $('exSearchHint')
     if (hint) hint.textContent = ''
     paintList()
+    if (q) void loadAllPages()
     return
   }
   if (ensuring) {
@@ -3324,6 +3364,7 @@ async function pasteHere() {
   if (!target || pathKey(target) === THIS_PC || blockInZip(undefined, { phoneOk: true })) return
   try {
     const done = await call(electronAPI.explorer.paste(target), '貼上失敗')
+    if (done?.warning) showToast(done.warning, 'error')
     const landed = (done && done.paths) || []
     // 剪貼簿可能是專案檔案樹放的：模式與來源一律以 main 回報為準
     const moved = done && done.mode === 'cut'
@@ -3513,8 +3554,10 @@ function batchRenameItems(items) {
   document.body.appendChild(dialog)
 
   const nameFor = (item, i) => {
-    const ext = item.ext ? `.${item.ext}` : ''
-    const base = ext && item.name.endsWith(ext) ? item.name.slice(0, -ext.length) : item.name
+    // `item.ext` 一律是小寫，IMG_001.JPG 要照原本的寫法留著
+    const hasExt = Boolean(item.ext) && item.name.toLowerCase().endsWith(`.${item.ext}`)
+    const base = hasExt ? item.name.slice(0, -item.ext.length - 1) : item.name
+    const ext = item.name.slice(base.length)
     const changed = replaceFrom.value ? base.split(replaceFrom.value).join(replaceTo.value) : base
     const serial = start.value === '' ? '' : String(Number(start.value) + i).padStart(Math.max(1, Number(width.value) || 1), '0')
     return `${prefix.value}${changed}${suffix.value}${serial ? `-${serial}` : ''}${ext}`
@@ -3652,15 +3695,26 @@ async function deleteItems(items, opts = {}) {
         batch.push(item.path)
       }
     }
-    // 操作中心一筆最多 50 個
-    for (let i = 0; i < batch.length; i += 50) {
-      await deleteOrExplain(electronAPI.explorer.removeEntries(batch.slice(i, i + 50), { permanent }))
-    }
+    // 整批一筆：按「取消」要停掉全部，不能只停其中一段
+    if (batch.length) await removePaths(batch, permanent)
     selected = new Set()
-    await refreshAfterMutate()
   } catch {
-    // 彈窗已講原因
+    // 彈窗已講原因；刪掉的那幾個照樣要從清單消失
   }
+  await refreshAfterMutate()
+}
+
+/**
+ * 丟進資源回收筒；NAS 這類沒有回收筒的位置先問過才永久刪除。
+ * @param {string[]} list
+ * @param {boolean} permanent
+ */
+async function removePaths(list, permanent) {
+  const result = await electronAPI.explorer.removeEntries(list, { permanent })
+  if (permanent || result?.error?.code !== 'NO_RECYCLE') return deleteOrExplain(Promise.resolve(result))
+  const desc = `${list.length === 1 ? nameOf(list[0]) : `${list.length} 個項目`}\n這個位置沒有資源回收筒`
+  if (!await askConfirm('永久刪除？無法還原', { desc, confirmText: '永久刪除', danger: true })) return null
+  return deleteOrExplain(electronAPI.explorer.removeEntries(list, { permanent: true }))
 }
 
 async function restoreItems(items) {
@@ -4199,9 +4253,30 @@ function undoMove(newPaths, oldPaths) {
     for (let i = 0; i < newPaths.length; i += 1) {
       const back = parentOf(oldPaths[i])
       if (!back) continue
-      await call(electronAPI.explorer.dropEntries([newPaths[i]], back, 'move'), '復原失敗')
+      const done = await call(electronAPI.explorer.dropEntries([newPaths[i]], back, 'move'), '復原失敗')
+      // 搬過去時撞名變成 `a (2).txt` 的，回來要叫回原本的名字；原處已有同名就維持現在的名字
+      const landed = done?.paths?.[0]
+      if (landed && nameOf(landed) !== nameOf(oldPaths[i])) {
+        await electronAPI.explorer.renameEntry(landed, nameOf(oldPaths[i]))
+      }
     }
   }
+}
+
+/** 作用中那一欄全選；大資料夾先把還沒載到的頁補齊 */
+async function selectAll() {
+  if (rightActive()) {
+    if (!await loadAllSecondPages()) return
+    secondPane.selected = new Set(secondRows().filter(Boolean).map((row) => row.path))
+    paintSecondSelection()
+    paintStatus()
+    paintCmdBar()
+    void paintDetail()
+    return
+  }
+  if (!await loadAllPages()) return
+  selected = new Set(listed().filter(Boolean).map((row) => entryId(row)))
+  paintLeftSelection()
 }
 
 /** 複製出來的東西丟進資源回收筒，不永久刪——復原自己也要能反悔。 */
@@ -4233,9 +4308,10 @@ async function handleDrop(e, toDir) {
   try {
     if (mode === 'trash') {
       // 丟回收筒救得回來，不問
-      await deleteOrExplain(electronAPI.explorer.dropEntries(paths, RECYCLE_CWD, 'move'))
+      await removePaths(paths, false)
     } else {
       const done = await call(electronAPI.explorer.dropEntries(paths, toDir, mode), '搬不過去')
+      if (done?.warning) showToast(done.warning, 'error')
       const landed = (done && done.paths) || []
       if (landed.length) {
         pushUndo(mode === 'copy' ? '複製' : '搬移',
@@ -4336,7 +4412,8 @@ function onPageKey(e) {
     const grid = $('exList')?.classList.contains('is-grid')
     if (grid || !['ArrowLeft', 'ArrowRight'].includes(e.key)) {
       e.preventDefault()
-      moveSelection(e.key, e.shiftKey)
+      if (e.key === 'End') void loadAllPages().then((same) => { if (same) moveSelection('End', e.shiftKey) })
+      else moveSelection(e.key, e.shiftKey)
       return
     }
   }
@@ -4347,8 +4424,7 @@ function onPageKey(e) {
   if (e.key === 'Delete') void deleteItems(selectedEntries(), { permanent: e.shiftKey })
   if (mod && (e.key === 'a' || e.key === 'A')) {
     e.preventDefault()
-    selected = new Set(listed().map((r) => entryId(r)))
-    paintLeftSelection()
+    void selectAll()
   }
   if (mod && (e.key === 'z' || e.key === 'Z')) {
     e.preventDefault()
@@ -4467,6 +4543,9 @@ function shellFolderOf(items) {
   const parents = items.map((i) => (/^[A-Za-z]:\\?$/.test(i.path) ? `${i.path.slice(0, 2)}\\` : parentOf(i.path)))
   return parents.every((p) => pathKey(p) === pathKey(parents[0])) ? parents[0] : ''
 }
+
+/** @param {string} full */
+const nameOf = (full) => full.split(/[\\/]/).filter(Boolean).pop() || full
 
 /** @param {string} full */
 function parentOf(full) {

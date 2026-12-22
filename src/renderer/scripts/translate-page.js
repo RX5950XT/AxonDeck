@@ -87,7 +87,8 @@ let settings = null
 /** 譯文是否因輸入變更而過期 */
 let outputStale = false
 let isTranslating = false
-registerRetireGuard(() => !isTranslating && !isPdfRunning())
+// 框裡有字就不回收：原文與譯文都沒有存檔，回收等於清空
+registerRetireGuard(() => !isTranslating && !isPdfRunning() && !el.input?.value && !el.output?.value)
 /** 已成功取得的譯文（done 且未 stale） */
 let hasFreshOutput = false
 

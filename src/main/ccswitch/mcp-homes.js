@@ -444,7 +444,14 @@ async function readCodexDisabled() {
   return mcp.sanitizeMap(store.get('disabledMcpCodex', {}))
 }
 
-/** @param {Record<string, Record<string, unknown>>} map */
+/** 停用清單的原始內容：spec 之外還帶著我們不認得的欄位（startup_timeout_sec…），啟用時要還回去 */
+async function readCodexDisabledRaw() {
+  if (!getStore) return {}
+  const raw = (await getStore()).get('disabledMcpCodex', {})
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } : {}
+}
+
+/** @param {Record<string, unknown>} map */
 async function writeCodexDisabled(map) {
   if (!getStore) return
   const store = await getStore()
@@ -506,14 +513,15 @@ async function upsertToml(home, rawId, rawSpec, enabled = true) {
     : {}
   const parsed = fromTomlServer(home, existing)
   if (home === 'codex') {
-    const disabled = await readCodexDisabled()
+    const disabled = await readCodexDisabledRaw()
+    const { type: _type, ...rest } = id in servers ? parsed.rest : fromTomlServer(home, disabled[id]).rest
     const liveCount = Object.keys(servers).length - (id in servers ? 1 : 0)
     if (enabled && !(id in servers) && liveCount >= mcp.MAX_SERVERS) {
       throw fail('MCP_LIMIT', `MCP 伺服器最多 ${mcp.MAX_SERVERS} 台`)
     }
     if (enabled) {
       // 先寫 live 再從停用清單拿掉：live 寫失敗時設定還留在停用清單
-      writeTomlFile(file, { ...root, mcp_servers: { ...servers, [id]: toTomlServer(home, spec, parsed.rest, true) } }, `mcp-${home}`)
+      writeTomlFile(file, { ...root, mcp_servers: { ...servers, [id]: toTomlServer(home, spec, rest, true) } }, `mcp-${home}`)
       delete disabled[id]
       await writeCodexDisabled(disabled)
     } else {
@@ -522,7 +530,7 @@ async function upsertToml(home, rawId, rawSpec, enabled = true) {
         delete next[id]
         writeTomlFile(file, { ...root, mcp_servers: next }, `mcp-${home}`)
       }
-      await writeCodexDisabled({ ...disabled, [id]: spec })
+      await writeCodexDisabled({ ...disabled, [id]: { ...rest, ...spec } })
     }
     return { id, enabled }
   }
@@ -568,7 +576,7 @@ async function removeToml(home, rawId) {
     writeTomlFile(file, { ...root, mcp_servers: next }, `mcp-${home}`)
   }
   if (home === 'codex') {
-    const disabled = await readCodexDisabled()
+    const disabled = await readCodexDisabledRaw()
     if (id in disabled) {
       delete disabled[id]
       await writeCodexDisabled(disabled)

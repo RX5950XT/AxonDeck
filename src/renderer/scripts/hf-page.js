@@ -80,15 +80,18 @@ async function call(promise, opt = {}) {
 
 /** @param {string} message */
 function showError(message) {
-  const el = $('hfError')
+  // 參數彈窗開著時頁面被它蓋住，錯誤要寫在彈窗裡才看得到
+  const el = $(/** @type {HTMLDialogElement | null} */ ($('hfParamsDialog'))?.open ? 'hfParamsError' : 'hfError')
   if (!el) { showToast(message, 'error'); return }
   el.textContent = message
   el.classList.remove('hidden')
 }
 
 function clearError() {
-  const el = $('hfError')
-  if (el) { el.textContent = ''; el.classList.add('hidden') }
+  for (const id of ['hfError', 'hfParamsError']) {
+    const el = $(id)
+    if (el) { el.textContent = ''; el.classList.add('hidden') }
+  }
 }
 
 /**

@@ -31,7 +31,7 @@ export function syncCustomSelects() {
 /**
  * @typedef {{ select: HTMLSelectElement, wrapper: HTMLElement, trigger: HTMLButtonElement,
  *   menu: HTMLElement, items: HTMLElement[], highlighted: number, observer: MutationObserver,
- *   portal: HTMLDialogElement|null }} SelectState
+ *   portal: HTMLDialogElement|null, label: string }} SelectState
  */
 
 /**
@@ -50,7 +50,6 @@ function enhanceSelect(select) {
   trigger.dataset.selectId = select.id || ''
   trigger.setAttribute('aria-haspopup', 'listbox')
   trigger.setAttribute('aria-expanded', 'false')
-  trigger.setAttribute('aria-label', getLabel(select))
 
   const menu = document.createElement('div')
   menu.className = 'custom-select-menu'
@@ -65,7 +64,7 @@ function enhanceSelect(select) {
   wrapper.append(menu)
 
   /** @type {SelectState} */
-  const state = { select, wrapper, trigger, menu, items: [], highlighted: -1, observer: null, portal: null }
+  const state = { select, wrapper, trigger, menu, items: [], highlighted: -1, observer: null, portal: null, label: getLabel(select) }
   states.set(select, state)
   trigger.setAttribute('aria-controls', menu.id)
   trigger.addEventListener('click', (event) => {
@@ -85,6 +84,17 @@ function enhanceSelect(select) {
 }
 
 /**
+ * 標籤包著下拉時，textContent 會把每個選項都唸進去，要先拿掉。
+ * @param {Element | null | undefined} label
+ */
+function labelText(label) {
+  if (!label) return ''
+  const copy = /** @type {Element} */ (label.cloneNode(true))
+  copy.querySelectorAll('.custom-select, select').forEach((node) => node.remove())
+  return (copy.textContent || '').trim()
+}
+
+/**
  * @param {HTMLSelectElement} select
  * @returns {string}
  */
@@ -93,9 +103,9 @@ function getLabel(select) {
   if (select.id) {
     const label = [...document.querySelectorAll('label[for]')]
       .find((candidate) => candidate.getAttribute('for') === select.id)
-    if (label?.textContent?.trim()) return label.textContent.trim()
+    if (labelText(label)) return labelText(label)
   }
-  return select.closest('label')?.textContent?.trim() || '選擇項目'
+  return labelText(select.closest('label')) || '選擇項目'
 }
 
 /**
@@ -106,6 +116,8 @@ function syncState(state) {
   const text = selected?.textContent?.trim() || '未設定'
   state.trigger.textContent = text
   state.trigger.title = text
+  // aria-label 會蓋掉按鈕文字，目前的值要一起唸
+  state.trigger.setAttribute('aria-label', `${state.label}：${text}`)
   state.trigger.disabled = state.select.disabled
   renderMenu(state)
   if (openState === state) {

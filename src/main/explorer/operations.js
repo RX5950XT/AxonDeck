@@ -13,6 +13,9 @@ let sequence = 0
 const active = new Map()
 const history = new Map()
 const MAX_HISTORY = 40
+/** 一次可以上千個項目：進度事件最快 100ms 送一次，而且只帶這麼多列（完整清單留在 main） */
+const EVENT_GAP_MS = 100
+const MAX_EVENT_ITEMS = 50
 
 function configure(options) {
   if (options && typeof options.emit === 'function') emit = options.emit
@@ -59,6 +62,8 @@ function copyItem(item) {
     index: item.index,
     source,
     plannedDestination: item.destination,
+    // 復原搬移用：撞名時變成 `a (2).txt` 的要改回原本的名字
+    rename: item.rename,
     destination: '',
     name: path.basename(source),
     status: 'pending',
@@ -89,8 +94,19 @@ function snapshot(state) {
   }
 }
 
+/** 送去畫面的那份只留幾列，失敗與正在跑的優先；總數看 totalItems */
+function trimItems(snap) {
+  if (snap.items.length <= MAX_EVENT_ITEMS) return snap
+  const urgent = (item) => item.status === 'failed' || item.status === 'running'
+  const picked = new Set([...snap.items.filter(urgent), ...snap.items.filter((item) => !urgent(item))].slice(0, MAX_EVENT_ITEMS))
+  return { ...snap, items: snap.items.filter((item) => picked.has(item)) }
+}
+
 function publish(state, type, extra = {}) {
-  const event = { ...snapshot(state), type, ...extra }
+  const now = Date.now()
+  if ((type === 'progress' || type === 'item') && state.items.length > MAX_EVENT_ITEMS && now - state.publishedAt < EVENT_GAP_MS) return
+  state.publishedAt = now
+  const event = { ...trimItems(snapshot(state)), type, ...extra }
   try { emit('explorer:operation', event) } catch { /* renderer 關閉時略過通知 */ }
   if (typeof state.onEvent === 'function') {
     try { state.onEvent(event) } catch { /* 測試／觀察者不可影響檔案操作 */ }
@@ -99,13 +115,14 @@ function publish(state, type, extra = {}) {
 
 function makeItems(spec) {
   if (Array.isArray(spec.items)) {
-    return spec.items.slice(0, 50).map((item, index) => copyItem({
+    return spec.items.map((item, index) => copyItem({
       index,
       source: item.source,
+      rename: item.rename,
       destination: item.destination || spec.destination
     }))
   }
-  return (Array.isArray(spec.sources) ? spec.sources : []).slice(0, 50).map((source, index) => (
+  return (Array.isArray(spec.sources) ? spec.sources : []).map((source, index) => (
     copyItem({ index, source, destination: spec.destination })
   ))
 }
@@ -130,6 +147,7 @@ async function executeItem(state, item, controller) {
   publish(state, 'progress', { item: { ...item } })
   const opts = {
     collision: state.collision,
+    rename: item.rename,
     signal: controller.signal,
     onTotal: (total) => {
       item.totalBytes = Number.isFinite(total) ? total : null
@@ -182,7 +200,8 @@ async function run(rawSpec) {
     status: 'running',
     onEvent: spec.onEvent,
     runner: RUNNER_MODES.has(spec.mode) ? spec.runner : null,
-    firstError: null
+    firstError: null,
+    publishedAt: 0
   }
   active.set(state.id, { controller, state, spec })
   publish(state, 'started')
@@ -224,7 +243,7 @@ async function run(rawSpec) {
     result
   })
   while (history.size > MAX_HISTORY) history.delete(history.keys().next().value)
-  publish(state, 'finished', { result })
+  publish(state, 'finished', { result: trimItems(result) })
   if (external && typeof external.removeEventListener === 'function') external.removeEventListener('abort', abort)
   return result
 }
@@ -242,7 +261,7 @@ async function retry(id) {
   if (!record) throw paths.fail('NOT_FOUND', '找不到這筆操作')
   const items = record.result.items
     .filter((item) => item.status === 'failed' || item.status === 'cancelled')
-    .map((item) => ({ source: item.source, destination: item.plannedDestination }))
+    .map((item) => ({ source: item.source, destination: item.plannedDestination, rename: item.rename }))
   if (!items.length) return { ...record.result, retried: false }
   return run({ ...record.spec, items, type: 'retry', retryOf: key })
 }
@@ -255,7 +274,7 @@ async function undo(id) {
     .filter((item) => item.status === 'completed' && item.destination)
     .map((item) => record.spec.mode === 'copy'
       ? { source: item.destination, destination: recycle.RECYCLE_CWD }
-      : { source: item.destination, destination: path.dirname(item.source) })
+      : { source: item.destination, destination: path.dirname(item.source), rename: path.basename(item.source) })
   const mode = record.spec.mode === 'copy' ? 'trash' : 'move'
   return run({ items, mode, collision: 'skip', type: 'undo', destination: mode === 'trash' ? recycle.RECYCLE_CWD : '' })
 }
@@ -263,8 +282,8 @@ async function undo(id) {
 function getState() {
   return {
     collision: collisionPolicy,
-    active: [...active.values()].map(({ state }) => snapshot(state)),
-    recent: [...history.values()].map(({ result }) => result).slice(-10)
+    active: [...active.values()].map(({ state }) => trimItems(snapshot(state))),
+    recent: [...history.values()].map(({ result }) => trimItems(result)).slice(-10)
   }
 }
 

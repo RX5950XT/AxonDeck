@@ -67,7 +67,11 @@ function registerSysmonIpc({ ipcMain, service, isMainSender }) {
     }
     const path = require('path')
     // macOS 開機碟的 `/` 是唯讀系統卷宗，測試檔改放同一顆 APFS 容器上的暫存資料夾
-    const dir = darwin ? (drive === '/' ? require('os').tmpdir() : drive) : path.join(drive + path.sep)
+    const tmp = require('os').tmpdir()
+    // Windows 系統碟的根目錄一般權限不能建檔，同一顆碟就改放暫存資料夾
+    const dir = darwin
+      ? (drive === '/' ? tmp : drive)
+      : tmp.slice(0, 2).toUpperCase() === drive.toUpperCase() ? tmp : path.join(drive + path.sep)
     // 不用同步 stat：睡著的網路磁碟會卡死主程序
     if (!(await require('../explorer/drives').isDirSoon(dir))) {
       const err = new Error('bad drive')

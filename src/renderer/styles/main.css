@@ -16,9 +16,6 @@ html:has(> .page-host[data-main-page]:not([data-main-page='']))::after { display
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  /* 主題化滾動條（Firefox） */
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-color) var(--bg-secondary);
 }
 
 *::-webkit-scrollbar {
@@ -546,7 +543,8 @@ body.is-maximized .win-btn#winMax {
   }
 }
 
-@media (max-width: 960px) {
+/* 目前這頁的字也收掉：960～1025px 加上右邊幾顆鈕會把 ✕ 擠出視窗 */
+@media (max-width: 1040px) {
   .nav-tab .nav-text {
     display: none;
   }
@@ -1139,10 +1137,6 @@ body.is-maximized .win-btn#winMax {
   max-width: 100%;
 }
 
-.page-header-text {
-  min-width: 0;
-}
-
 .page-header h1 {
   font-size: 28px;
   font-weight: 700;
@@ -1331,12 +1325,6 @@ body.is-maximized .win-btn#winMax {
 }
 
 /* ===== 即時字幕（語音轉文字頁的子分頁） ===== */
-
-.live-controls {
-  display: flex;
-  gap: 16px;
-  margin: 32px 0;
-}
 
 .live-status {
   display: flex;
@@ -1770,10 +1758,12 @@ option:disabled:checked {
 
 .toast {
   position: fixed;
-  bottom: 24px;
-  left: 50%;
+  /* 瀏覽器給 popover 的預設是 inset: 0＋置中，全部蓋掉 */
+  inset: auto auto 24px 50%;
+  margin: 0;
   transform: translateX(-50%);
   padding: 12px 24px;
+  color: var(--text-primary);
   background-color: var(--bg-tertiary);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow);
@@ -2302,7 +2292,6 @@ option:disabled:checked {
 .prompt-editor,
 .cc-dialog-body,
 .chat-scan-body,
-.usage-dialog-body,
 .simple-dialog-body,
 .hf-dialog-body {
   flex: 1 1 auto;
@@ -2390,10 +2379,6 @@ option:disabled:checked {
 }
 
 /* ===== 額度儀錶板 ===== */
-
-@keyframes usageSpin {
-  to { transform: rotate(360deg); }
-}
 
 .usage-card {
   position: relative;
@@ -2566,18 +2551,6 @@ option:disabled:checked {
   font-size: 11px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.usage-dialog {
-  width: min(560px, 92vw);
-}
-
-.usage-dialog-body {
-  display: flex;
-  flex-direction: column;
-  max-height: 64vh;
-  padding: 4px 24px 8px;
-  overflow-y: auto;
 }
 
 /* 分區之間只靠留白與細線，不再一塊一塊框起來 */
@@ -2777,11 +2750,10 @@ ul.md-list ul.md-list ul.md-list { list-style-type: square; }
   display: inline;
 }
 
-/* GitHub 提示框（> [!NOTE] 等）：左側色條＋標題文字，不靠顏色單獨表達 */
+/* GitHub 提示框（> [!NOTE] 等）：淡底色＋標題文字，不靠顏色單獨表達 */
 .md-quote.md-alert {
   --alert-color: var(--accent-primary);
   border: 1px solid color-mix(in srgb, var(--alert-color) 30%, var(--glass-border));
-  border-left: 3px solid var(--alert-color);
   background: color-mix(in srgb, var(--alert-color) 7%, transparent);
   color: var(--text-primary);
   font-style: normal;
@@ -2939,7 +2911,7 @@ h6.md-h { font-size: 14px; }
 }
 
 .md-link {
-  color: var(--accent-hover);
+  color: var(--accent-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -2949,7 +2921,7 @@ h6.md-h { font-size: 14px; }
   border: 1px solid var(--glass-border);
   border-radius: 5px;
   background-color: color-mix(in srgb, var(--surface-subtle) 90%, var(--surface-hover));
-  color: var(--accent-warm);
+  color: color-mix(in srgb, var(--accent-warm) 70%, var(--text-primary));
   font-family: var(--font-mono);
   font-size: 0.9em;
 }
@@ -3141,12 +3113,19 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   cursor: pointer;
 }
 
-.ws-menu-item:hover {
+.ws-menu:focus,
+.ws-menu-item:focus {
+  outline: none;
+}
+
+.ws-menu-item:hover,
+.ws-menu-item:focus {
   color: var(--text-primary);
   background-color: var(--surface-hover);
 }
 
-.ws-menu-item.is-danger:hover {
+.ws-menu-item.is-danger:hover,
+.ws-menu-item.is-danger:focus {
   color: var(--danger);
   background-color: var(--surface-hover);
 }
@@ -3746,7 +3725,7 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .cc-badge.is-active {
   border-color: transparent;
   background-color: var(--accent-primary);
-  color: #fff;
+  color: var(--app-bg-deep);
 }
 
 .cc-badge.is-warn {
@@ -5848,14 +5827,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .dict-record-actions {
   display: flex;
   gap: 2px;
-  opacity: 0;
-  transition: opacity 0.15s ease;
-}
-
-.dict-record:hover .dict-record-actions,
-.dict-record:focus-within .dict-record-actions,
-.dict-record-actions:has(.is-armed) {
-  opacity: 1;
 }
 
 .dict-record-actions .is-armed {
@@ -6053,10 +6024,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   .dict-state {
     flex-basis: 100%;
   }
-}
-
-.rec-controls {
-  margin: 0 0 10px;
 }
 
 .rec-timer {
@@ -6561,10 +6528,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   background: none;
   box-shadow: none;
   backdrop-filter: none;
-}
-
-#stt-live .live-controls {
-  margin: 4px 0 0;
 }
 
 /* 紀錄吃滿右欄的高度：視窗多高就列多少，不是固定 360px 一小格 */

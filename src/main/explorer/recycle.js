@@ -24,6 +24,7 @@ let cachedSid = ''
 
 const RECYCLE_CWD = 'recyclebin'
 const KEY_RE = /^([^|\u0000]+)\|(\$I[^\\/:*?"<>|\u0000]+)$/i
+const MAX_LIST = 2000
 const FILETIME_EPOCH_MS = 11644473600000
 
 /**
@@ -205,7 +206,6 @@ async function list() {
     return { path: RECYCLE_CWD, entries, truncated: raw.length > 2000 }
   }
   const entries = []
-  let truncated = false
   for (const folder of await binFolders()) {
     let names
     try {
@@ -213,11 +213,15 @@ async function list() {
     } catch {
       continue
     }
-    for (const name of names) {
-      if (!name.startsWith('$I') && !name.startsWith('$i')) continue
-      const iPath = path.join(folder.dir, name)
-      const rPath = path.join(folder.dir, '$R' + name.slice(2))
-      const meta = await readItem(iPath, rPath)
+    const infos = names.filter((name) => /^\$I/i.test(name))
+    const metas = []
+    for (let i = 0; i < infos.length; i += 64) {
+      metas.push(...await Promise.all(infos.slice(i, i + 64).map((name) => (
+        readItem(path.join(folder.dir, name), path.join(folder.dir, '$R' + name.slice(2)))
+      ))))
+    }
+    for (const [i, name] of infos.entries()) {
+      const meta = metas[i]
       if (!meta) continue
       const display = path.basename(meta.originalPath)
       entries.push({
@@ -231,15 +235,11 @@ async function list() {
         deletedAt: meta.deletedAt,
         ext: meta.dir ? '' : path.extname(display).slice(1).toLowerCase()
       })
-      if (entries.length >= 2000) {
-        truncated = true
-        break
-      }
     }
-    if (truncated) break
   }
+  // 先排再截：讀滿就停的話，後面磁碟剛刪的檔案會整個看不到
   entries.sort((a, b) => (Number(b.deletedAt) || 0) - (Number(a.deletedAt) || 0))
-  return { path: RECYCLE_CWD, entries, truncated }
+  return { path: RECYCLE_CWD, entries: entries.slice(0, MAX_LIST), truncated: entries.length > MAX_LIST }
 }
 
 async function userSid() {
@@ -328,6 +328,14 @@ async function trashViaPS(full, isDir) {
   })
 }
 
+/** 網路位置沒有回收筒：FileIO 的「丟回收筒」在那裡會直接永久刪除，不可以拿來當退路 */
+async function isRemote(full) {
+  const letter = full[0].toUpperCase()
+  return (await drives.driveInfo()).some((disk) => disk.letter === letter && Number(disk.type) === 4)
+}
+
+const noRecycle = () => paths.fail('NO_RECYCLE', '這個位置沒有資源回收筒，只能永久刪除')
+
 /**
  * @param {string} full 已 resolve 的絕對路徑
  */
@@ -350,6 +358,7 @@ async function trash(full) {
       // 退回自己搬進 $Recycle.Bin
     }
   }
+  if (full.startsWith('\\\\')) throw await whoIsUsing(full) || noRecycle()
   let nativeError = null
   try {
     await trashNative(full)
@@ -361,6 +370,7 @@ async function trash(full) {
     if (inUse) throw inUse
     // 跨磁碟 rename 失敗時改走 FileIO
   }
+  if (await isRemote(full)) throw noRecycle()
   if (!await trashViaPS(full, isDir)) throw await deleteError(full, nativeError)
 }
 

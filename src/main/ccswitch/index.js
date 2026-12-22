@@ -251,6 +251,31 @@ async function activateProvider(id) {
 }
 
 /**
+ * 反代換金鑰／換埠時用：先記下 Claude Code 現在是不是指著反代，換完再把新的位址與金鑰寫回去。
+ * 要在換之前看——換完之後 settings.json 裡的舊位址就對不上，會被當成「外部修改」。
+ * @template T
+ * @param {() => Promise<T>} change
+ * @returns {Promise<T & { claudeSynced?: boolean }>} 沒指著反代就不帶 claudeSynced
+ */
+async function withAgyResync(change) {
+  const before = await agyInfo()
+  const { providers: items, activeId } = await providers.list({ agy: before || undefined })
+  const item = items.find((entry) => entry.id === activeId)
+  const result = await change()
+  if (!item || presets.getPreset(item.presetId)?.auth !== 'agy') return result
+  const after = await agyInfo()
+  if (after?.baseUrl === before?.baseUrl && after?.apiKey === before?.apiKey) return result
+  try {
+    // running 給 true：反代停著時也要先寫好，下次開起來才對得上
+    await providers.activate(item.id, { agy: { ...after, running: true } })
+    return { ...result, claudeSynced: true }
+  } catch (error) {
+    console.warn('[ccswitch] AGY 端點重新套用失敗：', error?.code || 'unknown')
+    return { ...result, claudeSynced: false }
+  }
+}
+
+/**
  * App 啟動時呼叫：目前選用的那家要經閘道就把閘道開起來，不然重開 App 之後
  * Claude Code 會連不上（閘道不再有手動開關）。
  */
@@ -446,6 +471,7 @@ module.exports = {
   deleteProvider,
   reorderProviders,
   activateProvider,
+  withAgyResync,
   testProvider,
   scanProviderModels,
   mcpHomesList,

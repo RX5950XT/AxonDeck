@@ -112,6 +112,10 @@ async function runDiskBench(req, onProgress = () => {}) {
       readMbPerSec: readSec > 0 ? (read / 1024 / 1024) / readSec : 0,
       readCached: true
     }
+  } catch (error) {
+    if (['EPERM', 'EACCES', 'EROFS'].includes(error?.code)) error.userMessage = '這顆磁碟不讓 AxonDeck 寫入測試檔（沒有權限或是唯讀）'
+    else if (error?.code === 'ENOSPC') error.userMessage = '磁碟空間不夠放測試檔'
+    throw error
   } finally {
     busy = false
     if (handle) { try { await handle.close() } catch { /* 已經關了 */ } }

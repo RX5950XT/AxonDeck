@@ -11,13 +11,14 @@
 const path = require('path')
 const { isLightTheme } = require('../shared/app-themes.mjs')
 const crypto = require('crypto')
+const { decode, decodeAs, encode, DECODERS } = require('./text-encoding')
 const { DEV_URL } = require('./dev-url')
 const { BrowserWindow, ipcMain, dialog, clipboard } = require('electron')
 const fsp = require('./raw-fs').promises
 const formats = require('./editor-formats.json')
 const openWithFormats = require('./editor-open-with.json')
 const { makeInvoke } = require('./ipc-invoke')
-const { renameRetry } = require('./workspace/files')
+const { replaceFile } = require('./workspace/files')
 const workspaceMedia = require('./workspace/media')
 const bigText = require('./big-text')
 const { fail } = require('./user-error')
@@ -34,25 +35,14 @@ const PREVIEWS = new Map([
 ])
 /** 跟工作區同一個上限（`workspace/files.js` 的 MAX_TEXT_BYTES）：再大 Monaco 存不回去 */
 const MAX_BYTES = 256 * 1024 * 1024
-const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf])
-const UTF16_BOM = Buffer.from([0xff, 0xfe])
-const UTF16BE_BOM = Buffer.from([0xfe, 0xff])
 /** 寫得回去的編碼；其他（Big5、GBK…）只能看，要改先「以 UTF-8 儲存」 */
 const WRITABLE = new Set(['utf8', 'utf8bom', 'utf16le'])
-/** 「以其他編碼重新開啟」收的編碼 → TextDecoder 的名字 */
-const DECODERS = {
-  utf8: 'utf-8', utf8bom: 'utf-8', utf16le: 'utf-16le', utf16be: 'utf-16be', big5: 'big5',
-  gbk: 'gbk', gb18030: 'gb18030', shift_jis: 'shift_jis', 'euc-kr': 'euc-kr', 'windows-1252': 'windows-1252'
-}
-/** 開頭的 BOM 照編碼剝掉（使用者指定編碼重開時也一樣） */
-const BOMS = { utf8: UTF8_BOM, utf8bom: UTF8_BOM, utf16le: UTF16_BOM, utf16be: UTF16BE_BOM }
 /** HTML 預覽站台的假專案 id 開頭（`workspace/media.js` 的 siteUrlFor；根目錄＝這扇窗的檔案所在資料夾） */
 const SITE_PREFIX = '~editor-'
 
 /** @type {Map<number, { win: Electron.BrowserWindow, file: string, dirty: boolean, closing: boolean, encoding: string, siteId: string, big?: any }>} */
 const entries = new Map()
 let options = { isDev: false, preload: '', icon: '', secure: (_win) => {}, theme: () => 'dark', imageBase: (_file) => '', forceClose: () => false, reveal: (_file) => {} }
-let tmpSeq = 0
 
 /**
  * 照 Windows 的規則取副檔名：`.gitignore` 的副檔名是 `gitignore`
@@ -144,40 +134,6 @@ function createWindow(file) {
   else win.loadFile(path.join(__dirname, '../renderer/pages/editor.html'))
 }
 
-/**
- * 解碼：UTF-8（含 BOM）、UTF-16 LE（記事本的「Unicode」）照原編碼存回；
- * 其他當成 Big5 唯讀（臺灣舊文字檔最常見，TextEncoder 寫不回 Big5）。
- * @param {Buffer} bytes
- */
-function decode(bytes) {
-  if (bytes.subarray(0, 3).equals(UTF8_BOM)) return { content: bytes.subarray(3).toString('utf8'), encoding: 'utf8bom' }
-  if (bytes.subarray(0, 2).equals(UTF16_BOM)) return { content: bytes.subarray(2).toString('utf16le'), encoding: 'utf16le' }
-  if (bytes.subarray(0, 8000).includes(0)) throw fail('BINARY', '這是二進位檔，不能用文字編輯器開')
-  try {
-    return { content: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf8' }
-  } catch {
-    return { content: new TextDecoder('big5').decode(bytes), encoding: 'big5' }
-  }
-}
-
-/**
- * 使用者指定編碼重開（狀態列的「以其他編碼重新開啟」）：照指定的解，認不得的字變成 �，不再自動猜。
- * @param {Buffer} bytes
- * @param {string} encoding DECODERS 的鍵
- */
-function decodeAs(bytes, encoding) {
-  const bom = BOMS[encoding]
-  const body = bom && bytes.subarray(0, bom.length).equals(bom) ? bytes.subarray(bom.length) : bytes
-  return { content: new TextDecoder(DECODERS[encoding]).decode(body), encoding }
-}
-
-/** @param {string} content @param {string} encoding */
-function encode(content, encoding) {
-  if (encoding === 'utf8bom') return Buffer.concat([UTF8_BOM, Buffer.from(content, 'utf8')])
-  if (encoding === 'utf16le') return Buffer.concat([UTF16_BOM, Buffer.from(content, 'utf16le')])
-  return Buffer.from(content, 'utf8')
-}
-
 function entryOf(event) {
   const entry = entries.get(event.sender.id)
   if (!entry) throw fail('FORBIDDEN', '只有編輯視窗可以使用')
@@ -224,12 +180,9 @@ async function load(entry, encoding) {
 
 /** 先寫暫存再 rename（中途失敗不留下寫一半的原檔） */
 async function writeAtomic(file, bytes) {
-  const tmp = `${file}.${process.pid}-${(tmpSeq += 1)}.axondeck-tmp`
   try {
-    await fsp.writeFile(tmp, bytes)
-    await renameRetry(tmp, file)
+    await replaceFile(file, bytes)
   } catch {
-    await fsp.unlink(tmp).catch(() => {})
     throw fail('WRITE_FAILED', '存檔失敗（檔案可能是唯讀或被別的程式鎖住）')
   }
 }
@@ -343,6 +296,21 @@ function previewHtml(entry, content) {
   return workspaceMedia.siteUrlFor(entry.siteId, path.basename(entry.file), content, workspaceMedia.PREVIEW_SCHEME)
 }
 
+/**
+ * 結束／更新前問一次：還有沒存的編輯視窗就全部叫到前面、各自跳出詢問。
+ * @returns {boolean} true＝有，呼叫端要先停下來
+ */
+function askUnsaved() {
+  const dirty = [...entries.values()].filter((entry) => entry.dirty && !entry.closing && !entry.win.isDestroyed())
+  for (const { win } of dirty) {
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    win.webContents.send('editorFile:closeRequest')
+  }
+  return dirty.length > 0
+}
+
 function registerIpc() {
   const invoke = makeInvoke({ isMainSender: (event) => entries.has(event.sender.id), forbidden: '只有編輯視窗可以使用', message: '操作失敗' })
   /** 每支都先認出是哪一扇窗；channel 寫完整字面（`lint-ipc.js` 照字面比對） */
@@ -377,4 +345,4 @@ function registerIpc() {
   })
 }
 
-module.exports = { SITE_PREFIX, isEditable, isOpenWith, configure, open, registerIpc, siteRoot, decode, decodeAs, encode, extOf }
+module.exports = { SITE_PREFIX, isEditable, isOpenWith, configure, open, askUnsaved, registerIpc, siteRoot, decode, decodeAs, encode, extOf }

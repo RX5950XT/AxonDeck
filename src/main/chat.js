@@ -17,7 +17,7 @@ const imageGen = require('./chat-imagegen')
 const DEFAULT_CHAT_API_URL = 'https://openrouter.ai/api/v1'
 const DEFAULT_CHAT_MODEL = 'google/gemini-3-flash-preview'
 
-/** 單則輸入上限（與 chat-store.MAX_CONTENT 一致） */
+/** 單則輸入上限（回覆另計，見 chat-store.MAX_CONTENT） */
 const MAX_INPUT_CHARS = 32000
 /** 生圖模型要送的 modalities（OpenAI 相容端點共用的欄位） */
 const IMAGE_MODALITIES = Object.freeze(['image', 'text'])
@@ -392,7 +392,7 @@ async function withImageUrls(history) {
 /**
  * 讀 SSE 串流，逐塊回呼
  * @param {Response} res
- * @param {(piece: string, kind: 'content'|'reasoning'|'image') => void} onDelta
+ * @param {(piece: string, kind: 'content'|'reasoning'|'image'|'usage'|'cut') => void} onDelta `cut`＝回覆沒講完就到長度上限
  * @param {() => void} onActivity 收到任何位元組時重置閒置計時
  * @param {number} [maxBuffer]
  * @returns {Promise<string>} 完整內容（不含思考過程）
@@ -419,15 +419,21 @@ async function readSseStream(res, onDelta, onActivity, maxBuffer = MAX_SSE_BUFFE
       const payload = trimmed.slice(5).trim()
       if (payload === '[DONE]') return content
       const delta = extractDelta(payload)
+      if (delta.failed) {
+        await reader.cancel().catch(() => {})
+        throw Object.assign(new Error('upstream error event'), { code: 'UPSTREAM_ERROR', status: delta.status })
+      }
+      if (delta.cut) onDelta('', 'cut')
       if (delta.tokens) onDelta(String(delta.tokens), 'usage')
       for (const url of delta.images) onDelta(url, 'image')
       if (delta.reasoning) onDelta(delta.reasoning, 'reasoning')
       if (delta.content) {
         content += delta.content
         onDelta(delta.content, 'content')
-        if (content.length >= MAX_INPUT_CHARS) {
+        if (content.length >= chatStore.MAX_CONTENT) {
           await reader.cancel().catch(() => {})
-          return content.slice(0, MAX_INPUT_CHARS)
+          onDelta('', 'cut')
+          return content.slice(0, chatStore.MAX_CONTENT)
         }
       }
     }
@@ -438,11 +444,16 @@ async function readSseStream(res, onDelta, onActivity, maxBuffer = MAX_SSE_BUFFE
 
 /**
  * @param {string} payload
- * @returns {{ content: string, reasoning: string, images: string[], tokens: number }}
+ * @returns {{ content: string, reasoning: string, images: string[], tokens: number, cut?: boolean, failed?: boolean, status?: number }}
  */
 function extractDelta(payload) {
   try {
     const data = JSON.parse(payload)
+    // 串流開始後才出的錯（額度用完、模型過載）只會包在事件裡；內文可能夾帶上游細節，只取狀態碼
+    if (data?.error) {
+      const status = Number(data.error.status ?? data.error.code)
+      return { content: '', reasoning: '', images: [], tokens: 0, failed: true, status: status >= 400 && status < 600 ? status : 0 }
+    }
     const choice = data?.choices?.[0]
     const delta = choice?.delta || choice?.message || {}
     // reasoning_content：DeepSeek／Qwen；reasoning：OpenRouter。物件形式一律忽略
@@ -454,7 +465,8 @@ function extractDelta(payload) {
       content: typeof delta.content === 'string' ? delta.content : '',
       reasoning: typeof raw === 'string' ? raw : '',
       images: extractImages(delta),
-      tokens: Number.isInteger(tokens) && tokens > 0 ? tokens : 0
+      tokens: Number.isInteger(tokens) && tokens > 0 ? tokens : 0,
+      cut: choice?.finish_reason === 'length'
     }
   } catch {
     // 部分供應商會夾雜 keep-alive 註解或非 JSON 行，忽略即可
@@ -516,12 +528,23 @@ function withoutTrailingAssistant(existing) {
 }
 
 /**
- * 送出一則訊息並串流回覆
- * @param {{ reqId: string, conversationId: string, text?: string, images?: string[], regenerate?: boolean }} req
+ * 送出一則訊息並串流回覆。使用者那則還沒存進對話就失敗時帶 `unsent`，畫面要把字和圖還給輸入框。
+ * @param {any} req
  * @param {import('electron').WebContents} sender
- * @returns {Promise<{ ok: boolean, content?: string, aborted?: boolean, error?: string }>}
  */
 async function send(req, sender) {
+  const track = { saved: false }
+  const result = await streamReply(req, sender, track)
+  return result.ok || track.saved || req?.regenerate === true ? result : { ...result, unsent: true }
+}
+
+/**
+ * @param {{ reqId: string, conversationId: string, text?: string, images?: string[], regenerate?: boolean }} req
+ * @param {import('electron').WebContents} sender
+ * @param {{ saved: boolean }} track 使用者那則存進對話後設成 true
+ * @returns {Promise<{ ok: boolean, content?: string, aborted?: boolean, error?: string, warning?: string }>}
+ */
+async function streamReply(req, sender, track) {
   const parsed = parseRequest(req)
   if ('error' in parsed) return { ok: false, error: parsed.error }
   const { reqId, conversationId, regenerate, text, rawImages } = parsed
@@ -540,6 +563,7 @@ async function send(req, sender) {
   let conversation = null
   // 中斷／逾時時已收到的部分要存檔，所以累加器必須活在 try 之外
   const acc = { partial: '', reasoning: '', tokens: 0, model: '', startedAt: Date.now() }
+  let cut = false
   /** 生圖模型吐回來的 data URL（尚未落檔） @type {string[]} */
   const generatedImages = []
   /** @type {string[]} */
@@ -573,6 +597,7 @@ async function send(req, sender) {
       chatImages.hold(heldImages)
       conversation = await chatStore.appendMessage(conversationId, 'user', text, { images: heldImages })
       if (!conversation) return { ok: false, error: '找不到這個對話' }
+      track.saved = true
     }
 
     timers = createTimers(entry)
@@ -621,6 +646,10 @@ async function send(req, sender) {
           acc.tokens = Number(piece)
           return
         }
+        if (kind === 'cut') {
+          cut = true
+          return
+        }
         if (kind === 'image') {
           // 圖不走 delta 事件（一張好幾 MB，逐塊丟給 renderer 沒有意義）：
           // 收齊後存檔，finishStream 會從 chats.json 重畫整串訊息。
@@ -631,7 +660,7 @@ async function send(req, sender) {
           if (acc.reasoning.length >= chatStore.MAX_CONTENT) return
           acc.reasoning += piece
         } else {
-          if (acc.partial.length >= MAX_INPUT_CHARS) return
+          if (acc.partial.length >= chatStore.MAX_CONTENT) return
           acc.partial += piece
         }
         emitDelta(sender, entry, piece, kind)
@@ -645,19 +674,18 @@ async function send(req, sender) {
       chatImages.hold(savedImages)
       heldImages = heldImages.concat(savedImages)
     }
-    if (content || acc.reasoning || savedImages.length) {
-      if (replaceTrailing) await chatStore.dropTrailingAssistant(conversation.id)
-      await chatStore.appendMessage(conversation.id, 'assistant', content, {
-        ...replyMeta(acc),
-        images: savedImages
-      })
-      // 第一輪回覆後補一個 AI 標題；不 await，回覆早就可以先結束
-      // `chatAutoTitle` 不在 allowlist、App 裡永遠是預設的開；只給 e2e 的假 store 關掉，免得背景請求打亂上游計數
-      if (content && !cfg.image && store?.get('chatAutoTitle', true) !== false) {
-        void chatTitle.maybeGenerate(conversation.id, cfg, (id, title) => emitTitle(sender, id, title))
-      }
+    if (!content && !acc.reasoning && !savedImages.length) return { ok: false, error: '模型沒有回覆任何內容，請再試一次' }
+    if (replaceTrailing) await chatStore.dropTrailingAssistant(conversation.id)
+    await chatStore.appendMessage(conversation.id, 'assistant', content, {
+      ...replyMeta(acc),
+      images: savedImages
+    })
+    // 第一輪回覆後補一個 AI 標題；不 await，回覆早就可以先結束
+    // `chatAutoTitle` 不在 allowlist、App 裡永遠是預設的開；只給 e2e 的假 store 關掉，免得背景請求打亂上游計數
+    if (content && !cfg.image && store?.get('chatAutoTitle', true) !== false) {
+      void chatTitle.maybeGenerate(conversation.id, cfg, (id, title) => emitTitle(sender, id, title))
     }
-    return { ok: true, content }
+    return cut ? { ok: true, content, warning: '回覆到長度上限就停了，內容可能沒講完；可以請它「繼續」' } : { ok: true, content }
   } catch (e) {
     if ((acc.partial || acc.reasoning) && replaceTrailing && conversation?.id) {
       await chatStore.dropTrailingAssistant(conversation.id)
@@ -741,6 +769,7 @@ async function handleStreamError(error, entry, conversationId, acc) {
     if (entry.reason === 'timeout') return { ok: false, error: '回應逾時', aborted: true }
     return { ok: true, content: acc.partial, aborted: true }
   }
+  if (error?.code === 'UPSTREAM_ERROR') return { ok: false, error: `供應商中途回報錯誤${error.status ? `（${error.status}）` : ''}，回覆沒有完成` }
   if (error?.code === 'SSE_TOO_LONG') return { ok: false, error: '回應資料過大，內容已截斷' }
   console.error('[chat] stream request failed')
   return { ok: false, error: '連線失敗：請檢查 API 設定與網路狀態' }

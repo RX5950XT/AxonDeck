@@ -264,6 +264,8 @@ const REVEAL_FLAG = '--reveal='
 const revealArg = (argv) => argv.find((a) => typeof a === 'string' && a.startsWith(REVEAL_FLAG))?.slice(REVEAL_FLAG.length) || ''
 let startupReveal = revealArg(process.argv)
 const startHidden = process.argv.includes(HIDDEN_FLAG) || Boolean(startupFile)
+/** 主視窗還沒被叫出來過。叫出來一次之後就跟一般啟動一樣：重建主視窗、彈出功能頁都要看得到 */
+let stayHidden = startHidden
 /** macOS 在 app ready 之前就可能收到 Finder 點兩下的 open-file／open-url 事件 */
 let pendingMacOpenFile = ''
 let pendingMacOpenUrl = ''
@@ -886,8 +888,7 @@ async function initStore() {
   if (store) return store
   if (!storeReady) {
     storeReady = (async () => {
-      const Store = (await import('electron-store')).default
-      store = new Store()
+      store = await require('./serial-store').openStore()
       if (!store.has('cloudProviders') && !store.has('chatProviders') && !store.has('asrClouds')
         && !['chatApiUrl', 'chatApiKey', 'chatModels', 'asrApiUrl', 'asrApiKey', 'asrModelId', 'apiUrl', 'apiKey', 'modelId'].some((key) => store.has(key))) {
         require('./cloud-providers').write(store, require('./cloud-providers').read(store))
@@ -907,6 +908,8 @@ async function initStore() {
       bootLog('store ready')
       return store
     })()
+    // 失敗不快取，下次用到再試
+    storeReady.catch(() => { storeReady = null })
   }
   return storeReady
 }
@@ -1092,6 +1095,7 @@ function closeToTrayEnabled() {
 
 /** 把主視窗叫回前景；被關掉過就重建 */
 function showMainWindow() {
+  stayHidden = false
   if (!mainWindow || mainWindow.isDestroyed()) {
     createMainWindow()
     return
@@ -1158,15 +1162,16 @@ function createMainWindow() {
     },
     backgroundColor: mainBackgroundColor(),
     autoHideMenuBar: !platform.isDarwin,
-    show: !startHidden
+    show: !stayHidden
   })
-  if (startHidden) ensureTray()
+  if (stayHidden) ensureTray()
+  mainWindow.on('show', () => { stayHidden = false })
 
   // Windows 隱藏 File/Edit/View 系統選單列；macOS 改由 Application Menu 接管（支援 Cmd+C/V/Q 等）
   if (!platform.isDarwin) mainWindow.setMenu(null)
   pageWindows = require('./page-windows').createPageWindows({
     main: mainWindow, isDev, icon: APP_ICON, background: mainBackgroundColor,
-    secure: attachWindowSecurity, hidden: startHidden, onShown: rememberPageUse,
+    secure: attachWindowSecurity, hidden: () => stayHidden, onShown: rememberPageUse,
     canRetire: async (_page, contents) => {
       if (!contents || contents.isDestroyed()) return false
       try {
@@ -1243,15 +1248,49 @@ function createMainWindow() {
   // 關視窗 ≠ 結束：藏起來讓 AGY 反代繼續服務，真正的結束走系統匣選單。
   // isQuitting 這條一定要留——before-quit 會走到 app.exit()，但 app.quit() 途中
   // 若還攔著關窗，就變成永遠關不掉。
+  let closing = false
   mainWindow.on('close', (event) => {
-    if (isQuitting || !closeToTrayEnabled()) return
+    if (isQuitting) return
+    if (closeToTrayEnabled()) {
+      event.preventDefault()
+      ensureTray()
+      mainWindow.hide()
+      return
+    }
+    // 不留在系統匣：視窗一關工作區就沒了，先把沒存的草稿寫完再真的關
+    if (sessionEnding || draftFlush === 'done') return
     event.preventDefault()
-    ensureTray()
-    mainWindow.hide()
+    if (closing) return
+    closing = true
+    const win = mainWindow
+    flushWorkspaceDrafts().then((ok) => {
+      closing = false
+      if (win.isDestroyed()) return
+      if (ok) win.destroy()
+      // 存不進去就先留著讓使用者看得到；再按一次就直接關
+      else draftFlush = 'done'
+    })
+  })
+  // 外殼（標題列那一層）當掉就重新載入；一分鐘內又當就停，免得一直閃
+  let hostCrashedAt = 0
+  mainWindow.webContents.on('render-process-gone', () => {
+    const looping = Date.now() - hostCrashedAt < 60000
+    hostCrashedAt = Date.now()
+    if (looping || isQuitting) return
+    setImmediate(() => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      mainWindow.webContents.once('did-finish-load', () => pageWindows?.publish())
+      mainWindow.webContents.reload()
+    })
   })
 
   // Windows 關機／登出：結束流程照走，但不要順手開安裝程式（會被砍在半路，見 updater.installOnQuit）
-  mainWindow.on('query-session-end', () => { sessionEnding = true })
+  mainWindow.on('query-session-end', () => {
+    sessionEnding = true
+    // 別的程式擋下關機、使用者按了取消時沒有任何事件：過一分鐘還活著就當沒這回事，
+    // 不然之後關編輯視窗不再問要不要存、結束時也不裝更新
+    setTimeout(() => { sessionEnding = false }, 60000).unref()
+  })
   mainWindow.on('session-end', () => { sessionEnding = true })
 
   mainWindow.on('closed', () => {
@@ -1904,6 +1943,7 @@ ipcMain.handle('update:check', async (event) => {
 
 ipcMain.handle('update:install', (event) => {
   if (!assertMainWindowSender(event)) return false
+  if (editorWindowMod?.askUnsaved()) return 'unsaved'
   return loadUpdater().quitAndInstall()
 })
 
@@ -1944,6 +1984,8 @@ ipcMain.handle('system:installCudaEnv', async (event) => {
 // 那則訊息真的來自指示器那扇視窗——否則任何 renderer 都能偽造「使用者按了送出」。
 ipcMain.handle('dictation:hudState', (event, payload) => {
   if (!assertMainWindowSender(event)) return false
+  // 錄音已經結束（或根本沒開成）：熱鍵那邊還以為在錄的話，下一次按會變成「停止」、要按兩次
+  if (payload?.state === 'idle' || payload?.state === 'error') dictationMod?.resetHotkey()
   return loadDictationHud().update(payload || {})
 })
 
@@ -1960,6 +2002,7 @@ ipcMain.handle('dictation:hudAction', (event, action) => {
   if (action !== 'cancel' && action !== 'stop') return false
   if (!mainWindow || mainWindow.isDestroyed()) return false
   // 走跟全域熱鍵同一條路：主視窗的 dictation.js 已經在處理 stop／cancel
+  dictationMod?.resetHotkey()
   mainWindow.webContents.send('dictation:event', { type: action, data: {} })
   return true
 })
@@ -2047,7 +2090,14 @@ ipcMain.handle('localAsr:transcribeFile', async (event, req) => {
   return loadFileTranscribe().transcribeFile(req || {}, onProgress)
 })
 
-ipcMain.handle('localAsr:cancelFileTranscribe', () => loadFileTranscribe().cancel())
+/** 檔案轉錄那條的翻譯：一段最多兩千字，按取消時要能停在半路，不能等它翻完 */
+let fileTranslateAbort = new AbortController()
+
+ipcMain.handle('localAsr:cancelFileTranscribe', () => {
+  fileTranslateAbort.abort()
+  fileTranslateAbort = new AbortController()
+  return loadFileTranscribe().cancel()
+})
 
 ipcMain.handle('translate', async (event, text, targetLang, opts) => {
   if (!store) await initStore()
@@ -2066,7 +2116,7 @@ ipcMain.handle('translate', async (event, text, targetLang, opts) => {
     throw new Error(`不支援的目標語言: ${lang}`)
   }
   // scope 是白名單：renderer 只能說「我是哪一頁」，模型與金鑰仍由 main 從 store 取
-  return loadLocalLlm().translate(store, trimmed, lang, { ...(opts || {}), scope, signal: undefined })
+  return loadLocalLlm().translate(store, trimmed, lang, { ...(opts || {}), scope, signal: scope === 'file' ? fileTranslateAbort.signal : undefined })
 })
 
 // ===== Edge TTS =====
@@ -2319,8 +2369,14 @@ registerAgyIpc({
     status: async (...args) => (await loadAgy()).status(...args),
     start: async (...args) => (await loadAgy()).start(...args),
     stop: async (...args) => (await loadAgy()).stop(...args),
-    saveSettings: async (...args) => (await loadAgy()).saveSettings(...args),
-    regenerateApiKey: async (...args) => (await loadAgy()).regenerateApiKey(...args),
+    saveSettings: async (...args) => {
+      const agy = await loadAgy()
+      return loadCcSwitch().withAgyResync(() => agy.saveSettings(...args))
+    },
+    regenerateApiKey: async () => {
+      const agy = await loadAgy()
+      return loadCcSwitch().withAgyResync(() => agy.regenerateApiKey())
+    },
     getLogs: async (...args) => (await loadAgy()).getLogs(...args),
     getStats: async (...args) => (await loadAgy()).getStats(...args),
     listModels: async (...args) => (await loadAgy()).listModels(...args),
@@ -2954,6 +3010,8 @@ function ensureWebPartition(partition) {
       getGuests: () => webContents.getAllWebContents().filter((c) => c.session === ses && c.getType() === 'webview')
     })
   }
+  // AI 網站是固定的幾個，權限直接給；瀏覽器會開到任何網站，讀剪貼簿與麥克風要先問人
+  if (partition.startsWith('persist:wsbrowser')) require('./browser-permissions').install(ses)
   aiWebPartitions.set(ses, partition)
 }
 
@@ -3416,6 +3474,12 @@ app.on('before-quit', (e) => {
   if (isQuitting) {
     // 卸載進行中再次 quit：繼續擋，只允許 app.exit 那條路結束
     e.preventDefault()
+    return
+  }
+  // 編輯視窗沒有草稿檔，直接結束就真的不見了；問完再結束一次
+  if (!sessionEnding && editorWindowMod?.askUnsaved()) {
+    e.preventDefault()
+    draftFlush = 'pending'
     return
   }
   if (draftFlush !== 'done') {

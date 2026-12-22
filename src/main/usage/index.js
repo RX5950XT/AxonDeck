@@ -64,9 +64,11 @@ function mergeAccountState(currentRaw, previousRaw, nowMs = Date.now()) {
     current.windows = merged
   }
 
+  // 換了帳號（或上一份沒記是誰的）就不沿用：上一個人的額度掛到這個人名下比沒有數字還糟
+  const sameAccount = !current.accountKey || current.accountKey === previous?.accountKey
   const previousTime = Date.parse(previous?.lastUpdated || '')
   const cacheIsFresh = Number.isFinite(previousTime) && nowMs - previousTime < CACHE_TTL_MS
-  const canUseSoftCache = current.windows.length === 0 &&
+  const canUseSoftCache = sameAccount && current.windows.length === 0 &&
     previous?.windows?.length > 0 &&
     current.status === 'connected'
 
@@ -126,7 +128,11 @@ async function runProviders({ previousAccounts, diagnostics, nowMs }) {
   const log = createLogger(diagnostics)
   const args = { homeDir, nowMs, log }
   const jobs = [
-    () => syncClaude(args).then((account) => claudeAccounts.withProfiles(account, args)),
+    async () => {
+      const accountKey = await claudeAccounts.liveAccountId(homeDir)
+      const account = await syncClaude({ ...args, accountKey })
+      return claudeAccounts.withProfiles({ ...account, accountKey }, args)
+    },
     () => syncCodex(args),
     () => syncAntigravity({ nowMs, log }),
     () => syncOpenCode({ ...args, env: process.env }),

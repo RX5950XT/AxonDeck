@@ -147,7 +147,7 @@ function parseFrontmatter(text) {
  * @param {string} dir skills 目錄（已解開）
  * @param {string} name
  * @param {boolean} enabled
- * @returns {{ name: string, description: string, enabled: boolean } | null}
+ * @returns {{ id: string, name: string, description: string, enabled: boolean } | null} id＝資料夾名稱（開關認這個），name＝顯示名稱
  */
 function readSkill(dir, name, enabled) {
   if (!SKILL_NAME_RE.test(name)) return null
@@ -163,15 +163,15 @@ function readSkill(dir, name, enabled) {
       fs.closeSync(fd)
     }
   } catch {
-    return { name, description: '', enabled }
+    return { id: name, name, description: '', enabled }
   }
   const meta = parseFrontmatter(head)
-  return { name: meta.name || name, description: meta.description || '', enabled }
+  return { id: name, name: meta.name || name, description: meta.description || '', enabled }
 }
 
 /**
  * @param {string} rawHome
- * @returns {{ dir: string, sharedWith: string[], skills: Array<{ name: string, description: string, enabled: boolean }> }}
+ * @returns {{ dir: string, sharedWith: string[], skills: Array<{ id: string, name: string, description: string, enabled: boolean }> }}
  */
 function list(rawHome) {
   const home = assertHome(rawHome)
@@ -180,7 +180,7 @@ function list(rawHome) {
     .filter((row) => row.id !== home.id && realDir(row.dir) && realDir(row.dir) === dir)
     .map((row) => row.label)
   if (!dir) return { dir: home.dir, sharedWith, skills: [] }
-  /** @type {Array<{ name: string, description: string, enabled: boolean }>} */
+  /** @type {Array<{ id: string, name: string, description: string, enabled: boolean }>} */
   const skills = []
   let names = []
   try {

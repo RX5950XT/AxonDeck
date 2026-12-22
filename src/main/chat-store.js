@@ -19,8 +19,8 @@ const MAX_CONVERSATIONS = 100
 const MAX_MESSAGES = 500
 /** 標題長度上限 */
 const MAX_TITLE = 60
-/** 單則訊息長度上限（與 chat.js 的輸入驗證一致） */
-const MAX_CONTENT = 32000
+/** 單則訊息長度上限。長報告、整份程式碼的回覆會超過三萬字，太低就是存檔時默默切掉後半 */
+const MAX_CONTENT = 200_000
 /** 思考過程長度上限（只為呈現，超過截斷不影響正確性） */
 const MAX_REASONING = 16000
 const MAX_FOLDERS = 50

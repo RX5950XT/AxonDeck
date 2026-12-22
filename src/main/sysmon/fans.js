@@ -375,6 +375,8 @@ function createFanEngine(deps = {}) {
    * @returns {number|null} null＝交還 BIOS
    */
   function computeTarget(channel, state, groups, now) {
+    // 每輪重算：從曲線改成固定轉速或交還 BIOS 時，留著上一輪的緊急狀態會一直釘在全速
+    state.panic = false
     if (state.identifyUntil > now) return IDENTIFY_PWM
     if (channel.mode === 'bios') return null
     if (channel.mode === 'fixed') return clamp(channel.fixed, channel.minPwm, 100)

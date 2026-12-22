@@ -38,9 +38,15 @@ const pageNames = [...navHtml.matchAll(/class="nav-tab[^"]*" data-page="(\w+)"/g
 const pageLabels = new Map([...navHtml.matchAll(/class="nav-tab[^"]*" data-page="(\w+)"[^>]*aria-label="([^"]+)"/g)].map((m) => [m[1], m[2]])
   .concat([['telegram', 'Telegram'], ['arena', 'Arena']]))
 
+/** 同一頁在這段時間內又當掉就不再自動重開（重開也會再當，只會一直閃） */
+const CRASH_LOOP_MS = 60 * 1000
+
 /** 每頁只有一份 renderer；收回只搬 view，不重載、不複製草稿或工作。 */
+/** @param {{ hidden: () => boolean }} options hidden＝App 是不是還縮在系統匣沒叫出來過（這時任何視窗都不要自己跳出來） */
 function createPageWindows({ main, isDev, icon, background, secure, hidden, onShown = () => {}, canRetire = () => true, idleRetireMs = IDLE_RETIRE_MS, releaseFrameMs = RELEASE_FRAME_MS }) {
   const entries = new Map()
+  /** 頁 → 上次當掉的時間 */
+  const crashedAt = new Map()
   let current = null
   let disposed = false
   let revision = 0
@@ -157,13 +163,16 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       preload: path.join(__dirname, '../preload/preload.js')
     } })
     view.setBackgroundColor(background())
-    const entry = { page, view, popup: null, ready: null, resolve: null, isReady: false, lastHiddenAt: Date.now(),
+    const entry = { page, view, popup: null, ready: null, resolve: null, fail: () => {}, isReady: false, lastHiddenAt: Date.now(),
       releaseTimer: null, blankKey: '', waking: false }
     entry.ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('功能頁載入逾時')), 30000)
+      entry.fail = () => { clearTimeout(timer); reject(new Error('功能頁載入失敗')) }
       entry.resolve = () => { clearTimeout(timer); entry.isReady = true; resolve() }
-      view.webContents.once('did-fail-load', () => { clearTimeout(timer); reject(new Error('功能頁載入失敗')) })
+      view.webContents.once('did-fail-load', () => entry.fail())
     })
+    // 等事件結束再拆：在原生事件裡同步關掉 contents 會卡住主程序
+    view.webContents.on('render-process-gone', () => setImmediate(() => recover(entry)))
     // 提早掛 rejection handler，避免 renderer 還未 ready 時變成 unhandled rejection。
     entry.ready.catch(() => {})
     entries.set(page, entry)
@@ -173,6 +182,33 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       : view.webContents.loadFile(resolvePageFile(page), { query: { page } })
     loading.catch(() => {}) // did-fail-load 統一回報給呼叫端。
     return entry
+  }
+
+  /** 頁面程序當掉：把死掉的那份拿掉，原本看得到的（或要一直活著的）馬上重開一份 */
+  function recover(entry) {
+    if (disposed || entries.get(entry.page) !== entry) return
+    // 還在載入：等它的人（navigate／prewarm）會收拾並回報
+    if (!entry.isReady) { entry.fail(); return }
+    const { page, popup } = entry
+    const shown = current === entry || Boolean(popup)
+    entries.delete(page)
+    clearTimeout(entry.releaseTimer)
+    if (current === entry) {
+      main.contentView.removeChildView(entry.view)
+      current = null
+    }
+    if (popup) {
+      popup.contentView.removeChildView(entry.view)
+      entry.popup = null
+      popup.destroy()
+    }
+    if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close()
+    publish()
+    const looping = Date.now() - (crashedAt.get(page) || 0) < CRASH_LOOP_MS
+    crashedAt.set(page, Date.now())
+    if (looping) return
+    if (shown) navigate({ page }, Boolean(popup), false).catch(() => console.error('[pages] 當掉的頁面重開失敗：', page))
+    else if (KEEP_ALIVE.has(page)) ensure(page)
   }
 
   function ready(sender) {
@@ -227,7 +263,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     pendingPage = ''
     if (detach) pop(entry)
     else if (entry.popup) {
-      if (!hidden) { entry.popup.show(); entry.popup.focus() }
+      if (!hidden()) { entry.popup.show(); entry.popup.focus() }
     } else mount(entry)
     if (!detach && record && history[historyIndex] !== data.page) {
       history = [...history.slice(0, historyIndex + 1), data.page].slice(-50)
@@ -275,7 +311,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     if (POPUP_ONLY.has(entry.page)) {
       retire(entry)
       popup.destroy()
-      if (!hidden) { if (main.isMinimized()) main.restore(); main.show(); main.focus() }
+      if (!hidden()) { if (main.isMinimized()) main.restore(); main.show(); main.focus() }
       publish()
       return
     }
@@ -289,13 +325,13 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
       }
     }
     popup.destroy()
-    if (!hidden) { if (main.isMinimized()) main.restore(); main.show(); main.focus() }
+    if (!hidden()) { if (main.isMinimized()) main.restore(); main.show(); main.focus() }
     publish()
   }
 
   function pop(entry) {
     if (entry.popup) {
-      if (!hidden) { entry.popup.show(); entry.popup.focus() }
+      if (!hidden()) { entry.popup.show(); entry.popup.focus() }
       return
     }
     if (current === entry) {
@@ -323,7 +359,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     // 在原生最小化事件內同步 destroy 會卡住主程序，等事件結束再收回。
     popup.on('minimize', () => setImmediate(() => dock(entry)))
     popup.on('close', (event) => { if (!disposed) { event.preventDefault(); dock(entry) } })
-    if (!hidden) popup.show()
+    if (!hidden()) popup.show()
   }
 
   /** 閒置過久且沒有進行中工作的功能頁回收 renderer，釋放程序與 GPU 合成層 */
@@ -375,7 +411,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   })
 
   return {
-    ready, navigate, prewarm, sweepIdle,
+    ready, navigate, prewarm, sweepIdle, publish,
     history: async (delta) => {
       const next = historyIndex + (delta === -1 ? -1 : 1)
       if (next < 0 || next >= history.length) return false

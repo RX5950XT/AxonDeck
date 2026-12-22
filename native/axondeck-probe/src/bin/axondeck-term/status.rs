@@ -59,6 +59,12 @@ impl Tracker {
         if self.state == State::Exited {
             return;
         }
+        // Ctrl+C、單獨按 Esc：打到一半的那行被取消了，接著的 Enter 只是空白換行
+        if data == "\x03" || data == "\x1b" {
+            self.pending.clear();
+            self.recalled = false;
+            return;
+        }
         for ch in data.chars() {
             if ch == '\r' || ch == '\n' {
                 if !self.pending.trim().is_empty() || self.recalled {

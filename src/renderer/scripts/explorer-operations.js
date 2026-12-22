@@ -144,6 +144,13 @@ function operationCard(operation, api, onChanged) {
     row.append(name, itemStatus)
     list.append(row)
   }
+  const rest = operation.totalItems - (operation.items || []).length
+  if (rest > 0) {
+    const more = document.createElement('li')
+    more.className = 'ex-ops-item'
+    more.textContent = `…還有 ${rest} 個`
+    list.append(more)
+  }
   card.append(list)
 
   const actions = document.createElement('div')
@@ -158,7 +165,7 @@ function operationCard(operation, api, onChanged) {
       void invoke(api, 'operationRetry', operation.id).then(onChanged).catch(() => {})
     }))
   }
-  if (operation.canUndo && operation.status === 'completed') {
+  if (operation.canUndo && operation.status !== 'running' && operation.completedItems) {
     actions.append(button('復原', 'btn btn-secondary btn-sm', () => {
       void invoke(api, 'operationUndo', operation.id).then(onChanged).catch(() => {})
     }))

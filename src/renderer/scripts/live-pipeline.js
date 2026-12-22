@@ -115,6 +115,8 @@ export function createCaptionPipeline(o) {
   const gap = INTERIM_GAP_MS[o.asrEngine] || INTERIM_GAP_MS.local
   const translateGap = INTERIM_TRANSLATE_GAP_MS[o.llmEngine] || INTERIM_TRANSLATE_GAP_MS.local
 
+  /** 按了停止：不再收新的聲音，手上的做完 */
+  let stopping = false
   let stopped = false
   let lineSeq = 0
   /** @type {Line | null} 還在聽的那一句 */
@@ -123,6 +125,8 @@ export function createCaptionPipeline(o) {
   let pending = []
   /** 辨識一次只跑一個：定稿優先，閒著才做中途結果 */
   let busy = false
+  /** @type {Line | null} 正在定稿的那一句（已經離開 pending） */
+  let finalizing = null
   let failures = 0
   let nextInterimAt = 0
   let interimDelay = gap
@@ -168,7 +172,7 @@ export function createCaptionPipeline(o) {
 
   /** @param {VadView} vad 每個音訊 frame 呼叫一次 */
   function onSpeech(vad) {
-    if (stopped || busy || pending.length || !vad.speaking) return
+    if (stopping || busy || pending.length || !vad.speaking) return
     const buffered = vad.bufferedSamples
     if (buffered < MIN_INTERIM_SAMPLES || now() < nextInterimAt) return
     if (current && buffered - current.covered < MIN_INTERIM_GROWTH) return
@@ -211,7 +215,7 @@ export function createCaptionPipeline(o) {
    * @param {boolean} continuing
    */
   function pushUtterance(samples, continuing) {
-    if (stopped) return
+    if (stopping) return
     const line = current || newLine()
     current = null
     nextInterimAt = 0
@@ -230,6 +234,7 @@ export function createCaptionPipeline(o) {
     if (busy || stopped || pending.length === 0) return
     const job = /** @type {FinalJob} */ (pending.shift())
     busy = true
+    finalizing = job.line
     try {
       // 句尾只多了靜音：中途結果已經聽完整句，不必再跑一次，字幕立刻定稿
       const heardAll = job.ended && job.line.text && job.line.covered >= job.samples.length - o.hangoverSamples
@@ -250,6 +255,7 @@ export function createCaptionPipeline(o) {
       }
     } finally {
       busy = false
+      finalizing = null
     }
     pumpFinal()
   }
@@ -358,19 +364,25 @@ export function createCaptionPipeline(o) {
     }
   }
 
-  /** 停止：還沒定稿的字先寫進逐字稿，等進行中的辨識結束（呼叫端之後才卸載模型） */
+  /** 停止：先把手上的句子辨識、翻譯完；等不到（太慢、一直失敗）才把目前聽到的字照寫進逐字稿 */
   async function stop() {
-    if (stopped) return
+    if (stopping) return
+    stopping = true
+    const deadline = Date.now() + STOP_WAIT_MS
+    const working = () => busy || translating || pending.length > 0 || translateQueue.length > 0
+    while (failures < MAX_FAILURES && working() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
     stopped = true
-    for (const line of [...pending.map((job) => job.line), current]) {
+    for (const line of [finalizing, ...pending.map((job) => job.line), current]) {
       if (line?.text && !line.final) o.log(line.id, line.text, line.translation)
     }
     pending = []
     current = null
     translateQueue = []
     history = []
-    const started = Date.now()
-    while (busy && Date.now() - started < STOP_WAIT_MS) {
+    // 連續失敗提早跳出來的：呼叫端接著要卸載模型，進行中的那次辨識仍要等它結束
+    while (busy && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
   }

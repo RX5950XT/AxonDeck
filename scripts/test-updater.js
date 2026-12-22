@@ -320,8 +320,13 @@ async function main() {
       assert.ok(/AppImage/.test(msg), 'Linux 下載完成文案要提 AppImage')
       assert.strictEqual(updater.status().packageKind === 'appimage' || updater.status().packageKind === 'linux', true)
     }
+    fake.fire('checking-for-update')
     fake.fire('error', { message: 'Cannot find channel latest-linux.yml' })
-    assert.ok(['unsupported', 'error'].includes(updater.status().state))
+    assert.strictEqual(updater.status().state, 'downloaded', '已下載好的更新不可因為再檢查失敗就裝不了')
+    assert.strictEqual(updater.status().version, '1.42.0')
+    fake.fire('update-not-available')
+    fake.fire('error', { message: 'Cannot find channel latest-linux.yml' })
+    assert.strictEqual(updater.status().state, 'error', '缺更新資訊要能重試')
     console.log('[F3] Linux 更新文案與缺 artifact 降級 ✓')
   }
 

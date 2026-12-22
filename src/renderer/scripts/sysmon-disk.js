@@ -300,15 +300,13 @@ function goUp() {
 }
 
 async function ensureDrives() {
-  if (state.drives) {
-    paintDrives()
-    return
-  }
+  // 先畫手上這份，再重抓：插拔隨身碟、清出空間之後回來看，不能還是舊的
+  if (state.drives) paintDrives()
   try {
     const res = await electronAPI.explorer?.driveInfo?.()
-    state.drives = res?.ok && Array.isArray(res.data) ? res.data : []
+    state.drives = res?.ok && Array.isArray(res.data) ? res.data : state.drives || []
   } catch {
-    state.drives = []
+    state.drives ||= []
   }
   if (state.visible) paintDrives()
 }

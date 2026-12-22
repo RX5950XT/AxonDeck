@@ -135,6 +135,12 @@ function parseOsc7(value) {
  */
 function onInput(t, data, now) {
   if (t.state === 'exited') return
+  // Ctrl+C、單獨按 Esc：打到一半的那行被取消了，接著的 Enter 只是空白換行
+  if (data === '\x03' || data === ESC) {
+    t.pending = ''
+    t.recalled = false
+    return
+  }
   for (const ch of data) {
     if (ch === '\r' || ch === '\n') {
       // 空白 Enter 只是換一行提示字元，不是送出指令——標成運行中會卡住不回來

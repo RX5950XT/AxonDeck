@@ -139,6 +139,8 @@ async function handleCompletion(req, res, adapter, request) {
 
     const inner = mapper.toGeminiRequest(body, mapped)
     collector = mapper.createCollector(model || mapped)
+    // 客戶端明說要圖（OpenRouter 的寫法）就把圖放 images 欄位；沒說的維持 markdown，照樣看得到
+    collector.imageField = Array.isArray(body.modalities) && body.modalities.includes('image')
 
     const controller = new AbortController()
     res.on('close', () => {
@@ -155,14 +157,18 @@ async function handleCompletion(req, res, adapter, request) {
       return
     }
 
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no'
-    })
-    wroteHeaders = true
-    entry.status = 200
+    // 上游真的開始回才送 200：先送的話，上游 429／錯誤只能塞進串流，客戶端就不會照 retry-after 重試
+    const beginStream = () => {
+      if (wroteHeaders || res.writableEnded || res.destroyed) return
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      })
+      wroteHeaders = true
+      entry.status = 200
+    }
 
     await upstream.stream({
       inner,
@@ -170,10 +176,12 @@ async function handleCompletion(req, res, adapter, request) {
       signal: controller.signal,
       options: upstreamOptions,
       onFrame: (payload) => {
+        beginStream()
         const chunk = mapper.consume(collector, payload)
         if (chunk && !res.writableEnded) res.write(chunk)
       }
     })
+    beginStream()
     if (!res.writableEnded) res.write(mapper.closeStream(collector))
     if (proxy.getSettings().logBodies) entry.responseBody = collector.text
   } catch (error) {

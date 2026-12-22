@@ -156,7 +156,7 @@ function shimDir() {
 
 /**
  * 開始監看請求資料夾。`fs.watch` 在 Windows 上偶爾會漏事件，所以另外留一顆低頻輪詢
- * （5 秒一次）當保險——漏掉一張 `.req` 的代價是使用者的 CLI 整個卡在那裡。
+ * （15 秒一次）當保險——漏掉一張 `.req` 的代價是使用者的 CLI 整個卡在那裡。
  *
  * @param {(channel: string, payload: object) => void} emitter
  */
@@ -175,7 +175,7 @@ function start(emitter) {
     const fsWatcher = fs.watch(requests, () => scan())
     // 資料夾被刪／被鎖時 watcher 會丟 error；沒人接就是主程序未處理例外，靠下面的輪詢兜底
     fsWatcher.on('error', () => {})
-    const timer = setInterval(scan, 5000)
+    const timer = setInterval(scan, 15_000)
     timer.unref?.()
     watcher = { close() { fsWatcher.close(); clearInterval(timer) } }
     scan()

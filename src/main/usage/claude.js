@@ -89,10 +89,10 @@ function requestClaudeUsage(token, { fetchImpl, cooldownScope } = {}) {
 }
 
 /**
- * @param {{ homeDir: string, env?: object, nowMs?: number, fetchImpl?: Function, authFetchImpl?: Function, log?: Function }} args
+ * @param {{ homeDir: string, env?: object, accountKey?: string, nowMs?: number, fetchImpl?: Function, authFetchImpl?: Function, log?: Function }} args
  *   `authFetchImpl` 是續期那條（`claude-auth.js`）用的，測試要 mock 就兩個都給
  */
-async function syncClaude({ homeDir, env = process.env, nowMs = Date.now(), fetchImpl, authFetchImpl, log = () => {} }) {
+async function syncClaude({ homeDir, env = process.env, accountKey = '', nowMs = Date.now(), fetchImpl, authFetchImpl, log = () => {} }) {
   const account = createBaseAccount('claude-code', nowMs)
   let credentials
   try {
@@ -128,7 +128,7 @@ async function syncClaude({ homeDir, env = process.env, nowMs = Date.now(), fetc
   }
   await refresh({})
 
-  const request = () => requestClaudeUsage(token, { fetchImpl })
+  const request = () => requestClaudeUsage(token, { fetchImpl, cooldownScope: accountKey })
 
   try {
     let usage

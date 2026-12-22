@@ -50,6 +50,8 @@ let memFiles = []
 let memFile = ''
 /** @type {string} 載入時的內容（判斷有沒有改過） */
 let memLoaded = ''
+/** @type {string} 編輯框裡的內容是從哪一家的哪個檔讀來的（`家/檔名`） */
+let memLoadedFrom = ''
 /** 目前正在編輯哪一筆（空字串＝新增） */
 let editingProviderId = ''
 let providerDialogGeneration = 0
@@ -1277,6 +1279,8 @@ function renderHomes() {
     btn.addEventListener('click', () => {
       if (home === row.id) return
       home = row.id
+      // 新的那家讀進來之前先鎖住：這時按儲存會把上一家的內容寫進這一家
+      lockMemoryEdit()
       renderHomes()
       void reloadTools()
     })
@@ -1317,7 +1321,8 @@ async function reloadSkillsPage() {
     renderMemoryFiles()
     // 目前編的那個還在就留在那一檔，不在（切家）才跳第一檔
     if (!memFiles.some((row) => row.file === memFile)) memFile = memFiles[0]?.file || ''
-    await loadMemoryEdit()
+    // 同一個檔改到一半就別重讀：開關一個 skill 也會走到這裡，重讀會蓋掉還沒存的字
+    if (memLoadedFrom !== `${home}/${memFile}` || !memoryDirty()) await loadMemoryEdit()
   } catch {
     // call() 已經顯示訊息
   }
@@ -1334,7 +1339,7 @@ function renderSkills() {
   for (const item of skillList) {
     const row = el('div', 'cc-row')
     row.setAttribute('role', 'listitem')
-    row.dataset.id = item.name
+    row.dataset.id = item.id
 
     const main = el('div', 'cc-row-main')
     const title = el('div', 'cc-row-title')
@@ -1349,7 +1354,7 @@ function renderSkills() {
       el('button', 'btn btn-secondary btn-sm', item.enabled ? '停用' : '啟用')
     )
     toggleBtn.type = 'button'
-    toggleBtn.addEventListener('click', () => void toggleSkill(item.name, !item.enabled))
+    toggleBtn.addEventListener('click', () => void toggleSkill(item.id, !item.enabled))
     actions.append(toggleBtn)
     row.append(actions)
 
@@ -1358,12 +1363,12 @@ function renderSkills() {
 }
 
 /**
- * @param {string} name
+ * @param {string} id 資料夾名稱
  * @param {boolean} enabled
  */
-async function toggleSkill(name, enabled) {
+async function toggleSkill(id, enabled) {
   try {
-    await call(electronAPI.ccswitch.setSkillEnabled(home, name, enabled), '切換 skill 失敗')
+    await call(electronAPI.ccswitch.setSkillEnabled(home, id, enabled), '切換 skill 失敗')
     await reloadSkillsPage()
     showStatus(enabled ? '已啟用；CLI 重開才會載入' : '已搬到 .disabled；CLI 重開後就不會載入')
   } catch {
@@ -1392,6 +1397,17 @@ function renderMemoryFiles() {
   }
 }
 
+/** @returns {boolean} */
+function memoryDirty() {
+  const edit = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ccMemoryEdit'))
+  return Boolean(edit && !edit.disabled && edit.value !== memLoaded)
+}
+
+function lockMemoryEdit() {
+  const edit = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ccMemoryEdit'))
+  if (edit) edit.disabled = true
+}
+
 async function loadMemoryEdit() {
   const edit = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ccMemoryEdit'))
   if (!edit) return
@@ -1399,19 +1415,24 @@ async function loadMemoryEdit() {
     edit.value = ''
     edit.disabled = true
     memLoaded = ''
+    memLoadedFrom = ''
     syncMemoryHint()
     return
   }
   const file = memFile
-  edit.disabled = false
+  const asked = home
+  edit.disabled = true
   try {
-    const data = await call(electronAPI.ccswitch.readMemory(home, file), '讀取記憶檔失敗')
-    // 等待期間點了別的檔：這份內容不能掛到新檔名底下（存檔會把 A 寫進 B）
-    if (memFile !== file) return
+    const data = await call(electronAPI.ccswitch.readMemory(asked, file), '讀取記憶檔失敗')
+    // 等待期間點了別的檔或別家：這份內容不能掛到新檔名底下（存檔會把 A 寫進 B）
+    if (memFile !== file || home !== asked) return
     memLoaded = typeof data?.content === 'string' ? data.content : ''
+    memLoadedFrom = `${asked}/${file}`
     edit.value = memLoaded
+    edit.disabled = false
   } catch {
-    if (memFile !== file) return
+    if (memFile !== file || home !== asked) return
+    memLoadedFrom = ''
     // 讀不到就不給編輯：空白內容一按儲存就會把真的記憶檔清空
     memLoaded = ''
     edit.value = ''
@@ -1436,11 +1457,15 @@ async function saveMemory() {
   const edit = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ccMemoryEdit'))
   if (!edit || !memFile || edit.disabled) return
   try {
-    await call(electronAPI.ccswitch.writeMemory(home, memFile, edit.value), '儲存記憶檔失敗')
-    memLoaded = edit.value
+    const asked = home
+    const file = memFile
+    const content = edit.value
+    await call(electronAPI.ccswitch.writeMemory(asked, file, content), '儲存記憶檔失敗')
+    if (memLoadedFrom === `${asked}/${file}`) memLoaded = content
     syncMemoryHint()
-    showStatus(`已儲存 ${memFile}（舊版已備份）`)
-    const files = await call(electronAPI.ccswitch.memoryFiles(home), '讀取記憶檔清單失敗')
+    showStatus(`已儲存 ${file}（舊版已備份）`)
+    const files = await call(electronAPI.ccswitch.memoryFiles(asked), '讀取記憶檔清單失敗')
+    if (home !== asked) return
     memFiles = Array.isArray(files) ? files : []
     renderMemoryFiles()
   } catch {

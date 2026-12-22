@@ -49,6 +49,7 @@ namespace AxonDeckSensors
         private static PawnClient _pawn;
         private static Mutex _pci;
         private static bool _ready;
+        private static bool _zen3;
         private static string _reason = "尚未初始化";
 
         internal static bool Ready
@@ -98,21 +99,18 @@ namespace AxonDeckSensors
             }
         }
 
-        /// <summary>PBO 三牆＋scalar＋Tctl；單位 W／A／°C，scalar ×100。</summary>
+        /// <summary>PBO 三牆＋scalar＋Tctl；單位 W／A／°C，scalar ×100。牆給 0＝不動。</summary>
         internal static bool ApplyPbo(int pptW, int tdcA, int edcA, int scalarX100, int tctlC)
         {
             lock (Gate)
             {
                 if (!_ready) return false;
-                int ppt = Clamp(pptW, 15, 400);
-                int tdc = Clamp(tdcA, 10, 400);
-                int edc = Clamp(edcA, 10, 500);
                 int scalar = Clamp(scalarX100, ScalarMin, ScalarMax);
                 int tctl = Clamp(tctlC, 70, 95);
-                bool ok = Send(CmdPpt, (uint)(ppt * 1000));
-                ok = Send(CmdTdc, (uint)(tdc * 1000)) && ok;
-                ok = Send(CmdEdc, (uint)(edc * 1000)) && ok;
-                ok = Send(CmdScalar, (uint)scalar) && ok;
+                bool ok = Send(CmdScalar, (uint)scalar);
+                if (pptW > 0) ok = Send(CmdPpt, (uint)(Clamp(pptW, 15, 400) * 1000)) && ok;
+                if (tdcA > 0) ok = Send(CmdTdc, (uint)(Clamp(tdcA, 10, 400) * 1000)) && ok;
+                if (edcA > 0) ok = Send(CmdEdc, (uint)(Clamp(edcA, 10, 500) * 1000)) && ok;
                 ok = Send(CmdTctl, (uint)tctl) && ok;
                 return ok;
             }
@@ -151,10 +149,21 @@ namespace AxonDeckSensors
             }
         }
 
-        /// <summary>Vermeer 一顆 CCD、一個 CCX：freq 在低 20 bit，核號在 bit 20–23。</summary>
+        /// <summary>
+        /// 核心遮罩：CCD 在 bit 28、CCX 在 bit 24、核號在 bit 20。
+        /// Zen 3 一顆 CCD 就是一個 8 核 CCX；Zen 2 是兩個 4 核 CCX。
+        /// </summary>
+        private static uint CoreMask(int coreId)
+        {
+            int ccd = coreId / 8;
+            int ccx = _zen3 ? 0 : (coreId % 8) / 4;
+            int core = _zen3 ? coreId % 8 : coreId % 4;
+            return ((uint)ccd << 28) | ((uint)ccx << 24) | ((uint)core << 20);
+        }
+
         private static uint PackPerCore(int mhz, int coreId)
         {
-            return (uint)((mhz & 0xFFFFF) | ((coreId & 0xF) << 20));
+            return CoreMask(coreId) | (uint)(mhz & 0xFFFFF);
         }
 
         /// <summary>
@@ -195,14 +204,15 @@ namespace AxonDeckSensors
         {
             lock (Gate)
             {
-                if (!_ready) return false;
-                int margin = Clamp(all, CoMin, CoMax);
-                bool ok = SendMp1(Mp1CoAll, margin, 0);
+                // 這兩個 MP1 指令號是 Zen 3 的，Zen 2 沒有 Curve Optimizer，不能亂送
+                if (!_ready || !_zen3) return false;
+                bool ok = SendMp1(Mp1CoAll, (uint)Clamp(all, CoMin, CoMax) & 0xFFFF);
                 if (perCore == null) return ok;
                 for (int i = 0; i < perCore.Length && i < 16; i++)
                 {
-                    int one = Clamp(perCore[i], CoMin, CoMax);
-                    ok = SendMp1(Mp1CoOne, i, one) && ok;
+                    // 核心與偏移塞在同一個參數：高位遮罩、低 16 bit 有號偏移
+                    uint one = (uint)Clamp(perCore[i], CoMin, CoMax) & 0xFFFF;
+                    ok = SendMp1(Mp1CoOne, CoreMask(i) | one) && ok;
                 }
                 return ok;
             }
@@ -214,7 +224,7 @@ namespace AxonDeckSensors
             {
                 if (!_ready) return false;
                 Send(CmdDisableOc, 0);
-                SendMp1(Mp1CoAll, 0, 0);
+                if (_zen3) SendMp1(Mp1CoAll, 0);
                 return true;
             }
         }
@@ -234,7 +244,7 @@ namespace AxonDeckSensors
             }
         }
 
-        private static bool SendMp1(int cmd, int a0, int a1)
+        private static bool SendMp1(int cmd, uint arg0)
         {
             if (_pawn == null) return false;
             bool taken = false;
@@ -248,9 +258,8 @@ namespace AxonDeckSensors
                 }
                 if (!WaitReg(Mp1Rsp, true)) return false;
                 if (!WriteReg(Mp1Rsp, 0)) return false;
-                if (!WriteReg(Mp1Arg, unchecked((uint)a0))) return false;
-                if (!WriteReg(Mp1Arg + 4, unchecked((uint)a1))) return false;
-                for (int i = 2; i < 6; i++) WriteReg(Mp1Arg + 4 * i, 0);
+                if (!WriteReg(Mp1Arg, arg0)) return false;
+                for (int i = 1; i < 6; i++) WriteReg(Mp1Arg + 4 * i, 0);
                 if (!WriteReg(Mp1Msg, (uint)cmd)) return false;
                 return WaitReg(Mp1Rsp, false);
             }
@@ -351,6 +360,7 @@ namespace AxonDeckSensors
                 int model = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
                 // Matisse = Family 23 Model 113；Vermeer = Family 25 Model 32／33
                 bool ok = (family == 23 && model == 113) || (family == 25 && (model == 32 || model == 33));
+                _zen3 = ok && family == 25;
                 if (ok) reason = "";
                 return ok;
             }

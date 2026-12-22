@@ -144,6 +144,8 @@ async function trash(full, dir = trashDir()) {
     try {
       await fsp.rename(full, dest)
     } catch (error) {
+      // 系統丟不進去、又跟 ~/.Trash 不同磁碟：網路磁碟這類沒有垃圾桶的位置，交給畫面問要不要永久刪除
+      if (error?.code === 'EXDEV') throw paths.fail('NO_RECYCLE', '這個位置沒有垃圾桶，只能永久刪除')
       throw await deleteError(full, error)
     }
   } else {

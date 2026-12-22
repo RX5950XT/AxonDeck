@@ -17,6 +17,7 @@ namespace AxonDeckSensors
         private const uint IdSetPower = 0xAD95F5ED;
         private const uint IdGetPower = 0x70927371;
         private const uint IdSetTemp = 0x34C0B13D;
+        private const uint IdGetTemp = 0xE9C425A1;
         private const uint IdGetMask = 0x507B4B59;
         private const uint IdGetTable = 0x23F1B133;
         private const uint IdSetTable = 0x0733E009;
@@ -33,7 +34,7 @@ namespace AxonDeckSensors
         private const int VoltMin = -100;
         private const int VoltMax = 100;
         private const int TempMin = 65;
-        private const int TempMax = 95;
+        private const int TempMax = 90;
 
         private static readonly object Gate = new object();
         private static IntPtr[] _gpus = Array.Empty<IntPtr>();
@@ -67,6 +68,9 @@ namespace AxonDeckSensors
         private static NvSetPower _setPower;
         private static NvSetPower _getPower;
         private static NvSetTemp _setTemp;
+        private static NvSetTemp _getTemp;
+        /// <summary>第一次改溫度牆之前讀到的原值；0＝還沒改過</summary>
+        private static int[] _origTemp = Array.Empty<int>();
         private static NvMaskFn _getMask;
         private static NvTableFn _getTable;
         private static NvTableFn _setTable;
@@ -94,6 +98,7 @@ namespace AxonDeckSensors
                 _setPower = DelegateOf<NvSetPower>(IdSetPower);
                 _getPower = DelegateOf<NvSetPower>(IdGetPower);
                 _setTemp = DelegateOf<NvSetTemp>(IdSetTemp);
+                _getTemp = DelegateOf<NvSetTemp>(IdGetTemp);
                 _getMask = DelegateOf<NvMaskFn>(IdGetMask);
                 _getTable = DelegateOf<NvTableFn>(IdGetTable);
                 _setTable = DelegateOf<NvTableFn>(IdSetTable);
@@ -106,6 +111,7 @@ namespace AxonDeckSensors
                 var list = new System.Collections.Generic.List<IntPtr>((int)count);
                 for (uint i = 0; i < count; i++) if (gpus[i] != IntPtr.Zero) list.Add(gpus[i]);
                 _gpus = list.ToArray();
+                _origTemp = new int[_gpus.Length];
                 _ready = _gpus.Length > 0;
                 return _ready;
             }
@@ -127,12 +133,11 @@ namespace AxonDeckSensors
                 int mem = Clamp(memMhz, MemMin, MemMax);
                 int power = Clamp(powerPct, PowerMin, PowerMax);
                 int volt = Clamp(voltMv, VoltMin, VoltMax);
-                int temp = Clamp(tempC, TempMin, TempMax);
                 bool any = SetOffset(gpu, DomainCore, core * 1000);
                 any = SetOffset(gpu, DomainMemory, mem * 1000) || any;
                 any = SetPower(gpu, power) || any;
                 any = SetVoltage(gpu, volt * 1000) || any;
-                any = SetTemp(gpu, temp) || any;
+                any = ApplyTemp(index, gpu, tempC) || any;
                 return any;
             }
         }
@@ -177,6 +182,7 @@ namespace AxonDeckSensors
             ok = SetOffset(gpu, DomainMemory, 0) && ok;
             ok = SetPower(gpu, 100) && ok;
             ok = SetVoltage(gpu, 0) && ok;
+            ApplyTemp(index, gpu, 0);
             SetCurvePoints(gpu, 0, null);
             return ok;
         }
@@ -255,14 +261,56 @@ namespace AxonDeckSensors
             return _setPstates(gpu, ref info) == Ok;
         }
 
+        /// <summary>
+        /// tempC＝0 表示不動；之前改過就寫回原值。讀不到原值就不寫——寫了沒得還原。
+        /// </summary>
+        private static bool ApplyTemp(int index, IntPtr gpu, int tempC)
+        {
+            if (index < 0 || index >= _origTemp.Length) return false;
+            if (tempC <= 0)
+            {
+                if (_origTemp[index] <= 0 || !SetTemp(gpu, _origTemp[index])) return false;
+                _origTemp[index] = 0;
+                return true;
+            }
+            if (_origTemp[index] <= 0)
+            {
+                int current;
+                if (!ReadTemp(gpu, out current)) return false;
+                _origTemp[index] = current;
+            }
+            return SetTemp(gpu, Clamp(tempC, TempMin, TempMax));
+        }
+
+        internal static bool TryReadTemp(int index, out int tempC)
+        {
+            tempC = 0;
+            lock (Gate)
+            {
+                IntPtr gpu = GpuAt(index);
+                return gpu != IntPtr.Zero && ReadTemp(gpu, out tempC);
+            }
+        }
+
+        private static bool ReadTemp(IntPtr gpu, out int tempC)
+        {
+            tempC = 0;
+            if (_getTemp == null) return false;
+            var limit = ThermalLimit.Blank();
+            if (_getTemp(gpu, ref limit) != Ok || limit.count == 0) return false;
+            int value = (int)(limit.value >> 8);
+            if (value < 40 || value > 120) return false;
+            tempC = value;
+            return true;
+        }
+
         private static bool SetTemp(IntPtr gpu, int tempC)
         {
-            if (_setTemp == null) return false;
+            if (_setTemp == null || _getTemp == null) return false;
+            // 拿現況來改，只動溫度那一格，其餘旗標照卡片原本的
             var limit = ThermalLimit.Blank();
-            limit.count = 1;
-            limit.controller = 1;
+            if (_getTemp(gpu, ref limit) != Ok || limit.count == 0) return false;
             limit.value = (uint)(tempC << 8);
-            limit.flags = 1;
             return _setTemp(gpu, ref limit) == Ok;
         }
 
@@ -491,7 +539,8 @@ namespace AxonDeckSensors
             public uint controller;
             public uint value;
             public uint flags;
-            public uint pad0, pad1, pad2, pad3, pad4, pad5, pad6, pad7, pad8, pad9, padA, padB;
+            // 一共 4 格 ×12 位元組＝56。大小差一點 NVAPI 就回「版本不符」，整個溫度牆讀寫都會安靜失效
+            public uint pad0, pad1, pad2, pad3, pad4, pad5, pad6, pad7, pad8;
 
             public static ThermalLimit Blank()
             {

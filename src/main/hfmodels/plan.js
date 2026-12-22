@@ -280,6 +280,7 @@ function planRun(input) {
   }
 
   return finalize({
+    manualPlacement: { ctxSize: ctxRequested ? ctxSize : 0, layers: manualLayers || Number.isFinite(Number(requested.nCpuMoe ?? NaN)) },
     ctxSize,
     gpuLayers,
     // 多卡時 `--device` 要列出跟 `-ts` 同一批卡，只給第一張的話第二張根本不會用到
@@ -313,6 +314,8 @@ function finalize(state) {
 
   const plan = {
     ctxSize: state.ctxSize,
+    // 使用者自己填過的（0／false＝沒填）：填了就不能再被 fit 的結果蓋掉
+    manualPlacement: state.manualPlacement,
     gpuLayers: state.gpuLayers,
     device: state.device,
     tensorSplit: state.tensorSplit,
@@ -387,9 +390,12 @@ function parseRawArgs(text) {
  * @returns {Record<string, string>}
  */
 function toPresetArgs(plan, extra = {}) {
-  const fit = extra.fit || null
+  // 使用者自己指定了上下文長度或層數：fit 是照別組條件量的，整組不能混用，退回照使用者的值估算
+  const manual = plan.manualPlacement
+  const conflicts = Boolean(extra.fit && manual && (manual.layers || (manual.ctxSize && manual.ctxSize !== extra.fit.ctxSize)))
+  const fit = conflicts ? null : extra.fit || null
   /** @type {Record<string, string>} */
-  const args = { 'ctx-size': String(fit?.ctxSize || plan.ctxSize) }
+  const args = { 'ctx-size': String(fit?.ctxSize || manual?.ctxSize || extra.fit?.ctxSize || plan.ctxSize) }
 
   if (plan.device) args.device = plan.device
 

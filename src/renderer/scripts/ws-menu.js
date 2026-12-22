@@ -3,18 +3,26 @@
  *
  * 同一時間只會有一個選單活著——開新的先關舊的，`Esc`、點外面、捲動都關掉。
  * 殼層擴充（7-Zip／WinRAR／傳送到）需要子選單與小圖示，所以這份有這兩樣；
- * 沒有鍵盤巡覽：這是「右鍵一下選一項」的東西。
+ * 鍵盤：上下鍵走、右鍵／Enter 進子選單、左鍵退回、Esc 關掉並把焦點還回去。
  */
 
 /** @type {HTMLElement | null} */
 let open = null
 /** @type {(() => void) | null} */
 let onCloseCb = null
+/** @type {HTMLElement | null} 開選單前的焦點 */
+let returnTo = null
+/** 子選單 → 打開它的那一項 @type {WeakMap<Element, HTMLElement>} */
+const subOwner = new WeakMap()
 
 export function closeMenu() {
   if (!open) return
+  // 選了「重新命名」這類會自己搬焦點的動作時，焦點已經不在選單裡，不能搶回來
+  const back = open.contains(document.activeElement) ? returnTo : null
+  returnTo = null
   open.remove()
   open = null
+  back?.focus({ preventScroll: true })
   window.removeEventListener('pointerdown', onOutside, true)
   window.removeEventListener('keydown', onKey, true)
   window.removeEventListener('resize', closeMenu)
@@ -34,7 +42,65 @@ function onOutside(event) {
  * @param {KeyboardEvent} event
  */
 function onKey(event) {
-  if (event.key === 'Escape') closeMenu()
+  if (!open) return
+  if (event.key === 'Tab') { closeMenu(); return }
+  const handled = event.key === 'Escape' ? closeMenu : menuKeys[event.key]
+  if (!handled) return
+  event.preventDefault()
+  event.stopPropagation()
+  handled()
+}
+
+/** 焦點所在的那一層（子選單住在上一層的 DOM 裡）與這一層可以選的項目 */
+function currentLevel() {
+  const active = /** @type {HTMLElement | null} */ (document.activeElement)
+  const level = open?.contains(active) ? active?.closest('.ws-menu') || open : open
+  const items = /** @type {HTMLElement[]} */ ([...(level?.querySelectorAll(':scope > .ws-menu-item:not(:disabled)') || [])])
+  return { level, items, at: active ? items.indexOf(active) : -1 }
+}
+
+function step(delta) {
+  const { items, at } = currentLevel()
+  if (!items.length) return
+  const next = at < 0 ? (delta > 0 ? 0 : items.length - 1) : (at + delta + items.length) % items.length
+  items[next].focus()
+}
+
+function enterSub() {
+  const { items, at } = currentLevel()
+  const item = items[at]
+  if (!item?.classList.contains('has-sub')) return false
+  item.dispatchEvent(new PointerEvent('pointerenter'))
+  const sub = item.parentElement?.querySelector(':scope > .ws-menu-sub')
+  const first = /** @type {HTMLElement | null} */ (sub?.querySelector(':scope > .ws-menu-item:not(:disabled)') || null)
+  first?.focus()
+  return true
+}
+
+function leaveSub() {
+  const { level } = currentLevel()
+  const owner = level ? subOwner.get(level) : null
+  if (!owner) return
+  owner.focus()
+  level?.remove()
+}
+
+function choose() {
+  if (enterSub()) return
+  const { items, at } = currentLevel()
+  items[at]?.click()
+}
+
+/** @type {Record<string, () => void>} */
+const menuKeys = {
+  ArrowDown: () => step(1),
+  ArrowUp: () => step(-1),
+  Home: () => currentLevel().items[0]?.focus(),
+  End: () => currentLevel().items.at(-1)?.focus(),
+  ArrowRight: enterSub,
+  ArrowLeft: leaveSub,
+  Enter: choose,
+  ' ': choose
 }
 
 function clearSubs(host) {
@@ -88,6 +154,7 @@ function paintItems(host, items) {
     }
     if (item.children && item.children.length) {
       btn.classList.add('has-sub')
+      btn.setAttribute('aria-haspopup', 'menu')
       btn.addEventListener('pointerenter', () => openSub(host, btn, item.children))
     } else {
       btn.addEventListener('pointerenter', () => clearSubs(host))
@@ -111,6 +178,7 @@ function openSub(host, btn, children) {
   fly.setAttribute('role', 'menu')
   paintItems(fly, children)
   host.appendChild(fly)
+  subOwner.set(fly, btn)
   const br = btn.getBoundingClientRect()
   const fr = fly.getBoundingClientRect()
   let x = br.right - 4
@@ -142,15 +210,18 @@ export function showMenu(at, items, opts = {}) {
   const menu = document.createElement('div')
   menu.className = 'ws-menu'
   menu.setAttribute('role', 'menu')
+  menu.tabIndex = -1
   paintItems(menu, items)
   document.body.appendChild(menu)
   open = menu
+  returnTo = /** @type {HTMLElement | null} */ (document.activeElement)
 
   const rect = menu.getBoundingClientRect()
   const x = Math.max(4, Math.min(at.x, window.innerWidth - rect.width - 4))
   const y = Math.max(4, Math.min(at.y, window.innerHeight - rect.height - 4))
   menu.style.left = `${x}px`
   menu.style.top = `${y}px`
+  menu.focus({ preventScroll: true })
 
   window.addEventListener('pointerdown', onOutside, true)
   window.addEventListener('keydown', onKey, true)

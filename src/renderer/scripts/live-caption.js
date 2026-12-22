@@ -113,7 +113,7 @@ export function initLiveCaption() {
     if (isCapturing || isStarting || !electronAPI.engine) return
     // 語音轉文字頁在前景才重新預熱（開始字幕跟語音輸入在同一頁）
     const page = document.getElementById('page-stt')
-    if (!page?.classList.contains('active')) return
+    if (document.hidden || !page?.classList.contains('active')) return
     if (prewarmed || prewarmInFlight) {
       await cooldownEngine()
     }
@@ -463,13 +463,16 @@ async function stopCapture({ closeWindow = true } = {}) {
   isStopping = true
   isCapturing = false
   updateUI()
+  const finished = pipeline
+  pipeline = null
+  // 按停止時話還沒講完：這一段也當成一句送進去，不然最後一句就沒了
+  const tail = vad?.snapshot()
+  if (tail) finished?.pushUtterance(tail, false)
   await stopPcmCapture()
 
   await closeCaptureStream()
 
-  // 等 in-flight ASR 結束再 release，配合 main 側 loadEnabled 避免幽靈重載
-  const finished = pipeline
-  pipeline = null
+  // 等最後幾句辨識、翻譯完再 release，配合 main 側 loadEnabled 避免幽靈重載
   await finished?.stop()
 
   if (engineAcquired) {
@@ -501,7 +504,7 @@ function updateUI() {
   updateMeterTitle()
   liveStatus.classList.toggle('active', isCapturing)
   markSttRecording('live', isCapturing)
-  statusText.textContent = isCapturing ? '擷取中' : isStarting ? '準備中…' : '未啟動'
+  statusText.textContent = isCapturing ? '擷取中' : isStarting ? '準備中…' : isStopping ? '處理最後一句…' : '未啟動'
 
   if (isCapturing) {
     // 狀態列跟按鈕、音源擠在同一條，完整模型名放 tooltip

@@ -356,9 +356,12 @@ export function bindConversationNav({ pane, term, read, reload, requestJump }) {
     if (event.key !== 'Escape') return
     event.preventDefault(); event.stopPropagation(); setOpen(false); term.focus()
   })
+  let ticks = 0
   const timer = setInterval(() => {
-    if (initializing) return
-    if (!sessionId || !panel.hidden) schedule(0)
+    if (initializing || document.hidden) return
+    ticks++
+    // 還沒綁到對話：每查一次都要請主程序翻程序表，5 秒一次就好；綁到的當下 main 會主動通知
+    if (!panel.hidden || (!sessionId && ticks % 5 === 0)) schedule(0)
     else if (pane.classList.contains('is-active') && dirty) void refresh()
   }, 1000)
   return {

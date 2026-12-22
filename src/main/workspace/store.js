@@ -162,8 +162,9 @@ function sanitizeTabsState(raw) {
     if (typeof t.draftContent === 'string' && t.draftContent.length <= MAX_DRAFT_CHARS) {
       tab.draftContent = t.draftContent
     }
+    // 分頁太多時丟掉多的，但有未存草稿的一定要留（那是唯一一份）
+    if (tabs.length >= 30 && tab.draftContent === undefined) continue
     tabs.push(tab)
-    if (tabs.length >= 30) break
   }
   return { activeId, tabs }
 }
@@ -262,7 +263,8 @@ async function toView(item) {
 
 /** @returns {Promise<Array<object>>} */
 function list() {
-  return withStore(async () => Promise.all((await readAll()).map(toView)))
+  // 資料夾檢查放在佇列外：斷線的 NAS 要等好幾秒，不能讓存草稿的人排在後面
+  return withStore(readAll).then((items) => Promise.all(items.map(toView)))
 }
 
 /** 現在清單上的專案 id；不碰磁碟（`list` 會逐個檢查資料夾在不在） */

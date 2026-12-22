@@ -289,7 +289,7 @@ function uniqueDest(dir, basename) {
 
 /**
  * 目的地已經有同名的東西時怎麼辦。`skip` 略過，`overwrite` 先把舊的丟進回收筒再放新的
- * （丟不進去才真的刪——NAS／非 NTFS 沒有回收筒），其餘一律保留兩份（`name (2).ext`）。
+ * （那個位置沒有回收筒才真的刪，例如 NAS；其他原因丟不掉就整筆失敗），其餘一律保留兩份（`name (2).ext`）。
  * 複製到同一個資料夾時「覆蓋」等於把來源自己刪掉，所以退回保留兩份。
  * @param {string} dir
  * @param {string} from
@@ -303,14 +303,17 @@ async function resolveCollision(dir, from, next, options) {
   if (mode === 'skip') return { skipped: true }
   if (mode === 'overwrite' && !paths.samePath(next, String(from))) {
     paths.assertMutable(next)
+    // 把 foo\foo 搬到外面那層：要被蓋掉的正是裝著來源的資料夾
+    if (isIntoSelf(next, String(from))) throw paths.fail('BAD_PATH', '來源就在要被覆蓋的資料夾裡，不能覆蓋')
     try {
       await recycle.trash(next)
-    } catch {
+    } catch (error) {
+      if (error?.code !== 'NO_RECYCLE') throw error
       await paths.removeLinkOrTree(next)
     }
     return { dest: next }
   }
-  return { dest: uniqueDest(dir, path.basename(from)) }
+  return { dest: uniqueDest(dir, path.basename(next)) }
 }
 
 function cancelledError() {
@@ -346,6 +349,11 @@ async function measureTree(full, signal) {
   return { bytes, complete }
 }
 
+/** 複製出來的保留原本的修改時間；有些檔案系統不准改，內容已經完整就不當失敗 */
+async function keepTimes(to, st) {
+  await fsp.utimes(to, st.atime, st.mtime).catch(() => {})
+}
+
 /**
  * 逐檔複製，目的地先用 wx 建立；中斷或失敗由上層移除半成品。
  * @param {string} from
@@ -366,6 +374,8 @@ async function copyNode(from, to, ctx) {
     await fsp.mkdir(to)
     const names = await fsp.readdir(from)
     for (const name of names) await copyNode(path.join(from, name), path.join(to, name), ctx)
+    // 放在子項目之後：往裡面寫檔會把資料夾的時間改成現在
+    await keepTimes(to, st)
     return
   }
   const input = await fsp.open(from, 'r')
@@ -390,6 +400,7 @@ async function copyNode(from, to, ctx) {
     await input.close()
     await output.close()
   }
+  await keepTimes(to, st)
 }
 
 /**
@@ -883,7 +894,7 @@ async function moveEntry(fromPath, toDir, rawOptions) {
   await assertTargetDir(from, dir)
   const options = rawOptions && typeof rawOptions === 'object' ? rawOptions : null
   return queueWrite(dir, async () => {
-    let next = path.join(dir, path.basename(from))
+    let next = path.join(dir, path.basename(options?.rename || from))
     paths.resolveAbs(next)
     if (paths.samePath(next, from)) return { path: from }
     const decided = await resolveCollision(dir, from, next, options)
@@ -921,7 +932,7 @@ async function moveEntry(fromPath, toDir, rawOptions) {
     } catch (renameError) {
       assertMovable(renameError, from, next)
       try {
-        await fsp.cp(from, next, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true })
+        await fsp.cp(from, next, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true, preserveTimestamps: true })
       } catch {
         throw paths.fail('MOVE_FAILED', '搬不過去')
       }
@@ -953,7 +964,7 @@ async function copyEntry(fromPath, toDir, rawOptions) {
       return copied
     }
     try {
-      await fsp.cp(from, next, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true })
+      await fsp.cp(from, next, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true, preserveTimestamps: true })
     } catch {
       throw paths.fail('COPY_FAILED', '複製失敗')
     }

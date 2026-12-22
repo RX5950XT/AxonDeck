@@ -16,6 +16,8 @@ export const PRESET_SAMPLE = { zh: '你好，很高興認識你。今天天氣�
 const SENTENCE_GAP = 0.3
 const PARAGRAPH_GAP = 0.7
 const MAX_SENTENCE = 80
+/** 一個語音版本最長 2 小時（main 的 breeze-tts/takes.js）；超過的字幕念完才發現合不起來就白做了 */
+const MAX_SUBTITLE_SECONDS = 2 * 60 * 60
 
 /**
  * 依段落與句末標點切句；太短的相鄰句併在一起（單字句單獨念容易怪），單句不超過 80 字。
@@ -95,6 +97,7 @@ export function parseSubtitles(name, content) {
   if (!cues.length) throw new Error('字幕裡沒有可以配音的台詞')
   if (cues.length > 2000) throw new Error('字幕超過 2000 句，請分批匯入')
   cues.sort((a, b) => a.start - b.start)
+  if (Math.max(...cues.map((cue) => cue.end)) > MAX_SUBTITLE_SECONDS) throw new Error('字幕超過 2 小時，請先分成幾個檔案再匯入')
   return { speakers: [...new Set(cues.map((cue) => cue.speaker))], cues }
 }
 

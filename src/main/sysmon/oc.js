@@ -15,6 +15,9 @@
  */
 
 const TICK_MS = 1000
+/** 送出後多久 sidecar 還沒回報「已套用」就當沒成功（每核指令要寫好幾秒） */
+const APPLY_GRACE_MS = 8000
+const CONFIG_VERSION = 2
 const DEFAULT_PANIC_TEMP = 95
 const CORE_MIN = -200
 const CORE_MAX = 200
@@ -36,7 +39,7 @@ const SOC_MIN = 900
 const SOC_MAX = 1200
 const VF_MAX_POINTS = 96
 const GPU_TEMP_MIN = 65
-const GPU_TEMP_MAX = 95
+const GPU_TEMP_MAX = 90
 const CO_MIN = -30
 const CO_MAX = 30
 const FREQ_MIN = 3500
@@ -82,13 +85,14 @@ function sanitizeGpu(raw) {
     memMHz: clamp(src.memMHz == null ? 0 : src.memMHz, MEM_MIN, MEM_MAX),
     powerPct: clamp(src.powerPct == null ? 100 : src.powerPct, POWER_MIN, POWER_MAX),
     voltMv: clamp(src.voltMv == null ? 0 : src.voltMv, VOLT_MIN, VOLT_MAX),
-    tempC: clamp(src.tempC == null ? 90 : src.tempC, GPU_TEMP_MIN, GPU_TEMP_MAX),
+    // 0＝不動溫度牆（各卡出廠值不同，不能拿一個固定數字當預設）
+    tempC: Number(src.tempC) > 0 ? clamp(src.tempC, GPU_TEMP_MIN, GPU_TEMP_MAX) : 0,
     vfDeltas: sanitizeVf(src.vfDeltas)
   }
 }
 
 /**
- * 沒填就用工廠值；工廠值也沒有就 0，UI 會改顯示說明而不是假裝有牆。
+ * 沒填就用工廠值；讀不到工廠值就一律 0（sidecar 看到 0 不寫），因為寫了沒有值可以還原。
  * @param {unknown} value
  * @param {number} factory
  * @param {number} absMin
@@ -97,8 +101,9 @@ function sanitizeGpu(raw) {
 function withFactory(value, factory, absMin, absMax) {
   // 0 不是合法設定（下限遠高於 0），是「感測器還沒起來時存下的暫時值」：一樣換成出廠值，
   // 否則會被夾到出廠值的一半，按套用就真的把 CPU 功耗牆壓低
+  if (!Number.isFinite(factory) || factory <= 0) return 0
   if (value == null || !Number.isFinite(Number(value)) || Number(value) <= 0) {
-    return Number.isFinite(factory) && factory > 0 ? clampAround(factory, factory, absMin, absMax) : 0
+    return clampAround(factory, factory, absMin, absMax)
   }
   return clampAround(value, factory, absMin, absMax)
 }
@@ -202,8 +207,11 @@ function sanitizeGpus(raw, fallback) {
 
 function sanitizeConfig(raw, factory = {}) {
   const src = raw && typeof raw === 'object' ? raw : {}
-  const gpus = sanitizeGpus(src.gpus, src.gpu)
+  // 舊版把溫度牆預設成 90 存下來，按套用就把出廠 83°C 的卡拉高：分不出是不是使用者選的，當沒動過
+  const upgrade = (gpu) => (src.version !== CONFIG_VERSION && gpu?.tempC === 90 ? { ...gpu, tempC: 0 } : gpu)
+  const gpus = sanitizeGpus(Array.isArray(src.gpus) ? src.gpus.map(upgrade) : src.gpus, upgrade(src.gpu))
   return {
+    version: CONFIG_VERSION,
     dirty: src.dirty === true,
     panicTemp: clamp(src.panicTemp == null ? DEFAULT_PANIC_TEMP : src.panicTemp, 70, 105),
     gpu: gpus[0],
@@ -264,8 +272,8 @@ function parseLive(raw) {
   const gpus = Array.isArray(src.gs) && src.gs.length
     ? src.gs.map((item, i) => {
       const parsed = parseGpu(item)
-      parsed.index = parsed.index || i
-      return parsed
+      // 排在內顯後面的 N 卡編號會是 0，不能把 0 當成「沒給」；不可寫的卡是 -1
+      return item?.i == null ? { ...parsed, index: i } : parsed
     })
     : [parseGpu(src.g)]
   return {
@@ -313,6 +321,7 @@ function createOcEngine(deps = {}) {
   let dirtyLastRun = false
   let panic = false
   let applied = false
+  let appliedAt = 0
   let lastError = ''
 
   function persist() {
@@ -323,9 +332,10 @@ function createOcEngine(deps = {}) {
   function factoryOf() {
     const live = parseLive(sensors?.read?.()?.oc)
     return {
-      pptW: live.cpu.factoryPpt || live.cpu.pptW || 0,
-      tdcA: live.cpu.factoryTdc || live.cpu.tdcA || 0,
-      edcA: live.cpu.factoryEdc || live.cpu.edcA || 0,
+      // 只認出廠牆：目前功耗／電流不是牆，拿來當基準會把 CPU 鎖死在待機的數字
+      pptW: live.cpu.factoryPpt || 0,
+      tdcA: live.cpu.factoryTdc || 0,
+      edcA: live.cpu.factoryEdc || 0,
       coreCount: live.cpu.coreCount || 0
     }
   }
@@ -362,9 +372,18 @@ function createOcEngine(deps = {}) {
 
   function tick() {
     if (!applied) return
+    // sidecar 5 秒沒收到指令就會自己還原；沒接管風扇時只有這裡會送心跳
+    sensors?.send?.('P')
     const live = parseLive(sensors?.read?.()?.oc)
     if (!shouldPanic(live)) {
       panic = false
+      const kept = live.cpu.applied || (live.gpus || [live.gpu]).some((g) => g?.applied)
+      if (!kept && Date.now() - appliedAt > APPLY_GRACE_MS) {
+        applied = false
+        stopTimer()
+        clearDirty()
+        lastError = '硬體沒有套用這些調整（寫入被拒，或感測器重新啟動過），目前是出廠值。'
+      }
       return
     }
     panic = true
@@ -503,10 +522,11 @@ function createOcEngine(deps = {}) {
       for (let i = 0; i < liveGpus.length; i += 1) {
         if (!liveGpus[i]?.writable) continue
         const g = config.gpus[i] || config.gpu
-        sent = sensors.send(`G ${g.coreMHz} ${g.memMHz} ${g.powerPct} ${g.voltMv} ${g.tempC} ${i}`) || sent
+        const index = liveGpus[i].index
+        sent = sensors.send(`G ${g.coreMHz} ${g.memMHz} ${g.powerPct} ${g.voltMv} ${g.tempC} ${index}`) || sent
         if (g.vfDeltas && g.vfDeltas.length) {
-          if (i === 0) sent = sensors.send(`V ${g.vfDeltas.length} ${g.vfDeltas.join(' ')}`) || sent
-          sent = sensors.send(`W ${i} ${g.vfDeltas.length} ${g.vfDeltas.join(' ')}`) || sent
+          if (index === 0) sent = sensors.send(`V ${g.vfDeltas.length} ${g.vfDeltas.join(' ')}`) || sent
+          sent = sensors.send(`W ${index} ${g.vfDeltas.length} ${g.vfDeltas.join(' ')}`) || sent
         }
       }
       if (live.cpu.writable) {
@@ -531,6 +551,7 @@ function createOcEngine(deps = {}) {
         throw err
       }
       applied = true
+      appliedAt = Date.now()
       startTimer()
       return snapshot()
     },

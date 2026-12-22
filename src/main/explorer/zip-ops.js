@@ -131,7 +131,7 @@ async function extract(items, toDir) {
   }
   const groups = new Map()
   const landed = []
-  for (const item of items.slice(0, 50)) {
+  for (const item of items) {
     const where = await zipOf(item)
     if (!where) throw paths.fail('BAD_PATH', '這不是壓縮檔')
     const target = dest || paths.parentOf(where.archive)

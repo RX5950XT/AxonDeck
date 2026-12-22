@@ -255,11 +255,13 @@ async function run(job, previous) {
     translatedBlocks: summary.translatedBlocks, warnings: warningsOf(summary.warnings), error: '' }
 }
 
-// 整份文件上千段，雲端偶爾限流（429）或暫時故障（5xx）；退避重試，不讓整份工作白做。
+// 整份文件上千段，雲端偶爾限流（429）、暫時故障（5xx）、斷線或回空的；退避重試，不讓整份工作白做。
+// 逾時一次就要等好幾分鐘，所以沒有狀態碼的那幾種只重試兩次。
 async function withRetry(signal, action) {
   for (let attempt = 0; ; attempt++) {
     try { return await action() } catch (error) {
-      if (attempt >= 5 || !(error?.status === 429 || error?.status >= 500)) throw error
+      const limit = error?.status === 429 || error?.status >= 500 ? 5 : error?.retryable ? 2 : 0
+      if (signal.aborted || attempt >= limit) throw error
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve() }, Math.min(30000, 2000 * 2 ** attempt))
         function stop() { clearTimeout(timer); reject(signal.reason) }

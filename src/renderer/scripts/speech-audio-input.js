@@ -33,6 +33,9 @@ export function createAudioInput({ root, kind, pickId, nameId, call, onChange, o
   let audio = null
   let selection = null
   let recorder = null
+  /** 正在等麥克風授權：這時再點一次會開出第二支收音，而且第一支永遠關不掉 */
+  let opening = false
+  let disposed = false
   let recordTimer = 0
   let previewUrl = ''
 
@@ -118,13 +121,16 @@ export function createAudioInput({ root, kind, pickId, nameId, call, onChange, o
 
   recordBtn.addEventListener('click', async () => {
     if (recorder) return stopRecording()
+    if (opening) return
+    opening = true
     let stream
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }) }
     catch {
       return report(new Error(/Linux/.test(navigator.userAgent)
         ? '無法使用麥克風：請確認有輸入裝置，並在 PipeWire／PulseAudio 的音量設定（pavucontrol）允許輸入。'
         : '無法使用麥克風，請到 Windows 隱私權設定允許麥克風。'))
-    }
+    } finally { opening = false }
+    if (disposed) return stream.getTracks().forEach((track) => track.stop())
     const chunks = []
     recorder = new MediaRecorder(stream)
     recorder.addEventListener('dataavailable', (event) => { if (event.data.size) chunks.push(event.data) })
@@ -162,6 +168,6 @@ export function createAudioInput({ root, kind, pickId, nameId, call, onChange, o
       for (const el of root.querySelectorAll('button')) if (!(el === recordBtn && recorder)) el.disabled = disabled
       if (!disabled) paint()
     },
-    dispose() { void stopRecording(); preview.pause(); if (previewUrl) URL.revokeObjectURL(previewUrl) }
+    dispose() { disposed = true; void stopRecording(); preview.pause(); if (previewUrl) URL.revokeObjectURL(previewUrl) }
   }
 }

@@ -17,8 +17,13 @@ const stream = require('../../anthropic-stream')
 /** 工具參數的 JSON schema 只放行這些欄位（Gemini 那條教訓同理：多送會被上游 400） */
 const SCHEMA_KEYS = new Set([
   'type', 'description', 'properties', 'required', 'items', 'enum',
-  'additionalProperties', 'default', 'minimum', 'maximum', 'format'
+  'additionalProperties', 'default', 'minimum', 'maximum', 'format',
+  'anyOf', 'oneOf', 'allOf', '$ref', '$defs', 'definitions', 'const'
 ])
+/** 這幾個的值是「名字 → schema」 */
+const SCHEMA_MAPS = new Set(['properties', '$defs', 'definitions'])
+/** 這幾個的值是 schema 陣列 */
+const SCHEMA_LISTS = new Set(['anyOf', 'oneOf', 'allOf'])
 
 /** Anthropic 的 stop_reason */
 const STOP_REASONS = {
@@ -87,32 +92,60 @@ function systemToText(system) {
 function toolResultText(content) {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return JSON.stringify(content ?? '')
+  // 圖片由 toolResultImages 另外送；當成文字的話，一張截圖就是幾十萬個字的亂碼
   return content
+    .filter((block) => block?.type !== 'image')
     .map((block) => (typeof block?.text === 'string' ? block.text : JSON.stringify(block)))
     .join('\n')
 }
 
 /**
- * 只留白名單欄位，並遞迴處理巢狀 schema。
+ * 只收 base64；讓閘道去下載客戶端指定的 http URL 等於開一個 SSRF 跳板。
+ * @param {any} block
+ * @returns {string} data URI，不是圖就回空字串
+ */
+function imageDataUri(block) {
+  return block?.type === 'image' && block.source?.type === 'base64'
+    ? `data:${block.source.media_type};base64,${block.source.data}`
+    : ''
+}
+
+/**
+ * 工具結果裡的圖（截圖、讀圖檔）。兩種 OpenAI 格式的工具結果都只放文字，圖要另外當使用者訊息送。
+ * @param {unknown} content
+ * @returns {string[]}
+ */
+function toolResultImages(content) {
+  return Array.isArray(content) ? content.map(imageDataUri).filter(Boolean) : []
+}
+
+/**
+ * 只留白名單欄位，並遞迴處理巢狀 schema。最外層一定補 `type: 'object'`；
+ * 裡層用 anyOf／$ref 之類描述型別的就不補，補了會把「字串或數字」硬改成物件。
  * @param {unknown} schema
+ * @param {boolean} [root]
  * @returns {object}
  */
-function sanitizeSchema(schema) {
+function sanitizeSchema(schema, root = true) {
   if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return { type: 'object' }
   /** @type {Record<string, unknown>} */
   const out = {}
   for (const [key, value] of Object.entries(schema)) {
     if (!SCHEMA_KEYS.has(key)) continue
-    if (key === 'properties' && value && typeof value === 'object') {
+    if (SCHEMA_MAPS.has(key) && value && typeof value === 'object') {
       // 用 fromEntries 建自有屬性：屬性名剛好叫 `__proto__` 時，`props[name] =` 會改掉原型、那個欄位就不見了
-      out.properties = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, sanitizeSchema(child)]))
+      out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, sanitizeSchema(child, false)]))
+    } else if (SCHEMA_LISTS.has(key)) {
+      // 最外層不能有這三個：OpenAI 會直接 400，丟掉只是少一點說明
+      if (!root && Array.isArray(value) && value.length) out[key] = value.map((child) => sanitizeSchema(child, false))
     } else if (key === 'items') {
-      out.items = sanitizeSchema(value)
+      out.items = sanitizeSchema(value, false)
     } else {
       out[key] = value
     }
   }
-  if (!out.type) out.type = 'object'
+  const describesType = 'anyOf' in out || 'oneOf' in out || 'allOf' in out || '$ref' in out || 'const' in out || 'enum' in out
+  if (!out.type && (root || !describesType)) out.type = 'object'
   return out
 }
 
@@ -158,6 +191,7 @@ function messagesToResponsesInput(messages) {
 
     /** @type {Array<object>} */
     let parts = []
+    const resultImages = []
     for (const block of content) {
       // Responses 的工具項目獨立成列，先送出前面的文字才不會交換對話順序。
       if ((block?.type === 'tool_use' || block?.type === 'tool_result') && parts.length) {
@@ -166,12 +200,8 @@ function messagesToResponsesInput(messages) {
       }
       if (block?.type === 'text' && block.text) {
         parts.push(textPart(role, block.text))
-      } else if (block?.type === 'image' && block.source?.type === 'base64') {
-        // 只收 data URI；讓閘道去下載客戶端指定的 http URL 等於開一個 SSRF 跳板
-        parts.push({
-          type: 'input_image',
-          image_url: `data:${block.source.media_type};base64,${block.source.data}`
-        })
+      } else if (imageDataUri(block)) {
+        parts.push({ type: 'input_image', image_url: imageDataUri(block) })
       } else if (block?.type === 'tool_use') {
         input.push({
           type: 'function_call',
@@ -185,9 +215,12 @@ function messagesToResponsesInput(messages) {
           call_id: String(block.tool_use_id || ''),
           output: toolResultText(block.content)
         })
+        resultImages.push(...toolResultImages(block.content).map((url) => ({ type: 'input_image', image_url: url })))
       }
       // thinking：刻意丟掉
     }
+    // 圖排在這一輪所有工具結果後面，不夾在中間
+    if (resultImages.length) input.push({ role: 'user', content: resultImages })
     if (parts.length) input.push({ role, content: parts })
   }
   return input
@@ -276,8 +309,8 @@ function toChatRequest(body, model) {
     for (const block of content) {
       if (block?.type === 'text' && block.text) {
         texts.push(block.text)
-      } else if (block?.type === 'image' && block.source?.type === 'base64') {
-        images.push({ type: 'image_url', image_url: { url: `data:${block.source.media_type};base64,${block.source.data}` } })
+      } else if (imageDataUri(block)) {
+        images.push({ type: 'image_url', image_url: { url: imageDataUri(block) } })
       } else if (block?.type === 'tool_use') {
         toolCalls.push({
           id: String(block.id || ''),
@@ -290,6 +323,8 @@ function toChatRequest(body, model) {
           tool_call_id: String(block.tool_use_id || ''),
           content: toolResultText(block.content)
         })
+        // role: tool 只能放文字，圖併進這一輪後面的使用者訊息
+        images.push(...toolResultImages(block.content).map((url) => ({ type: 'image_url', image_url: { url } })))
       }
     }
     if (texts.length || images.length || toolCalls.length) {

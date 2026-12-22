@@ -65,16 +65,15 @@ function openDialog(opts, fillBody) {
   actions.appendChild(ok)
   dialog.appendChild(actions)
 
-  // Enter＝確定，不管焦點停在哪顆鈕（Windows 的對話框就是這樣）。危險操作的焦點仍留在
-  // 「取消」，滑鼠亂點不會刪到東西；capture + preventDefault 是為了蓋掉「Enter 觸發焦點那顆鈕」
-  // 的預設行為，不然焦點在取消時按 Enter 反而是取消。
+  // 焦點在按鈕上時，Enter 就是按那一顆；危險操作的焦點預設在「取消」，所以連按 Enter 不會刪到東西。
+  // 焦點不在按鈕上（輸入框、點過空白處）時 Enter＝確定，危險操作則什麼都不做。
   // 注音／倉頡選字中的那顆 Enter 是拿來選字的，不能當成確定：`isComposing` 有些輸入法不送，
   // 所以連 `keyCode === 229` 一起擋。
   dialog.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
     if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return
     const tag = /** @type {HTMLElement} */ (e.target).tagName
-    if (tag === 'TEXTAREA') return
+    if (tag === 'TEXTAREA' || tag === 'BUTTON' || opts.danger) return
     e.preventDefault()
     dialog.close(OK)
   }, true)

@@ -278,6 +278,24 @@ async function list() {
 }
 
 /**
+ * 這一台現在的原始設定（沒清洗過）；啟用中的優先。
+ * @param {string} id
+ * @returns {Promise<Record<string, unknown> | null>}
+ */
+async function readOriginal(id) {
+  const store = getStore ? await getStore() : null
+  const original = rawMap(readClaudeJson().mcpServers)[id] || rawMap(store?.get('disabledMcp', {}))[id]
+  return original && typeof original === 'object' && !Array.isArray(original) ? original : null
+}
+
+/** 表單管不到的欄位。換了連線方式就不留：oauth、timeout 這些是跟著原本那種連線走的 */
+function unknownFields(original, type) {
+  if (!original || (text(original.type, 20) || 'stdio') !== type) return {}
+  const { type: _type, command: _command, args: _args, url: _url, headers: _headers, env: _env, ...rest } = original
+  return rest
+}
+
+/**
  * 新增或覆蓋一台。已停用的同名項目會一併更新，維持「同一個名字只有一份設定」。
  * @param {string} rawId
  * @param {object} rawSpec
@@ -287,8 +305,8 @@ async function upsert(rawId, rawSpec, enabled = true, original = null) {
   const id = sanitizeId(rawId)
   const checked = sanitizeSpec(rawSpec)
   // 開關（toggle）時搬的是原始設定：清洗過的版本只拿來驗證，寫回用原本那份，
-  // 不然停用再啟用，我們不認得的欄位（oauth、timeout…）就沒了
-  const spec = original ? { ...original } : checked
+  // 不然停用再啟用，我們不認得的欄位（oauth、timeout…）就沒了；編輯時同理，只換表單上有的欄位
+  const spec = original ? { ...original } : { ...unknownFields(await readOriginal(id), checked.type), ...checked }
   const live = readLive()
 
   if (enabled) {
@@ -324,11 +342,7 @@ async function toggle(rawId, enabled) {
     error.userMessage = '找不到這台 MCP 伺服器'
     throw error
   }
-  const store = getStore ? await getStore() : null
-  const original = live[id]
-    ? rawMap(readClaudeJson().mcpServers)[id]
-    : rawMap(store?.get('disabledMcp', {}))[id]
-  return upsert(id, spec, Boolean(enabled), original && typeof original === 'object' ? original : null)
+  return upsert(id, spec, Boolean(enabled), await readOriginal(id))
 }
 
 /**

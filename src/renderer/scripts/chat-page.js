@@ -300,6 +300,11 @@ async function openConversation(id) {
   const seen = finished.get(conv.id)
   finished.delete(conv.id)
   sidebar.render()
+  const draft = unsentDrafts.get(conv.id)
+  if (draft) {
+    unsentDrafts.delete(conv.id)
+    giveBack(conv.id, draft)
+  }
   if (seen?.state === 'error' && seen.error) showError(seen.error)
   else hideError()
 }
@@ -1053,7 +1058,28 @@ async function startStream({ text = '', images = [], regenerate = false }) {
   } catch (e) {
     result = { ok: false, error: cleanIpcError(e) }
   }
+  if (result?.unsent) giveBack(convId, { text, images })
   await finishStream(convId, result)
+}
+
+/** 沒送成的文字與圖片，等使用者切回那個對話再還給輸入框 @type {Map<string, { text: string, images: string[] }>} */
+const unsentDrafts = new Map()
+
+/**
+ * main 沒存到這則訊息：把字和圖放回輸入框，不要讓使用者重打。
+ * @param {string} convId
+ * @param {{ text: string, images: string[] }} draft
+ */
+function giveBack(convId, draft) {
+  if (convId !== currentId) {
+    unsentDrafts.set(convId, draft)
+    return
+  }
+  // 等回覆時可能已經在打下一則，接在後面不要蓋掉
+  inputEl.value = [draft.text, inputEl.value].filter(Boolean).join('\n')
+  autoGrowInput()
+  attachments = [...draft.images.map((dataUrl) => ({ id: `a_${Math.random().toString(36).slice(2, 10)}`, dataUrl })), ...attachments]
+  renderAttachments()
 }
 
 /**
@@ -1099,7 +1125,7 @@ function flushStream() {
 
 /**
  * @param {string} convId
- * @param {{ ok: boolean, content?: string, aborted?: boolean, error?: string }} result
+ * @param {{ ok: boolean, content?: string, aborted?: boolean, error?: string, warning?: string }} result
  */
 async function finishStream(convId, result) {
   if (liveView?.id === convId) {
@@ -1111,7 +1137,7 @@ async function finishStream(convId, result) {
     clearInterval(flushTimer)
     flushTimer = 0
   }
-  const error = !result?.ok && result?.error ? result.error : ''
+  const error = (!result?.ok && result?.error) || result?.warning || ''
   if (convId === currentId) {
     if (error) showError(error)
     // 以 main 的實際存檔為準重畫，避免樂觀更新與 chats.json 不同步
@@ -1338,7 +1364,9 @@ async function savePromptDraft() {
   }
   await refreshPromptSelect()
   promptDialog?.close()
-  showToast('系統提示已儲存')
+  const empty = promptDraft.length - cleaned.length
+  if (empty) showToast(`已儲存；${empty} 個沒有內容的提示沒有存`, 'error')
+  else showToast('系統提示已儲存')
 }
 
 // ===== 狀態列 =====

@@ -391,7 +391,7 @@ namespace AxonDeckSensors
                     Oc.ApplyGpu(
                         OptInt(parts, 6, 0),
                         ParseInt(parts[1]), ParseInt(parts[2]), ParseInt(parts[3]),
-                        OptInt(parts, 4, 0), OptInt(parts, 5, 90));
+                        OptInt(parts, 4, 0), OptInt(parts, 5, 0));
                     break;
                 case "C" when parts.Length >= 5:
                     Oc.ApplyCpu(

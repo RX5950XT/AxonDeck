@@ -1,5 +1,5 @@
 import { electronAPI, showToast, switchPage, setChatPaneMode, openUrlInApp, openInFilesPage } from './app.js'
-import { openEditorTab, setActiveProject, currentProjectId } from './ws-tabs.js'
+import { openEditorTab, currentProjectId } from './ws-tabs.js'
 import { scanLine, logicalLine } from './term-link-scan.js'
 
 /**
@@ -45,7 +45,11 @@ async function projectOf(projectId) {
   if (currentProjectId() === projectId) return { id: projectId, name: '' }
   const listed = await electronAPI.workspace.listProjects()
   const proj = (listed?.ok ? listed.data : []).find((item) => item.id === projectId)
-  if (proj) await setActiveProject(proj)
+  if (proj) {
+    // 走側欄那條路換專案，檔案樹與 Git 才會一起換；動態載入是因為 workspace-page 也會繞回這裡
+    const { selectProject } = await import('./workspace-page.js')
+    await selectProject(proj.id)
+  }
   return proj || { id: projectId, name: '' }
 }
 

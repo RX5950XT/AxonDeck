@@ -20,7 +20,8 @@ namespace AxonDeckSensors
             public int Mem;
             public int Power = 100;
             public int Volt;
-            public int Temp = 90;
+            /// <summary>0＝沒動過溫度牆</summary>
+            public int Temp;
             public int[] Vf = Array.Empty<int>();
         }
         private static readonly GpuTune[] Tunes = MakeTunes();
@@ -95,7 +96,7 @@ namespace AxonDeckSensors
                     + ",\"smi\":" + JsonString(smi0) + "}");
                 int core1 = core0 + 15;
                 if (core1 > 200) core1 = core0 - 15;
-                bool applied = NvapiOc.Apply(core1, mem0, power0, 0, 90);
+                bool applied = NvapiOc.Apply(core1, mem0, power0, 0, 0);
                 System.Threading.Thread.Sleep(1000);
                 int coreA, memA, powerA;
                 NvapiOc.TryRead(out coreA, out memA, out powerA);
@@ -103,7 +104,7 @@ namespace AxonDeckSensors
                     + ",\"co\":" + coreA + ",\"mo\":" + memA + ",\"pw\":" + power0
                     + ",\"smi\":" + JsonString(SmiLine()) + "}");
                 if (hold) System.Threading.Thread.Sleep(1500);
-                NvapiOc.Apply(core0, mem0, power0, 0, 90);
+                NvapiOc.Apply(core0, mem0, power0, 0, 0);
                 System.Threading.Thread.Sleep(1000);
                 int coreR, memR, powerR;
                 NvapiOc.TryRead(out coreR, out memR, out powerR);
@@ -178,7 +179,7 @@ namespace AxonDeckSensors
             lock (Gate)
             {
                 if (!NvapiOc.Init()) return;
-                if (index < 0 || index >= NvapiOc.Count) index = 0;
+                if (index < 0 || index >= NvapiOc.Count) return;
                 if (!NvapiOc.Apply(index, coreMhz, memMhz, powerPct, voltMv, tempC)) return;
                 GpuTune t = TuneAt(index);
                 NvapiOc.ApplyCurve(index, coreMhz, t.Vf);
@@ -211,13 +212,18 @@ namespace AxonDeckSensors
             lock (Gate)
             {
                 if (!SmuOc.Init()) return;
+                // 讀不到真正的出廠牆就不准寫：寫了沒有值可以還原。
+                // 絕不能拿第一次送來的數字當出廠值——那會把 CPU 鎖在使用者亂填的牆上。
                 if (!_factoryOk)
                 {
-                    _factoryPpt = pptW;
-                    _factoryTdc = tdcA;
-                    _factoryEdc = edcA;
-                    _factoryScalar = 100;
-                    _factoryOk = true;
+                    pptW = 0;
+                    tdcA = 0;
+                    edcA = 0;
+                }
+                if (!_cpuApplied)
+                {
+                    int scalar;
+                    _factoryScalar = SmuOc.TryGetScalar(out scalar) ? scalar : 100;
                 }
                 bool ok = SmuOc.ApplyPbo(pptW, tdcA, edcA, scalarX100, tctlC);
                 ok = SmuOc.ApplyManualFreq(freqMhz, _perFreq) || ok;
@@ -281,16 +287,14 @@ namespace AxonDeckSensors
                         Tunes[i].Mem = 0;
                         Tunes[i].Power = 100;
                         Tunes[i].Volt = 0;
-                        Tunes[i].Temp = 90;
+                        Tunes[i].Temp = 0;
                         Tunes[i].Vf = Array.Empty<int>();
                     }
                 }
                 if (_cpuApplied)
                 {
-                    if (_factoryOk)
-                    {
-                        SmuOc.ApplyPbo(_factoryPpt, _factoryTdc, _factoryEdc, _factoryScalar, 90);
-                    }
+                    // 三道牆讀不到出廠值時是 0，ApplyPbo 會跳過；scalar 與 Tctl 一定要還原
+                    SmuOc.ApplyPbo(_factoryPpt, _factoryTdc, _factoryEdc, _factoryScalar, 90);
                     if (_factorySoc > 0) SmuOc.ApplySoc(_factorySoc);
                     SmuOc.ResetExtras();
                     _cpuApplied = false;
@@ -378,26 +382,36 @@ namespace AxonDeckSensors
             if (!cpuReady) sb.Append(",\"r\":").Append(JsonString(cpuReason));
             int n = gpus.Length > 0 ? gpus.Length : 1;
             sb.Append("},\"gs\":[");
+            // NVAPI 只數 N 卡：內顯排在前面時，拿清單位置當編號會寫到別張卡
+            int nv = 0;
+            int first = -1;
             for (int i = 0; i < n; i++)
             {
                 if (i > 0) sb.Append(',');
-                AppendGpu(sb, i < gpus.Length ? gpus[i] : new SensorSnap(), i, snapTunes[i]);
+                SensorSnap gpu = i < gpus.Length ? gpus[i] : new SensorSnap();
+                int index = gpu.Nvidia ? nv++ : -1;
+                if (i == 0) first = index;
+                AppendGpu(sb, gpu, index, index >= 0 && index < snapTunes.Length ? snapTunes[index] : null);
             }
             sb.Append("],\"g\":");
-            AppendGpu(sb, gpus.Length > 0 ? gpus[0] : new SensorSnap(), 0, snapTunes[0]);
+            AppendGpu(sb, gpus.Length > 0 ? gpus[0] : new SensorSnap(), first, first >= 0 ? snapTunes[first] : null);
             sb.Append("}");
         }
 
         private static void AppendGpu(StringBuilder sb, SensorSnap gpu, int index, GpuTune tune)
         {
-            bool ready = index < NvapiOc.Count;
+            bool ready = index >= 0 && index < NvapiOc.Count;
             int coreOff = tune != null ? tune.Core : 0;
             int memOff = tune != null ? tune.Mem : 0;
             int powerPct = tune != null ? tune.Power : 100;
             int volt = tune != null ? tune.Volt : 0;
-            int gpuTemp = tune != null ? tune.Temp : 90;
+            int gpuTemp = 0;
             bool applied = tune != null && tune.Applied;
-            if (ready) NvapiOc.TryRead(index, out coreOff, out memOff, out powerPct);
+            if (ready)
+            {
+                NvapiOc.TryRead(index, out coreOff, out memOff, out powerPct);
+                NvapiOc.TryReadTemp(index, out gpuTemp);
+            }
             sb.Append('{');
             sb.Append("\"i\":").Append(index);
             sb.Append(",\"w\":").Append(ready ? "1" : "0");
@@ -431,13 +445,11 @@ namespace AxonDeckSensors
         private static void SnapshotFactory(SensorSnap cpu)
         {
             if (_factoryOk) return;
-            float wall = cpu.PptLimit > 0 ? cpu.PptLimit : cpu.Power;
-            if (wall <= 0 || cpu.Tdc <= 0 || cpu.Edc <= 0) return;
-            _factoryPpt = (int)Math.Round(wall);
+            // 只認真正的上限讀數；目前功耗／電流不是牆，不能拿來充數
+            if (cpu.PptLimit <= 0 || cpu.Tdc <= 0 || cpu.Edc <= 0) return;
+            _factoryPpt = (int)Math.Round(cpu.PptLimit);
             _factoryTdc = (int)Math.Round(cpu.Tdc);
             _factoryEdc = (int)Math.Round(cpu.Edc);
-            int scalar;
-            _factoryScalar = SmuOc.TryGetScalar(out scalar) ? scalar : 100;
             _factoryOk = true;
         }
 
@@ -553,7 +565,7 @@ namespace AxonDeckSensors
 
         private static SensorSnap ReadGpuHardware(IHardware hw)
         {
-            var snap = new SensorSnap { Name = hw.Name };
+            var snap = new SensorSnap { Name = hw.Name, Nvidia = hw.HardwareType == HardwareType.GpuNvidia };
             foreach (ISensor sensor in hw.Sensors)
             {
                 float? value = sensor.Value;
@@ -627,7 +639,7 @@ namespace AxonDeckSensors
 
         private static void AppendVf(StringBuilder sb, int index)
         {
-            if (index >= NvapiOc.Count) return;
+            if (index < 0 || index >= NvapiOc.Count) return;
             NvapiOc.VfPoint[] points = NvapiOc.TryReadCurve(index);
             if (points == null || points.Length == 0) return;
             sb.Append(",\"vf\":[");
@@ -685,6 +697,7 @@ namespace AxonDeckSensors
         private struct SensorSnap
         {
             public string Name;
+            public bool Nvidia;
             public float Temp;
             public float Hotspot;
             public float Clock;

@@ -105,6 +105,11 @@ let persistTimer = 0
 let projectSwitch = 0
 /** 切走專案時停放的瀏覽器 webview，key = projectId::tabId */
 const parkedBrowsers = new Set()
+/**
+ * 正在還原分頁的那次切換（0＝沒有）。還原到一半的清單是殘缺的，
+ * 這時存檔會把還沒還原的分頁跟草稿洗掉。
+ */
+let restoringTabs = 0
 
 /** 目前選定的專案（由 workspace-page 設定，用來決定新終端機的 cwd） */
 let project = null
@@ -212,8 +217,14 @@ const MAX_DRAFT_CHARS = 4 * 1024 * 1024
 /** 同一個分頁只嘮叨一次 */
 const warnedDrafts = new Set()
 
+/** 有未存修改、但大到存不成草稿的分頁 */
+function oversizedDraft() {
+  stash()
+  return tabs.find((t) => t.dirty && t.kind === 'editor' && !t.bridgeId && (t.content || '').length > MAX_DRAFT_CHARS)
+}
+
 async function persistTabsNow() {
-  if (!project?.id) return
+  if (!project?.id || restoringTabs) return
   stash()
   for (const t of tabs) {
     if (t.kind !== 'browser') continue
@@ -278,10 +289,14 @@ function hideExtBanner() {
  */
 async function checkActiveFileExternalChange() {
   const tab = findTab(activeId)
-  if (!tab || tab.kind !== 'editor' || !tab.projectId || !tab.relPath || tab.readonly) {
+  // 大檔檢視與打不開的檔案不自動重載；圖片、PDF、文件、影音這類唯讀分頁要跟著磁碟換
+  if (!tab || tab.kind !== 'editor' || !tab.projectId || !tab.relPath || tab.big || tab.unsupported) {
     hideExtBanner()
     return
   }
+  // 播到一半不要把播放器換掉
+  const player = tab.audio || tab.video ? el.editorPreview?.querySelector('video, audio') : null
+  if (player && !(/** @type {HTMLMediaElement} */ (player).paused)) return
   try {
     const res = await electronAPI.workspace.getFileMtime(tab.projectId, tab.relPath)
     if (!res || !res.ok || !res.data) return
@@ -362,6 +377,11 @@ async function reloadActiveFileFromDisk(userTriggered = false) {
     if (findTab(activeId) !== tab || tab.content !== original) return
     tab.content = file.content || ''
     tab.imageBase = file.imageBase || ''
+    // 網址不會因為內容換了而變，補上版本，預覽才會重畫（main 只看路徑，不理查詢字串）
+    for (const key of ['image', 'pdf', 'office', 'audio', 'video']) {
+      tab[key] = file[key] ? `${file[key]}?v=${Math.trunc(file.mtimeMs || 0)}` : ''
+    }
+    tab.readonly = readonlyNote(file, extOf(tab.relPath) === 'svg')
     tab.savedContent = tab.content
     tab.dirty = false
     tab.mtimeMs = file.mtimeMs || Date.now()
@@ -1162,6 +1182,7 @@ function readonlyNote(file, isSvg) {
     : file.binary ? '這是二進位檔案，不能在這裡編輯。'
     : file.bigText ? '檔案超過 256MB，用唯讀分段檢視開啟：可以捲動、跳行、搜尋，不能編輯。'
     : file.tooLarge ? '這個檔案太大，不在這裡開啟。'
+    : file.encoding === 'big5' ? '這個檔案不是 UTF-8（先用 Big5 顯示），在這裡只能看。要修改請到檔案頁點兩下，用編輯視窗「以 UTF-8 儲存」。'
     : ''
 }
 
@@ -3573,7 +3594,9 @@ async function restoreProjectTabs(proj, generation) {
   try {
     const res = await electronAPI.workspace.getTabsState(proj.id)
     if (generation !== projectSwitch) return
-    const saved = res?.ok ? res.data : null
+    // 讀不到不等於沒有：當成空的繼續，下一次存檔就會把真的那份蓋掉
+    if (!res?.ok) throw new Error('TABS_STATE_FAILED')
+    const saved = res.data
     if (!saved || !Array.isArray(saved.tabs) || !saved.tabs.length) {
       tabs = tabs.filter((t) => t.kind === 'terminal')
       renderTabs()
@@ -3708,6 +3731,12 @@ export async function setActiveProject(next) {
   }
   const generation = ++projectSwitch
   window.clearTimeout(persistTimer)
+  // 太大的草稿存不進設定檔，切走就沒了：先擋下來讓使用者存檔（移除專案時不擋）
+  const tooBig = next && !restoringTabs && oversizedDraft()
+  if (tooBig) {
+    showToast(`${tooBig.title} 還沒儲存，而且太大存不成草稿；先儲存再切換專案`, 'error')
+    return false
+  }
   if (project?.id) {
     switchingAway += 1
     let saved
@@ -3720,6 +3749,7 @@ export async function setActiveProject(next) {
   cancelBridgeTabs()
   parkCurrentBrowsers()
   project = next
+  restoringTabs = next ? generation : 0
   if (hadProject) {
     // 分頁清單各自還原，xterm 留在 terminal-page，避免切回時重播整份畫面。
     tabs = []
@@ -3751,6 +3781,7 @@ export async function setActiveProject(next) {
     await restoreProjectTabs(next, generation)
   } finally {
     if (generation === projectSwitch && el.termHost) el.termHost.inert = false
+    if (restoringTabs === generation) restoringTabs = 0
   }
   return generation === projectSwitch
 }
@@ -4227,7 +4258,7 @@ export function initWsTabs() {
   electronAPI.workspace.onFlushDrafts?.(async () => {
     let ok = true
     try {
-      ok = await persistTabsNow() !== false
+      ok = await persistTabsNow() !== false && (restoringTabs > 0 || !oversizedDraft())
     } catch {
       ok = false
     }

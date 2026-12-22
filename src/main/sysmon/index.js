@@ -167,6 +167,17 @@ function createSysmonService(deps = {}) {
   let sensorIdleTimer = null
   const sensorIdleStopMs = Number.isFinite(deps.sensorIdleStopMs) ? Number(deps.sensorIdleStopMs) : SENSOR_IDLE_STOP_MS
 
+  /** 這次進頁的時間：nvidia-smi 剛叫起來要一兩秒才有第一筆 */
+  let viewedAt = 0
+  const GPU_WARMUP_MS = 5000
+
+  /** 沒人在看時 nvidia-smi 是停的，沿用最後一筆，切回來才不會先閃一下「沒有顯示卡」 */
+  function readGpu() {
+    const current = gpu.read()
+    if (current.available || !lastFeed) return current
+    return !viewing || Date.now() - viewedAt < GPU_WARMUP_MS ? lastFeed.gpu : current
+  }
+
   function clearSensorIdleTimer() {
     if (!sensorIdleTimer) return
     clearTimeout(sensorIdleTimer)
@@ -208,7 +219,7 @@ function createSysmonService(deps = {}) {
       ...sample,
       processes: metrics.mergeProcesses(processes).map((p) => ({ ...p, icon: icons.read(p.exePath) })),
       processNetwork: { available: Boolean(network), t: network?.t || 0, source: 'etw' },
-      gpu: gpu.read(),
+      gpu: readGpu(),
       // 帶上 status 是為了讓畫面能自己更新提示：裝了 PawnIO 之後 `Computer.Open()`
       // 要載一堆核心模組，第一筆讀數實測約 10 秒才到，中間得有話講
       sensors: { ...sensorStatus(), groups: sensors.read().groups },
@@ -286,7 +297,8 @@ function createSysmonService(deps = {}) {
     start(key, opts = {}) {
       intervalKey = normalizeInterval(key)
       // nvidia-smi 的輪詢最小單位是秒，取樣 1 秒時它也給 1 秒
-      gpu.start(Math.max(1, Math.round(INTERVALS[intervalKey] / 1000)))
+      // Linux 的風扇與調校引擎靠它讀顯示卡溫度，背景也要開；Windows 走感測器 sidecar，只有頁面需要
+      if (!opts.background || useLinuxSensors) gpu.start(Math.max(1, Math.round(INTERVALS[intervalKey] / 1000)))
       if (opts.background) {
         if (!sampler.isRunning()) {
           sampler.start(intervalKey)
@@ -300,6 +312,7 @@ function createSysmonService(deps = {}) {
         }
         return { running: true, intervalKey }
       }
+      if (!viewing) viewedAt = Date.now()
       viewing = true
       clearSensorIdleTimer()
       if (!useLinuxSensors && storeRef?.get?.('sysmonSensors') !== false && sensors.status().state === 'off') {
@@ -335,6 +348,7 @@ function createSysmonService(deps = {}) {
     /** 離開系統監控頁／視窗看不到：取樣器留著，只放慢（見 sampler 的 IDLE_INTERVAL_MS） */
     idle() {
       viewing = false
+      if (!useLinuxSensors) gpu.stop()
       sampler.idle()
       scheduleSensorIdleStop()
       return { running: sampler.isRunning(), intervalKey }
@@ -551,7 +565,7 @@ function createSysmonService(deps = {}) {
     /** @param {{ confirmed?: boolean }} [opts] 只有 Linux 看 confirmed（有風險的變更二次確認） */
     ocApply: (opts) => {
       clearSensorIdleTimer()
-      return ocFeed(useLinuxSensors ? oc.apply({ confirmed: opts?.confirmed === true }) : oc.apply()).then((st) => {
+      return Promise.resolve(ocFeed(useLinuxSensors ? oc.apply({ confirmed: opts?.confirmed === true }) : oc.apply())).then((st) => {
         if (st && st.applied) ensureLoginUnit()
         return st
       })

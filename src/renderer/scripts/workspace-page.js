@@ -593,7 +593,7 @@ function initProjectDrop() {
 /**
  * @param {string} id
  */
-async function selectProject(id) {
+export async function selectProject(id) {
   const project = projects.find((item) => item.id === id) || null
   if (!project) return false
   const seq = ++projectSeq
@@ -1923,7 +1923,8 @@ async function pasteInto(project, toDir, systemPaths) {
     if (toDir) expanded.add(toDir)
     await renderTree(project, seq)
     const n = Array.isArray(done && done.paths) ? done.paths.length : 0
-    if (n) showToast(`已${done.mode === 'cut' ? '搬入' : '貼上'} ${n} 個項目`)
+    if (done?.warning) showToast(done.warning, 'error')
+    else if (n) showToast(`已${done.mode === 'cut' ? '搬入' : '貼上'} ${n} 個項目`)
   } catch {
     // call() 已經提示過了
   }

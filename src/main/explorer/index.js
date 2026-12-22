@@ -730,7 +730,7 @@ async function setClipboard(items, mode) {
   if (!Array.isArray(items)) throw paths.fail('BAD_PATH', '路徑不合法')
   const next = []
   let zipped = false
-  for (const item of items.slice(0, 50)) {
+  for (const item of items) {
     if (mtp.isMtp(item)) {
       zipped = true
       next.push(mtp.parse(item).full)
@@ -859,7 +859,7 @@ async function pasteAny(toDir, systemPaths) {
   if (!list.length || !systemIsNewer()) return paste(toDir)
   const destination = paths.resolveExisting(toDir)
   const sources = []
-  for (const item of list.slice(0, 50)) {
+  for (const item of list) {
     const full = paths.resolveExisting(item)
     if (clipFmt.pathContains(full, destination)) throw paths.fail('BAD_PATH', '不能把資料夾貼進它自己底下')
     sources.push(full)
@@ -881,24 +881,25 @@ async function pasteAny(toDir, systemPaths) {
  */
 async function dropEntries(items, toDir, mode) {
   if (!Array.isArray(items)) throw paths.fail('BAD_PATH', '路徑不合法')
-  const slice = items.slice(0, 50)
   // 拖進手機一律是複製
-  if (mtp.isMtp(toDir)) return mtp.copyIn(slice, toDir)
+  if (mtp.isMtp(toDir)) return mtp.copyIn(items, toDir)
   if (recycle.isRecyclePath(toDir)) {
     if (mode === 'copy') throw paths.fail('BAD_PATH', '不能複製進資源回收筒')
-    return operationResult(await operations.run({ mode: 'trash', destination: toDir, sources: slice }), { trashed: true })
+    return operationResult(await operations.run({ mode: 'trash', destination: toDir, sources: items }), { trashed: true })
   }
   await zipOps.assertWritable(toDir)
   const dest = paths.resolveExisting(toDir)
   return operationResult(await operations.run({
     mode: mode === 'copy' ? 'copy' : 'move',
     destination: dest,
-    sources: slice
+    sources: items
   }))
 }
 
+/** 搬移／複製只成功一部分：做完的照樣回報（畫面才能重讀、才能復原），另外帶一句 `warning`；刪除則整筆當失敗，由彈窗講原因 */
 function operationResult(result, extra = {}) {
-  if (result && (result.status === 'failed' || result.status === 'partial')) {
+  const partial = result && result.status === 'partial' && (result.mode === 'copy' || result.mode === 'move')
+  if (result && !partial && (result.status === 'failed' || result.status === 'partial')) {
     const error = result.errorObject || paths.fail('OPERATION_PARTIAL', '部分檔案操作失敗')
     error.operationId = result.id
     throw error
@@ -910,7 +911,8 @@ function operationResult(result, extra = {}) {
     sources: result && Array.isArray(result.sources) ? result.sources : [],
     operationId: result && result.id,
     status: result && result.status,
-    items: result && result.items ? result.items : []
+    items: result && result.items ? result.items : [],
+    ...(partial ? { warning: `${result.failedItems} 個項目沒有成功：${result.errorObject?.userMessage || '檔案操作失敗'}` } : {})
   }
 }
 
@@ -922,7 +924,7 @@ function operationResult(result, extra = {}) {
 async function removeEntries(items, opts) {
   if (!Array.isArray(items) || !items.length) throw paths.fail('BAD_PATH', '路徑不合法')
   const permanent = Boolean(opts && typeof opts === 'object' && opts.permanent === true)
-  return operationResult(await operations.run({ mode: permanent ? 'delete' : 'trash', sources: items.slice(0, 50) }))
+  return operationResult(await operations.run({ mode: permanent ? 'delete' : 'trash', sources: items }))
 }
 
 const operationCancel = (id) => operations.cancel(id)

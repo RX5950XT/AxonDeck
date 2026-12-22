@@ -799,6 +799,14 @@ async function translateLocal(text, targetLang, context = {}, options = {}) {
   return translateLocalOnce(text, targetLang, context, options, key)
 }
 
+/**
+ * 雲端翻譯的錯誤。訊息都是固定文字（頂多帶狀態碼），所以可以原樣給使用者看；
+ * `retryable`＝再試一次可能就好（逾時、斷線、空回應），PDF 那種上千段的工作靠它決定要不要重試。
+ */
+function cloudError(message, extra = {}) {
+  return Object.assign(new Error(message), { userMessage: message, ...extra })
+}
+
 async function translateCloud(text, targetLang, cfg, context = {}, options = {}) {
   if (!cfg.apiUrl || !cfg.apiKey) throw new Error('尚未設定雲端供應商，請到設定 → 模型設定新增一組')
   if (!cfg.modelId) throw new Error('尚未選擇雲端翻譯模型，請在翻譯頁上方選一顆')
@@ -871,12 +879,12 @@ async function translateCloud(text, targetLang, cfg, context = {}, options = {})
   } catch (e) {
     if (e.code === 'RESPONSE_TOO_LARGE') {
       await res?.body?.cancel().catch(() => {})
-      throw new Error('翻譯 API 回應過大，已停止讀取')
+      throw cloudError('翻譯 API 回應過大，已停止讀取')
     }
     if (e.name === 'TimeoutError' || e.name === 'AbortError') {
-      throw new Error(`翻譯逾時（${timeoutMs / 1000} 秒），供應商尚未完成回應`)
+      throw cloudError(`翻譯逾時（${timeoutMs / 1000} 秒），供應商尚未完成回應`, { retryable: true })
     }
-    throw new Error('翻譯連線中斷，請稍後再試')
+    throw cloudError('翻譯連線中斷，請稍後再試', { retryable: true })
   }
   let data = null
   try {
@@ -885,16 +893,18 @@ async function translateCloud(text, targetLang, cfg, context = {}, options = {})
     // API 偶爾回含控制字元／非 JSON 的 body。
     // 只留狀態碼：body 與 error.message 都是上游可控的字串，不進使用者可見訊息。
     console.error(`[translate] 上游回應無法解析: HTTP ${res.status}`)
-    throw new Error(res.ok ? '翻譯 API 回傳無法解析的內容' : `翻譯 API 錯誤: ${res.status}`)
+    throw res.ok
+      ? cloudError('翻譯 API 回傳無法解析的內容', { retryable: true })
+      : cloudError(`翻譯 API 錯誤: ${res.status}`, { status: res.status })
   }
   if (!res.ok) {
     console.error(`[translate] API error: HTTP ${res.status}`)
-    throw Object.assign(new Error(`翻譯 API 錯誤: ${res.status}`), { status: res.status })
+    throw cloudError(`翻譯 API 錯誤: ${res.status}`, { status: res.status })
   }
   const choice = data?.choices?.[0]
-  if (choice?.finish_reason === 'length') throw new Error('翻譯達到模型的輸出上限，全文尚未翻完，請改用輸出容量較大的模型')
+  if (choice?.finish_reason === 'length') throw cloudError('翻譯達到模型的輸出上限，全文尚未翻完，請改用輸出容量較大的模型')
   if (typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) {
-    throw new Error('翻譯 API 未回傳譯文')
+    throw cloudError('翻譯 API 未回傳譯文', { retryable: true })
   }
   return stripTranslationNoise(stripThink(choice.message.content), text)
 }

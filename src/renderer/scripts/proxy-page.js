@@ -642,6 +642,8 @@ export function createProxyPage(config) {
     }
   }
 
+  const CLAUDE_SYNC_FAILED = '反向代理已更新，但 Claude Code 的設定沒寫成功。請到 Claude Code 頁重新按一次「反向代理」。'
+
   async function regenerateKey() {
     // 換金鑰會讓所有已接上的客戶端立刻失效，先確認
     const yes = await askConfirm('要換一把新的 API Key 嗎？', {
@@ -651,7 +653,8 @@ export function createProxyPage(config) {
     if (!yes) return
     await withBusy(async () => {
       const next = await call('regenerateKey')
-      if (next) showToast('已產生新的 API Key', 'success')
+      if (next?.claudeSynced === false) showError(CLAUDE_SYNC_FAILED)
+      else if (next) showToast(next.claudeSynced ? '已產生新的 API Key，Claude Code 也換好了' : '已產生新的 API Key', 'success')
     })
   }
 
@@ -670,6 +673,7 @@ export function createProxyPage(config) {
       if (!next) return
       // 跑著的服務改埠會重啟；新埠被占用時服務會停掉，不能說成功
       if (wasRunning && next.running === false) showError(`設定已儲存，但連接埠 ${port} 無法使用，服務已停止。`)
+      else if (next.claudeSynced === false) showError(CLAUDE_SYNC_FAILED)
       else showToast('設定已儲存', 'success')
     })
   }

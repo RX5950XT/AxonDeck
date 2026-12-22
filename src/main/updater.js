@@ -111,6 +111,26 @@ function status() {
   }
 }
 
+/** 已經下載好、還沒裝的版本（空字串＝沒有）。之後再檢查失敗也還裝得了，不能讓「安裝」按鈕跟著不見 */
+let readyVersion = ''
+
+/** @returns {boolean} 有已下載好的更新可以還原 */
+function restoreDownloaded() {
+  if (!readyVersion) return false
+  emit({ state: 'downloaded', version: readyVersion, percent: 100, message: downloadedMessage(readyVersion) })
+  return true
+}
+
+/** GitHub 剛發行、安裝檔還沒傳完時也是 404，過一下就好，所以都算「失敗可重試」，不鎖按鈕 */
+function checkFailedMessage(err) {
+  const msg = String(err?.message || err || '')
+  if (!/latest(-linux|-mac)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)) {
+    return '檢查更新失敗（無法連線到 GitHub，或這個版本沒有附帶更新資訊）。'
+  }
+  if (isLinux()) return '此版本沒有 Linux 更新資訊（需要 GitHub 上的 latest-linux.yml／latest-linux-arm64.yml 與對應的安裝檔）。'
+  return process.platform === 'darwin' ? '此版本沒有 macOS 更新資訊（需要 GitHub 上的 latest-mac.yml）。' : '此版本沒有附帶更新資訊（需要 latest.yml）。'
+}
+
 function get() {
   if (updater) return updater
   // 改名前的下載快取（裡面躺著一份 400MB 的舊安裝檔），新名字的快取不會再用到它
@@ -146,7 +166,10 @@ function get() {
   // 交給 main.js 的 before-quit 處理（見檔頭）
   autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.on('checking-for-update', () => emit({ state: 'checking', message: '正在檢查更新…', percent: 0 }))
-  autoUpdater.on('update-available', (info) => emit({
+  autoUpdater.on('update-available', (info) => {
+    if (readyVersion && info?.version === readyVersion) return void restoreDownloaded()
+    readyVersion = ''
+    emit({
     state: autoEnabled && !isManual() ? 'downloading' : 'available',
     version: info?.version || '',
     percent: 0,
@@ -157,35 +180,28 @@ function get() {
       : autoEnabled
         ? `發現新版本 v${info?.version}，開始下載…`
         : `發現新版本 v${info?.version}，按「下載更新」開始下載。`
-  }))
-  autoUpdater.on('update-not-available', () => emit({ state: 'none', percent: 0, message: '已經是最新版本。' }))
+    })
+  })
+  autoUpdater.on('update-not-available', () => {
+    readyVersion = ''
+    emit({ state: 'none', percent: 0, message: '已經是最新版本。' })
+  })
   autoUpdater.on('download-progress', (p) => emit({
     state: 'downloading',
     percent: Math.round(p?.percent || 0),
     message: `下載中 ${Math.round(p?.percent || 0)}%`
   }))
-  autoUpdater.on('update-downloaded', (info) => emit({
-    state: 'downloaded',
-    version: info?.version || state.version,
-    percent: 100,
-    message: downloadedMessage(info?.version || state.version)
-  }))
+  autoUpdater.on('update-downloaded', (info) => {
+    readyVersion = info?.version || state.version
+    emit({ state: 'downloaded', version: readyVersion, percent: 100, message: downloadedMessage(readyVersion) })
+  })
   autoUpdater.on('error', (err) => {
     console.error('[updater] update failed')
-    const wasDownloading = state.state === 'downloading'
-    const msg = String(err?.message || err || '')
-    const missingArtifact = /latest(-linux|-mac)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)
-    emit({
-      state: missingArtifact && !wasDownloading ? 'unsupported' : 'error',
-      percent: 0,
-      message: wasDownloading
-        ? '下載更新失敗，請稍後再按「檢查更新」重試。'
-        : missingArtifact
-          ? (isLinux()
-            ? '此版本沒有 Linux 更新資訊（需要 GitHub 上的 latest-linux.yml／latest-linux-arm64.yml 與對應的安裝檔）。'
-            : process.platform === 'darwin' ? '此版本沒有 macOS 更新資訊（需要 GitHub 上的 latest-mac.yml）。' : '此版本沒有附帶更新資訊（需要 latest.yml）。')
-          : '檢查更新失敗（無法連線到 GitHub，或這個版本沒有附帶更新資訊）。'
-    })
+    if (state.state === 'downloading') {
+      emit({ state: 'error', percent: 0, message: '下載更新失敗，請稍後再按「檢查更新」重試。' })
+    } else if (!restoreDownloaded()) {
+      emit({ state: 'error', percent: 0, message: checkFailedMessage(err) })
+    }
   })
   try {
     downloadWithFallback(autoUpdater.httpExecutor)
@@ -258,17 +274,10 @@ async function check() {
     await get().checkForUpdates()
   } catch (err) {
     console.error('[updater] check failed')
-    const msg = String(err?.message || err || '')
-    const missingArtifact = /latest(-linux|-mac)?\.yml|404|ENOENT|Cannot find channel|no published versions/i.test(msg)
-    emit({
-      state: missingArtifact ? 'unsupported' : 'error',
-      percent: 0,
-      message: missingArtifact
-        ? (isLinux()
-          ? '此版本沒有 Linux 更新資訊（需要 GitHub 上的 latest-linux.yml／latest-linux-arm64.yml 與對應的安裝檔）。'
-          : process.platform === 'darwin' ? '此版本沒有 macOS 更新資訊（需要 GitHub 上的 latest-mac.yml）。' : '此版本沒有附帶更新資訊（需要 latest.yml）。')
-        : '檢查更新失敗（無法連線到 GitHub，或這個版本沒有附帶更新資訊）。'
-    })
+    // 'error' 事件通常已經先報過；沒有事件的失敗（例如模組載不起來）才由這裡收尾
+    if (state.state !== 'error' && state.state !== 'unsupported' && !restoreDownloaded()) {
+      emit({ state: 'error', percent: 0, message: checkFailedMessage(err) })
+    }
   }
   return status()
 }

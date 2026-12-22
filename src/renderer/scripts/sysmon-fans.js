@@ -724,6 +724,7 @@ function render(data) {
 }
 
 function poll() {
+  if (document.hidden) return
   electronAPI.sysmon.fanList().then((res) => { if (res?.ok) render(res.data) }).catch(() => {})
 }
 

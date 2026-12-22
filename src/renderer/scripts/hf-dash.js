@@ -241,7 +241,9 @@ function tick() {
   clearTimeout(timer)
   if (!on) return
   const seq = generation
-  refresh(seq).finally(() => {
+  // 視窗看不到就不查，計時器留著，回來最多等一輪
+  const work = document.hidden ? Promise.resolve() : refresh(seq)
+  work.finally(() => {
     if (on && seq === generation) timer = setTimeout(tick, POLL_MS)
   })
 }

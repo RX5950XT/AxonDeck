@@ -16,7 +16,7 @@ const insert = require('./insert')
 const store = require('./store')
 const text = require('./text')
 const audio = require('./audio')
-const { normalizeSamples } = require('../cloud-asr')
+const { normalizeSamples, isTransientCloudAsrError } = require('../cloud-asr')
 const modelScope = require('../model-scope')
 
 /** 雲端整理的逾時（口述通常 1～3 秒回來，這只是防它卡住） */
@@ -30,6 +30,8 @@ const CLOUD_TIMEOUT_LONG_MS = 120000
 const HEDGE_LLM_MS = 1500
 const HEDGE_LLM_PER_CHAR_MS = 5
 const HEDGE_ASR_MS = 1800
+/** 雲端辨識瞬斷時隔多久再試一次 */
+const ASR_RETRY_MS = 1000
 const HEDGE_ASR_PER_AUDIO_SEC_MS = 60
 const HEDGE_MAX_TRIES = 3
 /**
@@ -436,18 +438,38 @@ async function submit(req) {
     const cloudAsr = modelScope.readAsr(storeRef, 'dictation').engine === 'cloud'
     /** @type {string[]} */
     const parts = []
+    /** 沒轉出來的段號 */
+    const lost = []
+    let lastError = null
     for (let i = 0; i < segments.length; i++) {
       if (segments.length > 1) send('processing', { part: i + 1, total: segments.length })
       const prompt = text.buildAsrPrompt(hotwords, text.joinSegments(parts))
       // autoDetect: true 解除語言鎖定，中英夾雜時不會把英文硬聽成中文諧音；lang 只讓聽到的中文轉成繁體
       const transcribeOnce = () => transcribeFn({ samples: segments[i], sampleRate, lang: 'zh-TW', autoDetect: true, prompt })
-      const piece = String(await (cloudAsr
+      const attempt = () => (cloudAsr
         ? hedged(transcribeOnce, HEDGE_ASR_MS + segments[i].length / sampleRate * HEDGE_ASR_PER_AUDIO_SEC_MS)
-        : transcribeOnce()) || '')
-      const cleaned = text.cleanAsrOutput(piece, prompt)
-      if (cleaned) parts.push(cleaned)
+        : transcribeOnce())
+      try {
+        const piece = String(await attempt().catch(async (err) => {
+          if (!cloudAsr || !isTransientCloudAsrError(err)) throw err
+          await new Promise((resolve) => setTimeout(resolve, ASR_RETRY_MS))
+          return attempt()
+        }) || '')
+        const cleaned = text.cleanAsrOutput(piece, prompt)
+        if (cleaned) parts.push(cleaned)
+      } catch (err) {
+        // 前面講的話不能因為後面一段連不上就整段消失：有內容就照樣輸出，再講清楚少了哪裡
+        console.error('[dictation] 有一段轉錄失敗:', err?.message || err)
+        lost.push(i + 1)
+        lastError = err
+        if (lost.length >= 2) {
+          for (let rest = i + 1; rest < segments.length; rest++) lost.push(rest + 1)
+          break
+        }
+      }
     }
     const raw = text.joinSegments(parts).trim()
+    if (!raw && lastError) throw lastError
     if (!raw) return { ok: false, error: '沒有聽到說話內容', silent: true }
 
     send('transcribed', { raw })
@@ -471,7 +493,8 @@ async function submit(req) {
       text: finalText,
       inserted: pasted.ok,
       // 只有 PASTE_FAILED 時文字真的在剪貼簿裡；其他失敗（hook 載不起來、剪貼簿寫不進去）沒有
-      warning: result.warning || (pasted.ok ? ''
+      warning: (lost.length ? `共 ${segments.length} 段，第 ${lost.join('、')} 段沒轉出來，只輸出其他部分` : '')
+        || result.warning || (pasted.ok ? ''
         : pasted.error === 'PASTE_FAILED' ? '文字已複製到剪貼簿，但自動貼上失敗' : '自動貼上失敗，文字在語音輸入紀錄裡')
     }
   } catch (err) {
@@ -501,6 +524,7 @@ module.exports = {
   translateMenu,
   submit,
   cleanup,
+  resetHotkey: hotkey.reset,
   shutdown,
   listRecords: store.listRecords,
   removeRecord: store.removeRecord,

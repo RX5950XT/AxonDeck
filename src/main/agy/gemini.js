@@ -77,9 +77,11 @@ function firstCandidate(inner) {
 /**
  * 把一個 candidate 的 parts 拆成三類。
  * thought part 帶 `thought: true`，一定要跟正文分開，否則思考過程會混進答案。
- * @returns {{ text: string, reasoning: string, calls: Array<{name: string, args: object}> }}
+ * @param {object} candidate
+ * @param {{ inlineImages?: boolean }} [options] false＝圖片只放 images，不寫進 text
+ * @returns {{ text: string, reasoning: string, calls: Array<{name: string, args: object}>, images: Array<{mimeType: string, data: string}> }}
  */
-function splitParts(candidate) {
+function splitParts(candidate, { inlineImages = true } = {}) {
   const parts = candidate && Array.isArray(candidate.content?.parts) ? candidate.content.parts : []
   let text = ''
   let reasoning = ''
@@ -108,7 +110,7 @@ function splitParts(candidate) {
   }
 
   // 聊天協議沒有圖片輸出欄位；markdown data URI 是聊天客戶端最普遍會直接顯示的形式
-  for (const image of images) {
+  for (const image of inlineImages ? images : []) {
     text += `${text ? '\n\n' : ''}![image](data:${image.mimeType};base64,${image.data})`
   }
   return { text, reasoning, calls, images }

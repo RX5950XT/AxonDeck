@@ -841,9 +841,9 @@ async function loadUpdateSettings() {
   installBtn.addEventListener('click', async () => {
     installBtn.disabled = true
     const ok = await electronAPI.update?.install?.().catch(() => false)
-    if (!ok) {
+    if (ok !== true) {
       installBtn.disabled = false
-      showToast('安裝失敗，請重新檢查更新', 'error')
+      showToast(ok === 'unsaved' ? '編輯視窗還有沒儲存的修改，處理完再更新' : '安裝失敗，請重新檢查更新', 'error')
     }
   })
 }
@@ -1580,6 +1580,9 @@ export function showToast(message, type = 'success', duration = 3000) {
 
   toast.className = 'toast ' + type
   toast.classList.remove('hidden')
+  // 收起再叫出來才會排到最上層：彈窗（showModal）比任何 z-index 都高，不這樣提示會被它蓋住
+  if (toast.matches(':popover-open')) toast.hidePopover()
+  toast.showPopover()
 
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = duration ? setTimeout(() => {

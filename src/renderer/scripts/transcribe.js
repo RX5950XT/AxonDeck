@@ -31,6 +31,9 @@ let isTranscribing = false
 registerRetireGuard(() => !isTranscribing)
 /** 清除檔案／重開時作廢未完成的 UI 更新 */
 let transcribeEpoch = 0
+/** 正在翻譯：原文已經有了，這時取消只停翻譯、原文照存 */
+let translatingResult = false
+let cancelTranslate = false
 /** @type {null | (() => void)} */
 let unsubFileProgress = null
 
@@ -266,6 +269,22 @@ function formatFileSize(bytes) {
  */
 function setupTranscription() {
   startTranscribeBtn.addEventListener('click', startTranscription)
+  document.getElementById('cancelTranscribeBtn')?.addEventListener('click', cancelTranscription)
+}
+
+function cancelTranscription() {
+  if (!isTranscribing) return
+  if (translatingResult) {
+    cancelTranslate = true
+    if (progressText) progressText.textContent = '正在停止翻譯，原文會保留…'
+    electronAPI.localAsr.cancelFileTranscribe?.().catch(() => {})
+    return
+  }
+  transcribeEpoch++
+  electronAPI.localAsr.cancelFileTranscribe?.().catch(() => {})
+  transcribeProgress.classList.add('hidden')
+  transcribeOptions.classList.remove('hidden')
+  showToast('已取消轉錄')
 }
 
 /**
@@ -430,10 +449,16 @@ async function startTranscription() {
           }
         }
         updateProgress(92, '正在翻譯…')
-        result = await translateLong(result, language)
+        translatingResult = true
+        cancelTranslate = false
+        const translated = await translateLong(result, language)
+        result = translated.text
+        if (translated.note) warning = warning ? `${warning} ${translated.note}` : translated.note
       } catch (error) {
         const note = `翻譯沒有完成：${cleanIpcError(error)}`
         warning = warning ? `${warning} ${note}` : note
+      } finally {
+        translatingResult = false
       }
     }
 
@@ -467,7 +492,9 @@ async function startTranscription() {
 }
 
 /**
- * 長文翻譯：按行分組（每組 ≤2000 字，對齊 8192 ctx）逐組翻譯
+ * 長文翻譯：按行分組（每組 ≤2000 字，對齊 8192 ctx）逐組翻譯。
+ * 中途失敗或取消時，翻好的留著、後面接原文，不把前面的白費掉。
+ * @returns {Promise<{ text: string, note: string }>} note＝沒翻完的說明
  */
 async function translateLong(text, targetLang) {
   const groups = []
@@ -490,12 +517,21 @@ async function translateLong(text, targetLang) {
     if (total > 1) {
       updateProgress(92 + ((i + 1) / total) * 6, `正在翻譯… (${i + 1}/${total})`)
     }
-    const translated = await electronAPI.translate(group, targetLang, {
-      previousSource: prevSrc,
-      previousTranslation: prevTr,
-      mode: 'file',
-      scope: 'file'
-    })
+    let translated
+    try {
+      if (cancelTranslate) throw new Error('已取消')
+      translated = await electronAPI.translate(group, targetLang, {
+        previousSource: prevSrc,
+        previousTranslation: prevTr,
+        mode: 'file',
+        scope: 'file'
+      })
+    } catch (error) {
+      return {
+        text: [...results, ...groups.slice(i)].join('\n'),
+        note: `翻譯只完成 ${i}/${total} 段，後面保留原文：${cancelTranslate ? '已取消' : cleanIpcError(error)}`
+      }
+    }
     results.push(translated)
     // 下一組前文：僅在有非 identity 譯文時延續（與 live buildContextPair 一致）
     if (translated && translated.trim() !== group.trim()) {
@@ -503,7 +539,7 @@ async function translateLong(text, targetLang) {
       prevTr = translated
     }
   }
-  return results.join('\n')
+  return { text: results.join('\n'), note: '' }
 }
 
 /** 轉錄和即時字幕共用右邊那顆目標語言 */

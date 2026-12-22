@@ -17,6 +17,7 @@ const path = require('path')
 const { removeTreeSync } = require('../safe-rm')
 const { fail } = require('../user-error')
 const { deleteError } = require('../delete-reason')
+const { decode, encode, encodingOfBom } = require('../text-encoding')
 
 /** 單層目錄最多列幾筆（`node_modules` 那種一層幾千個的不要把 UI 弄死） */
 const MAX_ENTRIES = 2000
@@ -261,7 +262,7 @@ async function listDir(root, relPath) {
  *
  * @param {string} root
  * @param {unknown} relPath
- * @returns {Promise<{ rel: string, content: string, binary: boolean, tooLarge: boolean, size: number, media?: string }>}
+ * @returns {Promise<{ rel: string, content: string, binary: boolean, tooLarge: boolean, size: number, media?: string, encoding?: string }>}
  */
 async function readFile(root, relPath) {
   const full = resolveIn(root, relPath)
@@ -294,8 +295,9 @@ async function readFile(root, relPath) {
   }
   const buf = await fsp.readFile(full)
   if (media) return { ...base, media, content: buf.includes(0) ? '' : buf.toString('utf8') }
-  if (buf.includes(0)) return { ...base, binary: true }
-  return { ...base, content: buf.toString('utf8') }
+  // 有 BOM 的 UTF-16 全是 00，但那是文字檔
+  if (encodingOfBom(buf) !== 'utf16le' && buf.includes(0)) return { ...base, binary: true }
+  return { ...base, ...decode(buf) }
 }
 
 /** 暫存檔的流水號：同一個檔案同時被存兩次時，兩份暫存檔不可以撞在一起 */
@@ -318,6 +320,39 @@ async function renameRetry(from, to) {
       if (attempt >= 20 || !BUSY_CODES.has(error?.code)) throw error
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
+  }
+}
+
+/**
+ * 先寫暫存再換上去（中途失敗不留下寫一半的原檔）。
+ * 捷徑檔（symlink）要寫到它指的那個檔，不能把捷徑換成一般檔案；可執行權限也照原樣留著。
+ * @param {string} full
+ * @param {Buffer} bytes
+ */
+async function replaceFile(full, bytes) {
+  const target = await fsp.realpath(full).catch(() => full)
+  const mode = process.platform === 'win32' ? null : await fsp.stat(target).then((stat) => stat.mode, () => null)
+  const tmp = `${target}.${process.pid}-${(tmpSeq += 1)}.axondeck-tmp`
+  try {
+    await fsp.writeFile(tmp, bytes)
+    if (mode !== null) await fsp.chmod(tmp, mode)
+    await renameRetry(tmp, target)
+  } catch (error) {
+    // 暫存檔清不掉就算了，不要蓋掉真正的錯誤
+    await fsp.unlink(tmp).catch(() => {})
+    throw error
+  }
+}
+
+/** 檔案現在的編碼（只看 BOM）；讀不到當 UTF-8 */
+async function encodingOnDisk(full) {
+  const handle = await fsp.open(full, 'r').catch(() => null)
+  if (!handle) return 'utf8'
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(3), 0, 3, 0)
+    return encodingOfBom(buffer.subarray(0, bytesRead))
+  } finally {
+    await handle.close()
   }
 }
 
@@ -380,20 +415,14 @@ async function writeFile(root, relPath, content, expectedMtimeMs) {
       // mtime 是浮點毫秒，某些檔案系統的精度只到毫秒 → 差 1ms 以內當成同一版
       if (Math.abs(stat.mtimeMs - expected) > 1) throw fail('STALE', '這個檔案在外部被改過了')
     }
-    const tmp = `${full}.${process.pid}-${(tmpSeq += 1)}.axondeck-tmp`
     try {
-      await fsp.writeFile(tmp, content, 'utf8')
-      await renameRetry(tmp, full)
+      // 原本有 BOM／是 UTF-16 就照樣存回去，不然別的程式會把它讀成亂碼
+      await replaceFile(full, encode(content, stat ? await encodingOnDisk(full) : 'utf8'))
     } catch {
-      try {
-        await fsp.unlink(tmp)
-      } catch {
-        // 暫存檔清不掉就算了，不要蓋掉真正的錯誤
-      }
       throw fail('WRITE_FAILED', '存檔失敗')
     }
     const after = await fsp.stat(full)
-    return { rel: toRel(root, full), size: Buffer.byteLength(content, 'utf8'), mtimeMs: after.mtimeMs }
+    return { rel: toRel(root, full), size: after.size, mtimeMs: after.mtimeMs }
   })
 }
 

@@ -1906,6 +1906,7 @@
                 </div>
                 <p class="progress-text" role="status" aria-live="polite">正在轉錄中...</p>
                 <p class="progress-percent" aria-hidden="true">0%</p>
+                <button id="cancelTranscribeBtn" type="button" class="btn btn-secondary btn-sm">取消轉錄</button>
               </div>
               <div id="txHistoryList" class="dict-records rec-list"></div>
             </section>
@@ -3161,6 +3162,7 @@
             <pre id="hfParamsPreview" class="hf-args-pre"></pre>
           </div>
 
+          <p id="hfParamsError" class="live-error hidden" role="alert"></p>
           <div class="hf-tune-row">
             <button type="button" id="hfFitBtn" class="btn btn-secondary btn-sm">重新自動偵測</button>
             <button type="button" id="hfTuneBtn" class="btn btn-secondary btn-sm">實測調校</button>
@@ -3179,7 +3181,7 @@
       </dialog>
 
       <!-- Toast 訊息 -->
-      <div id="toast" class="toast hidden" role="status" aria-live="polite" aria-atomic="true">
+      <div id="toast" class="toast hidden" popover="manual" role="status" aria-live="polite" aria-atomic="true">
         <span class="toast-message"></span>
       </div>
     </div>

@@ -170,24 +170,28 @@ async function main() {
     }), { numRuns: 300 })
   })
 
-  await test('性質：任意工具 schema 清洗後每一層只剩白名單欄位、一定有 type、洗兩次跟一次一樣', () => {
+  await test('性質：任意工具 schema 清洗後每一層只剩白名單欄位、一定說得出型別、洗兩次跟一次一樣', () => {
     const fc = require('fast-check')
     const { sanitizeSchema, SCHEMA_KEYS } = require(path.join(ROOT, '..', 'ccswitch', 'gateway', 'convert'))
-    const KEY = fc.oneof(fc.constantFrom(...SCHEMA_KEYS, '$schema', 'oneOf', 'anyOf', '__proto__', 'constructor'), fc.string())
+    const KEY = fc.oneof(fc.constantFrom(...SCHEMA_KEYS, '$schema', '__proto__', 'constructor'), fc.string())
     const { schema } = fc.letrec((tie) => ({
       schema: fc.oneof({ depthSize: 'small' }, fc.jsonValue({ maxDepth: 1 }),
         fc.dictionary(KEY, fc.oneof(tie('schema'), fc.dictionary(fc.string(), tie('schema'), { maxKeys: 3 })), { maxKeys: 6 }))
     }))
-    const check = (node) => {
-      assert.ok(node && typeof node === 'object' && !Array.isArray(node) && node.type, `少了 type：${JSON.stringify(node)}`)
+    const TYPED_BY = ['type', 'anyOf', 'oneOf', 'allOf', '$ref', 'const', 'enum']
+    const check = (node, root = false) => {
+      assert.ok(node && typeof node === 'object' && !Array.isArray(node), `不是物件：${JSON.stringify(node)}`)
+      assert.ok(root ? node.type : TYPED_BY.some((key) => key in node), `少了 type：${JSON.stringify(node)}`)
       for (const key of Object.keys(node)) assert.ok(SCHEMA_KEYS.has(key), `漏過非白名單欄位 ${key}`)
       if (node.items !== undefined) check(node.items)
-      if (node.properties && typeof node.properties === 'object') Object.values(node.properties).forEach(check)
+      for (const key of ['properties', '$defs', 'definitions', 'anyOf', 'oneOf', 'allOf']) {
+        if (node[key] && typeof node[key] === 'object') Object.values(node[key]).forEach((child) => check(child))
+      }
     }
     // IPC／HTTP 進來的都是 JSON：先過一次 JSON 讓 `__proto__` 變成真的自有 key
     fc.assert(fc.property(schema.map((s) => JSON.parse(JSON.stringify(s ?? null))), (raw) => {
       const once = sanitizeSchema(raw)
-      check(once)
+      check(once, true)
       assert.deepStrictEqual(sanitizeSchema(JSON.parse(JSON.stringify(once))), once)
     }), { numRuns: 500 })
   })

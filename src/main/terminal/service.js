@@ -82,6 +82,7 @@ function getClient() {
 function forward(event, payload) {
   require('../script-launch').noteTerminal(event, payload)
   if (event === 'terminal:data') {
+    agentResume.touch()
     const reply = agentStatus.feed(payload.id, payload.data)
     if (reply) void rawWrite(payload.id, reply)
   }

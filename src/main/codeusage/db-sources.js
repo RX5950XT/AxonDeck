@@ -6,9 +6,10 @@
  * - **OpenCode**：`~/.local/share/opencode/opencode.db` 的 `message` 表（2 代起是 `session_message`），
  *   `data` 是一份 JSON，assistant 訊息帶 `cost`／`tokens`／`modelID`。
  *   **自帶花費**，不必靠單價表。
- * - **Antigravity**：兩份加總，彼此不重疊（反代只收 OpenAI 協定的外部工具，CLI 自己直連上游）：
+ * - **Antigravity**：兩份加總，彼此不重疊（CLI 自己直連上游，不經反代）：
  *   1. **Antigravity CLI** `~/.gemini/antigravity-cli/conversations/<id>.db`（`readAntigravityCli`）；
- *   2. **AxonDeck 自己的 AGY 反代日誌** `<userData>/agy-logs.db`（`readAntigravity`）。
+ *   2. **AxonDeck 自己的 AGY 反代日誌** `<userData>/agy-logs.db`（`readAntigravity`），
+ *      只算 OpenAI 協定；Anthropic 協定那些是 Claude Code 打的，它自己的紀錄已經算過一次。
  *   Antigravity IDE 的對話不在這裡，算不到；這個限制要讓 UI 講清楚。
  *
  * OpenCode 與反代日誌用 Electron 內建 `node:sqlite`、`readOnly: true`、`allowExtension: false`
@@ -154,7 +155,7 @@ function readAntigravity(sinceMs, dbPath) {
       // 照開始時間走，先開始、後結束的那筆會落在游標之前，永遠漏算
       `SELECT ts, ts + duration_ms AS end_ts, model, mapped_model, input_tokens, output_tokens, thought_tokens, cached_tokens
        FROM request_logs
-       WHERE ts + duration_ms > ? AND status < 400
+       WHERE ts + duration_ms > ? AND status < 400 AND protocol <> 'anthropic'
        ORDER BY end_ts ASC LIMIT ?`
     ).all(sinceMs, MAX_ROWS)
 

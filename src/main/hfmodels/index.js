@@ -486,6 +486,56 @@ async function detail(repoId) {
 }
 
 /**
+ * 併進「現在」的 meta 再寫回。量測動輒好幾分鐘，拿開跑前讀的那份整包寫回，
+ * 會把使用者這段時間改的參數蓋掉；模型中途被刪掉就不寫（寫了會把資料夾又建回來）。
+ * @param {string} id
+ * @param {(meta: Record<string, any>) => Record<string, any>} change
+ */
+function patchMeta(id, change) {
+  if (!library.list().some((m) => m.id === id)) return
+  const meta = library.readMeta(id)
+  library.writeMeta(id, { ...meta, ...change(meta) })
+}
+
+const IDLE_POLL_MS = 5000
+const IDLE_WAIT_MAX_MS = 30 * 60 * 1000
+
+/** 等 router 手上沒有推論在跑：自動量測會搶 GPU、套用參數會重開 router，都不能打斷使用者正在用的 */
+async function waitForIdle() {
+  const deadline = Date.now() + IDLE_WAIT_MAX_MS
+  for (;;) {
+    if (!runtime.status().running) return
+    const rows = await runtime.listModels().catch(() => null)
+    const loading = rows?.some((row) => row.status?.value === 'loading')
+    const loaded = (rows || []).filter((row) => row.status?.value === 'loaded')
+    const stats = await Promise.all(loaded.map((row) => runtime.metrics(String(row.id || ''))))
+    // 問不到也算忙：推論吃滿的時候 /metrics 常常好幾秒不回，當成閒著就會把人家打斷
+    if (rows && !loading && stats.every((s) => s && s.requestsProcessing + s.requestsDeferred === 0)) return
+    if (Date.now() > deadline) throw new Error('模型一直在使用中，這次先不自動最佳化')
+    await new Promise((resolve) => { setTimeout(resolve, IDLE_POLL_MS).unref?.() })
+  }
+}
+
+/**
+ * 讓 router 認得新模型。重讀設定時，參數有變的模型會被它重啟（沒量過 fit 的模型照剩餘顯存估，
+ * 每次算出來都可能不同），正在回答的會斷在一半，所以等閒下來再做。
+ */
+async function reloadWhenIdle() {
+  await waitForIdle()
+  if (runtime.status().running) await runtime.listModels({ reload: true })
+}
+
+/**
+ * 使用者按「載入」：剛裝好、還沒等到閒置重讀的模型，router 還不認得，先重讀一次。
+ * @param {string} id
+ */
+async function loadModel(id) {
+  const rows = await runtime.listModels()
+  if (!rows.some((row) => row.id === id)) await runtime.listModels({ reload: true })
+  return runtime.loadModel(id)
+}
+
+/**
  * 下載完之後跑一次官方的 fit，把實測結果存進該模型的 meta。
  *
  * 失敗（跑不起來／逾時／沒印東西）就不存，`plan.js` 的估算會頂上——
@@ -516,7 +566,7 @@ async function refreshFit(id) {
     ctxSize: decided.ctxSize,
     device: decided.device
   })
-  library.writeMeta(id, { ...meta, fit: result, fitAt: new Date().toISOString() })
+  patchMeta(id, () => ({ fit: result, fitAt: new Date().toISOString() }))
   emit({ type: 'fit-done', id, fit: result })
   await writePresets()
   return result
@@ -580,10 +630,9 @@ async function install(repoId, variantId) {
     // 放到「下載完成」之後跑，不擋 install 的回傳；bench 失敗時 fit 的結果仍留著
     // 排隊：bench 一次只能跑一支（兩顆同時下載完不可以搶 GPU）
     autoTunePending++
-    autoTuneQueue = autoTuneQueue.then(() => autoTune(variant.id)).catch(() => {
+    autoTuneQueue = autoTuneQueue.then(() => reloadWhenIdle().catch(() => {})).then(() => autoTune(variant.id, { background: true })).catch(() => {
       emit({ type: 'tune-failed', id: variant.id, message: '自動最佳化未完成，沿用目前的安全配置' })
     }).finally(() => { autoTunePending-- })
-    if (runtime.status().running) await runtime.listModels({ reload: true }).catch(() => [])
     return { id: variant.id, bytes: result.bytes }
   } catch (error) {
     emit({ type: 'install-failed', id: variant.id, message: error?.message || '下載失敗' })
@@ -745,7 +794,7 @@ async function importLocal(sourcePath) {
   const result = await library.importFile(sourcePath)
   await writePresets()
   refreshFit(result.id).catch(() => {})
-  if (runtime.status().running) await runtime.listModels({ reload: true }).catch(() => [])
+  void reloadWhenIdle().catch(() => {})
   return result
 }
 
@@ -792,9 +841,10 @@ async function rescan() {
  * **估算不能代替實測**（參考 repo 那三個專案都是這樣調出來的）：
  * KV 檔位與投機解碼對速度的影響跟模型、量化、卡都有關，算不出來。
  * @param {string} id
+ * @param {{ background?: boolean }} [options] background＝不是使用者按的，套用前要等推論閒下來
  * @returns {Promise<object>}
  */
-async function tune(id) {
+async function tune(id, { background = false } = {}) {
   const model = library.list().find((m) => m.id === id)
   if (!model) throw new Error('找不到這顆模型')
   const info = gguf.readInfo(mainGgufOf(model))
@@ -814,12 +864,11 @@ async function tune(id) {
     onProgress: (progress) => emit({ type: 'tune-progress', id, ...progress })
   })
   if (result.best) {
-    const meta = model.meta || {}
-    library.writeMeta(id, {
-      ...meta,
+    patchMeta(id, (meta) => ({
       requested: { ...(meta.requested || {}), ...result.best.requested },
       tune: { at: new Date().toISOString(), results: result.results }
-    })
+    }))
+    if (background) await waitForIdle()
     await applyPresets()
   }
   emit({ type: 'tune-done', id, ...result })
@@ -834,9 +883,10 @@ async function tune(id) {
  * @param {string} id
  * @returns {Promise<object>}
  */
-async function autoTune(id) {
+async function autoTune(id, { background = false } = {}) {
+  if (background) await waitForIdle()
   const fitResult = await refreshFit(id).catch(() => null)
-  const tuned = await tune(id)
+  const tuned = await tune(id, { background })
   return { fit: fitResult, ...tuned }
 }
 
@@ -951,7 +1001,7 @@ module.exports = {
   dashboard,
   endpoint: runtime.endpoint,
   listModels: runtime.listModels,
-  loadModel: runtime.loadModel,
+  loadModel,
   unloadModel: runtime.unloadModel,
   refreshModels: () => runtime.listModels({ reload: true }),
   shutdown

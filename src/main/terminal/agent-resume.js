@@ -85,12 +85,24 @@ function commandForShell(shell, info) {
   return shell === 'cmd' ? `powershell.exe -NoLogo -NoProfile -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}` : script
 }
 
+/** 終端機都沒動靜時多久才掃一次（兜底：檔案比最後一次輸出晚寫好的情況） */
+const QUIET_SCAN_MS = 30_000
+
 /** 對話檔只能在 CLI 建立後辨認；啟動前的 ID 是基準，不能拿「最新一筆」亂接。 */
 function createTracker(store, agents, now = Date.now, states = async () => [], identify = async () => new Map(), onChange = () => {}, onScan = () => {}) {
   let timer = null
   let inflight = null
   let queued = null
   const active = new Set()
+  /** 上次掃完之後終端機有沒有新動靜。對話的建立與切換一定伴隨輸出，沒動靜就不必每 5 秒翻一次程序表與記錄檔 */
+  let touched = true
+  let scannedAt = 0
+
+  function tick() {
+    if (!active.size) { clearInterval(timer); timer = null; return }
+    if (!touched && now() - scannedAt < QUIET_SCAN_MS) return
+    void capture().catch(report)
+  }
 
   async function remember(meta, agent, sessionId, claimed) {
     // 一筆對話只屬於一個分頁：另一個還在跑的分頁接著它，就不再接到這一顆（同專案多開時各看各的）。
@@ -109,13 +121,16 @@ function createTracker(store, agents, now = Date.now, states = async () => [], i
       await store.setAgentTracking(meta.id, now(), rows.filter(row => row.agent === meta.preset).map(row => row.id))
     }
     active.add(meta.id)
+    touched = true
     if (!timer) {
-      timer = setInterval(() => { void capture().catch(report) }, 5000)
+      timer = setInterval(tick, 5000)
       timer.unref?.()
     }
   }
 
   async function scan() {
+    touched = false
+    scannedAt = now()
     const terminals = await store.list()
     /** `工具:對話 ID` → 接著它的終端機 id */
     const claimed = new Map(terminals.filter(t => t.agentSessionId).map(t => [`${t.preset}:${t.agentSessionId}`, t.id]))
@@ -193,7 +208,9 @@ function createTracker(store, agents, now = Date.now, states = async () => [], i
 
   function stop() { clearInterval(timer); timer = null; active.clear() }
   function forget(id) { active.delete(id) }
-  return { begin, capture, prepare, stop, forget }
+  /** 終端機有輸出：下一輪要掃 */
+  function touch() { touched = true }
+  return { begin, capture, prepare, stop, forget, touch }
 }
 
 function report() { console.error('[terminal] AI_SESSION_SCAN_FAILED') }

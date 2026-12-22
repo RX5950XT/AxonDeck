@@ -39,6 +39,8 @@ const state = {
   pickedEncoding: undefined,
   /** @type {{ diff: any, original: any } | null} */ diff: null,
   savedVersion: 0,
+  /** 檔案從磁碟消失時的 savedVersion；0＝檔案還在 */
+  goneAtVersion: 0,
   mtimeMs: 0,
   dirty: false,
   saving: false,
@@ -181,6 +183,7 @@ async function save(force = false, encoding = undefined) {
   }
   state.mtimeMs = result.data.mtimeMs
   state.savedVersion = version
+  state.goneAtVersion = 0
   state.file.encoding = result.data.encoding
   if (convert) state.pickedEncoding = result.data.encoding
   refreshDirty()
@@ -201,6 +204,7 @@ async function saveAs() {
   Object.assign(state.file, result.data)
   state.mtimeMs = result.data.mtimeMs
   state.savedVersion = version
+  state.goneAtVersion = 0
   state.pickedEncoding = undefined
   state.monaco.editor.setModelLanguage(model, languageFor(state.monaco, state.file.name))
   paintHeader(state.file)
@@ -248,7 +252,23 @@ async function checkExternal() {
   if (!state.editor || state.saving) return
   const result = await api.stat()
   if (!result.ok) return
-  if (!result.data.exists) return notice('這個檔案已經被刪除或搬走了；按儲存會在原位置重新建立。')
+  if (!result.data.exists) {
+    if (!state.goneAtVersion && !state.file.readonly) {
+      // 磁碟上那份沒了，手上這份就是唯一一份：標成未儲存，關視窗會問、按儲存會重建（mtime 0＝不比對）
+      state.goneAtVersion = state.savedVersion
+      state.savedVersion = -1
+      state.mtimeMs = 0
+      refreshDirty()
+    }
+    return notice('這個檔案已經被刪除或搬走了；按儲存會在原位置重新建立。')
+  }
+  if (state.goneAtVersion) {
+    // 檔案又回來了（有些程式存檔是先刪再建）：這期間沒動過就直接換成新的那份
+    const untouched = state.editor.getModel().getAlternativeVersionId() === state.goneAtVersion
+    state.goneAtVersion = 0
+    if (untouched) return reload()
+    state.mtimeMs = 1 // 不是 0：存檔時要跟新的那份比對，才會問要不要覆寫
+  }
   if (Math.abs(result.data.mtimeMs - state.mtimeMs) <= 1) return
   if (!state.dirty) return reload()
   notice('這個檔案在外部被改過了。', { label: '捨棄我的修改並重新載入', run: () => void reload() })
@@ -351,8 +371,13 @@ function bindUi() {
     if (button) setMode(/** @type {HTMLElement} */ (button).dataset.mode || 'edit')
   })
   window.addEventListener('focus', () => void checkExternal())
+  let asking = false
   api.onCloseRequest(async () => {
+    // 連按兩次結束不要疊兩個詢問
+    if (asking) return
+    asking = true
     const discard = await askConfirm('還有沒儲存的修改', { desc: '關閉後這些修改會不見。想留下就先按取消，再按 Ctrl+S 儲存。', confirmText: '不儲存，直接關閉', danger: true })
+    asking = false
     if (discard) api.close()
   })
 }

@@ -3332,9 +3332,9 @@ app.whenReady().then(() => {
   // 寫進去的 command 指向暫存 userData，測完一刪，使用者每次開 claude 都會報 hook 錯誤。
   setImmediate(() => {
     try {
-      require('./terminal/claude-hooks').start(app.getPath('userData'), (payload) => {
-        sendToPages('terminal:agent', payload)
-      }, { writeSettings: !userDataDir })
+      const agentStatus = require('./terminal/agent-status')
+      agentStatus.start((payload) => sendToPages('terminal:agent', payload))
+      require('./terminal/claude-hooks').start(app.getPath('userData'), agentStatus.fromHook, { writeSettings: !userDataDir })
     } catch (err) {
       console.error('[claude-hook] start failed:', err && err.code ? err.code : 'START_FAILED')
     }
@@ -3441,6 +3441,7 @@ app.on('before-quit', (e) => {
     ? Promise.resolve(terminalMod.disconnect()).catch(() => console.error('[terminal] disconnect failed'))
     : Promise.resolve()
   try { require('./terminal/claude-hooks').stop() } catch { /* 沒裝過 */ }
+  try { require('./terminal/agent-status').stop() } catch { /* 沒啟動過 */ }
   // 檔案總管收自己的 fs.watch，並休眠本 App 用過的 UFFS 索引，保留 daemon／磁碟快取。
   // 殼層 sidecar 要一起收：它抓著 IContextMenu COM 物件，不放會留程序。
   const stopExplorer = explorerMod

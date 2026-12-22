@@ -4,7 +4,8 @@
  * 純函式，不碰 DOM。宿主的靜默計時看不見「想很久沒輸出」和「跳出權限在等人」，
  * 所以顯示狀態要再看畫面，以及（有的話）main 的 hook。
  *
- * 規則是資料表：每支 CLI 一組。現在只有 Claude；之後加 Codex 只要再放一組。
+ * 規則是資料表：每支 CLI 一組。帶 `preset` 的只給那種終端機用。Codex 進行中也印
+ * `esc to interrupt`，吃得到第一組。
  * 視窗是畫面非空行由下往上數，比對不分大小寫。
  * 轉圈符號 ·✢✳✶✻✽ 刻意不在表裡——做完的總結行「✳ Baked for …」也用它們。
  *
@@ -18,6 +19,9 @@
  *   `✻ Brewed for 7s`／`✻ Baked for 2s`／`✻ Cogitated for 5s`，同樣有轉圈符號，
  *   所以進行中要「轉圈符號＋現在分詞＋…」，不能只看那顆符號。
  * - 輸入框：`❯ Try "…"`（`❯` 後面是空白，含不換行空白）。
+ *
+ * agy 1.6.1 實測（`agy-*.txt`）：進行中是行首點字轉圈 `⣽  Generating...`（後面的字會換成思考摘要），
+ * 做完那行整行擦掉；等人是 `Requesting permission for:`；輸入框是框線下面的 `>`。
  */
 
 /** @typedef {'working' | 'waiting' | 'idle'} AgentState */
@@ -26,6 +30,7 @@
 /**
  * @type {Array<{
  *   id: string,
+ *   preset?: string,
  *   waiting: { lines: number, has: string, any: string[] },
  *   working: { lines: number, any: string[], line?: RegExp },
  *   idle: { lines: number, prompt: RegExp, absent: string[] }
@@ -60,6 +65,14 @@ const SCREEN_RULES = [
       after: /^\s*─{3,}/,
       absent: ['esc to cancel', 'enter to select', 'esc to interrupt']
     }
+  },
+  {
+    id: 'agy',
+    // 點字轉圈很多工具都用（npm 等），所以只認從 agy 開的終端機
+    preset: 'agy',
+    waiting: { lines: 14, has: '↑/↓ navigate', any: ['requesting permission for', 'do you trust the contents'] },
+    working: { lines: 12, any: [], line: /^\s*[\u2801-\u28ff]\s+\S/ },
+    idle: { lines: 8, prompt: /^\s*>(?:\s|$)/, after: /^\s*─{3,}/, absent: ['↑/↓ navigate'] }
   }
 ]
 
@@ -148,11 +161,13 @@ export function strayLog(lines) {
 
 /**
  * @param {string[]} lines 由上到下的畫面列（空行會被忽略）
+ * @param {string} [preset] 這個終端機是開來跑哪支 CLI 的
  * @returns {AgentState | null}
  */
-export function detectScreen(lines) {
+export function detectScreen(lines, preset = '') {
   const rows = nonempty(lines)
   for (const rule of SCREEN_RULES) {
+    if (rule.preset && rule.preset !== preset) continue
     const hit = matchRule(rows, rule)
     if (hit) return hit
   }
@@ -165,11 +180,14 @@ export function detectScreen(lines) {
  * UserPromptSubmit；Esc 關掉的也可能不是這一輪。畫面看得到在轉圈或在問，就以畫面為準。
  * hook／畫面的 `working` 畫面上叫 `running`（跟宿主的「運行中」同一個字）。
  *
- * @param {{ host?: string, hook?: string | null, screen?: string | null }} input
+ * `sure`＝CLI 自己報的（`main/terminal/agent-status.js`），畫面不用再猜。
+ *
+ * @param {{ host?: string, hook?: string | null, screen?: string | null, sure?: boolean }} input
  * @returns {ViewState | string}
  */
-export function mergeState({ host, hook, screen } = {}) {
+export function mergeState({ host, hook, screen, sure = false } = {}) {
   if (host === 'exited' || host === 'stopped') return host
+  if (sure && hook != null && AGENT_VIEW[hook]) return AGENT_VIEW[hook]
   if (hook === 'idle' && (screen === 'working' || screen === 'waiting')) return AGENT_VIEW[screen]
   if (hook != null && AGENT_VIEW[hook]) return AGENT_VIEW[hook]
   if (screen != null && AGENT_VIEW[screen]) return AGENT_VIEW[screen]

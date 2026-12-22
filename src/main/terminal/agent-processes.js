@@ -187,7 +187,8 @@ function validRows(rows) {
   return (Array.isArray(rows) ? rows : [rows]).filter(row => Number.isSafeInteger(row?.ProcessId) && Number.isSafeInteger(row?.ParentProcessId))
 }
 
-async function identifySessions(states, terminals, homes, snapshot = processSnapshot) {
+/** `onBare(id)`：這個 shell 底下什麼都沒在跑（AI CLI 已經關了）。 */
+async function identifySessions(states, terminals, homes, snapshot = processSnapshot, onBare = () => {}) {
   const result = new Map()
   if (!terminals.some(meta => states.some(row => row.id === meta.id && Number.isSafeInteger(row.pid)))) return result
   const processes = await snapshot()
@@ -195,7 +196,10 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
     const state = states.find(row => row.id === meta.id)
     if (!Number.isSafeInteger(state?.pid)) continue
     const candidates = []
-    for (const proc of ownedProcesses(state.pid, processes)) {
+    const owned = ownedProcesses(state.pid, processes)
+    // 快照裡要看得到 shell 自己，空清單（讀不到程序表）不算
+    if (!owned.length && processes.some(row => row.ProcessId === state.pid)) onBare(meta.id)
+    for (const proc of owned) {
       if (!isPresetProcess(proc, meta.preset)) continue
       const processCandidates = []
       // 同目錄同工具有幾個分頁：只有一個時才可以拿「目錄裡最新的那筆」來猜

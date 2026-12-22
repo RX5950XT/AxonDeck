@@ -5,8 +5,8 @@
  *
  * hook 執行檔（`axondeck-probe.exe claude-hook`，複製成 userData 裡的
  * `axondeck-claude-hook.exe`）把事件寫進 `<userData>/claude-hook/events/`。
- * 這裡監看那個資料夾，歸約成每個終端機的 working／waiting／idle，有變才送
- * `terminal:agent`。宿主比 App 活得久，所以啟動時先把已經躺著的事件補處理。
+ * 這裡監看那個資料夾，歸約成每個終端機的 working／waiting／idle，有變才交給 `agent-status.js`。
+ *宿主比 App 活得久，所以啟動時先把已經躺著的事件補處理。
  *
  * 歸約是純函式（`reduceAgent`／`applyInput`／`applyStatus`），node 直測、不碰檔案。
  */
@@ -27,10 +27,16 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000
 const MAX_BATCH = 1000
 const MAX_EVENT_BYTES = 1024 * 1024
 const MAX_SHORT = 200
+const MAX_TASKS = 32
+/** 做完一定會叫醒 Claude 接著講的背景工作：還有這種就不算停下來 */
+const AGENT_TASKS = new Set(['subagent', 'workflow'])
 const MAX_PATH = 1024
 const STAT_TIMEOUT_MS = 1500
 
-/** @type {Map<string, { sessionId: string, state: 'working'|'waiting'|'idle' }>} */
+/**
+ * `tasks`：上次 Stop 時還在跑的背景工作；`holding`：這次停下來只是在等背景工作。
+ * @type {Map<string, { sessionId: string, state: 'working'|'waiting'|'idle', tasks?: string[], holding?: boolean }>}
+ */
 const tracks = new Map()
 /** @type {Map<string, number | null>} 上次看到的 shell 離開碼；沒看過當 null */
 const exitCodes = new Map()
@@ -74,6 +80,17 @@ function short(value, max) {
 }
 
 /**
+ * 舊版 hook 執行檔沒有這欄，當成沒有背景工作。
+ * @param {unknown} value `["shell:b1", "subagent:a2"]`
+ * @returns {string[] | null} null＝這筆不能用
+ */
+function taskList(value) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > MAX_TASKS) return null
+  return value.every((item) => short(item, MAX_SHORT)) ? value : null
+}
+
+/**
  * 事件檔是 hook 寫的，仍當不可信輸入。不過的整筆丟掉。
  * @param {unknown} raw
  * @returns {object | null}
@@ -87,7 +104,8 @@ function parseEvent(raw) {
   const source = short(raw.source, MAX_SHORT)
   const reason = short(raw.reason, MAX_SHORT)
   const transcriptPath = short(raw.transcriptPath, MAX_PATH)
-  if (notificationType === null || toolName === null || source === null || reason === null || transcriptPath === null) {
+  const tasks = taskList(raw.tasks)
+  if (tasks === null || notificationType === null || toolName === null || source === null || reason === null || transcriptPath === null) {
     return null
   }
   return {
@@ -98,7 +116,8 @@ function parseEvent(raw) {
     toolName,
     source,
     reason,
-    transcriptPath
+    transcriptPath,
+    tasks
   }
 }
 
@@ -132,8 +151,25 @@ function nextState(state, ev) {
   if (ev.event === 'PreToolUse' && ASK_TOOLS.has(ev.toolName || '')) return 'waiting'
   if (ev.event === 'Notification' && WAITING_NOTES.has(ev.notificationType || '')) return 'waiting'
   if (ev.event === 'Notification' && ev.notificationType === 'idle_prompt') return 'idle'
-  if (ev.event === 'Stop' || ev.event === 'StopFailure') return 'idle'
+  if (ev.event === 'StopFailure') return 'idle'
   return state
+}
+
+/**
+ * Claude 停下來時還有背景工作：
+ * - 子代理／workflow：做完一定會叫醒它接著講，所以還算運行中。
+ * - 指令、監看：是閒置，但「做完了」先壓著（`holding`），等它被叫醒、真的講完再通知。
+ *   上次停下來就在的不壓——那多半是開著不關的開發伺服器，壓了就永遠等不到。
+ * @param {{ sessionId: string, state: string, tasks?: string[], holding?: boolean }} current
+ * @param {{ tasks?: string[] }} ev
+ */
+function reduceStop(current, ev) {
+  const tasks = ev.tasks || []
+  const seen = new Set(current.tasks || [])
+  const state = tasks.some((task) => AGENT_TASKS.has(task.split(':')[0])) ? 'working' : 'idle'
+  const holding = state === 'idle' && tasks.some((task) => !seen.has(task))
+  const changed = state !== current.state || holding !== Boolean(current.holding)
+  return { next: { sessionId: current.sessionId, state, tasks, holding }, changed, adopt: false }
 }
 
 /**
@@ -145,9 +181,10 @@ function reduceAgent(current, ev) {
   if (ev.event === 'SessionStart') return reduceStart(current, ev)
   if (!current || current.sessionId !== ev.sessionId) return { next: current, changed: false, adopt: false }
   if (ev.event === 'SessionEnd') return { next: null, changed: true, adopt: false }
+  if (ev.event === 'Stop') return reduceStop(current, ev)
   const state = nextState(current.state, ev)
   if (state === current.state) return { next: current, changed: false, adopt: false }
-  return { next: { sessionId: current.sessionId, state }, changed: true, adopt: false }
+  return { next: { ...current, state, holding: false }, changed: true, adopt: false }
 }
 
 /** Esc／Ctrl+C：中斷這一輪。Claude 被中斷時**不送 Stop**，不在這裡收的話會一直卡在 working。 */
@@ -175,7 +212,7 @@ function applyInput(current, data) {
   if (INTERRUPT_KEYS.has(data) && (state === 'waiting' || state === 'working')) state = 'idle'
   else if (state === 'waiting' && isAnswer(data)) state = 'working'
   if (state === current.state) return { next: current, changed: false }
-  return { next: { sessionId: current.sessionId, state }, changed: true }
+  return { next: { ...current, state, holding: false }, changed: true }
 }
 
 /**
@@ -206,19 +243,11 @@ function applyStatus(current, prevCode, payload) {
 
 /**
  * @param {string} id
- * @returns {'working'|'waiting'|'idle'|null}
- */
-function agentOf(id) {
-  const track = tracks.get(id)
-  return track ? track.state : null
-}
-
-/**
- * @param {string} id
  * @param {'working'|'waiting'|'idle'|null} state
+ * @param {boolean} [holding] 停下來只是在等背景工作，先別通知「做完了」
  */
-function emitAgent(id, state) {
-  try { emit({ id, state }) } catch { /* renderer 已經走了 */ }
+function emitAgent(id, state, holding = false) {
+  try { emit({ id, state, holding, sessionId: tracks.get(id)?.sessionId || '' }) } catch { /* renderer 已經走了 */ }
 }
 
 /** @param {string} id @param {string} data */
@@ -256,7 +285,7 @@ async function applyEvent(ev) {
   if (result.next) tracks.set(ev.terminalId, result.next)
   else tracks.delete(ev.terminalId)
   if (result.adopt) await remember(ev)
-  if (result.changed) emitAgent(ev.terminalId, result.next ? result.next.state : null)
+  if (result.changed) emitAgent(ev.terminalId, result.next ? result.next.state : null, result.next?.holding)
 }
 
 /**
@@ -460,7 +489,7 @@ async function boot() {
 /**
  * 不擋啟動：whenReady 裡呼叫，真正的複製與掃檔排到下一個 tick。
  * @param {string} dataDir
- * @param {(payload: { id: string, state: 'working'|'waiting'|'idle'|null }) => void} emitter
+ * @param {(payload: { id: string, state: 'working'|'waiting'|'idle'|null, holding: boolean, sessionId: string }) => void} emitter
  * @param {{ writeSettings?: boolean }} [options] false＝只裝 exe、監看事件，不動 Claude 設定
  */
 function start(dataDir, emitter, options = {}) {
@@ -487,7 +516,6 @@ module.exports = {
   reduceAgent,
   applyInput,
   applyStatus,
-  agentOf,
   noteInput,
   noteStatus,
   prepareResume,

@@ -259,6 +259,8 @@ function spawnSession(meta, cols, rows, editor, editorDir) {
       setTimeout(() => {
         if (live.get(meta.id) !== session) return
         writeSession(meta.id, `${command}\r`)
+        // 開的是 AI CLI：安靜就是在等人，不必等人先送出第一句才算（同 host.rs）
+        session.tracker.interactive = true
       }, PRESET_DELAY_MS)
     }
   })
@@ -349,9 +351,10 @@ async function openSession(id, cols, rows, editor) {
  */
 function openSessionWithMeta(meta, cols, rows, editor, editorDir) {
   const key = meta.id
-  const c = clampDim(cols, MAX_COLS, 80)
-  const r = clampDim(rows, MAX_ROWS, 24)
   let session = live.get(key) || finished.get(key)
+  // 沒帶尺寸＝只是要看紀錄，不要動到正在用的大小（Rust 宿主同樣行為）
+  const c = clampDim(cols, MAX_COLS, session?.cols || 80)
+  const r = clampDim(rows, MAX_ROWS, session?.rows || 24)
   if (!session) {
     session = spawnSession(meta, c, r, editor, editorDir)
     publishStatus(key)
@@ -515,6 +518,8 @@ function shellEnvironment(editor, editorDir, terminalId, agent, agentHome) {
   }
   // agy 的背景更新器會跳出黑視窗，更新改由 App 藏著跑（agy/credential.js 的 `updateCli`）；使用者自己設了就不動。同 shell.rs
   if (platform.isWindows && !env.AGY_CLI_DISABLE_AUTO_UPDATE) env.AGY_CLI_DISABLE_AUTO_UPDATE = 'true'
+  // agy 自己報狀態（OSC 7501）：ConPTY 的 DA 回答會搶在我們前面，它問了等不到，所以直接叫它報。同 shell.rs
+  if (!env.AGY_CLI_OSC7501) env.AGY_CLI_OSC7501 = 'on'
   if (agent === 'claude') {
     for (const key of Object.keys(env)) if (key.toUpperCase() === 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN') delete env[key]
     env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = '1'

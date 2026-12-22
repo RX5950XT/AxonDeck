@@ -11,6 +11,7 @@ import { blockMouseReporting } from './term-mouse.js'
 import { bindTermCopy, handleCopyKey } from './term-copy.js'
 import { applyAppearance, normalizeAppearance, DEFAULT_TERM_BG_OPACITY } from './term-themes.js'
 import { detectScreen, mergeState, strayLog, viewportLines } from './term-agent.js'
+import { createTermAlerts } from './term-alerts.js'
 import { terminalTabTitle } from './term-title.js'
 import { bindConversationNav } from './term-conversation.js'
 import { bindTermScrollbar, scrollAiViewport } from './term-scrollbar.js'
@@ -84,16 +85,18 @@ let visibleIds = []
 /** 跑完但使用者不在看的階段 */
 const unread = new Set()
 
-/** 畫面判斷的 debounce。Claude 重畫很密，每幀都掃一次沒有必要。 */
+/** 畫面判斷最多隔這麼久掃一次。Claude 重畫很密，每幀都掃一次沒有必要。 */
 const SCREEN_MS = 300
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
 const screenTimers = new Map()
 /**
- * hook 狀態（`onAgent`／`list().agent`）。沒接上或沒帶這個欄位就是沒有，
- * 顯示退回畫面，再退回宿主的靜默計時。
- * @type {Map<string, 'working' | 'waiting' | 'idle' | null>}
+ * CLI 自己報的狀態（`onAgent`／`list().agent`，見 `main/terminal/agent-status.js`）。
+ * `state` 是 null 就退回畫面，再退回宿主的靜默計時。
+ * @type {Map<string, AgentInfo>}
  */
 const agentById = new Map()
+
+/** @typedef {{ state: 'working' | 'waiting' | 'idle' | null, sure: boolean, kind: string, failed: boolean, background: boolean, holding: boolean, ended?: boolean }} AgentInfo */
 
 /** @type {ResizeObserver | null} */
 let resizeObserver = null
@@ -132,7 +135,7 @@ function showError(message) {
  * @returns {string}
  */
 function stateLabel(item) {
-  return terminalStatusLabel({ ...item, state: viewOf(item) })
+  return terminalStatusLabel(displayed(item))
 }
 
 /**
@@ -164,9 +167,13 @@ function stableTitle(title) {
 function pushTabState(id) {
   const item = items.find((entry) => entry.id === id)
   if (!item) return
+  const { state, exitCode, failed, background } = displayed(item)
   paintTerminalTab(id, {
     title: displayTitle(item),
-    state: viewOf(item),
+    state,
+    exitCode,
+    failed,
+    background,
     stateLabel: stateLabel(item),
     admin: Boolean(item.admin),
     // Linux 的 root 分頁要看得出來（Windows 沒有 badge，維持原樣）
@@ -199,7 +206,23 @@ async function refreshContext(item) {
 
 /** 側欄與分頁看到的是合併後的狀態，宿主原值留在 `item.state` */
 function displayedItems() {
-  return items.map((item) => ({ ...item, state: viewOf(item), title: displayTitle(item) }))
+  return items.map(displayed)
+}
+
+/** 側欄與分頁共用這一份，兩邊的字和圖示才不會各說各話。 */
+function displayed(item) {
+  const { state: agent, kind, failed, background, ended } = infoOf(item.id)
+  return {
+    ...item,
+    state: viewOf(item),
+    title: displayTitle(item),
+    // AI 還開著的時候，離開碼是上一條指令的，跟它無關
+    exitCode: agent ? null : item.exitCode,
+    isAi: agent !== null || (Boolean(item.preset) && item.preset !== 'shell' && item.exitCode == null && !ended),
+    kind,
+    failed,
+    background
+  }
 }
 
 /** 全部推一次（清單重讀之後） */
@@ -219,30 +242,49 @@ function asAgent(state) {
 
 /**
  * @param {string} id
- * @param {unknown} state
+ * @param {any} raw
  */
-function rememberAgent(id, state) {
+function rememberAgent(id, raw) {
   if (!id) return
-  agentById.set(id, asAgent(state))
+  const state = asAgent(raw?.state)
+  const prev = agentById.get(id)
+  agentById.set(id, {
+    state,
+    sure: state !== null && raw.sure === true,
+    kind: state === 'waiting' ? String(raw.kind || '') : '',
+    failed: state === 'idle' && raw.failed === true,
+    background: state === 'idle' && raw.background === true,
+    holding: raw?.holding === true,
+    // 報過狀態又沒了＝CLI 關了。macOS／Linux 的 shell 不報離開碼，只能靠這個知道
+    ended: state === null && Boolean(prev && (prev.state !== null || prev.ended))
+  })
+  alerts.hold(id, raw?.holding === true)
+}
+
+const NO_AGENT = Object.freeze({ state: null, sure: false, kind: '', failed: false, background: false, holding: false })
+
+/** @param {string} id @returns {AgentInfo} */
+function infoOf(id) {
+  return agentById.get(id) || NO_AGENT
 }
 
 /**
- * @param {{ id: string, agent?: string | null }} item
+ * @param {{ id: string } | undefined} item
  * @returns {'working' | 'waiting' | 'idle' | null}
  */
 function hookOf(item) {
-  if (!item) return null
-  if (agentById.has(item.id)) return agentById.get(item.id) ?? null
-  return asAgent(item.agent)
+  return item ? infoOf(item.id).state : null
 }
 
 /**
  * 沒開過 xterm 的工作階段不看畫面（scrollback 不在 renderer）。
- * @param {{ id: string, screen?: string | null }} item
+ * 提示字元回來了（有離開碼，或 CLI 報過狀態又沒了）也不看：畫面上是已經關掉的 CLI 留下的字。
+ * @param {{ id: string, state?: string, exitCode?: number | null, screen?: string | null }} item
  * @returns {'working' | 'waiting' | 'idle' | null}
  */
 function screenOf(item) {
   if (!item || !panes.has(item.id)) return null
+  if (infoOf(item.id).ended || (item.state === 'idle' && item.exitCode != null)) return null
   return asAgent(item.screen)
 }
 
@@ -252,7 +294,7 @@ function screenOf(item) {
  */
 function viewOf(item) {
   if (!item) return 'stopped'
-  return mergeState({ host: item.state, hook: hookOf(item), screen: screenOf(item) })
+  return mergeState({ host: item.state, hook: hookOf(item), screen: screenOf(item), sure: infoOf(item.id).sure })
 }
 
 /**
@@ -282,22 +324,42 @@ function publishView(id, prev) {
   setTerminalStatuses(displayedItems())
 }
 
+/** 系統通知該不該跳看 `term-alerts.js`；這裡只告訴它狀態、人在不在看 */
+const alerts = createTermAlerts({
+  stateOf(id) {
+    const item = items.find((entry) => entry.id === id)
+    const view = viewOf(item)
+    // Claude 真的在問會送 hook；hook 說閒置、畫面卻有選單，是它自己跳的問卷，算做完
+    return view === 'waiting' && hookOf(item) === 'idle' ? 'idle' : view
+  },
+  isWatching: (id) => isWatching(id) && document.hasFocus(),
+  send(id, kind) {
+    const item = items.find((entry) => entry.id === id)
+    if (item) electronAPI.terminal.notifyAgent(id, kind, displayTitle(item)).catch(() => {})
+  }
+})
+
 /**
- * 運行中 → 閒置／等人：沒在看就亮未讀；是 agent 而且人沒在看（或 App 沒焦點）就跳系統通知。
  * 純 shell 的指令跑完不通知，免得每個 `ls` 都叮一聲。
+ * @param {{ id: string, preset?: string }} item
+ * @returns {boolean}
+ */
+function isAgent(item) {
+  return Boolean(item.preset && item.preset !== 'shell') || hookOf(item) !== null
+}
+
+/**
+ * 運行中 → 閒置／等人：沒在看就亮未讀；是 agent 就交給 `alerts` 決定要不要跳系統通知。
  * @param {{ id: string, preset?: string }} item
  * @param {string | null | undefined} prev
  * @param {string} next
  */
 function noteSettled(item, prev, next) {
+  if (isAgent(item)) alerts.changed(item.id, prev, next)
   if (prev !== 'running' || (next !== 'idle' && next !== 'waiting')) return
   void refreshContext(item)
-  const watching = isWatching(item.id)
-  if (!watching) unread.add(item.id)
+  if (!isWatching(item.id)) unread.add(item.id)
   document.dispatchEvent(new CustomEvent('ws:terminal-idle', { detail: { id: item.id } }))
-  const agent = (item.preset && item.preset !== 'shell') || hookOf(item) !== null
-  if (!agent || (watching && document.hasFocus())) return
-  electronAPI.terminal.notifyAgent(item.id, next === 'waiting' ? 'waiting' : 'done', displayTitle(item)).catch(() => {})
 }
 
 /** 高度縮一列多久才還原；太短 CLI 只看得到最後的尺寸，不會重畫 */
@@ -329,7 +391,7 @@ function scanScreen(id) {
   const entry = panes.get(id)
   const lines = entry ? viewportLines(entry.term.buffer?.active, entry.term.rows || 0) : []
   if (entry && (item.preset === 'agy' || item.preset === 'shell')) clearStrayLog(id, entry, lines)
-  const screen = entry ? detectScreen(lines) : null
+  const screen = entry ? detectScreen(lines, item.preset) : null
   if ((item.screen ?? null) === screen) return
   const prev = viewOf(item)
   item.screen = screen
@@ -340,8 +402,8 @@ function scanScreen(id) {
  * @param {string} id
  */
 function scheduleScreenScan(id) {
-  const pending = screenTimers.get(id)
-  if (pending) clearTimeout(pending)
+  // 已經排了就等那一次，不往後延：agy 在跑時輸出不會停，一直延就永遠看不到它在轉圈
+  if (screenTimers.has(id)) return
   screenTimers.set(id, setTimeout(() => {
     screenTimers.delete(id)
     scanScreen(id)
@@ -358,11 +420,12 @@ function onAgent(payload, extra) {
     : extra && typeof extra.id === 'string' ? extra
       : null
   if (!body) return
-  noteFresh(body.id, { agent: body.state ?? null })
+  noteFresh(body.id, { agent: body })
   const item = items.find((entry) => entry.id === body.id)
   const prev = item ? viewOf(item) : null
-  rememberAgent(body.id, body.state)
-  if (!item || viewOf(item) === prev) return
+  const label = item ? stateLabel(item) : ''
+  rememberAgent(body.id, body)
+  if (!item || (viewOf(item) === prev && stateLabel(item) === label)) return
   publishView(body.id, prev)
 }
 
@@ -388,6 +451,7 @@ export async function deleteTerminalSession(id) {
   await call(electronAPI.terminal.delete(id), '刪除失敗')
   disposePane(id)
   agentById.delete(id)
+  alerts.forget(id)
   unread.delete(id)
   if (currentId === id) currentId = ''
   await reloadList()
@@ -494,6 +558,7 @@ function writeToPty(id, data) {
   // Ctrl+G（BEL）＝ Claude Code 要開外部編輯器（Windows 上是記事本）。
   // 那個視窗會開在 App 後面（見 main 的 `terminal/foreground.js`），先請 main 準備抬它。
   if (data.includes('\x07')) void electronAPI.terminal.raiseChildWindow?.()
+  alerts.input(id, data)
   let chain = writeChains.get(id) || Promise.resolve()
   for (const piece of splitForPty(data)) {
     chain = chain.then(() => electronAPI.terminal.write(id, piece)).catch(() => {})
@@ -1281,7 +1346,10 @@ async function reloadList() {
     item.screen = panes.has(item.id) ? (prevScreen.get(item.id) ?? null) : null
     if (Object.prototype.hasOwnProperty.call(item, 'agent')) rememberAgent(item.id, item.agent)
   }
-  for (const item of items) noteSettled(item, prevView.get(item.id), viewOf(item))
+  for (const item of items) {
+    if (!prevView.has(item.id) && isAgent(item) && viewOf(item) === 'running') alerts.expect(item.id)
+    noteSettled(item, prevView.get(item.id), viewOf(item))
+  }
   pushAllTabStates()
   ensureLiveTerminalTabs(items)
   checkHostRuntime()
@@ -1373,8 +1441,6 @@ function onData(payload) {
   if (!entry) return
   entry.queue.push(payload)
   void drainOutput(entry)
-  // agy 在跑時輸出不會停，等不到 scheduleScreenScan 的安靜空檔
-  if (payload.data.includes('Read loop (req ')) setTimeout(() => scanScreen(payload.id), SCREEN_MS)
 }
 
 /**

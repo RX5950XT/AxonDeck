@@ -1072,42 +1072,6 @@
   background-color: var(--accent-warm);
 }
 
-/* 終端機分頁的狀態燈。側欄清單收掉之後，「還在跑嗎」只剩這一顆看得出來 */
-.ws-tab-state {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: var(--text-tertiary);
-}
-
-.ws-tab-state-running {
-  background-color: var(--success);
-}
-
-/* 權限提問／等人：跟運行中的綠、閒置的灰分開。深淺色都用同一顆 --warning。 */
-.ws-tab-state-waiting {
-  background-color: var(--warning);
-}
-
-.ws-tab-status-label {
-  flex: none;
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-.ws-tab-status-label.is-waiting {
-  color: var(--warning);
-}
-
-/* 上下文用量（Codex 百分比、Claude 幾 K）：跟狀態字同一級，數字等寬才不會一輪一跳 */
-.ws-tab-context {
-  flex: none;
-  font-size: 11px;
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
 /* 開著的終端機：每顆一個小晶片＝「哪一家 CLI」＋「現在在幹嘛」，一律只放圖示。 */
 .proj-status {
   display: flex;
@@ -1137,6 +1101,7 @@
 
 /* 狀態那顆比標誌小一點：標誌是主角，狀態是註記 */
 .ws-status-icon {
+  flex: none;
   width: 11px;
   height: 11px;
   stroke-width: 2;
@@ -1144,6 +1109,10 @@
 }
 
 .ws-status-icon.state-running {
+  color: var(--accent-primary);
+}
+
+.ws-status-icon.state-background {
   color: var(--accent-primary);
 }
 
@@ -1172,10 +1141,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ws-status-icon.is-spin { animation: none; }
-}
-
-.ws-tab-state-exited {
-  background-color: var(--danger);
 }
 
 /* 跑完了但當時不在看它 */

@@ -233,6 +233,10 @@ pub fn shell_environment(editor: &str, editor_dir: &str, terminal_id: &str) -> V
     if !env.iter().any(|(key, value)| key.eq_ignore_ascii_case("AGY_CLI_DISABLE_AUTO_UPDATE") && !value.is_empty()) {
         set_var(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     }
+    // agy 自己報狀態（OSC 7501）：ConPTY 的 DA 回答會搶在我們前面，它問了等不到，所以直接叫它報。同 pty.js
+    if !env.iter().any(|(key, value)| key.eq_ignore_ascii_case("AGY_CLI_OSC7501") && !value.is_empty()) {
+        set_var(&mut env, "AGY_CLI_OSC7501", "on");
+    }
     env
 }
 

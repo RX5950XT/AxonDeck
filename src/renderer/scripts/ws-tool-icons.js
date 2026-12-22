@@ -209,6 +209,8 @@ const ICONS = {
   'state-done': { d: ['M3.6 8.4 6.6 11.4 12.4 4.8'] },
   'state-fail': { d: ['M4.6 4.6 11.4 11.4', 'M11.4 4.6 4.6 11.4'] },
   'state-idle': { d: ['M8 3.4a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2Z'] },
+  // AI 停下來了，但它開的背景指令還在跑：時鐘
+  'state-background': { d: ['M8 2.4a5.6 5.6 0 1 1 0 11.2A5.6 5.6 0 0 1 8 2.4Z', 'M8 5v3.2l2 1.4'] },
   // 等人回答：驚嘆號。轉圈是還在跑，空心圓是閒著，這個是停下來等你。
   'state-waiting': { d: ['M8 2.8v6.2', 'M8 12.2h.01'] },
   'state-exited': { d: ['M4.8 4.8h6.4v6.4H4.8Z'] }
@@ -258,14 +260,16 @@ export function terminalStateIcon(item) {
 }
 
 /**
- * 測試用：狀態對到哪一顆圖示。
- * @param {{ state?: string, exitCode?: number | null }} item
+ * 狀態對到哪一顆圖示。
+ * @param {{ state?: string, exitCode?: number | null, failed?: boolean, background?: boolean }} item
  * @returns {string}
  */
 export function stateIconName(item) {
   if (item?.state === 'running') return 'state-running'
   if (item?.state === 'waiting') return 'state-waiting'
   if (item?.state === 'idle') {
+    if (item.failed) return 'state-fail'
+    if (item.background) return 'state-background'
     if (item.exitCode === null || item.exitCode === undefined) return 'state-idle'
     return item.exitCode === 0 ? 'state-done' : 'state-fail'
   }

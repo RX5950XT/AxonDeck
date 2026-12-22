@@ -33,7 +33,7 @@ pub struct Tracker {
     tail: String,
     pending: String,
     recalled: bool,
-    interactive: bool,
+    pub interactive: bool,
     pub title: String,
     pub cwd: String,
 }

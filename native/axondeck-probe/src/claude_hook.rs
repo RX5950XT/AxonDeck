@@ -17,6 +17,8 @@ use serde_json::Value;
 
 /// stdin 上限。超過就整筆丟掉（不解析半包）。
 pub const MAX_STDIN: usize = 4 * 1024 * 1024;
+/// 跟 `claude-hooks.js` 的 `MAX_TASKS` 同一個數字
+const MAX_TASKS: usize = 32;
 // 已接回的舊宿主／shell 還帶著舊環境變數，新 hook 也要能讀出分頁 ID。
 const LEGACY_TERMINAL_ID: &str = "VOICEINK_TERMINAL_ID";
 
@@ -46,6 +48,8 @@ pub struct HookRecord {
     pub tool_name: String,
     pub source: String,
     pub reason: String,
+    /// Stop 時還在跑的背景工作 `<type>:<id>`；指令內容不落盤
+    pub tasks: Vec<String>,
     pub at: u64,
 }
 
@@ -54,6 +58,18 @@ fn field(obj: &serde_json::Map<String, Value>, key: &str) -> String {
         Some(text) if text.len() <= 4096 && !text.chars().any(|c| c.is_control()) => text.to_string(),
         _ => String::new(),
     }
+}
+
+/// `background_tasks` 只留種類與 id；超過上限的不收。
+fn tasks(obj: &serde_json::Map<String, Value>) -> Vec<String> {
+    let Some(list) = obj.get("background_tasks").and_then(Value::as_array) else { return Vec::new() };
+    list.iter()
+        .filter_map(Value::as_object)
+        .map(|task| (field(task, "type"), field(task, "id")))
+        .filter(|(kind, id)| !kind.is_empty() && !id.is_empty() && kind.len() + id.len() < 200)
+        .map(|(kind, id)| format!("{kind}:{id}"))
+        .take(MAX_TASKS)
+        .collect()
 }
 
 /// 只留下歸約要的欄位。使用者的 prompt、工具參數那些不落盤。
@@ -75,6 +91,7 @@ pub fn parse_record(raw: &[u8], terminal_id: &str, at: u64) -> Option<HookRecord
         tool_name: field(obj, "tool_name"),
         source: field(obj, "source"),
         reason: field(obj, "reason"),
+        tasks: tasks(obj),
         at,
     })
 }
@@ -163,6 +180,7 @@ mod tests {
             "tool_name":"Bash",
             "source":"startup",
             "reason":"ask",
+            "background_tasks":[{"id":"b1","type":"shell","status":"running","command":"secret cmd"},{"id":""}],
             "prompt":"secret should not be copied"
         }"#;
         let rec = parse_record(raw, "t_ab", 42).unwrap();
@@ -174,6 +192,7 @@ mod tests {
         assert_eq!(rec.tool_name, "Bash");
         assert_eq!(rec.source, "startup");
         assert_eq!(rec.reason, "ask");
+        assert_eq!(rec.tasks, ["shell:b1"]);
         assert!(rec.transcript_path.ends_with(".jsonl"));
         let text = serde_json::to_string(&rec).unwrap();
         assert!(!text.contains("secret"));

@@ -184,6 +184,10 @@ impl Host {
                 std::thread::sleep(PRESET_DELAY);
                 if host.lock().sessions.get(&id).is_some_and(|s| s.generation == generation) {
                     host.write(&id, &format!("{cmd}\r"));
+                    // 開的是 AI CLI：安靜就是在等人，不必等人先送出第一句才算（同 pty.js）
+                    if let Some(s) = host.lock().sessions.get_mut(&id) {
+                        s.tracker.interactive = true;
+                    }
                 }
             });
         }

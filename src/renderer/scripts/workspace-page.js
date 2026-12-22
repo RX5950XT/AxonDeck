@@ -7,7 +7,7 @@ import { createProjectSessions } from './ws-project-sessions.js'
 import { askConfirm, showAlert, deleteOrExplain } from './app-dialog.js'
 import { terminalStatuses } from './ws-terminal-status.js'
 import { terminalTabTitle } from './term-title.js'
-import { toolIcon, terminalStateIcon } from './ws-tool-icons.js'
+import { toolIcon, stateIconName, terminalStateIcon } from './ws-tool-icons.js'
 import {
   initWsTabs,
   openEditorTab,
@@ -202,7 +202,7 @@ function paintProjectStatuses() {
  * @param {{ id: string, title: string, preset?: string, state: string, stateLabel: string, exitCode?: number | null }} item
  */
 function patchSessionChip(chip, item) {
-  chip.title = `${item.title} · ${item.stateLabel}（依此 App 的終端機活動判定）`
+  chip.title = `${item.title} · ${item.stateLabel}（點一下打開這個終端機）`
   const preset = item.preset || 'shell'
   if (chip.dataset.preset !== preset) {
     chip.dataset.preset = preset
@@ -211,10 +211,10 @@ function patchSessionChip(chip, item) {
     if (logo && nextLogo) logo.replaceWith(nextLogo)
     else if (nextLogo && !logo) chip.insertBefore(nextLogo, chip.firstChild)
   }
-  const exit = item.exitCode == null ? '' : String(item.exitCode)
-  if (chip.dataset.state === item.state && (chip.dataset.exit || '') === exit) return
   chip.dataset.state = item.state
-  chip.dataset.exit = exit
+  const icon = stateIconName(item)
+  if (chip.dataset.icon === icon) return
+  chip.dataset.icon = icon
   const old = chip.querySelector('.ws-status-icon')
   const next = terminalStateIcon(item)
   if (old && next) old.replaceWith(next)
@@ -238,7 +238,7 @@ function buildSessionChip(item) {
   chip.className = 'proj-session-status'
   chip.dataset.state = item.state
   chip.dataset.id = item.id
-  chip.dataset.exit = item.exitCode == null ? '' : String(item.exitCode)
+  chip.dataset.icon = stateIconName(item)
   chip.dataset.preset = item.preset || 'shell'
   const logo = toolIcon(item.preset || 'shell') || toolIcon('shell')
   if (logo) chip.appendChild(logo)

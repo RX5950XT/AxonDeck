@@ -1,7 +1,7 @@
 {
   "name": "axondeck",
   "desktopName": "axondeck",
-  "version": "1.98.1",
+  "version": "1.98.2",
   "description": "AxonDeck - Windows Desktop AI Workbench",
   "main": "src/main/main.js",
   "scripts": {

@@ -8,6 +8,7 @@ const editorBridge = require('./editor-bridge')
 const clipboardImage = require('./clipboard-image')
 const background = require('./background')
 const claudeHooks = require('./claude-hooks')
+const agentStatus = require('./agent-status')
 const agents = require('../workspace/agents')
 const { HostClient } = require('./host-client')
 const { createActivity, shellCommandOpen } = require('./agent-activity')
@@ -20,9 +21,9 @@ const CLIPBOARD_MAX_CHARS = 8 * 1024 * 1024
 
 let client
 let emit = () => {}
-const activity = createActivity((event, payload) => emit(event, payload))
+const activity = createActivity((event, payload) => (event === 'terminal:agent' ? agentStatus.fromGrok(payload) : emit(event, payload)))
 const agentResume = require('./agent-resume').createTracker(store, agents, Date.now, () => (IN_PROCESS ? terminal.sessionStates() : getClient().request('list')),
-  (states, terminals) => require('./agent-processes').identifySessions(states, terminals, agents.claudeHomes()),
+  (states, terminals) => require('./agent-processes').identifySessions(states, terminals, agents.claudeHomes(), undefined, agentStatus.quit),
   (id, sessionId) => { void publishSession(id, sessionId) },
   async (terminals, live) => {
     if (!Array.isArray(live)) return
@@ -52,12 +53,15 @@ async function publishSession(id, sessionId) {
     bound = null
   }
   emit('terminal:session', { id, sessionId, title })
+  if (bound?.preset === 'claude') agentStatus.bindClaude(id, sessionId)
   if (bound) void activity.follow(bound)
 }
 
-/** 指令真的結束才放開 Grok 狀態。安靜逾時的 idle 仍可能是同一支 CLI。 */
+/** 指令真的結束才放開 AI 狀態。安靜逾時的 idle 仍可能是同一支 CLI。 */
 function releaseFinished(payload) {
-  if (payload?.id && !shellCommandOpen(payload)) activity.drop(payload.id)
+  if (!payload?.id || shellCommandOpen(payload)) return
+  activity.drop(payload.id)
+  agentStatus.ended(payload.id)
 }
 
 function getClient() {
@@ -77,6 +81,10 @@ function getClient() {
  */
 function forward(event, payload) {
   require('../script-launch').noteTerminal(event, payload)
+  if (event === 'terminal:data') {
+    const reply = agentStatus.feed(payload.id, payload.data)
+    if (reply) void rawWrite(payload.id, reply)
+  }
   if (event !== 'terminal:status') { emit(event, payload); return }
   const { title, cwd, ...rest } = payload
   if (cwd) links.noteCwd(payload.id, cwd)
@@ -84,6 +92,31 @@ function forward(event, payload) {
   claudeHooks.noteStatus(payload)
   emit(event, { ...rest, osTitle: title || '', liveCwd: cwd || '' })
   releaseFinished(payload)
+}
+
+/** 不經過使用者輸入那條路（不算人回答、不算送出）。 */
+function rawWrite(id, data) {
+  if (IN_PROCESS) return terminal.writeSession(id, data)
+  return getClient().request('write', { sessionId: id, data }).catch(() => false)
+}
+
+/** 這次開 App 已經補讀過的終端機 */
+const recovered = new Set()
+
+/**
+ * App 關著的期間 CLI 報過的狀態我們沒聽到：從宿主留著的畫面紀錄補回最後一次。
+ * 每格只補一次；讀不到就算了，下一次狀態變動自然會更新。
+ * @param {object} item
+ */
+async function recoverStatus(item) {
+  if (IN_PROCESS || recovered.has(item.id)) return
+  recovered.add(item.id)
+  // 舊的 JS 宿主沒帶尺寸會被縮成 80×24
+  if (agentStatus.of(item.id).sure || (process.platform !== 'win32' && getClient().stale())) return
+  const snapshot = await getClient().request('open', { sessionId: item.id, meta: item, editor: '', editorDir: '' }).catch(() => null)
+  if (typeof snapshot?.buffer !== 'string') return
+  // 上一個提示字元之前的是已經結束的程式報的，不算
+  agentStatus.feed(item.id, snapshot.buffer.slice(Math.max(0, snapshot.buffer.lastIndexOf('\x1b]133;D;'))))
 }
 
 /**
@@ -128,8 +161,10 @@ async function listSessions() {
   const follows = []
   for (const item of items) {
     if (byId.has(item.id)) await agentResume.begin(item, true)
-    if (shellCommandOpen(byId.get(item.id))) follows.push(activity.follow(item))
-    else activity.drop(item.id)
+    if (byId.has(item.id) && shellCommandOpen(byId.get(item.id))) {
+      if (item.preset === 'claude') agentStatus.bindClaude(item.id, item.agentSessionId || item.claudeSessionId)
+      follows.push(activity.follow(item), recoverStatus(item))
+    } else activity.drop(item.id)
   }
   await Promise.all(follows)
   return Promise.all(items.map(async item => {
@@ -141,7 +176,7 @@ async function listSessions() {
       exitCode: state?.exitCode ?? null,
       osTitle: state?.title || '',
       liveCwd: state?.cwd || '',
-      agent: claudeHooks.agentOf(item.id) || activity.stateOf(item.id),
+      agent: agentStatus.of(item.id),
       agentTitle: await activity.titleOf(item)
     }
   }))
@@ -242,6 +277,8 @@ async function deleteSession(id) {
   const key = String(id || '')
   agentResume.forget(key)
   activity.drop(key)
+  agentStatus.forget(key)
+  recovered.delete(key)
   if (IN_PROCESS) terminal.forgetSession(key)
   else await getClient().request('forget', { sessionId: key })
   links.noteCwd(key, '')

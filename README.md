@@ -4,9 +4,9 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v1.98.1** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v1.98.2** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v1.98.1**：語音輸入整理改回你自己的口吻，不再改成公文腔、不亂加「請」「是否」；通順的句子只修錯字與標點，只有真的亂掉或重複的地方才重整；說不通的詞會依前後文推敲成正確的字，並內建 AI 圈常用詞（Claude、token、微調…）的對照。**v1.98.0**：語音輸入的說話偵測、AI 工具用量統計、Antigravity 用量、檔案頁磁碟清單與專案檔名搜尋改由原生程式處理，明顯變快（用量增量同步 2 秒→0.05 秒、磁碟清單 0.6 秒→0.04 秒、大資料夾檔名搜尋 2.4 秒→0.2 秒）；移除舊的 PowerShell／.NET 備用元件，Linux 版也內建原生元件。**v1.97.0**：新增「收音與鏡頭」頁：麥克風 AI 降噪（DPDFNet，CPU）、虛擬背景（RVM，顯示卡滿載自動改用 CPU 模型）與自動置中（YuNet），像 NVIDIA Broadcast 一樣在 Discord、Meet、Teams 直接選「AxonDeck 麥克風」與 AxonDeck 鏡頭；Windows 11 全功能，Linux 支援麥克風降噪（PipeWire／PulseAudio），macOS 暫不提供。**v1.96.0**：DeepSeek 鯨娘主題改為內建精緻重繪動畫，離線可用（全 10 頁 18 處＋標題列 10 款探頭）；對話參數改成貼著按鈕的浮動彈窗、調整後自動儲存；額度條拿掉手動同步鈕，過期或太久沒同步會自動更新，Port 與資源合併成同一個會自動更新的抽屜；語音輸入達 20 字就進入深度重構模式（理清邏輯、合併重複、提煉書面表達與條列）。**v1.95.1**：語音輸入改用 Silero VAD 判斷有沒有人在說話，呼吸、打字聲不再被聽成字；膠囊可選 8 種翻譯語言；雲端卡住會自動補送、整理模型真正關閉思考；自動學到的詞不再不看前後文硬換；設定卡更精簡；安裝分頁不再把同一個程式列成兩張卡。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v1.98.2**：終端機狀態改聽 AI 工具自己回報（Claude Code、Codex、OpenCode、Antigravity、Grok），側欄與分頁的運行中／等你／背景工作中／待命中不再用猜的，重開 App 也接得回來；分頁只留狀態圖示，空間讓給標題；系統通知改成送出一次最多講一次，不再一直跳。**v1.98.1**：語音輸入整理改回你自己的口吻，不再改成公文腔、不亂加「請」「是否」；通順的句子只修錯字與標點，只有真的亂掉或重複的地方才重整；說不通的詞會依前後文推敲成正確的字，並內建 AI 圈常用詞（Claude、token、微調…）的對照。**v1.98.0**：語音輸入的說話偵測、AI 工具用量統計、Antigravity 用量、檔案頁磁碟清單與專案檔名搜尋改由原生程式處理，明顯變快（用量增量同步 2 秒→0.05 秒、磁碟清單 0.6 秒→0.04 秒、大資料夾檔名搜尋 2.4 秒→0.2 秒）；移除舊的 PowerShell／.NET 備用元件，Linux 版也內建原生元件。**v1.97.0**：新增「收音與鏡頭」頁：麥克風 AI 降噪（DPDFNet，CPU）、虛擬背景（RVM，顯示卡滿載自動改用 CPU 模型）與自動置中（YuNet），像 NVIDIA Broadcast 一樣在 Discord、Meet、Teams 直接選「AxonDeck 麥克風」與 AxonDeck 鏡頭；Windows 11 全功能，Linux 支援麥克風降噪（PipeWire／PulseAudio），macOS 暫不提供。**v1.96.0**：DeepSeek 鯨娘主題改為內建精緻重繪動畫，離線可用（全 10 頁 18 處＋標題列 10 款探頭）；對話參數改成貼著按鈕的浮動彈窗、調整後自動儲存；額度條拿掉手動同步鈕，過期或太久沒同步會自動更新，Port 與資源合併成同一個會自動更新的抽屜；語音輸入達 20 字就進入深度重構模式（理清邏輯、合併重複、提煉書面表達與條列）。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 
@@ -58,7 +58,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 ## 功能重點
 
 - **AI 對話**：OpenAI 相容端點、多組供應商、逐字串流、圖片輸入、生圖模型、思考強度、重新生成與分叉；側欄一鍵開 ChatGPT、Gemini、Claude、Grok、DeepSeek、Meta AI 網頁版。
-- **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄、MCP／Skills。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態與上下文用量，可一鍵建 worktree 並開 agent。
+- **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄、MCP／Skills。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態圖示（滑鼠移上去看文字與上下文用量），可一鍵建 worktree 並開 agent。
 - **額度條**：集中看 Claude Code、Codex、Antigravity、OpenCode Go、Grok、Ollama Cloud、Command Code 的已用額度與重置倒數；額度快重置提醒、5 小時窗口預熱（Claude Code／Codex／Antigravity 各自開關，每天 06／11／16／21 點）；切換 Claude Code 供應商（含官方訂閱多帳號）、掃本機紀錄算實際 token 與花費。
 - **原生媒體播放器**：圖片、動畫、影片、音樂用獨立視窗開，支援動態 WebP、HEIC、JXL、PSD 與常見影音格式；Windows 上設為預設程式後檔案總管也顯示真縮圖。
 - **語音轉文字**：檔案轉錄（最長 4 小時）、錄音機（麥克風／系統聲音混音）、即時字幕（邊聽邊修正、可翻譯）、任何程式裡按住熱鍵講話放開就貼上整理好的文字。

@@ -164,7 +164,8 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 ### 終端機
 - PTY 在 App 外的獨立宿主（優先 Rust `axondeck-term.exe`，退路 Electron 版）；**改終端機行為要兩邊一起改**（`host.rs`↔`host.js` 逐條對應）。`before-quit` 只 `disconnect()`。
 - 宿主活得比 App 久：auth 回報 `runtime`，跟 `runtimeName()` 對不上就是舊宿主（要重開才生效）。環境不沿用宿主繼承的：Rust 用 `CreateEnvironmentBlock`；濾掉 `CLAUDECODE`／`CLAUDE_CODE_*`；從 Claude Code 裡開 App 驗收也要先拿掉它們。
-- 狀態＝宿主結束 → Claude hook → 畫面 → 靜默（`term-agent.js` 的 `mergeState`）；hook 說 idle 最弱。hook exe 的 stdout 一個字都不能寫；`--user-data-dir` 時不寫真的 `~/.claude/settings.json`。畫面規則照 `scripts/fixtures/term-agent/` 真實畫面校正。
+- 狀態＝宿主結束 → CLI 自己報的（`terminal/agent-status.js`，`sure`）→ Claude hook → 畫面 → 靜默（`term-agent.js` 的 `mergeState`）；hook 說 idle 最弱。自己報的來源：Claude 看 `~/.claude/sessions/<pid>.json`（`claude-sessions.js`），Codex／OpenCode／agy 看 OSC 7501（`program-status.js`；agy 要宿主給 `AGY_CLI_OSC7501=on`，因為 ConPTY 搶答 DA），Grok 看 `events.jsonl`。沒開 pane、App 重開都要準，所以在 main 算，不要搬回畫面猜。側欄與分頁共用 `displayed()`。macOS／Linux 的 shell 沒有離開碼，AI 關掉靠「shell 底下沒程序」判斷（`identifySessions` 的 `onBare`）。hook exe 的 stdout 一個字都不能寫；`--user-data-dir` 時不寫真的 `~/.claude/settings.json`。畫面規則照 `scripts/fixtures/term-agent/` 真實畫面校正。
+- 系統通知跟狀態分開（`term-alerts.js`）：人送出一次最多一則「完成了」、同一題只講一次「等你回答」、穩定 2 秒才跳。別改回「狀態一變就跳」：背景工作叫醒、`/loop`、CLI 重畫都會讓狀態來回。Claude 的 Stop 帶 `background_tasks`：子代理／workflow 還在＝仍算運行中，指令還在＝先壓著（`holding`；上次 Stop 就在的當開發伺服器、不壓）。agy 沒有 hook，看畫面點字轉圈（規則只給 `preset: 'agy'`）。
 - 忙碌判定 OSC 133（帶 history id 比大小）＋靜默雙軌；無標記的 cmd 不套「送出後一直算運行中」。
 - 輸入法：組字期間用 CSS 變數＋`!important` 釘錨點（`term-ime.js`），不要改回每幀 JS 擺位；textarea 用透明色藏不用 `opacity: 0`；`.term-host` 用 `overflow: clip`。
 - 用 WebGL renderer（DOM 版游標會亂閃）；`onContextLoss` 要 dispose 重掛；字寬表用 `term-width.js` 的 `CONPTY_UNICODE`（跟 ConPTY 實測一致：零寬字它算 1 格、新 emoji 算 2 格；換回 Unicode 11 會整片錯列、疊出重複的行；Windows 改了 conhost 要重量）；`.xterm-viewport` 要 `background-color: transparent` 與 `scrollbar-width: none`。

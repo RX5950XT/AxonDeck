@@ -21,7 +21,7 @@ import { nextZoom } from './ws-zoom.js'
 import { openPdfViewer, pdfErrorMessage } from './pdf-viewer.js'
 import { withMarkdownToc } from './doc-toc.js'
 import { renderOffice, SIMPLE_EXTS, SHEET_EXTS } from './ws-office.js'
-import { toolIcon } from './ws-tool-icons.js'
+import { toolIcon, stateIconName, terminalStateIcon } from './ws-tool-icons.js'
 import { terminalLabel, terminalTabTitle } from './term-title.js'
 import { terminalStatuses } from './ws-terminal-status.js'
 import { watchWorktreeSetup } from './ws-worktree-flow.js'
@@ -74,6 +74,9 @@ const MAX_TAB_TITLE = 28
  *   staged?: boolean,
  *   state?: string,
  *   stateLabel?: string,
+ *   exitCode?: number | null,
+ *   failed?: boolean,
+ *   background?: boolean,
  *   admin?: boolean,
  *   badge?: string,
  *   cwd?: string,
@@ -396,13 +399,8 @@ function renderTabs() {
     open.title = tabTooltip(tab)
     open.setAttribute('role', 'tab')
     open.setAttribute('aria-selected', tab.id === activeId ? 'true' : 'false')
-    // 終端機的狀態燈：側欄清單收掉之後，「還在跑嗎」只剩這一顆看得出來
-    if (tab.kind === 'terminal') {
-      const led = document.createElement('span')
-      led.className = `ws-tab-state ws-tab-state-${tab.state || 'stopped'}`
-      led.setAttribute('aria-hidden', 'true')
-      open.appendChild(led)
-    }
+    // 終端機狀態只放圖示（跟側欄同一顆），寬度留給標題；文字與上下文用量在滑鼠提示
+    if (tab.kind === 'terminal') open.append(terminalStateIcon(tab) || '')
     // Linux root 分頁：紅底「root」標記（Windows 不帶 badge，不顯示）
     if (tab.kind === 'terminal' && tab.admin && tab.badge) {
       const badge = document.createElement('span')
@@ -414,17 +412,6 @@ function renderTabs() {
     label.className = 'ws-tab-label'
     label.textContent = tab.kind === 'terminal' ? terminalLabel(tab.title, MAX_TAB_TITLE) : shortTitle(tab.title)
     open.appendChild(label)
-    if (tab.kind === 'terminal') {
-      const status = document.createElement('span')
-      status.className = tab.state === 'waiting' ? 'ws-tab-status-label is-waiting' : 'ws-tab-status-label'
-      status.textContent = tab.stateLabel || '已停止'
-      open.appendChild(status)
-      const ctx = document.createElement('span')
-      ctx.className = 'ws-tab-context'
-      ctx.textContent = contextText(tab.context)
-      ctx.hidden = !tab.context
-      open.appendChild(ctx)
-    }
     if (tab.dirty) {
       const dot = document.createElement('span')
       dot.className = 'ws-tab-dirty'
@@ -484,15 +471,6 @@ function tabTooltip(tab) {
   }
   if (tab.cwd) parts.push(tab.cwd)
   return parts.join(' · ')
-}
-
-/**
- * 分頁上那一小段上下文用量：記錄有給上限（Codex）畫百分比，沒有（Claude）只寫用了幾 K。
- * @param {{ used: number, max: number | null } | null | undefined} ctx
- */
-function contextText(ctx) {
-  if (!ctx) return ''
-  return ctx.max ? `${Math.min(100, Math.round((ctx.used / ctx.max) * 100))}%` : `${Math.round(ctx.used / 1000)}K`
 }
 
 /**
@@ -1061,18 +1039,22 @@ export function ensureLiveTerminalTabs(sessions) {
 /**
  * 把終端機現在的樣子畫到分頁上（`terminal-page.js` 每次狀態變動都會推過來）。
  * @param {string} id
- * @param {{ title: string, state: string, stateLabel: string, admin: boolean, badge?: string, cwd: string, split: boolean, unread: boolean }} meta
+ * @param {{ title: string, state: string, stateLabel: string, exitCode?: number | null, failed?: boolean, background?: boolean, context?: { used: number, max: number | null } | null, admin: boolean, badge?: string, cwd: string, split: boolean, unread: boolean }} meta
  */
 export function paintTerminalTab(id, meta) {
   const tab = findTab(id)
   if (!tab) return
   // 有沒有在並排顯示只影響右鍵選單那一行字，不必重畫分頁
   tab.split = meta.split === true
-  const before = `${tab.title}|${tab.state}|${tab.unread}|${tab.stateLabel}|${contextText(tab.context)}`
+  const icon = stateIconName(tab)
+  const before = `${tabTooltip(tab)}|${stateIconName(tab)}|${tab.unread}`
   const badgeBefore = tab.badge || ''
   tab.title = meta.title || tab.title
   tab.state = meta.state
   tab.stateLabel = meta.stateLabel
+  tab.exitCode = meta.exitCode
+  tab.failed = meta.failed
+  tab.background = meta.background
   tab.admin = meta.admin
   tab.badge = meta.badge || ''
   tab.cwd = meta.cwd
@@ -1083,23 +1065,13 @@ export function paintTerminalTab(id, meta) {
     renderTabs()
     return
   }
-  if (before === `${tab.title}|${tab.state}|${tab.unread}|${tab.stateLabel}|${contextText(tab.context)}`) return
+  if (before === `${tabTooltip(tab)}|${stateIconName(tab)}|${tab.unread}`) return
   const row = el.strip?.querySelector(`.ws-tab[data-id="${CSS.escape(id)}"]`)
   const open = row?.querySelector('.ws-tab-open')
   if (open) {
     open.title = tabTooltip(tab)
-    const led = open.querySelector('.ws-tab-state')
-    if (led) led.className = `ws-tab-state ws-tab-state-${tab.state}`
-    const status = open.querySelector('.ws-tab-status-label')
-    if (status) {
-      status.textContent = tab.stateLabel
-      status.classList.toggle('is-waiting', tab.state === 'waiting')
-    }
-    const ctx = /** @type {HTMLElement | null} */ (open.querySelector('.ws-tab-context'))
-    if (ctx) {
-      ctx.textContent = contextText(tab.context)
-      ctx.hidden = !tab.context
-    }
+    // 同一顆就不換，轉圈才不會每次重推都從頭轉
+    if (icon !== stateIconName(tab)) open.querySelector('.ws-status-icon')?.replaceWith(terminalStateIcon(tab) || '')
     const label = open.querySelector('.ws-tab-label')
     if (label && renamingId !== id) label.textContent = terminalLabel(tab.title, MAX_TAB_TITLE)
     open.querySelector('.ws-tab-unread')?.remove()

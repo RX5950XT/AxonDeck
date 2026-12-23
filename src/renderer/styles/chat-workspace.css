@@ -129,29 +129,24 @@
 /* 專案面板頂部整合操作列 */
 .proj-actions-bar {
   flex: none;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   margin-bottom: 6px;
   position: relative;
   z-index: 25;
 }
 
-.proj-action-btn {
-  flex: 999 0 auto;
+/* 加入專案／新增分類／AI 設定：三顆同寬同樣式，字不折行 */
+.proj-actions-bar > .btn {
   justify-content: center;
+  padding: 6px 4px;
   font-size: 12px;
-  padding: 6px 8px;
   white-space: nowrap;
 }
 
-/* 加入專案／分類＋／MCP/Skills 一排三顆：字不折行，剩下的寬度幾乎都給加入專案；
-   側欄太窄放不下就整顆換到第二排，那一排只有它自己時才撐滿 */
-.proj-actions-bar > .btn:not(.proj-action-btn) {
-  flex: 1 0 auto;
-  font-size: 12px;
-  padding: 6px 8px;
-  white-space: nowrap;
+.proj-actions-bar > .btn[aria-pressed="true"] {
+  border-color: var(--accent-primary);
 }
 
 .proj-unified-list {

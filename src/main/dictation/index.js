@@ -58,6 +58,11 @@ const THINK_OFF = Object.freeze([{ reasoning_effort: 'none' }, { reasoning_effor
 /** 每個「端點＋模型」收哪一種，記著就不用每次先撞一次 400 @type {Map<string, number>} */
 const thinkOffIndex = new Map()
 
+/** 剛才講過的話帶幾句、多久以內、一句最多幾個字 */
+const RECENT_LIMIT = 3
+const RECENT_MS = 10 * 60 * 1000
+const RECENT_CHARS = 200
+
 /** @type {{ get: (k: string, d?: unknown) => unknown } | null} */
 let storeRef = null
 /** @type {((payload: object) => void) | null} */
@@ -332,6 +337,13 @@ async function cleanupLocalChunked(content, system, modelKey, translating) {
   return [...parts, ...tail].filter(Boolean).join('\n\n')
 }
 
+/** 剛才講過的幾句（舊的在前），讓整理模型認得同一個話題與專有名詞 */
+async function recentTexts() {
+  const records = await store.listRecords({ limit: RECENT_LIMIT })
+  const since = Date.now() - RECENT_MS
+  return records.filter((r) => r.at >= since).reverse().map((r) => r.text.slice(0, RECENT_CHARS))
+}
+
 /**
  * 套字典 → LLM 整理 → 學新詞。
  * @param {string} raw ASR 原文
@@ -365,9 +377,11 @@ async function cleanup(raw, opts = {}) {
   // 本地那條是切段逐段跑的，模式要在**切段之前**用整段長度決定，不然每一段都被當成短句。
   const mode = text.cleanupMode(dictApplied)
   const system = text.buildSystemPrompt({
+    recent: await recentTexts(),
     translate,
     dictionary,
     hotwords,
+    compact: cleaner.mode === 'local',
     context: opts.context || '',
     mode,
     text: dictApplied
@@ -432,6 +446,7 @@ async function submit(req) {
       store.listVocabulary()
     ])
     const hotwords = text.collectHotwords(vocabulary, dictionary)
+    const phrases = text.asrPhrases(hotwords)
     const context = text.describeAppContext(getContextFn ? getContextFn() : null)
 
     const segments = text.splitSamples(prepared.samples, sampleRate)
@@ -445,7 +460,7 @@ async function submit(req) {
       if (segments.length > 1) send('processing', { part: i + 1, total: segments.length })
       const prompt = text.buildAsrPrompt(hotwords, text.joinSegments(parts))
       // autoDetect: true 解除語言鎖定，中英夾雜時不會把英文硬聽成中文諧音；lang 只讓聽到的中文轉成繁體
-      const transcribeOnce = () => transcribeFn({ samples: segments[i], sampleRate, lang: 'zh-TW', autoDetect: true, prompt })
+      const transcribeOnce = () => transcribeFn({ samples: segments[i], sampleRate, lang: 'zh-TW', autoDetect: true, prompt, phrases })
       const attempt = () => (cloudAsr
         ? hedged(transcribeOnce, HEDGE_ASR_MS + segments[i].length / sampleRate * HEDGE_ASR_PER_AUDIO_SEC_MS)
         : transcribeOnce())

@@ -285,7 +285,7 @@ async function discover(transport, ms, signal) {
 
 function selection(req) {
   if (!object(req) || Object.keys(req).some(key => !['home', 'id'].includes(key)) ||
-      !['claude', 'codex', 'grok', 'opencode'].includes(req.home) || typeof req.id !== 'string' ||
+      !homes.homes().some(row => row.id === req.home) || typeof req.id !== 'string' ||
       sanitizeId(req.id) !== req.id) throw failure('FORMAT')
   return JSON.stringify([req.home, req.id])
 }

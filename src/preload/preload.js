@@ -621,10 +621,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
     skillHomes: () => ipcRenderer.invoke('ccswitch:skillHomes'),
     /** @param {string} home */
     listSkills: (home) => ipcRenderer.invoke('ccswitch:listSkills', home),
+    readSkill: (home, name) => ipcRenderer.invoke('ccswitch:readSkill', home, name),
     setSkillEnabled: (home, name, enabled) => ipcRenderer.invoke('ccswitch:setSkillEnabled', home, name, enabled),
+    deleteSkill: (home, name, enabled) => ipcRenderer.invoke('ccswitch:deleteSkill', home, name, enabled),
     memoryFiles: (home) => ipcRenderer.invoke('ccswitch:memoryFiles', home),
     readMemory: (home, file) => ipcRenderer.invoke('ccswitch:readMemory', home, file),
     writeMemory: (home, file, content) => ipcRenderer.invoke('ccswitch:writeMemory', home, file, content),
+    syncRules: (home, file, content) => ipcRenderer.invoke('ccswitch:syncRules', home, file, content),
+    memoryBackupDir: () => ipcRenderer.invoke('ccswitch:memoryBackupDir'),
+
+    /** 自訂子代理；id＝相對路徑去掉副檔名 */
+    listAgents: (home) => ipcRenderer.invoke('ccswitch:listAgents', home),
+    readAgent: (home, id) => ipcRenderer.invoke('ccswitch:readAgent', home, id),
+    createAgent: (home, req) => ipcRenderer.invoke('ccswitch:createAgent', home, req),
+    updateAgent: (home, id, content) => ipcRenderer.invoke('ccswitch:updateAgent', home, id, content),
+    setAgentEnabled: (home, id, enabled) => ipcRenderer.invoke('ccswitch:setAgentEnabled', home, id, enabled),
+    deleteAgent: (home, id) => ipcRenderer.invoke('ccswitch:deleteAgent', home, id),
+
+    /** 外掛；裝／移除／開關由 main 叫各家自己的 CLI 做 */
+    listPlugins: (home) => ipcRenderer.invoke('ccswitch:listPlugins', home),
+    readPlugin: (home, id) => ipcRenderer.invoke('ccswitch:readPlugin', home, id),
+    setPluginEnabled: (home, id, enabled) => ipcRenderer.invoke('ccswitch:setPluginEnabled', home, id, enabled),
+    installPlugin: (home, spec) => ipcRenderer.invoke('ccswitch:installPlugin', home, spec),
+    removePlugin: (home, id) => ipcRenderer.invoke('ccswitch:removePlugin', home, id),
+
+    /** 這家 AI 還會從別處載入什麼（唯讀）；kind＝skills／agents／mcp／hooks */
+    listLoaded: (home, kind) => ipcRenderer.invoke('ccswitch:listLoaded', home, kind),
+    readLoaded: (home, kind, id) => ipcRenderer.invoke('ccswitch:readLoaded', home, kind, id),
 
     /** 在本 App 登入的 ChatGPT／xAI 帳號清單（**不含任何 token**） */
     listAccounts: () => ipcRenderer.invoke('ccswitch:listAccounts'),

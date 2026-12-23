@@ -39,7 +39,12 @@ function s2twp(text) {
   ensure()
   const shaped = toTw(text)
   // 詞彙表把「证明了」斷成「證／明了」，「明了」又換成「明瞭」；動詞「X明」後面的「了」改回來
-  return shaped === text ? text : toTwp(text).replace(/([證說表聲查闡指標發])明瞭/g, '$1明了')
+  if (shaped === text) return text
+  const converted = toTwp(text).replace(/([證說表聲查闡指標發])明瞭/g, '$1明了')
+    // 「太大了然後」被斷成「了然／後」而變成「瞭然後」
+    .replace(/瞭然後/g, '了然後')
+  // 詞彙表把「参数」一律換成「引數」；原文沒講引數就是參數（模型參數、參數設定）
+  return /引[数數]/.test(text) ? converted : converted.replace(/引數/g, '參數')
 }
 
 /** 日文新字體表裡、臺灣繁中本來就在用的字（jp→t 會把它們改成異體或別的字） */

@@ -1,7 +1,7 @@
 /**
  * Claude Code 相關畫面（renderer）。原本是 CC Proxy 頁，現在拆在三個地方、邏輯都留這裡：
  * - 供應商切換：工作區額度條上方的抽屜（`refreshProviders`，quota-bar.js 開關）
- * - MCP 與 Skills／記憶：左側欄專案面板「MCP/Skills」開的獨立主畫面（`refreshCcTools`，六家共用一個切換）
+ * - AI 設定（MCP、子代理、外掛、Skills、規則檔）：左側欄專案面板「AI 設定」開的獨立主畫面（`refreshCcTools`，六家共用一個切換）
  * - CLI 版本：設定頁（`refreshVersionsSection`）；AGY 反代在設定頁、用量統計在額度條，都各自有模組。
  * 端點、檔案路徑與 npm 套件名都在 main 的固定表；上游格式由使用者在供應商彈窗選擇，
  * 這裡只送受限的格式值。
@@ -15,7 +15,13 @@ import { syncCustomSelects } from './custom-select.js'
 import { createGridReorder } from './grid-reorder.js'
 import { groupCcModels } from './cc-model-groups.js'
 import { mountMcpCheck, forgetMcpCheck } from './cc-mcp-check.js'
+import { bindAgents, reloadAgents } from './cc-agents.js'
+import { bindPlugins, reloadPlugins } from './cc-plugins.js'
+import { bindLoaded, reloadLoaded } from './cc-loaded.js'
+import { bindToolsView, clearMessages, icon, itemRow, setTab } from './cc-tools-view.js'
+import { askConfirm } from './app-dialog.js'
 import { attachModelCombo } from './model-combo.js'
+import { renderMarkdown, resolveLinkPath } from './markdown.js'
 import { openInFilesPage, cleanIpcError } from './app.js'
 
 const electronAPI = window.electronAPI
@@ -42,10 +48,14 @@ let versions = []
 let skillList = []
 /** @type {string} 目前這家的 skills 資料夾（「開資料夾」用） */
 let skillDir = ''
+/** @type {string} 正在看的那個 skill／子代理的資料夾 */
+let viewedSkillDir = ''
 /** @type {Array<object>} */
 let skillHomeList = []
 /** @type {Array<object>} */
 let memFiles = []
+/** 舊版放哪個資料夾 */
+let backupDir = ''
 /** @type {string} 目前在編哪個記憶檔 */
 let memFile = ''
 /** @type {string} 載入時的內容（判斷有沒有改過） */
@@ -60,7 +70,7 @@ let editingMcpId = ''
 let applyOnSave = false
 /** @type {object | null} */
 let gateway = null
-/** @type {{ btn: HTMLElement, timer: number } | null} */
+/** @type {{ btn: HTMLElement, title: string, timer: number } | null} */
 let armed = null
 /** 在本 App 登入過的 ChatGPT／xAI 帳號（不含 token） */
 /** @type {Array<object>} */
@@ -162,10 +172,11 @@ function armDelete(btn, onConfirm) {
     return
   }
   disarmDelete()
+  const title = btn.title
   btn.classList.add('is-armed')
-  btn.textContent = '✓'
+  btn.textContent = '確定？'
   btn.title = '再按一次確認刪除'
-  armed = { btn, timer: window.setTimeout(disarmDelete, DELETE_ARM_MS) }
+  armed = { btn, title, timer: window.setTimeout(disarmDelete, DELETE_ARM_MS) }
 }
 
 /** 重畫清單前一定要先呼叫，否則計時器會對著已經不存在的節點跑 */
@@ -173,19 +184,20 @@ function disarmDelete() {
   if (!armed) return
   window.clearTimeout(armed.timer)
   armed.btn.classList.remove('is-armed')
-  armed.btn.textContent = '🗑'
-  armed.btn.title = '刪除'
+  armed.btn.replaceChildren(icon('trash'))
+  armed.btn.title = armed.title
   armed = null
 }
 
 /**
- * @param {string} label
+ * @param {'trash' | 'edit'} name
  * @param {string} title
  * @param {() => void} onClick
  * @returns {HTMLButtonElement}
  */
-function iconButton(label, title, onClick) {
-  const btn = /** @type {HTMLButtonElement} */ (el('button', 'cc-icon-btn', label))
+function iconButton(name, title, onClick) {
+  const btn = /** @type {HTMLButtonElement} */ (el('button', 'cc-icon-btn'))
+  btn.append(icon(name))
   btn.type = 'button'
   btn.title = title
   btn.setAttribute('aria-label', title)
@@ -413,7 +425,7 @@ function providerTile(item) {
     providers.filter((entry) => entry.presetId === item.presetId).length > 1
   // 使用中的不能刪：刪了 settings.json 還留著它的端點與金鑰，畫面卻沒有任何一家是「使用中」
   if (deletable && !isActive) {
-    const delBtn = iconButton('🗑', `刪除 ${item.name}`, () => armDelete(delBtn, () => void deleteProvider(item.id)))
+    const delBtn = iconButton('trash', `刪除 ${item.name}`, () => armDelete(delBtn, () => void deleteProvider(item.id)))
     actions.append(delBtn)
   }
   tile.append(actions)
@@ -496,7 +508,7 @@ function claudeAccountRow(acct) {
   use.type = 'button'
   use.setAttribute('aria-label', `切換到 ${acct.email}`)
   use.addEventListener('click', () => void switchClaudeAccount(acct, use))
-  const delBtn = iconButton('🗑', `移除 ${acct.email}`, () => armDelete(delBtn, () => void removeClaudeAccount(acct.id)))
+  const delBtn = iconButton('trash', `移除 ${acct.email}`, () => armDelete(delBtn, () => void removeClaudeAccount(acct.id)))
   row.append(use, delBtn)
   return row
 }
@@ -847,7 +859,7 @@ function renderAccounts(flow) {
     row.setAttribute('role', 'listitem')
     row.dataset.id = account.id
     row.append(el('span', 'cc-account-name', account.label))
-    const delBtn = iconButton('🗑', '移除這個登入帳號', () => armDelete(delBtn, () => void dropAccount(flow, account.id)))
+    const delBtn = iconButton('trash', '移除這個登入帳號', () => armDelete(delBtn, () => void dropAccount(flow, account.id)))
     row.append(delBtn)
     list.append(row)
   }
@@ -1081,8 +1093,7 @@ async function reloadMcp() {
     if (!mcpHomeList.length) mcpHomeList = await call(electronAPI.ccswitch.mcpHomes(), '讀取 MCP 家目錄失敗')
     // .agents 只是共用 skills 資料夾，沒有 MCP 設定檔：整塊 MCP 收起來
     const supported = mcpHomeList.some((row) => row.id === home)
-    document.getElementById('ccMcpPanel')?.classList.toggle('hidden', !supported)
-    if (!supported) return
+    if (!supported) return setTab('mcp', { supported })
     const asked = home
     const data = await call(electronAPI.ccswitch.listMcp(asked), '讀取 MCP 清單失敗')
     if (asked !== home) return // 等待期間已切到別家，這份作廢
@@ -1096,64 +1107,41 @@ async function reloadMcp() {
 }
 
 function renderMcp() {
-  const list = document.getElementById('ccMcpList')
-  const empty = document.getElementById('ccMcpEmpty')
-  if (!list) return
   disarmDelete()
-  list.replaceChildren()
-  empty?.classList.toggle('hidden', mcpServers.length > 0)
-
-  for (const item of mcpServers) {
-    const row = el('div', 'cc-row')
-    row.setAttribute('role', 'listitem')
-    row.dataset.id = item.id
-
-    const main = el('div', 'cc-row-main')
-    const title = el('div', 'cc-row-title')
-    title.append(el('span', 'cc-row-name', item.id))
-    title.append(el('span', 'cc-badge', item.spec?.type || 'stdio'))
-    if (!item.enabled) title.append(el('span', 'cc-badge is-warn', '已停用'))
-    main.append(title)
-
-    const spec = item.spec || {}
-    const summary = spec.url
-      ? spec.url
-      : [spec.command, ...(Array.isArray(spec.args) ? spec.args : [])].join(' ')
-    main.append(el('div', 'cc-row-sub', summary))
-    row.append(main)
-
-    const actions = el('div', 'cc-row-actions')
-    const toggleBtn = /** @type {HTMLButtonElement} */ (
-      el('button', 'btn btn-secondary btn-sm', item.enabled ? '停用' : '啟用')
-    )
-    toggleBtn.type = 'button'
-    toggleBtn.addEventListener('click', () => void toggleMcp(item.id, !item.enabled))
-    actions.append(toggleBtn)
-    actions.append(iconButton('✎', '編輯', () => openMcpDialog(item.id)))
-    const delBtn = iconButton('🗑', '刪除', () => armDelete(delBtn, () => void deleteMcp(item.id)))
-    actions.append(delBtn)
-    row.append(actions)
-
-    mountMcpCheck(main, actions, home, item.id)
-    list.append(row)
-  }
+  document.getElementById('ccMcpEmpty').classList.toggle('hidden', mcpServers.length > 0)
+  document.getElementById('ccMcpList').replaceChildren(...mcpServers.map(mcpRow))
+  setTab('mcp', { count: mcpServers.length })
 }
 
-/**
- * @param {string} id
- * @param {boolean} enabled
- */
+function mcpRow(item) {
+  const spec = item.spec || {}
+  const delBtn = iconButton('trash', '刪除', () => armDelete(delBtn, () => void deleteMcp(item.id)))
+  const { row, main, actions } = itemRow({
+    id: item.id,
+    name: item.id,
+    badges: [spec.type || 'stdio'],
+    sub: spec.url || [spec.command, ...(Array.isArray(spec.args) ? spec.args : [])].join(' '),
+    enabled: item.enabled,
+    actions: [iconButton('edit', '編輯', () => openMcpDialog(item.id)), delBtn],
+    onToggle: (enabled) => toggleMcp(item.id, enabled)
+  })
+  mountMcpCheck(main, actions, home, item.id)
+  return row
+}
+
 /** 各家 CLI 只在啟動時讀一次 MCP 設定（跟切供應商同一句提醒） */
 const MCP_RESTART_NOTE = '已寫入設定檔；各家 CLI 只在啟動時讀一次，重開才會載入'
 
+/** @param {string} id @param {boolean} enabled @returns {Promise<boolean>} 有沒有成功 */
 async function toggleMcp(id, enabled) {
   try {
     await call(electronAPI.ccswitch.toggleMcp(home, id, enabled), '切換 MCP 狀態失敗')
     forgetMcpCheck(home, id)
     await reloadMcp()
     showStatus(MCP_RESTART_NOTE)
+    return true
   } catch {
-    // call() 已經顯示訊息
+    return false // call() 已經顯示訊息
   }
 }
 
@@ -1180,11 +1168,8 @@ function openMcpDialog(id = '') {
   editingMcpId = id
   clearDialogMessages(dialog)
   const specHint = document.getElementById('ccMcpSpecHint')
-  const mcpHomeRow = mcpHomeList.find((row) => row.id === home)
   if (specHint) {
-    specHint.textContent = mcpHomeRow?.stdioOnly
-      ? `現在是 ${mcpHomeRow.label}：只收 command 啟動的本機伺服器，http／sse 存了也跑不起來。`
-      : 'stdio 要有 command；http／sse 要有 url。Windows 上的 npx／node 會自動包成 cmd /c。'
+    specHint.textContent = 'stdio 要有 command；http／sse 要有 url。Windows 上的 npx／node 會自動包成 cmd /c。'
   }
   const item = id ? mcpServers.find((entry) => entry.id === id) : null
   const templateGroup = document.getElementById('ccMcpTemplateGroup')
@@ -1276,9 +1261,10 @@ function renderHomes() {
     btn.type = 'button'
     btn.dataset.home = row.id
     btn.setAttribute('aria-pressed', String(row.id === home))
-    btn.addEventListener('click', () => {
-      if (home === row.id) return
+    btn.addEventListener('click', async () => {
+      if (home === row.id || !await leaveMemoryEdit()) return
       home = row.id
+      clearMessages()
       // 新的那家讀進來之前先鎖住：這時按儲存會把上一家的內容寫進這一家
       lockMemoryEdit()
       renderHomes()
@@ -1289,7 +1275,7 @@ function renderHomes() {
 }
 
 function reloadTools() {
-  return Promise.all([reloadMcp(), reloadSkillsPage()])
+  return Promise.all([reloadMcp(), reloadAgents(), reloadPlugins(), reloadSkillsPage(), reloadLoaded()])
 }
 
 async function reloadSkillsPage() {
@@ -1299,6 +1285,7 @@ async function reloadSkillsPage() {
       if (!skillHomeList.some((row) => row.id === home)) home = 'claude'
       renderHomes()
     }
+    if (!backupDir) backupDir = await call(electronAPI.ccswitch.memoryBackupDir(), '找不到備份資料夾')
     const asked = home
     const [skills, files] = await Promise.all([
       call(electronAPI.ccswitch.listSkills(asked), '讀取 skills 失敗'),
@@ -1312,15 +1299,15 @@ async function reloadSkillsPage() {
       const shared = Array.isArray(skills?.sharedWith) && skills.sharedWith.length
         ? `（跟 ${skills.sharedWith.join('、')} 共用同一份）`
         : ''
-      pathEl.textContent = `skills：${skillDir}${shared}`
+      pathEl.textContent = `資料夾：${skillDir}${shared}`
     }
     renderSkills()
     memFiles = Array.isArray(files) ? files : []
     // 沒有記憶檔的家（.agents 共用）整塊記憶面板藏起來，只留 Skills
-    document.getElementById('ccMemoryPanel')?.classList.toggle('hidden', memFiles.length === 0)
-    renderMemoryFiles()
+    setTab('memory', { supported: memFiles.length > 0 })
     // 目前編的那個還在就留在那一檔，不在（切家）才跳第一檔
     if (!memFiles.some((row) => row.file === memFile)) memFile = memFiles[0]?.file || ''
+    renderMemoryFiles()
     // 同一個檔改到一半就別重讀：開關一個 skill 也會走到這裡，重讀會蓋掉還沒存的字
     if (memLoadedFrom !== `${home}/${memFile}` || !memoryDirty()) await loadMemoryEdit()
   } catch {
@@ -1329,50 +1316,108 @@ async function reloadSkillsPage() {
 }
 
 function renderSkills() {
-  const list = document.getElementById('ccSkillList')
-  const empty = document.getElementById('ccSkillEmpty')
-  if (!list) return
   disarmDelete()
-  list.replaceChildren()
-  empty?.classList.toggle('hidden', skillList.length > 0)
+  const empty = document.getElementById('ccSkillEmpty')
+  empty.classList.toggle('hidden', skillList.length > 0)
+  empty.textContent = home === 'agents' ? '還沒有 Skills' : '沒有它專用的 Skills'
+  document.getElementById('ccSkillList').replaceChildren(...skillList.map(skillRow))
+  setTab('skills', { count: skillList.length })
+}
 
-  for (const item of skillList) {
-    const row = el('div', 'cc-row')
-    row.setAttribute('role', 'listitem')
-    row.dataset.id = item.id
+function skillRow(item) {
+  let title = '刪除（丟進資源回收筒）'
+  if (item.linked) title = '只從這裡拿掉，共用的那一份會留著'
+  else if (home === 'agents') title = '刪除（所有用這份共用的 AI 都會一起沒有）'
+  const delBtn = iconButton('trash', title, () => armDelete(delBtn, () => void deleteSkill(item)))
+  return itemRow({
+    id: item.id,
+    name: item.name,
+    sub: item.description,
+    enabled: item.enabled,
+    onOpen: () => void openSkill(item),
+    actions: [delBtn],
+    onToggle: (enabled) => toggleSkill(item.id, enabled)
+  }).row
+}
 
-    const main = el('div', 'cc-row-main')
-    const title = el('div', 'cc-row-title')
-    title.append(el('span', 'cc-row-name', item.name))
-    if (!item.enabled) title.append(el('span', 'cc-badge is-warn', '已停用'))
-    main.append(title)
-    if (item.description) main.append(el('div', 'cc-row-sub', item.description))
-    row.append(main)
-
-    const actions = el('div', 'cc-row-actions')
-    const toggleBtn = /** @type {HTMLButtonElement} */ (
-      el('button', 'btn btn-secondary btn-sm', item.enabled ? '停用' : '啟用')
-    )
-    toggleBtn.type = 'button'
-    toggleBtn.addEventListener('click', () => void toggleSkill(item.id, !item.enabled))
-    actions.append(toggleBtn)
-    row.append(actions)
-
-    list.append(row)
+/** @param {{ id: string, name: string, enabled: boolean }} item */
+async function deleteSkill(item) {
+  try {
+    const data = await call(electronAPI.ccswitch.deleteSkill(home, item.id, item.enabled), '刪除 skill 失敗')
+    await reloadSkillsPage()
+    void reloadLoaded(['skills'])
+    showStatus(data.linked
+      ? `已從這裡拿掉 ${item.name}，共用的那一份還在；CLI 重開才會生效`
+      : `${item.name} 已丟進資源回收筒；CLI 重開才會生效`)
+  } catch {
+    // call() 已經顯示訊息
   }
+}
+
+/** @param {{ id: string, name: string }} item */
+async function openSkill(item) {
+  const asked = home
+  try {
+    const data = await call(electronAPI.ccswitch.readSkill(asked, item.id), '讀取 skill 失敗')
+    if (asked === home) showDoc(item.name, data)
+  } catch {
+    // call() 已經顯示訊息
+  }
+}
+
+/**
+ * 唯讀彈窗：Skills 與子代理共用。Codex 的子代理是 TOML，照原文顯示。
+ * @param {string} name
+ * @param {{ dir: string, path: string, content: string, truncated: boolean }} data
+ */
+function showDoc(name, data) {
+  const dialog = /** @type {HTMLDialogElement} */ (document.getElementById('ccSkillDialog'))
+  if (dialog.open) return
+  viewedSkillDir = data.dir
+  document.getElementById('ccSkillDialogOpenBtn').classList.toggle('hidden', !data.dir)
+  document.getElementById('ccSkillDialogTitle').textContent = name
+  document.getElementById('ccSkillDialogPath').textContent = data.path
+  const body = document.getElementById('ccSkillDialogBody')
+  if (/\.toml(\.disabled)?$/.test(data.path)) {
+    const pre = el('pre', '')
+    pre.append(el('code', '', data.content))
+    const box = el('div', '')
+    box.append(pre)
+    body.replaceChildren(box)
+  } else {
+    body.replaceChildren(renderMarkdown(data.content, 0, '', { html: true, openLink: openSkillLink }))
+  }
+  if (data.truncated) body.append(el('p', 'cc-panel-desc', '檔案太大，只顯示前面一段'))
+  dialog.showModal()
+  body.scrollTop = 0
+}
+
+/** 關掉彈窗，到檔案頁看這個 skill 的資料夾或其中一個檔 @param {string} full @param {'file' | 'dir'} kind */
+function leaveSkillTo(full, kind) {
+  /** @type {HTMLDialogElement} */ (document.getElementById('ccSkillDialog')).close()
+  void openInFilesPage(full, kind).catch((error) => showError(cleanIpcError(error)))
+}
+
+/** @param {string} link SKILL.md 裡的相對路徑連結 */
+function openSkillLink(link) {
+  const target = resolveLinkPath('SKILL.md', link)
+  if (target) leaveSkillTo(`${viewedSkillDir}/${target.path}`, target.dir ? 'dir' : 'file')
 }
 
 /**
  * @param {string} id 資料夾名稱
  * @param {boolean} enabled
+ * @returns {Promise<boolean>} 有沒有成功
  */
 async function toggleSkill(id, enabled) {
   try {
     await call(electronAPI.ccswitch.setSkillEnabled(home, id, enabled), '切換 skill 失敗')
     await reloadSkillsPage()
+    void reloadLoaded(['skills'])
     showStatus(enabled ? '已啟用；CLI 重開才會載入' : '已搬到 .disabled；CLI 重開後就不會載入')
+    return true
   } catch {
-    // call() 已經顯示訊息
+    return false // call() 已經顯示訊息
   }
 }
 
@@ -1387,8 +1432,8 @@ function renderMemoryFiles() {
     )
     btn.type = 'button'
     btn.setAttribute('aria-pressed', String(row.file === memFile))
-    btn.addEventListener('click', () => {
-      if (memFile === row.file) return
+    btn.addEventListener('click', async () => {
+      if (memFile === row.file || !await leaveMemoryEdit()) return
       memFile = row.file
       renderMemoryFiles()
       void loadMemoryEdit()
@@ -1401,6 +1446,12 @@ function renderMemoryFiles() {
 function memoryDirty() {
   const edit = /** @type {HTMLTextAreaElement|null} */ (document.getElementById('ccMemoryEdit'))
   return Boolean(edit && !edit.disabled && edit.value !== memLoaded)
+}
+
+/** 換檔或換一家會丟掉還沒存的字，先問 @returns {Promise<boolean>} 可不可以離開 */
+async function leaveMemoryEdit() {
+  if (!memoryDirty()) return true
+  return askConfirm(`${memFile} 改了還沒存，要捨棄嗎？`, { confirmText: '捨棄', danger: true })
 }
 
 function lockMemoryEdit() {
@@ -1450,7 +1501,9 @@ function syncMemoryHint() {
     save.classList.toggle('btn-primary', Boolean(dirty))
     save.classList.toggle('btn-secondary', !dirty)
   }
-  if (hint) hint.textContent = dirty ? '還沒存。存檔前會先備份；切換檔案會捨棄還沒存的修改。' : '存檔前會先備份；切換檔案會捨棄還沒存的修改。'
+  document.querySelector('.cc-tab[data-tab="memory"]')?.classList.toggle('is-dirty', Boolean(dirty))
+  document.getElementById('ccMemorySyncBtn')?.classList.toggle('hidden', !memFile.endsWith('.md'))
+  if (hint) hint.textContent = `${dirty ? '還沒存。' : ''}存檔前會先備份，每個檔留最近 3 份舊版${backupDir ? `，放在 ${backupDir}` : ''}`
 }
 
 async function saveMemory() {
@@ -1473,10 +1526,42 @@ async function saveMemory() {
   }
 }
 
+/** 存目前這份規則檔，並整份寫到其他 AI */
+async function syncRules() {
+  const edit = /** @type {HTMLTextAreaElement} */ (document.getElementById('ccMemoryEdit'))
+  const button = /** @type {HTMLButtonElement} */ (document.getElementById('ccMemorySyncBtn'))
+  if (!memFile || edit.disabled || button.disabled) return
+  const asked = home
+  const file = memFile
+  const content = edit.value
+  button.disabled = true
+  try {
+    const data = await call(electronAPI.ccswitch.syncRules(asked, file, content), '同步失敗')
+    if (memLoadedFrom === `${asked}/${file}`) memLoaded = content
+    syncMemoryHint()
+    const parts = [
+      data.synced.length && `已同步到 ${data.synced.join('、')}（舊版已備份）`,
+      data.same.length && `本來就一樣：${data.same.join('、')}`,
+      data.missing.length && `沒有安裝，跳過：${data.missing.join('、')}`
+    ].filter(Boolean)
+    showStatus(parts.join('；'))
+    if (data.failed.length) showError(`寫不進 ${data.failed.join('、')}，這幾家沒有同步`)
+  } catch {
+    // call() 已經顯示訊息
+  } finally {
+    button.disabled = false
+  }
+}
+
 /** 在檔案頁開新分頁進這家的 skills 資料夾 */
 function openSkillDir() {
-  if (!skillDir) return
-  void openInFilesPage(skillDir, 'dir').catch((error) => showStatus(cleanIpcError(error), { page: true }))
+  openDir(skillDir)
+}
+
+/** @param {string} dir */
+function openDir(dir) {
+  if (!dir) return
+  void openInFilesPage(dir, 'dir').catch((error) => showStatus(cleanIpcError(error), { page: true }))
 }
 
 /** 在檔案頁開新分頁進目前記憶檔那一層並選起來 */
@@ -1637,11 +1722,23 @@ function bindOnce() {
   })
   document.getElementById('ccMcpSaveBtn')?.addEventListener('click', () => void saveMcp())
 
+  bindToolsView()
+  const tools = { home: () => home, call, el, iconButton, armDelete, disarmDelete, showStatus, showError, clearDialogMessages, showDoc, openDir, reloadLoaded }
+  bindLoaded(tools)
+  bindAgents(tools)
+  bindPlugins(tools)
+
   document.getElementById('ccCheckVersionBtn')?.addEventListener('click', () => void reloadVersions())
+  document.getElementById('ccMemoryBackupBtn')?.addEventListener('click', () => openDir(backupDir))
+  document.getElementById('ccMemorySyncBtn')?.addEventListener('click', () => void syncRules())
   document.getElementById('ccMemorySaveBtn')?.addEventListener('click', () => void saveMemory())
   document.getElementById('ccMemoryEdit')?.addEventListener('input', syncMemoryHint)
   document.getElementById('ccMemoryOpenBtn')?.addEventListener('click', openMemoryDir)
   document.getElementById('ccSkillOpenBtn')?.addEventListener('click', openSkillDir)
+  document.getElementById('ccSkillDialogOpenBtn')?.addEventListener('click', () => leaveSkillTo(viewedSkillDir, 'dir'))
+  document.getElementById('ccSkillDialogCloseBtn')?.addEventListener('click', () => {
+    /** @type {HTMLDialogElement} */ (document.getElementById('ccSkillDialog')).close()
+  })
 }
 
 /** 設定頁的 CLI 區用：面板搬過去了，邏輯留在這裡 */

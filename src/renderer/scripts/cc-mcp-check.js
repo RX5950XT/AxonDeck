@@ -41,6 +41,7 @@ export function mountMcpCheck(main, actions, home, id) {
   const state = states.get(key)
   const button = node('button', 'btn btn-secondary btn-sm', '測試')
   button.type = 'button'
+  button.title = '真的連一次，看這台伺服器開不開得起來、有哪些工具（不會執行任何工具）'
   button.setAttribute('aria-label', `測試 ${id} 的 MCP 連線`)
   const box = node('div', 'cc-mcp-check')
   box.setAttribute('aria-live', 'polite')

@@ -11,6 +11,7 @@
  */
 
 const { spawn, execFile } = require('child_process')
+const readline = require('readline')
 const { randomUUID } = require('crypto')
 const { UsageError } = require('./shared')
 
@@ -20,9 +21,11 @@ const OUTCOMES = new Set(['reset', 'nothingToReset', 'noCredit', 'alreadyRedeeme
 
 /** Windows 上 `codex` 是 npm 的 `.cmd`，直接 spawn 找不到，走 `cmd /c`（指令是寫死的，沒有外部輸入） */
 function spawnAppServer() {
+  // 從桌面選單開的 App 只帶最小 PATH，nvm／~/.local 裝的 codex 會找不到（macOS 開 App 時已經補過）
+  const env = process.platform === 'linux' ? require('../ccswitch/cli-install-linux').withPathLinux(process.env) : process.env
   return process.platform === 'win32'
     ? spawn('cmd', ['/c', 'codex app-server'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
-    : spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] })
+    : spawn('codex', ['app-server'], { env, stdio: ['pipe', 'pipe', 'ignore'] })
 }
 
 /** `cmd` 底下還有 node 與 codex.exe，只殺 cmd 會留孤兒 */
@@ -101,4 +104,39 @@ function consumeCodexReset(creditId, deps = {}) {
   })
 }
 
-module.exports = { consumeCodexReset }
+/**
+ * 問 app-server 一個唯讀問題（`skills/list`、`hooks/list`…），答完就關。
+ * @param {string} method
+ * @param {object} params
+ * @param {number} [timeoutMs]
+ * @returns {Promise<any>}
+ */
+function askAppServer(method, params, timeoutMs = TIMEOUT_MS) {
+  const child = spawnAppServer()
+  return new Promise((resolve, reject) => {
+    const finish = (error, value) => {
+      clearTimeout(timer)
+      killTree(child)
+      if (error) reject(error)
+      else resolve(value)
+    }
+    const timer = setTimeout(() => finish(new UsageError('TIMEOUT', 'Codex 等太久沒有回應')), timeoutMs)
+    const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`)
+    child.stdin.on('error', () => {}) // 程序沒起來時的 EPIPE；原因由下面的 exit 回報
+    child.on('error', () => finish(new UsageError('CODEX_NOT_FOUND', '找不到 Codex CLI')))
+    child.on('exit', () => finish(new UsageError('CODEX_NOT_FOUND', 'Codex 沒有回答（可能還沒安裝）')))
+    readline.createInterface({ input: child.stdout }).on('line', (line) => {
+      let message = null
+      try { message = JSON.parse(line) } catch { return }
+      if (message?.id === 1 && !message.error) {
+        send({ method: 'initialized' })
+        send({ id: 2, method, params })
+      } else if (message?.id === 1 || message?.id === 2) {
+        finish(message.error ? new UsageError('CODEX_ASK_FAILED', 'Codex 沒辦法回答這個問題，可能要更新') : null, message.result)
+      }
+    })
+    send({ id: 1, method: 'initialize', params: { clientInfo: { name: 'axondeck', title: 'AxonDeck', version: '0.0.0' } } })
+  })
+}
+
+module.exports = { consumeCodexReset, askAppServer }

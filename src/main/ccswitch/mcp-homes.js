@@ -9,7 +9,7 @@
  * | 家 | 檔案 | 原生形狀 |
  * |---|---|---|
  * | claude | `~/.claude.json` 的 `mcpServers` | 直接沿用 `mcp.js`，這裡只轉發 |
- * | codex | `<home>/config.toml` 的 `[mcp_servers.<id>]`＋`[.<id>.env]` | 只支援 stdio；沒有 enabled 欄位，停用放我方 store |
+ * | codex | `<home>/config.toml` 的 `[mcp_servers.<id>]`＋`[.<id>.env]` | stdio 吃 `.env`、remote 吃 `.http_headers`；停用放我方 store |
  * | grok | `<home>/config.toml` 的 `[mcp_servers.<id>]` | stdio 吃 `.env`、remote 吃 `.headers`；原生 `enabled` |
  * | opencode | `<configDir>/opencode.json` 的 `mcp` | local／remote＋`environment`＋原生 `enabled` |
  * | agy | `~/.gemini/config/mcp_config.json` 的 `mcpServers` | stdio 同 claude；http 用 `serverUrl`；原生 `disabled` |
@@ -96,15 +96,15 @@ function mcpFile(home) {
 }
 
 /**
- * @returns {Array<{ id: string, label: string, path: string, stdioOnly: boolean }>}
+ * @returns {Array<{ id: string, label: string, path: string }>}
  */
 function homes() {
   return [
-    { id: 'claude', label: 'Claude Code', path: mcpFile('claude'), stdioOnly: false },
-    { id: 'codex', label: 'Codex', path: mcpFile('codex'), stdioOnly: true },
-    { id: 'grok', label: 'Grok', path: mcpFile('grok'), stdioOnly: false },
-    { id: 'opencode', label: 'OpenCode', path: mcpFile('opencode'), stdioOnly: false },
-    { id: 'agy', label: 'Antigravity', path: mcpFile('agy'), stdioOnly: false }
+    { id: 'claude', label: 'Claude Code', path: mcpFile('claude') },
+    { id: 'codex', label: 'Codex', path: mcpFile('codex') },
+    { id: 'grok', label: 'Grok', path: mcpFile('grok') },
+    { id: 'opencode', label: 'OpenCode', path: mcpFile('opencode') },
+    { id: 'agy', label: 'Antigravity', path: mcpFile('agy') }
   ]
 }
 
@@ -238,6 +238,9 @@ function tomlStringMap(raw) {
 
 // ===== 各家格式轉換 =====
 
+/** 遠端 MCP 的標頭，Codex 的欄位名稱跟別家不同 @param {'codex' | 'grok'} home */
+const headersKey = (home) => (home === 'codex' ? 'http_headers' : 'headers')
+
 /**
  * TOML 讀進來的單台 canonical 化。未知鍵留在 `rest`，寫回時原樣帶回去。
  * @param {'codex' | 'grok'} home
@@ -250,12 +253,9 @@ function fromTomlServer(home, raw) {
   const enabled = node.enabled !== false
   delete node.enabled
   let tableEnv = {}
-  if (home === 'codex') {
-    Object.assign(tableEnv, tomlStringMap(node.env))
-    delete node.env
-  } else if (typeof node.url === 'string' && node.url) {
-    Object.assign(tableEnv, tomlStringMap(node.headers))
-    delete node.headers
+  if (typeof node.url === 'string' && node.url) {
+    Object.assign(tableEnv, tomlStringMap(node[headersKey(home)]))
+    delete node[headersKey(home)]
   } else {
     Object.assign(tableEnv, tomlStringMap(node.env))
     delete node.env
@@ -269,10 +269,9 @@ function fromTomlServer(home, raw) {
   if (typeof node.command === 'string' && node.command) draft.command = node.command
   if (Array.isArray(node.args)) draft.args = node.args
   if (typeof node.url === 'string' && node.url) draft.url = node.url
-  // Codex 只認 command：帶 url 的那筆直接視為不支援，不硬轉（轉了也跑不起來）
   if (typeof node.command === 'string' && node.command) {
     draft.type = 'stdio'
-  } else if (typeof node.url === 'string' && node.url && home !== 'codex') {
+  } else if (typeof node.url === 'string' && node.url) {
     draft.type = 'http'
     // http 吃的是 headers 表（sanitizeSpec 只認 headers，不認 env）
     draft.headers = tableEnv
@@ -295,8 +294,8 @@ function fromTomlServer(home, raw) {
  * @returns {Record<string, unknown>}
  */
 function toTomlServer(home, spec, rest, enabled) {
-  if (home === 'codex' && spec.type !== 'stdio') {
-    throw fail('MCP_HOME_TYPE', 'Codex 只支援 command 啟動的本機伺服器')
+  if (home === 'codex' && spec.type === 'sse') {
+    throw fail('MCP_HOME_TYPE', 'Codex 不支援 sse，請改用 http')
   }
   const out = { ...rest }
   delete out.command
@@ -304,6 +303,7 @@ function toTomlServer(home, spec, rest, enabled) {
   delete out.url
   delete out.env
   delete out.headers
+  delete out[headersKey(home)]
   delete out.enabled
   if (spec.type === 'stdio') {
     out.command = spec.command
@@ -312,7 +312,7 @@ function toTomlServer(home, spec, rest, enabled) {
   } else {
     out.url = spec.url
     const headers = spec.headers && typeof spec.headers === 'object' ? { ...spec.headers } : null
-    if (headers && Object.keys(headers).length) out.headers = headers
+    if (headers && Object.keys(headers).length) out[headersKey(home)] = headers
   }
   if (home === 'grok') out.enabled = enabled
   return out
@@ -484,7 +484,7 @@ async function listToml(home) {
     if (home === 'codex' && disabled[id]) continue
     rows.push({
       id,
-      enabled: home === 'codex' ? true : parsed.enabled,
+      enabled: parsed.enabled,
       spec: parsed.spec
     })
   }

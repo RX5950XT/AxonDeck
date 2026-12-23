@@ -110,7 +110,7 @@ function stopTree(child, env, spawnImpl, done) {
   killer.on('close', finish)
 }
 
-function runProcess(script, env, timeoutMs, spawnImpl = spawn, platform = 'win32') {
+function runProcess(script, env, timeoutMs, spawnImpl = spawn, platform = 'win32', maxOutput = 16384) {
   const posix = platform !== 'win32'
   return new Promise(resolve => {
     const command = posix ? linux.bashCommand(script) : powershell(script, env)
@@ -129,7 +129,10 @@ function runProcess(script, env, timeoutMs, spawnImpl = spawn, platform = 'win32
     try {
       child = spawnImpl(command.exe, command.args, { env, cwd: os.homedir(), shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...(posix ? { detached: true } : {}) })
     } catch { finish({ code: 'SPAWN_FAILED' }); return }
-    const collect = chunk => { output = (output + chunk.toString('utf8')).slice(-16384) }
+    const collect = chunk => { output = (output + chunk.toString('utf8')).slice(-maxOutput) }
+    // 中文字可能剛好切在兩塊資料中間，交給串流自己接起來
+    child.stdout?.setEncoding?.('utf8')
+    child.stderr?.setEncoding?.('utf8')
     child.stdout?.on('data', collect)
     child.stderr?.on('data', collect)
     child.on('error', () => finish({ code: 'SPAWN_FAILED' }))
@@ -230,7 +233,9 @@ function createRunner({ spawnImpl = spawn, env = process.env, timeoutMs = TIMEOU
     tasks.set(key, { phase: 'running', message: '準備中…' })
     return perform(key, Date.now() + timeoutMs)
   }
-  return { run, status, readVersion, refreshEnvironment }
+  /** 跑一條 main 自己組好的 CLI 指令（外掛清單的 JSON 可能很長，輸出留 4 MB） @param {string} script @param {number} ms */
+  const command = (script, ms) => runProcess(script, currentEnv, ms, spawnImpl, posix ? 'linux' : 'win32', 4 * 1024 * 1024)
+  return { run, status, readVersion, refreshEnvironment, command }
 }
 
 const runner = createRunner()

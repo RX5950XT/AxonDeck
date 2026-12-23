@@ -2291,6 +2291,7 @@ option:disabled:checked {
    新增彈窗時 body 一定要掛在這條清單上。 */
 .prompt-editor,
 .cc-dialog-body,
+.cc-skill-body,
 .chat-scan-body,
 .simple-dialog-body,
 .hf-dialog-body {

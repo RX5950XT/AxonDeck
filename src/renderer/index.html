@@ -128,14 +128,14 @@
 
                 <section class="sidebar-panel" id="projPanel" role="tabpanel" hidden>
                   <div class="proj-actions-bar">
-                    <button type="button" id="projNewBtn" class="btn btn-primary btn-sm proj-action-btn">
-                      ＋ 加入專案
+                    <button type="button" id="projNewBtn" class="btn btn-secondary btn-sm">
+                      加入專案
                     </button>
-                    <button type="button" id="projNewFolderBtn" class="btn btn-secondary btn-sm" title="新增資料夾" aria-label="新增專案資料夾">
-                      分類＋
+                    <button type="button" id="projNewFolderBtn" class="btn btn-secondary btn-sm" title="新增分類，把專案收在一起">
+                      新增分類
                     </button>
-                    <button type="button" id="projCcToolsBtn" class="btn btn-secondary btn-sm" title="MCP 與 Skills（全域設定，不屬於任何專案）" aria-pressed="false">
-                      MCP/Skills
+                    <button type="button" id="projCcToolsBtn" class="btn btn-secondary btn-sm" title="每個 AI 的 MCP、子代理、外掛、Skills 與規則檔（所有專案共用）" aria-pressed="false">
+                      AI 設定
                     </button>
                   </div>
                   <div class="proj-unified-list">
@@ -245,50 +245,96 @@
                 <div id="telegramFrame" class="telegram-frame"></div>
               </div>
 
-              <!-- MCP 與 Skills：左側欄專案面板「MCP/Skills」開的獨立主畫面（不屬於任何專案）；六家共用最上面的切換（ccswitch-page.js） -->
+              <!-- AI 設定（MCP、子代理、外掛、Skills、規則檔）：左側欄專案面板「AI 設定」開的獨立主畫面（不屬於任何專案）；六家共用最上面的切換（ccswitch-page.js） -->
               <div id="wsCcTools" class="ws-cc-tools hidden">
                 <header class="cc-tools-head">
-                  <h2 class="cc-tools-title">MCP 與 Skills</h2>
-                  <div id="ccHomes" class="cc-home-switch" role="group" aria-label="AI 家目錄"></div>
+                  <h2 class="cc-tools-title">AI 設定</h2>
+                  <div id="ccHomes" class="cc-home-switch" role="group" aria-label="要設定哪個 AI"></div>
                 </header>
-                <p id="ccToolsError" class="live-error hidden cc-page-error" role="alert"></p>
-                <p id="ccToolsStatus" class="cc-status hidden cc-page-status" role="status" aria-live="polite"></p>
-                <div class="cc-tools-grid">
-                  <div class="cc-tools-col">
-                    <section class="cc-panel" id="ccMcpPanel" aria-labelledby="ccMcpTitle">
-                      <div class="cc-panel-head">
-                        <h2 id="ccMcpTitle" class="cc-panel-title">MCP 伺服器</h2>
-                        <button type="button" id="ccAddMcpBtn" class="btn btn-primary btn-sm">新增伺服器</button>
-                      </div>
-                      <p id="ccMcpPath" class="cc-panel-desc"></p>
-                      <div id="ccMcpList" class="cc-list" role="list"></div>
-                      <p id="ccMcpEmpty" class="cc-empty hidden">還沒有 MCP 伺服器</p>
-                    </section>
-
-                    <section class="cc-panel" aria-labelledby="ccSkillTitle">
-                      <div class="cc-panel-head">
-                        <h2 id="ccSkillTitle" class="cc-panel-title">Skills</h2>
-                        <button type="button" id="ccSkillOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
-                      </div>
-                      <p id="ccSkillPath" class="cc-panel-desc"></p>
-                      <div id="ccSkillList" class="cc-list" role="list"></div>
-                      <p id="ccSkillEmpty" class="cc-empty hidden">這個家目錄還沒有 skills</p>
-                    </section>
+                <div class="cc-tools-bar">
+                  <div class="cc-tabs" role="group" aria-label="要看哪一種">
+                    <button type="button" class="cc-tab" data-tab="memory">記憶與設定檔</button>
+                    <button type="button" class="cc-tab" data-tab="mcp">MCP <span class="cc-tab-count"></span></button>
+                    <button type="button" class="cc-tab" data-tab="skills">Skills <span class="cc-tab-count"></span></button>
+                    <button type="button" class="cc-tab" data-tab="plugins">外掛 <span class="cc-tab-count"></span></button>
+                    <button type="button" class="cc-tab" data-tab="agents">子代理 <span class="cc-tab-count"></span></button>
+                    <button type="button" class="cc-tab" data-tab="hooks">Hooks <span class="cc-tab-count"></span></button>
                   </div>
-                  <section class="cc-panel cc-memory-panel" id="ccMemoryPanel" aria-labelledby="ccMemoryTitle">
-                    <div class="cc-panel-head">
-                      <h2 id="ccMemoryTitle" class="cc-panel-title">全域記憶與設定</h2>
-                      <span class="cc-head-actions">
-                        <button type="button" id="ccMemoryOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
-                        <button type="button" id="ccMemorySaveBtn" class="btn btn-primary btn-sm">儲存</button>
-                      </span>
-                    </div>
-                    <div id="ccMemoryFiles" class="cc-home-switch" role="group" aria-label="記憶檔與設定檔"></div>
-                    <textarea id="ccMemoryEdit" class="cc-memory-edit" rows="12" spellcheck="false"
-                              aria-label="記憶檔內容"></textarea>
-                    <p id="ccMemoryHint" class="cc-panel-desc">存檔前會先備份；切換檔案會捨棄還沒存的修改。</p>
-                  </section>
+                  <input type="search" id="ccToolsFilter" class="input" placeholder="篩選名稱或說明" aria-label="篩選名稱或說明" autocomplete="off" spellcheck="false" />
                 </div>
+                <p id="ccToolsError" class="live-error hidden cc-page-error" role="alert"></p>
+
+                <section class="cc-view" data-tab="mcp" aria-label="MCP 伺服器">
+                  <div class="cc-view-head">
+                    <p id="ccMcpPath" class="cc-view-note"></p>
+                    <button type="button" id="ccAddMcpBtn" class="btn btn-primary btn-sm">新增伺服器</button>
+                  </div>
+                  <div class="cc-view-body">
+                    <div id="ccMcpList" class="cc-list" role="list"></div>
+                    <p id="ccMcpEmpty" class="cc-empty hidden">還沒有自己加的 MCP 伺服器</p>
+                    <div class="cc-groups cc-extra" data-kind="mcp" aria-live="polite"></div>
+                  </div>
+                </section>
+
+                <section class="cc-view hidden" data-tab="agents" aria-label="子代理">
+                  <div class="cc-view-head">
+                    <p id="ccAgentPath" class="cc-view-note"></p>
+                    <button type="button" id="ccAgentOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+                    <button type="button" id="ccAddAgentBtn" class="btn btn-primary btn-sm">新增子代理</button>
+                  </div>
+                  <div class="cc-view-body">
+                    <div id="ccAgentList" class="cc-list" role="list"></div>
+                    <p id="ccAgentEmpty" class="cc-empty hidden">還沒有自己加的子代理</p>
+                    <div class="cc-groups cc-extra" data-kind="agents" aria-live="polite"></div>
+                  </div>
+                </section>
+
+                <section class="cc-view hidden" data-tab="plugins" aria-label="外掛">
+                  <div class="cc-view-head">
+                    <p class="cc-view-note">一個外掛可以包好幾個 Skills、子代理、MCP 和自動動作。</p>
+                    <button type="button" id="ccAddPluginBtn" class="btn btn-primary btn-sm">安裝外掛</button>
+                  </div>
+                  <div class="cc-view-body">
+                    <div id="ccPluginList" class="cc-groups"></div>
+                    <p id="ccPluginEmpty" class="cc-empty hidden" aria-live="polite"></p>
+                  </div>
+                </section>
+
+                <section class="cc-view hidden" data-tab="skills" aria-label="Skills">
+                  <div class="cc-view-head">
+                    <p id="ccSkillPath" class="cc-view-note"></p>
+                    <button type="button" id="ccSkillOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+                  </div>
+                  <div class="cc-view-body">
+                    <div id="ccSkillList" class="cc-list" role="list"></div>
+                    <p id="ccSkillEmpty" class="cc-empty hidden">這個家目錄還沒有 skills</p>
+                    <div class="cc-groups cc-extra" data-kind="skills" aria-live="polite"></div>
+                  </div>
+                </section>
+
+                <section class="cc-view hidden" data-tab="hooks" aria-label="Hooks">
+                  <div class="cc-view-head">
+                    <p class="cc-view-note">Hooks 是「碰到某件事就自動跑一個程式」。這裡只能看，要改就改設定檔。</p>
+                  </div>
+                  <div class="cc-view-body">
+                    <div class="cc-groups cc-extra" data-kind="hooks" aria-live="polite"></div>
+                  </div>
+                </section>
+
+                <section class="cc-view hidden" data-tab="memory" aria-label="記憶與設定檔">
+                  <div class="cc-view-head">
+                    <div id="ccMemoryFiles" class="cc-home-switch" role="group" aria-label="要編輯哪個檔"></div>
+                    <button type="button" id="ccMemoryOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+                    <button type="button" id="ccMemoryBackupBtn" class="btn btn-secondary btn-sm">看備份</button>
+                    <button type="button" id="ccMemorySyncBtn" class="btn btn-secondary btn-sm hidden" title="先儲存這一份，再整份蓋過其他 AI 的規則檔（舊的都會先備份）">同步到其他 AI</button>
+                    <button type="button" id="ccMemorySaveBtn" class="btn btn-secondary btn-sm">儲存</button>
+                  </div>
+                  <textarea id="ccMemoryEdit" class="cc-memory-edit" spellcheck="false" aria-label="檔案內容"></textarea>
+                  <p id="ccMemoryHint" class="cc-view-note"></p>
+                </section>
+
+                <p id="ccToolsNoMatch" class="cc-empty hidden" role="status">沒有符合的項目</p>
+                <p id="ccToolsStatus" class="cc-status hidden cc-page-status" role="status" aria-live="polite"></p>
               </div>
 
               <div class="chat-main" id="chatMain">
@@ -3062,6 +3108,64 @@
         <div class="dialog-actions">
           <button type="button" id="ccMcpCancelBtn" class="btn btn-secondary btn-sm">取消</button>
           <button type="button" id="ccMcpSaveBtn" class="btn btn-primary btn-sm">儲存</button>
+        </div>
+      </dialog>
+
+      <dialog id="ccSkillDialog" data-page-content="chat" class="app-dialog" aria-labelledby="ccSkillDialogTitle">
+        <div class="dialog-head">
+          <h2 id="ccSkillDialogTitle" class="dialog-title"></h2>
+          <p id="ccSkillDialogPath" class="dialog-desc"></p>
+        </div>
+        <article id="ccSkillDialogBody" class="cc-skill-body md-content" tabindex="0" aria-label="檔案內容"></article>
+        <div class="dialog-actions">
+          <button type="button" id="ccSkillDialogOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+          <button type="button" id="ccSkillDialogCloseBtn" class="btn btn-primary btn-sm">關閉</button>
+        </div>
+      </dialog>
+
+      <dialog id="ccAgentDialog" data-page-content="chat" class="app-dialog" aria-labelledby="ccAgentDialogTitle">
+        <div class="dialog-head">
+          <h2 id="ccAgentDialogTitle" class="dialog-title">新增子代理</h2>
+          <p class="dialog-desc">子代理是 AI 的小幫手：遇到適合的工作，主 AI 會交給它做。</p>
+        </div>
+        <div class="cc-dialog-body">
+          <div class="setting-group" id="ccAgentNameGroup">
+            <label for="ccAgentNameInput">名稱</label>
+            <input type="text" id="ccAgentNameInput" class="input" maxlength="64" placeholder="code-reviewer" spellcheck="false" />
+            <p class="setting-hint">只能用小寫英文、數字和 -</p>
+          </div>
+          <div class="setting-group" id="ccAgentDescGroup">
+            <label for="ccAgentDescInput">什麼時候用它</label>
+            <input type="text" id="ccAgentDescInput" class="input" maxlength="1000" placeholder="改完程式後，幫忙檢查有沒有錯" />
+          </div>
+          <div class="setting-group">
+            <label id="ccAgentPromptLabel" for="ccAgentPromptInput">它該怎麼做事</label>
+            <textarea id="ccAgentPromptInput" class="input cc-json" rows="12" spellcheck="false"></textarea>
+          </div>
+        </div>
+        <p class="live-error hidden cc-dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" id="ccAgentCancelBtn" class="btn btn-secondary btn-sm">取消</button>
+          <button type="button" id="ccAgentSaveBtn" class="btn btn-primary btn-sm">儲存</button>
+        </div>
+      </dialog>
+
+      <dialog id="ccPluginDialog" data-page-content="chat" class="app-dialog" aria-labelledby="ccPluginDialogTitle">
+        <div class="dialog-head">
+          <h2 id="ccPluginDialogTitle" class="dialog-title">安裝外掛</h2>
+          <p class="dialog-desc">外掛會在你的電腦上執行程式，只裝信得過的。</p>
+        </div>
+        <div class="cc-dialog-body">
+          <div class="setting-group">
+            <label for="ccPluginSpecInput">外掛名稱或來源</label>
+            <input type="text" id="ccPluginSpecInput" class="input" maxlength="300" spellcheck="false" />
+            <p id="ccPluginSpecHint" class="setting-hint"></p>
+          </div>
+        </div>
+        <p class="live-error hidden cc-dialog-error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" id="ccPluginCancelBtn" class="btn btn-secondary btn-sm">取消</button>
+          <button type="button" id="ccPluginSaveBtn" class="btn btn-primary btn-sm">安裝</button>
         </div>
       </dialog>
 

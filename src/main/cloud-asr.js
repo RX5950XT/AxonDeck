@@ -350,23 +350,27 @@ function classifyHttpError(status, modelId = '') {
 
 /**
  * 前文讓模型認得專有名詞、接上用字（實測「節點清和性」→「節點親和性」、Pot→POD）。
- * OpenRouter 不收最上層的 prompt（文件寫明會被忽略），要包在負責的那一家底下；
- * 其他家照 OpenAI 的欄位名送。
+ * OpenRouter 要包在實際接手的那一家底下，沒列到的就無聲漏掉。實測（2026-12）：最上層的 `prompt`
+ * PrimeIntellect 不收、還會蓋掉分家的；DeepInfra 帶了提示會整段回空白，不可以加進來。
+ * Azure 的模型不看 prompt，只認詞表 `phraseList`。其他家照 OpenAI 的欄位名送。
  * @param {string} base
  * @param {unknown} prompt
+ * @param {unknown} phrases
  * @returns {object}
  */
-function promptField(base, prompt) {
-  if (typeof prompt !== 'string') return {}
-  const text = prompt.trim().slice(-MAX_PROMPT_CHARS)
-  if (!text) return {}
-  if (!/^https:\/\/openrouter\.ai(\/|$)/.test(base)) return { prompt: text }
-  return { provider: { options: { groq: { prompt: text }, openai: { prompt: text } } } }
+function promptField(base, prompt, phrases) {
+  const text = typeof prompt === 'string' ? prompt.trim().slice(-MAX_PROMPT_CHARS) : ''
+  if (!/^https:\/\/openrouter\.ai(\/|$)/.test(base)) return text ? { prompt: text } : {}
+  const options = {
+    ...(text ? { groq: { prompt: text }, openai: { prompt: text }, primeintellect: { prompt: text } } : {}),
+    ...(Array.isArray(phrases) && phrases.length ? { azure: { phraseList: { phrases } } } : {})
+  }
+  return Object.keys(options).length ? { provider: { options } } : {}
 }
 
 /**
  * 呼叫 /audio/transcriptions
- * @param {{ buffer: Buffer, format: string, language?: string, detectLanguage?: boolean, prompt?: string, store: object }} opts
+ * @param {{ buffer: Buffer, format: string, language?: string, detectLanguage?: boolean, prompt?: string, phrases?: string[], store: object }} opts
  * @returns {Promise<string>}
  */
 async function transcribeAudio(opts) {
@@ -394,7 +398,7 @@ async function transcribeAudio(opts) {
   // language 同時決定輸出要不要轉繁體；detectLanguage 時只拿來轉繁體，語言讓模型自己聽
   const lang = opts.detectLanguage ? undefined : toWhisperLang(language)
   if (lang) body.language = lang
-  Object.assign(body, promptField(base, opts.prompt))
+  Object.assign(body, promptField(base, opts.prompt, opts.phrases))
 
   const requested = Number(opts.timeoutMs)
   const timeoutMs = Number.isFinite(requested) && requested >= 1000 && requested <= 180000
@@ -470,6 +474,7 @@ async function transcribeSamples(req, store, scope) {
     language: req?.lang,
     detectLanguage: req?.autoDetect === true,
     prompt: req?.prompt,
+    phrases: req?.phrases,
     timeoutMs: req?.timeoutMs,
     store,
     scope

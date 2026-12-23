@@ -655,7 +655,8 @@ function loadCcSwitch() {
         if (typeof url === 'string' && url.startsWith('https://')) void shell.openExternal(url)
       },
       // AGY 反代可以當成一家供應商：切過去時要讀它的位址／金鑰、必要時把它開起來
-      getAgy: () => loadAgy()
+      getAgy: () => loadAgy(),
+      trashItem: (file) => shell.trashItem(file)
     })
   }
   return ccSwitchMod
@@ -2882,10 +2883,27 @@ registerCcSwitchIpc({
     deleteMcp: (...args) => loadCcSwitch().deleteMcp(...args),
     skillHomes: (...args) => loadCcSwitch().skillHomes(...args),
     listSkills: (...args) => loadCcSwitch().listSkills(...args),
+    readSkill: (...args) => loadCcSwitch().readSkill(...args),
     setSkillEnabled: (...args) => loadCcSwitch().setSkillEnabled(...args),
+    deleteSkill: (...args) => loadCcSwitch().deleteSkill(...args),
     memoryFiles: (...args) => loadCcSwitch().memoryFiles(...args),
     readMemory: (...args) => loadCcSwitch().readMemory(...args),
     writeMemory: (...args) => loadCcSwitch().writeMemory(...args),
+    syncRules: (...args) => loadCcSwitch().syncRules(...args),
+    memoryBackupDir: () => loadCcSwitch().memoryBackupDir(),
+    listAgents: (...args) => loadCcSwitch().listAgents(...args),
+    readAgent: (...args) => loadCcSwitch().readAgent(...args),
+    createAgent: (...args) => loadCcSwitch().createAgent(...args),
+    updateAgent: (...args) => loadCcSwitch().updateAgent(...args),
+    setAgentEnabled: (...args) => loadCcSwitch().setAgentEnabled(...args),
+    deleteAgent: (...args) => loadCcSwitch().deleteAgent(...args),
+    listPlugins: (...args) => loadCcSwitch().listPlugins(...args),
+    readPlugin: (...args) => loadCcSwitch().readPlugin(...args),
+    setPluginEnabled: (...args) => loadCcSwitch().setPluginEnabled(...args),
+    installPlugin: (...args) => loadCcSwitch().installPlugin(...args),
+    removePlugin: (...args) => loadCcSwitch().removePlugin(...args),
+    listLoaded: (...args) => loadCcSwitch().listLoaded(...args),
+    readLoaded: (...args) => loadCcSwitch().readLoaded(...args),
     listAccounts: (...args) => loadCcSwitch().listAccounts(...args),
     beginLogin: (...args) => loadCcSwitch().beginLogin(...args),
     loginStatus: (...args) => loadCcSwitch().loginStatus(...args),

@@ -16,6 +16,9 @@ const mcp = require('./mcp')
 const mcpHomes = require('./mcp-homes')
 const mcpCheck = require('./mcp-check')
 const skills = require('./skills')
+const agents = require('./agents')
+const plugins = require('./plugins')
+const loaded = require('./loaded')
 const cliVersion = require('./cli-version')
 const gateway = require('./gateway/server')
 const gatewayCredential = require('./gateway/credential')
@@ -34,13 +37,15 @@ let modelRefreshTimer = null
 let loadAgy = null
 
 /**
- * @param {{ userDataPath: string, openExternal?: (url: string) => unknown, getAgy?: () => Promise<object> }} options
+ * @param {{ userDataPath: string, openExternal?: (url: string) => unknown, getAgy?: () => Promise<object>, trashItem?: (file: string) => Promise<void> }} options
  */
-function configure({ userDataPath, openExternal, getAgy }) {
+function configure({ userDataPath, openExternal, getAgy, trashItem }) {
   if (configured) return
   configured = true
   if (typeof getAgy === 'function') loadAgy = getAgy
   claudeSettings.configure({ backupDir: path.join(userDataPath, 'claude-backup') })
+  agents.configure({ trashItem })
+  skills.configure({ trashItem })
   mcp.configure(providers.getStore)
   mcpHomes.configure({ getStore: providers.getStore })
   // 登入要開系統瀏覽器；用注入的而不是在這裡 require electron，模組才 node 直測得動
@@ -353,6 +358,15 @@ async function scanProviderModels(id) {
   }
 }
 
+/** 改完設定，「還會載入什麼」的舊答案就不準了 @template T @param {() => T | Promise<T>} work @returns {Promise<T>} */
+async function changed(work) {
+  try {
+    return await work()
+  } finally {
+    loaded.forget()
+  }
+}
+
 // ===== MCP（四家；不帶 home 視同 claude，舊呼叫照樣能動） =====
 
 /** @param {string} [home] */
@@ -367,17 +381,17 @@ function listMcp(home) {
 
 /** @param {string} home @param {string} id @param {object} spec @param {boolean} enabled */
 function saveMcp(home, id, spec, enabled) {
-  return mcpHomes.upsert(home || 'claude', id, spec, enabled !== false)
+  return changed(() => mcpHomes.upsert(home || 'claude', id, spec, enabled !== false))
 }
 
 /** @param {string} home @param {string} id @param {boolean} enabled */
 function toggleMcp(home, id, enabled) {
-  return mcpHomes.toggle(home || 'claude', id, enabled)
+  return changed(() => mcpHomes.toggle(home || 'claude', id, enabled))
 }
 
 /** @param {string} home @param {string} id */
 function deleteMcp(home, id) {
-  return mcpHomes.remove(home || 'claude', id)
+  return changed(() => mcpHomes.remove(home || 'claude', id))
 }
 
 // ===== Skills 與全域記憶檔 =====
@@ -392,9 +406,19 @@ function listSkills(home) {
   return skills.list(home)
 }
 
+/** @param {string} home @param {string} name */
+function readSkill(home, name) {
+  return skills.read(home, name)
+}
+
 /** @param {string} home @param {string} name @param {boolean} enabled */
 function setSkillEnabled(home, name, enabled) {
-  return skills.setEnabled(home, name, enabled)
+  return changed(() => skills.setEnabled(home, name, enabled))
+}
+
+/** @param {string} home @param {string} name @param {boolean} enabled */
+function deleteSkill(home, name, enabled) {
+  return changed(() => skills.remove(home, name, enabled === true))
 }
 
 /** @param {string} home */
@@ -410,6 +434,87 @@ function readMemory(home, file) {
 /** @param {string} home @param {string} file @param {string} content */
 function writeMemory(home, file, content) {
   return skills.writeMemory(home, file, content)
+}
+
+/** @param {string} home @param {string} file @param {string} content */
+function syncRules(home, file, content) {
+  return skills.syncRules(home, file, content)
+}
+
+/** @returns {string} 規則檔與設定檔的舊版放哪裡 */
+function memoryBackupDir() {
+  return skills.memoryBackupDir()
+}
+
+// ===== 子代理 =====
+
+/** @param {string} home */
+function listAgents(home) {
+  return agents.list(home)
+}
+
+/** @param {string} home @param {string} id */
+function readAgent(home, id) {
+  return agents.read(home, id)
+}
+
+/** @param {string} home @param {{ name: string, description: string, prompt: string }} req */
+function createAgent(home, req) {
+  return changed(() => agents.create(home, req))
+}
+
+/** @param {string} home @param {string} id @param {string} content */
+function updateAgent(home, id, content) {
+  return changed(() => agents.update(home, id, content))
+}
+
+/** @param {string} home @param {string} id @param {boolean} enabled */
+function setAgentEnabled(home, id, enabled) {
+  return changed(() => agents.setEnabled(home, id, enabled === true))
+}
+
+/** @param {string} home @param {string} id */
+function deleteAgent(home, id) {
+  return changed(() => agents.remove(home, id))
+}
+
+// ===== 外掛 =====
+
+/** @param {string} home */
+function listPlugins(home) {
+  return plugins.list(home)
+}
+
+/** @param {string} home @param {string} id */
+function readPlugin(home, id) {
+  return plugins.read(home, id)
+}
+
+/** @param {string} home @param {string} id @param {boolean} enabled */
+function setPluginEnabled(home, id, enabled) {
+  return changed(() => plugins.setEnabled(home, id, enabled === true))
+}
+
+/** @param {string} home @param {string} spec */
+function installPlugin(home, spec) {
+  return changed(() => plugins.install(home, spec))
+}
+
+/** @param {string} home @param {string} id */
+function removePlugin(home, id) {
+  return changed(() => plugins.remove(home, id))
+}
+
+// ===== 從別處載入的（唯讀） =====
+
+/** @param {string} home @param {string} kind skills／agents／mcp／hooks */
+function listLoaded(home, kind) {
+  return loaded.list(home, kind)
+}
+
+/** @param {string} home @param {string} kind @param {string} id */
+function readLoaded(home, kind, id) {
+  return loaded.read(home, kind, id)
 }
 
 // ===== OAuth 登入 =====
@@ -481,10 +586,27 @@ module.exports = {
   deleteMcp,
   skillHomes,
   listSkills,
+  readSkill,
   setSkillEnabled,
+  deleteSkill,
   memoryFiles,
   readMemory,
   writeMemory,
+  syncRules,
+  memoryBackupDir,
+  listAgents,
+  readAgent,
+  createAgent,
+  updateAgent,
+  setAgentEnabled,
+  deleteAgent,
+  listPlugins,
+  readPlugin,
+  setPluginEnabled,
+  installPlugin,
+  removePlugin,
+  listLoaded,
+  readLoaded,
   listAccounts,
   beginLogin,
   loginStatus,

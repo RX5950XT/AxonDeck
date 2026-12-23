@@ -72,8 +72,14 @@ function registerCcSwitchIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('ccswitch:listSkills', (event, home) => (
     invoke(event, () => service.listSkills(home))
   ))
+  ipcMain.handle('ccswitch:readSkill', (event, home, name) => (
+    invoke(event, () => service.readSkill(home, name))
+  ))
   ipcMain.handle('ccswitch:setSkillEnabled', (event, home, name, enabled) => (
     invoke(event, () => service.setSkillEnabled(home, name, enabled))
+  ))
+  ipcMain.handle('ccswitch:deleteSkill', (event, home, name, enabled) => (
+    invoke(event, () => service.deleteSkill(home, name, enabled))
   ))
   ipcMain.handle('ccswitch:memoryFiles', (event, home) => (
     invoke(event, () => service.memoryFiles(home))
@@ -83,6 +89,51 @@ function registerCcSwitchIpc({ ipcMain, service, isMainSender }) {
   ))
   ipcMain.handle('ccswitch:writeMemory', (event, home, file, content) => (
     invoke(event, () => service.writeMemory(home, file, content))
+  ))
+  ipcMain.handle('ccswitch:syncRules', (event, home, file, content) => (
+    invoke(event, () => service.syncRules(home, file, content))
+  ))
+  ipcMain.handle('ccswitch:memoryBackupDir', (event) => invoke(event, () => service.memoryBackupDir()))
+
+  ipcMain.handle('ccswitch:listAgents', (event, home) => (
+    invoke(event, () => service.listAgents(home))
+  ))
+  ipcMain.handle('ccswitch:readAgent', (event, home, id) => (
+    invoke(event, () => service.readAgent(home, id))
+  ))
+  ipcMain.handle('ccswitch:createAgent', (event, home, req) => (
+    invoke(event, () => service.createAgent(home, req))
+  ))
+  ipcMain.handle('ccswitch:updateAgent', (event, home, id, content) => (
+    invoke(event, () => service.updateAgent(home, id, content))
+  ))
+  ipcMain.handle('ccswitch:setAgentEnabled', (event, home, id, enabled) => (
+    invoke(event, () => service.setAgentEnabled(home, id, enabled))
+  ))
+  ipcMain.handle('ccswitch:deleteAgent', (event, home, id) => (
+    invoke(event, () => service.deleteAgent(home, id))
+  ))
+
+  ipcMain.handle('ccswitch:listPlugins', (event, home) => (
+    invoke(event, () => service.listPlugins(home))
+  ))
+  ipcMain.handle('ccswitch:readPlugin', (event, home, id) => (
+    invoke(event, () => service.readPlugin(home, id))
+  ))
+  ipcMain.handle('ccswitch:setPluginEnabled', (event, home, id, enabled) => (
+    invoke(event, () => service.setPluginEnabled(home, id, enabled))
+  ))
+  ipcMain.handle('ccswitch:installPlugin', (event, home, spec) => (
+    invoke(event, () => service.installPlugin(home, spec))
+  ))
+  ipcMain.handle('ccswitch:removePlugin', (event, home, id) => (
+    invoke(event, () => service.removePlugin(home, id))
+  ))
+  ipcMain.handle('ccswitch:listLoaded', (event, home, kind) => (
+    invoke(event, () => service.listLoaded(home, kind))
+  ))
+  ipcMain.handle('ccswitch:readLoaded', (event, home, kind, id) => (
+    invoke(event, () => service.readLoaded(home, kind, id))
   ))
 
   ipcMain.handle('ccswitch:listAccounts', (event) => (

@@ -100,6 +100,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 系統工具指名 `%SystemRoot%\System32`（PATH 上的 MSYS `whoami`／`icacls` 會被抓到）。改 PATH 要就地改原鍵名並把大小寫不同的同名鍵收成一個。
 
 ### 打包／建置
+- `vite.config.js` 的 `build.target` 必須是 `esnext`：預設值會降級 `||=`，esbuild 壓縮時刪掉 xterm `requestMode` 的變數宣告，CLI 送 DECRQM（`CSI ? Ps $ p`）就丟例外、那格終端機永久空白。只有打包版會壞，`electron:dev` 看不出來。
 - 保留 `asar.smartUnpack: false`；`asarUnpack` 含 `.ps1`、`uiohook-napi`、`@lydell/node-pty*`。新增產物資料夾要排除（漏排 `native/` 曾讓打包失敗）。
 - asar 被別的程式抓著（Orca 連 `%TEMP%` 都監看）或打包中動到被打包的檔案（含把 log 導進專案）→ asar 安靜錯位、exit 0。`electron:pack` 已處理（打到磁碟根、逐檔比對）；不要手動 `--config.directories.output`。
 - `electron:pack` 中途失敗會留下壞 `dist/win-unpacked`：整個刪掉重打。worktree 打包要實體 `node_modules`（junction 會漏 node-pty 原生檔）。

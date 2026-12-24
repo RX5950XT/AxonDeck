@@ -145,6 +145,10 @@ export default defineConfig(({ command }) => {
     build: {
       outDir: "../../dist/renderer",
       emptyOutDir: true,
+      // 只跑在 Electron 內建的 Chromium，不必降級語法。用 Vite 預設的 target 會降級 `||=`，
+      // esbuild 再壓縮時把 xterm `requestMode` 的變數宣告刪掉：CLI 一送 DECRQM（`CSI ? Ps $ p`）
+      // 就丟 ReferenceError，那格終端機從此不再畫任何東西（codex 0.180 在 macOS 整片空白）。
+      target: "esnext",
       rollupOptions: {
         input: rollupInputs,
       },

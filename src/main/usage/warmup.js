@@ -62,8 +62,8 @@ function coolingDown(mark, nowMs) {
 const COMMANDS = Object.freeze({
   claude: { command: 'claude', args: ['-p', '--output-format', 'json', '--model', 'haiku', '--tools', '',
     '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence'], input: 'hi' },
-  // Codex exec 沒有不留紀錄的開關；關掉 MCP 免得為一句 hi 把使用者的 MCP 伺服器全開起來
-  codex: { command: 'codex', args: ['exec', '--skip-git-repo-check', '-c', 'model_reasoning_effort="low"',
+  // --ephemeral：不留對話紀錄；關掉 MCP 免得為一句 hi 把使用者的 MCP 伺服器全開起來
+  codex: { command: 'codex', args: ['exec', '--ephemeral', '--skip-git-repo-check', '-c', 'model_reasoning_effort="low"',
     '-c', 'mcp_servers={}', 'hi'], input: '' }
 })
 

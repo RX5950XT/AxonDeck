@@ -22,6 +22,8 @@ const fs = require('../raw-fs')
 const fsp = require('../raw-fs').promises
 const os = require('os')
 const path = require('path')
+const zlib = require('zlib')
+const { promisify } = require('util')
 const formats = require('./agent-formats')
 const { fail } = require('../user-error')
 
@@ -31,6 +33,8 @@ const MAX_SESSIONS = 30
 const WINDOW_DAYS = 60
 /** 掃描時最多碰幾個檔案（Codex 一天好幾份，半年下來上千） */
 const MAX_SCAN_FILES = 600
+/** 往下找幾層；從這個數字開始掃＝只看那一層 */
+const MAX_DEPTH = 6
 /** 每個檔案只讀開頭這麼多位元組來找標題（Codex 的第一行帶著整份系統提示，很大） */
 const HEAD_BYTES = 256 * 1024
 /** 標題長度：側欄整段攤開顯示；ponytail: 貼了整份 log 當第一句的話只留前面這麼多 */
@@ -142,12 +146,16 @@ function encodeClaudeDir(full) {
   return full.replace(/[^A-Za-z0-9-]/g, '-')
 }
 
+const zstdDecompress = promisify(zlib.zstdDecompress)
+
 /**
- * 讀檔案開頭。整份讀進來會爆（單一 session 可以到幾十 MB）。
+ * 讀檔案開頭（或結尾）。整份讀進來會爆（單一 session 可以到幾十 MB）。
+ * Codex 會把舊對話壓成 `.jsonl.zst`，只解得開的那一段就夠用。
  * @param {string} file
- * @returns {Promise<string[]>} 開頭那幾行
+ * @param {boolean} [fromEnd]
+ * @returns {Promise<string[]>} 那一段的每一行
  */
-async function headLines(file) {
+async function edgeLines(file, fromEnd = false) {
   let handle
   try {
     handle = await fsp.open(file, 'r')
@@ -156,8 +164,13 @@ async function headLines(file) {
   }
   try {
     const buf = Buffer.alloc(HEAD_BYTES)
-    const { bytesRead } = await handle.read(buf, 0, HEAD_BYTES, 0)
-    return buf.subarray(0, bytesRead).toString('utf8').split('\n')
+    const start = fromEnd ? Math.max(0, (await handle.stat()).size - HEAD_BYTES) : 0
+    const { bytesRead } = await handle.read(buf, 0, HEAD_BYTES, start)
+    const bytes = buf.subarray(0, bytesRead)
+    const text = file.endsWith('.zst')
+      ? (await zstdDecompress(bytes, { finishFlush: zlib.constants.ZSTD_e_flush })).subarray(0, HEAD_BYTES)
+      : bytes
+    return text.toString('utf8').split('\n')
   } catch {
     return []
   } finally {
@@ -204,12 +217,34 @@ function claudeTitle(lines) {
       continue
     }
     const content = obj?.message?.content
-    const text = typeof content === 'string'
+    const raw = typeof content === 'string'
       ? content
       : Array.isArray(content)
         ? content.find((part) => part?.type === 'text')?.text
         : ''
+    // 貼上的長文會包一層標籤，裡面才是使用者的話
+    const text = typeof raw === 'string' ? raw.replace(/<\/?pasted_content[^>]*>/g, '') : ''
     if (looksLikePrompt(text)) return toTitle(text)
+  }
+  return ''
+}
+
+/**
+ * Claude 自己取的標題（整份檔案會重複寫，所以看結尾）。第一句讀不到時用：
+ * 夾了大圖的話那一行比 `HEAD_BYTES` 還長。
+ * @param {string} file
+ * @returns {Promise<string>}
+ */
+async function claudeSavedTitle(file) {
+  for (const line of (await edgeLines(file, true)).reverse()) {
+    if (!/"type":"(?:custom|ai)-title"/.test(line)) continue
+    try {
+      const obj = JSON.parse(line)
+      const title = toTitle(String(obj.customTitle || obj.aiTitle || ''))
+      if (title) return title
+    } catch {
+      // 切到一半的那行 → 往前找
+    }
   }
   return ''
 }
@@ -234,8 +269,8 @@ function codexHead(lines) {
           : typeof obj?.payload?.session_id === 'string'
             ? obj.payload.session_id
             : ''
-        // fork 出來的子代理是母 thread 的重播，列出來只會多一份一模一樣的
-        if (obj?.payload?.forked_from_id || obj?.payload?.parent_thread_id) {
+        // 子代理是母 thread 的重播，列出來只會多一份一模一樣的；使用者自己 fork 的沒有母 thread，要留
+        if (obj?.payload?.parent_thread_id) {
           return { cwd: '', sessionId: '', title: '' }
         }
       } catch {
@@ -266,13 +301,15 @@ function codexHead(lines) {
  * @returns {Promise<void>} 非同步：Codex 的 sessions 一掃幾百份，同步 stat 會卡住主程序
  */
 async function collect(dir, sinceMs, out, depth = 0, sessionId = '') {
-  if (depth > 6 || out.length >= MAX_SCAN_FILES) return
+  if (depth > MAX_DEPTH || out.length >= MAX_SCAN_FILES) return
   let entries
   try {
     entries = await fsp.readdir(dir, { withFileTypes: true })
   } catch {
     return
   }
+  // Codex 的資料夾與檔名是日期：新的先看，超過上限時丟掉的才是舊的
+  entries.sort((a, b) => (a.name < b.name ? 1 : -1))
   for (const entry of entries) {
     if (out.length >= MAX_SCAN_FILES) return
     if (entry.isSymbolicLink()) continue
@@ -281,7 +318,7 @@ async function collect(dir, sinceMs, out, depth = 0, sessionId = '') {
       await collect(full, sinceMs, out, depth + 1, sessionId)
       continue
     }
-    if (!entry.isFile() || !entry.name.endsWith('.jsonl') || (sessionId && !entry.name.includes(sessionId))) continue
+    if (!entry.isFile() || !/\.jsonl(?:\.zst)?$/.test(entry.name) || (sessionId && !entry.name.includes(sessionId))) continue
     let stat
     try {
       stat = await fsp.stat(full)
@@ -393,7 +430,8 @@ async function sessions(projectPath, agent = '', { titledOnly = false } = {}) {
   for (const home of !agent || agent === 'claude' ? claudeHomes() : []) {
     /** @type {Array<{ file: string, mtime: number }>} */
     const found = []
-    await collect(path.join(home, 'projects', encodeClaudeDir(projectPath)), sinceMs, found)
+    // 只看這一層：底下 `<對話>/subagents/` 是子代理的紀錄，不能接續，還會把真的對話擠出名額
+    await collect(path.join(home, 'projects', encodeClaudeDir(projectPath)), sinceMs, found, MAX_DEPTH)
     found.sort((a, b) => b.mtime - a.mtime)
     // 只要有標題的話，空對話不佔名額；最多多看一倍份數，避免整堆空檔逐個開
     let taken = 0
@@ -401,7 +439,7 @@ async function sessions(projectPath, agent = '', { titledOnly = false } = {}) {
       if (taken >= MAX_SESSIONS) break
       const id = path.basename(item.file, '.jsonl')
       if (!ID_RE.test(id)) continue
-      const title = claudeTitle(await headLines(item.file))
+      const title = claudeTitle(await edgeLines(item.file)) || await claudeSavedTitle(item.file)
       if (titledOnly && !hasTitle({ title })) continue
       taken += 1
       out.push({
@@ -428,7 +466,7 @@ async function sessions(projectPath, agent = '', { titledOnly = false } = {}) {
     // 限量並行讀檔，避免數百份紀錄逐個等待磁碟；結果仍照原本時間順序取前 30 筆。
     for (let offset = 0; offset < found.length && taken < MAX_SESSIONS; offset += 8) {
       const batch = found.slice(offset, offset + 8)
-      const heads = await Promise.all(batch.map(item => headLines(item.file).then(codexHead)))
+      const heads = await Promise.all(batch.map(item => edgeLines(item.file).then(codexHead)))
       for (const [index, item] of batch.entries()) {
         if (taken >= MAX_SESSIONS) break
         const head = heads[index]
@@ -542,7 +580,7 @@ async function findSessionFile(projectPath, agent, sessionId) {
       // 最多 MAX_SCAN_FILES 份記錄各讀 HEAD_BYTES 的檔頭，只為了挑出同一份的最新版。
       matches.sort((a, b) => b.mtime - a.mtime)
       for (const match of matches) {
-        const head = codexHead(await headLines(match.file))
+        const head = codexHead(await edgeLines(match.file))
         if (head.sessionId !== sessionId || !samePath(head.cwd, projectPath)) continue
         take(match.file, home)
         break

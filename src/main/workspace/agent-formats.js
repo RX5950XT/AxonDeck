@@ -3,6 +3,8 @@
 const fs = require('../raw-fs')
 const os = require('os')
 const path = require('path')
+const zlib = require('zlib')
+const { pipeline } = require('stream')
 const { fileURLToPath, pathToFileURL } = require('url')
 
 function openDb(file) {
@@ -14,6 +16,14 @@ function openDb(file) {
 // OpenCode 2 把對話搬到 session_v2／session_message（內容直接嵌在 data.content），舊表不再寫入。
 function opencodeV2(db) {
   return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'").get())
+}
+
+/** OpenCode 沒取到標題（模型出錯就不會取）的對話，拿第一句使用者的話當標題的子查詢 */
+function opencodePrompt(db) {
+  return opencodeV2(db)
+    ? "(SELECT substr(json_extract(data, '$.text'), 1, 500) FROM session_message WHERE session_id = s.id AND type = 'user' ORDER BY rowid LIMIT 1)"
+    : `(SELECT substr(json_extract(p.data, '$.text'), 1, 500) FROM message m JOIN part p ON p.message_id = m.id
+         WHERE m.session_id = s.id AND json_extract(m.data, '$.role') = 'user' AND json_extract(p.data, '$.type') = 'text' ORDER BY m.rowid, p.rowid LIMIT 1)`
 }
 
 // 轉成 1.x 的 message＋parts 形狀，讓下游同一套邏輯處理；synthetic／system／compaction 不算對話。
@@ -78,6 +88,8 @@ async function extraSessions(project, samePath, idRe, sessionId = '', titledOnly
       let summary
       try { summary = JSON.parse(await fs.promises.readFile(path.join(full, 'summary.json'), 'utf8')) } catch { continue }
       if (!samePath(summary?.info?.cwd, project) || summary?.info?.id !== entry.name) continue
+      // 子代理的紀錄跟真的對話放在一起，列出來會把名額佔滿
+      if (!sessionId && String(summary.session_kind || '').startsWith('subagent')) continue
       const file = path.join(full, 'chat_history.jsonl')
       const stat = await fs.promises.stat(file).catch(() => null)
       if (stat && !(titledOnly && !summary.session_summary)) out.push({ agent: 'grok', id: entry.name, title: summary.session_summary || '', mtime: stat.mtimeMs, file, home: roots.grok })
@@ -91,18 +103,21 @@ async function extraSessions(project, samePath, idRe, sessionId = '', titledOnly
     if (!db) continue
     try {
       const sql = agent === 'agy'
-        ? `SELECT conversation_id AS id,title,workspace_uris,last_modified_time FROM conversation_summaries
-           WHERE parent_conversation_id = '' AND (? = '' OR conversation_id = ?)
-             AND (? = 0 OR coalesce(title, '') <> '')
-             AND CASE WHEN json_valid(workspace_uris) THEN EXISTS (SELECT 1 FROM json_each(workspace_uris) WHERE lower(value) = lower(?))
-               ELSE workspace_uris = '' AND conversation_id IN (SELECT value FROM json_each(?)) END
+        // 沒標題但真的有人打過字的（agyIds）用第一句當標題；其餘沒標題的是 `agy -p` 之類程式代跑的
+        ? `SELECT conversation_id AS id,coalesce(nullif(title, ''), preview) AS title,workspace_uris,last_modified_time FROM conversation_summaries
+           WHERE parent_conversation_id = '' AND (?1 = '' OR conversation_id = ?1)
+             AND (?2 = 0 OR coalesce(title, '') <> '' OR (preview <> '' AND conversation_id IN (SELECT value FROM json_each(?4))))
+             AND CASE WHEN json_valid(workspace_uris) THEN EXISTS (SELECT 1 FROM json_each(workspace_uris) WHERE lower(value) = lower(?3))
+               ELSE workspace_uris = '' AND conversation_id IN (SELECT value FROM json_each(?4)) END
            ORDER BY last_modified_time DESC LIMIT 30`
-        : `SELECT id,title,directory,time_updated FROM ${opencodeV2(db) ? 'session_v2' : 'session'} WHERE parent_id IS NULL
-           AND (? = '' OR id = ?) AND (? = 0 OR (coalesce(title, '') <> '' AND title NOT GLOB 'New session - *'))
-           AND lower(rtrim(replace(directory, char(92), '/'), '/')) = lower(?)
+        : `SELECT * FROM (SELECT id,directory,time_updated,
+             CASE WHEN coalesce(title, '') = '' OR title GLOB 'New session - *' THEN ${opencodePrompt(db)} ELSE title END AS title
+             FROM ${opencodeV2(db) ? 'session_v2' : 'session'} AS s WHERE parent_id IS NULL AND (?1 = '' OR id = ?1)
+             AND lower(rtrim(replace(directory, char(92), '/'), '/')) = lower(?3))
+           WHERE ?2 = 0 OR coalesce(title, '') <> ''
            ORDER BY time_updated DESC LIMIT 30`
       const location = agent === 'agy' ? pathToFileURL(project).href : project.replace(/\\/g, '/').replace(/\/+$/, '')
-      for (const row of db.prepare(sql).iterate(sessionId, sessionId, titledOnly ? 1 : 0, location, ...(agent === 'agy' ? [JSON.stringify(agyIds)] : []))) {
+      for (const row of db.prepare(sql).iterate(sessionId, titledOnly ? 1 : 0, location, ...(agent === 'agy' ? [JSON.stringify(agyIds)] : []))) {
         if (!idRe.test(row.id)) continue
         let inside = samePath(row.directory, project)
         if (agent === 'agy' && !row.workspace_uris) inside = agyIds.includes(row.id)
@@ -186,22 +201,29 @@ function logTurns(agent, obj) {
   return text || tools.length ? [{ role: obj.type === 'user' && !tools.length ? 'user' : 'assistant', text, tools }] : []
 }
 
+/** 從 offset 開始一段一段讀；`.zst`（Codex 壓過的舊對話）的 offset 是解開後的位置，只能從頭解到那裡 */
+async function* fileChunks(file, offset) {
+  if (!file.endsWith('.zst')) { yield* fs.createReadStream(file, { start: offset }); return }
+  let position = 0
+  // 錯誤會由 for await 丟出來，callback 只是 pipeline 規定要給
+  for await (const chunk of pipeline(fs.createReadStream(file), zlib.createZstdDecompress(), () => {})) {
+    if (position + chunk.length > offset) yield chunk.subarray(Math.max(0, offset - position))
+    position += chunk.length
+  }
+}
+
 async function* jsonRecords(file, offset = 0) {
-  const handle = await fs.promises.open(file, 'r'); let position = offset, start = offset, pending = []
-  try {
-    while (true) {
-      const buffer = Buffer.alloc(64 * 1024), { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
-      if (!bytesRead) break
-      const chunk = buffer.subarray(0, bytesRead); let from = 0, newline
-      while ((newline = chunk.indexOf(10, from)) !== -1) {
-        pending.push(chunk.subarray(from, newline)); const next = position + newline + 1
-        yield { offset: start, next, value: Buffer.concat(pending).toString('utf8') }
-        pending = []; start = next; from = newline + 1
-      }
-      pending.push(chunk.subarray(from)); position += bytesRead
+  let position = offset, start = offset, pending = []
+  for await (const chunk of fileChunks(file, offset)) {
+    let from = 0, newline
+    while ((newline = chunk.indexOf(10, from)) !== -1) {
+      pending.push(chunk.subarray(from, newline)); const next = position + newline + 1
+      yield { offset: start, next, value: Buffer.concat(pending).toString('utf8') }
+      pending = []; start = next; from = newline + 1
     }
-    if (position > start) yield { offset: start, next: position, value: Buffer.concat(pending).toString('utf8') }
-  } finally { await handle.close() }
+    pending.push(chunk.subarray(from)); position += chunk.length
+  }
+  if (position > start) yield { offset: start, next: position, value: Buffer.concat(pending).toString('utf8') }
 }
 
 /** 導覽用純對話；舊的完整記錄檢視仍保留思考與工具。 */

@@ -21,7 +21,10 @@ const PAGE_GAP = 12
 
 let pdfLib = null
 
-const asset = (rel) => new URL(`../../../node_modules/pdfjs-dist/${rel}`, import.meta.url).href
+// Vite 會改寫 new URL(…, import.meta.url)：帶變數的變成 undefined、指到套件資料夾的變成它的主檔。
+// 只指到 node_modules 這一層才會原樣留著（打包版跟著 asar 裡的 node_modules）
+const MODULES = new URL('../../../node_modules/', import.meta.url).href
+const asset = (rel) => `${MODULES}pdfjs-dist/${rel}`
 
 /** pdf.js 只在真的開了 PDF 才載（那支 min 檔快 500KB，不該進開機路徑） */
 async function loadLib() {

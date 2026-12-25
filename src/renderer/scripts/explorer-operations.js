@@ -1,5 +1,6 @@
 import { initCustomSelects, syncCustomSelects } from './custom-select.js'
 import { registerRetireGuard } from './page-windows.js'
+import { formatBytes } from './disk-treemap.js'
 
 const STATUS_TEXT = {
   running: '處理中',
@@ -29,20 +30,6 @@ function text(value) {
 
 function basename(value) {
   return text(value).split(/[\\/]/).filter(Boolean).pop() || text(value)
-}
-
-function formatBytes(value) {
-  const bytes = Number(value)
-  if (!Number.isFinite(bytes) || bytes < 0) return '—'
-  if (bytes < 1024) return `${bytes} B`
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let n = bytes
-  let unit = -1
-  while (n >= 1024 && unit < units.length - 1) {
-    n /= 1024
-    unit += 1
-  }
-  return `${n >= 100 ? n.toFixed(0) : n.toFixed(1)} ${units[unit]}`
 }
 
 /** 0～1 的進度；有位元組數用位元組，沒有（刪除）就用完成幾個項目 */

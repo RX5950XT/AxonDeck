@@ -6,7 +6,7 @@
 ## 專案
 
 跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
-導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜收音與鏡頭（`studio`；Windows 全功能、Linux 只有麥克風、macOS 隱藏）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
+導覽十三頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜收音與鏡頭（`studio`；Windows 全功能、Linux 只有麥克風、macOS 隱藏）｜手勢滑鼠（`hands`；只有 Windows，其他平台隱藏）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
 
@@ -126,6 +126,19 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 取樣參數只送 temperature／top_p／max_tokens／stop 且沒勾不送；思考強度 `chatThinking` 是檔位字串（舊布林 true→medium），「自動」完全不帶欄位、「關閉」送 `none`（本機改 `chat_template_kwargs.enable_thinking=false`），生圖模型不帶；生圖模型先走 chat/completions，回 400／404／405／422 才退 `/images/generations`（OpenRouter 只吐圖的模型只收這條，`chat-imagegen.js`）；串流用首 token 60s＋閒置 120s 雙計時器，中斷仍存已收內容。
 - 重新生成在上游成功前不得 `dropTrailingAssistant`；`chats.json` 讀改寫走 `withStore`；側欄順序＝陣列順序；`chatProviders` sanitize 遇壞網址保留該筆只清 `apiUrl`；`__local` 要過濾掉。`markdown.js` 零 innerHTML，`INLINE_SRC` 每次 `new RegExp`。
 - 網頁版 AI：網址只收該站網域、擋登入／OAuth／授權碼（`ai-web.js` 的 `safeUrl`）。UA 偽裝成 Chrome 給 Google 登入用。**Grok 的 Cloudflare 擋 Electron（怎麼換 UA、點勾選框都無限重來）**：`grok-clearance.js` 碰到 `cf-mitigated: challenge` 就開系統 Edge／Chrome 過驗證，把 `cf_clearance` 連同它的 UA 帶回 `persist:ai-grok`（通行證綁 UA）。除錯埠必須給固定號碼，用 `0` 一律不放行。其他分區被 Cloudflare 擋的分頁由 `installChallengeFallback` 改回 Electron 識別（換 Chrome 版號、標頭順序、拿掉 shim 都實測無效）；同一個 session 的 `onHeadersReceived` 只能掛一個，Grok 分區不要再掛它。
+
+### Axon（`src/main/axon/`）
+- 代理核心是 Pi SDK，跑在獨立的 `utilityProcess`（`host.mjs`），不要 require 進主程序。只打包它的 `dist/bundle`＋photon 的 wasm；升版後要確認 `package.json` 的 `files` 還挑得到（`pack-preview.js` 會擋）。
+- Pi 自己**不會先問就動手**：所有工具都要經過 `host.mjs` 的 `createGate`＋`guard.js`。加新工具或新的 MCP 接法時，先想它能不能刪除／寄出／付款／輸入密碼，能就要在 `guard.js` 認得出來。
+- MCP 名稱 Pi 只收英數、`_`、`-`，所以註冊用 `<英數>_<序號>`，畫面與提示詞仍用原名。
+- 對話自動整理的門檻與格式在 `digest.js`；升 Pi 後要確認 `session_before_compact` 還會被叫到（沒叫到會默默退回內建格式，「日常」多件事會混在一起）。
+- 回答裡的圖：`axon-visual.js` 切碼塊、`visual.js` 給沙箱框（協定 `axon-visual`，CSP 只在這裡）、`src/renderer/visual/` 是框裡的程式。`frame.js`／`chart.js` 會塞進行內 script，不能出現 HTML 註解開頭或 script 收尾標籤；iframe 放進頁面後不可搬動或重建（會整個重載）；iframe 不要設 `color-scheme`（深色主題會墊黑底）。CSP 管不到 WebRTC，靠 `frame.js` 開頭拿掉入口，加新的 DOM 能力時要重試外洩；mermaid 的 srcdoc 也要帶 CSP（圖片節點會連外）；連結與 `data-ask` 只認使用者真的點在框裡。樣式、`<x-chart>`、`<x-marks>` 改了要同步 `persona.js`。
+- 圖庫（`gallery.js`）：每段對話的圖在 `threads/<id>/images/pN.*`＋`pN.json`，模型只寫圖名；**不准載入模型寫的外部圖片網址**（會被惡意網頁拿來把資料帶出去），出處與「AI 生成」由程式標。網路來的圖解碼前先用 `sizeOf` 擋超大尺寸；下載只走 `image-search.js`（每次轉址都重查位址、擋內網），搜尋服務回的錯誤文字不可轉給模型（實測夾帶叫 AI 停下的字）。
+- 圈螢幕：位置一律來自 `axondeck-probe ui-elements`（系統無障礙資料）或 `find_in_image`，存在 `pN.json` 的 `items`，模型只給編號；不要改回讓模型直接寫座標（命中 95.7% → 56%）。`ui-elements` 只能非同步呼叫：看自己的視窗時同步等會卡到逾時。
+- 記憶是 `文件\Axon\記憶.md`，使用者會自己改：讀取失敗要報錯，不可以當成空的再寫回去。測試一律給假的 `documentsPath`。
+- 排程（`schedule.js`）先存「下一次」再動手，不要倒過來（中途被關會重做）；`axon.json` 有排程時開機 15 秒後才載 Axon。
+- 讀文件的 pdf.js 跑在 `utilityProcess`（`pdf-text.js`），缺的瀏覽器物件用空殼補、檔案自己讀；升 pdfjs-dist 後要在打包版裡讀一次文字 PDF 與掃描 PDF。
+- `look_at_screen` 選視窗靠 `axondeck-probe front-windows`（最近用過的排前面）；`desktopCapturer` 的順序不是，單獨用會拍到釘在最上層的小工具。
 
 ### Telegram（Web A）
 - 開著的 Web A 被外部改 hash（`loadURL` 只差 hash、`location.hash`）一律立刻彈回聊天列表（真實頁面實測）；帶回聊天室要先導到 about:blank 再整頁載。mock 測不出來，fixture 要模擬彈回。

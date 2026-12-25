@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
+    <title>Axon 懸浮視窗</title>
+    <style>
+      :root {
+        --bg: rgba(20, 23, 30, 0.94);
+        --bg-elevated: rgba(30, 35, 45, 0.92);
+        --surface: rgba(255, 255, 255, 0.06);
+        --surface-hover: rgba(255, 255, 255, 0.11);
+        --border: rgba(255, 255, 255, 0.14);
+        --border-subtle: rgba(255, 255, 255, 0.08);
+        --text: #f3f5f8;
+        --text-2: #a3adb9;
+        --text-3: #6e7885;
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.16);
+        --warning: #f59e0b;
+        --danger: #f87171;
+        --success: #34d399;
+        --shadow: 0 20px 48px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.28);
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      body[data-theme='light'] {
+        --bg: rgba(249, 250, 252, 0.96);
+        --bg-elevated: rgba(255, 255, 255, 0.98);
+        --surface: rgba(15, 23, 42, 0.05);
+        --surface-hover: rgba(15, 23, 42, 0.09);
+        --border: rgba(15, 23, 42, 0.13);
+        --border-subtle: rgba(15, 23, 42, 0.08);
+        --text: #111827;
+        --text-2: #4b5563;
+        --text-3: #9ca3af;
+        --accent: #0284c7;
+        --accent-soft: rgba(2, 132, 199, 0.12);
+        --shadow: 0 18px 40px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+        font-family: 'Segoe UI', 'Microsoft JhengHei UI', system-ui, sans-serif;
+        color: var(--text);
+        user-select: none;
+      }
+      .stage {
+        width: 100%;
+        height: 100%;
+        padding: 16px 18px 18px;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        max-height: 100%;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        background: var(--bg);
+        box-shadow: var(--shadow);
+        overflow: hidden;
+        transition: border-color 150ms var(--ease-out);
+      }
+      .card.is-dragover {
+        border-color: var(--accent);
+        box-shadow: var(--shadow), 0 0 0 2px var(--accent-soft);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 10px 9px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        -webkit-app-region: drag;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        flex: 1;
+      }
+      .brand svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+      .brand-title { font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
+      .pill {
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-2);
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        display: none;
+      }
+      .dot.is-running { display: block; animation: pulse 1.3s ease-in-out infinite; }
+      .dot.is-waiting { display: block; background: var(--warning); }
+      .head-actions {
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        -webkit-app-region: no-drag;
+      }
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--text-2);
+        cursor: pointer;
+        transition: background-color 130ms var(--ease-out), color 130ms var(--ease-out), transform 110ms var(--ease-out);
+      }
+      .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
+      .icon-btn:active { transform: scale(0.95); }
+      .icon-btn.is-active { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+      .icon-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+      .feed {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-height: 290px;
+        padding: 10px 14px;
+        overflow-y: auto;
+        border-bottom: 1px solid var(--border-subtle);
+        user-select: text;
+      }
+      .feed[hidden] { display: none; }
+      .msg { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+      .msg-user {
+        align-self: flex-end;
+        max-width: 86%;
+        padding: 6px 11px;
+        border-radius: 12px 12px 4px 12px;
+        background: var(--accent-soft);
+        color: var(--text);
+      }
+      .msg-ai { color: var(--text); }
+      .msg-step {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        color: var(--text-2);
+      }
+      .msg-step-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--text-3);
+        flex: none;
+      }
+      .msg-step.is-running .msg-step-dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+      .msg-step.is-ok .msg-step-dot { background: var(--success); }
+      .msg-step.is-error .msg-step-dot { background: var(--danger); }
+      .msg-error {
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: rgba(248, 113, 113, 0.14);
+        color: var(--danger);
+        font-size: 12.5px;
+      }
+      .msg-working { font-size: 12.5px; color: var(--text-2); animation: pulse 1.5s ease-in-out infinite; }
+
+      .ask {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: rgba(245, 158, 11, 0.08);
+      }
+      .ask[hidden] { display: none; }
+      .ask-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.5; }
+      .ask-detail {
+        margin: 6px 0 0;
+        padding: 6px 8px;
+        max-height: 90px;
+        overflow: auto;
+        border-radius: 6px;
+        background: var(--surface);
+        font-family: Consolas, monospace;
+        font-size: 11.5px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .ask-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+      .composer { padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+      .chips[hidden] { display: none; }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 8px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        font-size: 12px;
+        max-width: 100%;
+      }
+      .chip img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; }
+      .chip-x {
+        border: 0;
+        background: none;
+        color: var(--text-2);
+        cursor: pointer;
+        padding: 0 2px;
+        font-size: 14px;
+        line-height: 1;
+      }
+      .chip-x:hover { color: var(--text); }
+
+      textarea {
+        width: 100%;
+        min-height: 24px;
+        max-height: 110px;
+        padding: 2px 2px;
+        border: 0;
+        outline: none;
+        resize: none;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      textarea::placeholder { color: var(--text-3); }
+
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .bar-meta {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11.5px;
+        color: var(--text-3);
+      }
+      .toast {
+        font-size: 11.5px;
+        color: var(--accent);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .btn {
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 130ms var(--ease-out), transform 110ms var(--ease-out), opacity 130ms var(--ease-out);
+      }
+      .btn:hover:not(:disabled) { background: var(--surface-hover); }
+      .btn:active:not(:disabled) { transform: scale(0.97); }
+      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn-primary {
+        border-color: transparent;
+        background: var(--accent);
+        color: #06131c;
+        font-weight: 600;
+      }
+      body[data-theme='light'] .btn-primary { color: #ffffff; }
+      .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+
+      @keyframes pulse { 50% { opacity: 0.4; } }
+      @media (prefers-reduced-motion: reduce) {
+        .dot.is-running, .msg-step.is-running .msg-step-dot, .msg-working { animation: none; }
+        .icon-btn, .btn, .card { transition: none; }
+      }
+    </style>
+  </head>
+  <body data-theme="dark">
+    <div class="stage">
+      <div id="card" class="card">
+        <header class="head">
+          <div class="brand">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7.5 12.5a3.5 3.5 0 1 1 3.5 3.5 3.5 3.5 0 0 1-3.5-3.5Z" />
+              <path d="M8.6 10 5 6M12.2 9.2 13.5 4.5M7.6 13.6 3 15m10.5 0 5 4.5M18.5 19.5h3M18.5 19.5V22" />
+            </svg>
+            <span class="brand-title">Axon</span>
+            <span class="pill">主對話</span>
+            <span id="statusDot" class="dot" aria-hidden="true"></span>
+          </div>
+          <div class="head-actions">
+            <button type="button" id="btnLook" class="icon-btn" title="看目前畫面並提問" aria-label="看目前畫面並提問">
+              <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+            </button>
+            <button type="button" id="btnVoice" class="icon-btn" title="語音對話（階段 B 開放）" aria-label="語音對話">
+              <svg viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z" /></svg>
+            </button>
+            <button type="button" id="btnGaze" class="icon-btn" title="眼動跟隨（階段 D 開放）" aria-label="眼動跟隨">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /></svg>
+            </button>
+            <button type="button" id="btnOpenMain" class="icon-btn" title="切換回 AxonDeck 主視窗" aria-label="切換回 AxonDeck 主視窗">
+              <svg viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+            </button>
+            <button type="button" id="btnHide" class="icon-btn" title="收起（Esc）" aria-label="收起">
+              <svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            </button>
+          </div>
+        </header>
+
+        <div id="feed" class="feed" hidden></div>
+        <div id="askBox" class="ask" hidden></div>
+
+        <div class="composer">
+          <div id="chips" class="chips" hidden></div>
+          <textarea id="input" rows="1" placeholder="交代 Axon 做事…（可拖檔案、貼圖片）"></textarea>
+          <div class="bar">
+            <button type="button" id="btnAttach" class="icon-btn" title="附加檔案" aria-label="附加檔案">
+              <svg viewBox="0 0 24 24"><path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg>
+            </button>
+            <span id="meta" class="bar-meta"></span>
+            <button type="button" id="btnSend" class="btn btn-primary">送出</button>
+          </div>
+          <input type="file" id="fileInput" multiple hidden />
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        const api = window.axonOverlay
+        const $ = (id) => document.getElementById(id)
+        const DAILY = 'daily'
+        const MAX_ITEMS = 14
+        const MAX_EDGE = 1600
+        const LABELS = {
+          read: '看檔案', write: '寫檔案', edit: '改檔案', powershell: '執行指令', bash: '執行指令',
+          web_search: '搜尋網路', web_fetch: '讀網頁', look_at_screen: '看畫面', remember: '記住',
+          channel_note: '記下筆記', list_channels: '查看頻道', read_channel: '讀頻道', send_to_channel: '傳訊息到頻道',
+          schedule: '排程', find_images: '找照片', make_image: '畫圖', read_document: '讀文件', show_file: '交付檔案'
+        }
+
+        const items = new Map()
+        let busy = false
+        let hasModel = false
+        let modelLabel = ''
+        let sending = false
+        let currentAsk = null
+        let attached = []
+        let toastTimer = 0
+        let feedOpen = false
+
+        function el(tag, cls = '', text = '') {
+          const n = document.createElement(tag)
+          if (cls) n.className = cls
+          if (text) n.textContent = text
+          return n
+        }
+
+        function flashMeta(text) {
+          const m = $('meta')
+          m.textContent = text
+          m.className = 'toast'
+          clearTimeout(toastTimer)
+          toastTimer = setTimeout(() => {
+            m.className = 'bar-meta'
+            m.textContent = modelLabel || '請先在設定新增模型'
+          }, 2200)
+        }
+
+        function syncInteractive() {
+          const card = $('card')
+          let inside = false
+          const set = (on) => {
+            if (inside === on) return
+            inside = on
+            api.setInteractive(on)
+          }
+          card.addEventListener('pointerenter', () => set(true))
+          card.addEventListener('pointerleave', () => {
+            if (!document.activeElement || !card.contains(document.activeElement)) set(false)
+            else set(false)
+          })
+          window.addEventListener('focus', () => set(true))
+        }
+
+        function renderStatus() {
+          const dot = $('statusDot')
+          dot.className = 'dot'
+          if (currentAsk) dot.classList.add('is-waiting')
+          else if (busy) dot.classList.add('is-running')
+        }
+
+        function hasContent() {
+          return Boolean($('input').value.trim() || attached.length)
+        }
+
+        function renderSend() {
+          const btn = $('btnSend')
+          const stop = busy && !hasContent()
+          btn.textContent = stop ? '停止' : busy ? '插話' : '送出'
+          btn.className = stop ? 'btn' : 'btn btn-primary'
+          btn.disabled = sending || (!stop && (!hasContent() || !hasModel))
+        }
+
+        function resizeInput() {
+          const input = $('input')
+          input.style.height = 'auto'
+          input.style.height = `${Math.min(input.scrollHeight, 110)}px`
+          renderSend()
+        }
+
+        function cleanAnswer(raw) {
+          return String(raw || '')
+            .replace(/```visual[\s\S]*?(?:```|$)/g, '（圖表已同步至主對話，點右上角切回檢視）')
+            .trim()
+        }
+
+        function renderFeed() {
+          const box = $('feed')
+          const list = [...items.values()].filter((it) => it.type === 'user' || it.type === 'text' || it.type === 'tool' || it.type === 'error').slice(-MAX_ITEMS)
+          if (!feedOpen || !list.length) {
+            box.hidden = true
+            return
+          }
+          box.hidden = false
+          const nodes = list.map((it) => {
+            if (it.type === 'user') return el('div', 'msg msg-user', it.text || (it.files?.length ? `已附 ${it.files.length} 個檔案` : '圖片'))
+            if (it.type === 'text') return el('div', 'msg msg-ai', cleanAnswer(it.text))
+            if (it.type === 'error') return el('div', 'msg msg-error', it.text)
+            const row = el('div', `msg-step is-${it.state || 'running'}`)
+            row.append(el('span', 'msg-step-dot'), el('span', '', LABELS[it.name] || it.name || '處理中'))
+            return row
+          })
+          const quiet = busy && !currentAsk && list.at(-1)?.type !== 'text' && !list.some((it) => it.state === 'running')
+          if (quiet) nodes.push(el('div', 'msg-working', '思考中…'))
+          box.replaceChildren(...nodes)
+          box.scrollTop = box.scrollHeight
+        }
+
+        function renderAsk() {
+          const box = $('askBox')
+          box.hidden = !currentAsk
+          box.replaceChildren()
+          if (!currentAsk) return
+          const approve = currentAsk.kind === 'approve'
+          box.append(el('p', 'ask-title', approve ? `這一步${currentAsk.title}，可以嗎？` : currentAsk.title))
+          if (currentAsk.detail) box.append(el('pre', 'ask-detail', currentAsk.detail))
+          const row = el('div', 'ask-actions')
+          const choices = approve ? [['不要', false], ['允許這一次', true]] : (currentAsk.options || []).map((o) => [o, o])
+          choices.forEach(([label, value], i) => {
+            const btn = el('button', `btn ${(approve ? value : i === 0) ? 'btn-primary' : ''}`, label)
+            btn.type = 'button'
+            btn.addEventListener('click', () => void replyAsk(value))
+            row.append(btn)
+          })
+          box.append(row)
+        }
+
+        async function replyAsk(value) {
+          if (!currentAsk) return
+          const id = currentAsk.id
+          currentAsk = null
+          renderAsk()
+          renderStatus()
+          const res = await api.answer(id, value)
+          if (!res?.ok) flashMeta(res?.error?.message || '回覆失敗')
+        }
+
+        function renderChips() {
+          const box = $('chips')
+          box.hidden = !attached.length
+          box.replaceChildren(...attached.map((file) => {
+            const chip = el('span', 'chip')
+            if (file.url) {
+              const img = el('img')
+              img.src = file.url
+              img.alt = file.name
+              chip.append(img)
+            }
+            chip.append(el('span', '', file.name))
+            const x = el('button', 'chip-x', '×')
+            x.type = 'button'
+            x.addEventListener('click', () => {
+              attached = attached.filter((f) => f !== file)
+              renderChips()
+              renderSend()
+            })
+            chip.append(x)
+            return chip
+          }))
+        }
+
+        async function shrink(file) {
+          if (!/^image\/(?:png|jpeg|webp|gif|bmp)$/.test(file.type)) return ''
+          const bmp = await createImageBitmap(file).catch(() => null)
+          if (!bmp) return ''
+          const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height))
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round(bmp.width * scale))
+          canvas.height = Math.max(1, Math.round(bmp.height * scale))
+          const ctx = canvas.getContext('2d')
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(0, 0, canvas.width, canvas.height)
+          ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+          bmp.close()
+          return canvas.toDataURL('image/jpeg', 0.86)
+        }
+
+        async function attachFiles(files) {
+          const rows = await Promise.all([...files].map(async (f) => ({
+            path: api.getPathForFile(f),
+            url: await shrink(f),
+            name: f.name || '貼上的圖片'
+          })))
+          const usable = rows.filter((r) => r.path || r.url)
+          attached = [...attached, ...usable.filter((r) => !r.path || !attached.some((o) => o.path === r.path))]
+          renderChips()
+          renderSend()
+        }
+
+        async function submit() {
+          if (sending || !hasContent() || !hasModel) return
+          const text = $('input').value.trim()
+          const files = attached
+          if (currentAsk?.kind === 'question' && text && !files.length) {
+            $('input').value = ''
+            resizeInput()
+            void replyAsk(text)
+            return
+          }
+          sending = true
+          feedOpen = true
+          $('input').value = ''
+          attached = []
+          renderChips()
+          resizeInput()
+          try {
+            const res = await api.send({
+              text,
+              files: files.map((f) => f.path).filter(Boolean),
+              images: files.map((f) => f.url).filter(Boolean)
+            })
+            if (!res?.ok) throw new Error(res?.error?.message || '送出失敗')
+          } catch (err) {
+            flashMeta(err.message)
+            $('input').value = text
+            attached = files
+            renderChips()
+            resizeInput()
+          } finally {
+            sending = false
+            renderSend()
+          }
+        }
+
+        async function hydrate() {
+          const res = await api.init()
+          if (!res?.ok) return
+          const data = res.data
+          document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark'
+          hasModel = Boolean(data.hasModel)
+          modelLabel = data.modelLabel || ''
+          $('meta').className = 'bar-meta'
+          $('meta').textContent = modelLabel || '請先在設定 → 模型設定新增模型'
+          busy = Boolean(data.busy)
+          currentAsk = data.asks?.[0] || null
+          items.clear()
+          for (const it of data.items || []) items.set(it.key, it)
+          if (busy || currentAsk) feedOpen = true
+          renderStatus()
+          renderAsk()
+          renderFeed()
+          renderSend()
+        }
+
+        function onEvent(ev) {
+          if (!ev || ev.id !== DAILY) return
+          if (ev.type === 'items') {
+            busy = true
+            feedOpen = true
+            for (const it of ev.items || []) {
+              if (it.replaces) items.delete(it.replaces)
+              items.set(it.key, { ...items.get(it.key), ...it })
+            }
+          } else if (ev.type === 'ask') {
+            currentAsk = ev.ask
+            feedOpen = true
+          } else if (ev.type === 'answered' && currentAsk?.id === ev.askId) {
+            currentAsk = null
+          } else if (ev.type === 'settled') {
+            busy = false
+            currentAsk = null
+          }
+          renderStatus()
+          renderAsk()
+          renderFeed()
+          renderSend()
+        }
+
+        $('input').addEventListener('input', resizeInput)
+        $('input').addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') { e.preventDefault(); api.hide(); return }
+          if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+          e.preventDefault()
+          void submit()
+        })
+        $('input').addEventListener('paste', (e) => {
+          const files = [...(e.clipboardData?.files || [])]
+          if (!files.length) return
+          e.preventDefault()
+          void attachFiles(files)
+        })
+        const card = $('card')
+        card.addEventListener('dragover', (e) => {
+          if (![...(e.dataTransfer?.types || [])].includes('Files')) return
+          e.preventDefault()
+          card.classList.add('is-dragover')
+        })
+        card.addEventListener('dragleave', (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove('is-dragover') })
+        card.addEventListener('drop', (e) => {
+          card.classList.remove('is-dragover')
+          if (!e.dataTransfer?.files.length) return
+          e.preventDefault()
+          void attachFiles(e.dataTransfer.files)
+        })
+
+        $('btnAttach').addEventListener('click', () => $('fileInput').click())
+        $('fileInput').addEventListener('change', () => { void attachFiles($('fileInput').files); $('fileInput').value = '' })
+        $('btnSend').addEventListener('click', () => {
+          if (busy && !hasContent()) void api.stop()
+          else void submit()
+        })
+        $('btnLook').addEventListener('click', () => {
+          const cur = $('input').value.trim()
+          if (cur) {
+            $('input').value = `看一下我目前的畫面，${cur}`
+            resizeInput()
+            void submit()
+          } else {
+            $('input').value = '看一下我目前的畫面，'
+            resizeInput()
+            $('input').focus()
+          }
+        })
+        $('btnVoice').addEventListener('click', () => flashMeta('端到端語音（Gemini 4 Live）將在階段 B 開放'))
+        $('btnGaze').addEventListener('click', () => flashMeta('眼動＋扭頭跟隨將在階段 D 開放'))
+        $('btnOpenMain').addEventListener('click', () => api.openMain())
+        $('btnHide').addEventListener('click', () => api.hide())
+        window.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.hide() })
+
+        api.onEvent(onEvent)
+        api.onShow((payload) => {
+          if (payload?.theme) document.body.dataset.theme = payload.theme === 'light' ? 'light' : 'dark'
+          void hydrate()
+          setTimeout(() => $('input').focus(), 20)
+        })
+        syncInteractive()
+        void hydrate()
+      })()
+    </script>
+  </body>
+</html>

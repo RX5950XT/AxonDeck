@@ -16,7 +16,6 @@ const { fail } = require('../user-error')
 const { isWindows } = require('../platform')
 const { startPointer } = require('./pointer')
 const { openRingWindow } = require('./ring-window')
-const { createClip } = require('./clip')
 const { createGestures } = require('./gesture')
 const { createPicker, readHand } = require('./pose')
 
@@ -140,11 +139,6 @@ function createHandsService({ userDataPath, onTalk }) {
   const { getStore, withStore } = createSerialStore('hands')
   // 跟「收音與鏡頭」頁共用同一份執行元件，裝過就不用再下載
   const assets = createAssets(path.join(userDataPath, 'studio'))
-  const clip = createClip({
-    dir: path.join(userDataPath, 'hands', 'clip'),
-    send: (dir) => engine?.send({ cmd: 'record', dir }),
-    onStep: () => publish()
-  })
   const engineExe = () => resolveProbeExe({ name: 'axondeck-studio.exe', folder: 'studio' })
   let emit = () => {}
   let config = null
@@ -165,7 +159,7 @@ function createHandsService({ userDataPath, onTalk }) {
   /** 每次停止就換號：途中被關掉的啟動流程醒來時才知道自己作廢了 */
   let run = 0
 
-  const snapshot = () => ({ supported: isWindows, phase, progress, problem, yielding: Boolean(yielding), config, clip: clip.now, clipSaved: clip.saved })
+  const snapshot = () => ({ supported: isWindows, phase, progress, problem, yielding: Boolean(yielding), config })
   const publish = () => emit({ type: 'status', status: snapshot() })
 
   async function load() {
@@ -298,7 +292,6 @@ function createHandsService({ userDataPath, onTalk }) {
   async function stop(reason = '') {
     run += 1
     download?.abort()
-    clip.cancel()
     const old = [engine, pointer]
     session?.close()
     talk('stop')
@@ -331,22 +324,6 @@ function createHandsService({ userDataPath, onTalk }) {
     },
     start,
     stop: () => stop(),
-    /** 錄的時候手勢不動滑鼠 */
-    async record() {
-      await load()
-      if (phase !== 'on') throw fail('HANDS_RECORD', '先打開「用手控制滑鼠」再錄')
-      if (clip.now) return snapshot()
-      session.yield(clip.length)
-      clip.start()
-      return snapshot()
-    },
-    async forget() {
-      await load()
-      clip.cancel()
-      clip.forget()
-      publish()
-      return snapshot()
-    },
     watch(on) {
       watching = on === true
       engine?.send({ cmd: 'watch', on: watching })

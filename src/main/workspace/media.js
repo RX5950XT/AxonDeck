@@ -106,7 +106,7 @@ function localBaseFor(full) {
  * @param {string} projectId
  * @param {string} rel
  * @param {string} [draft]
- * @param {string} [scheme] 不信任的站台給 PREVIEW_SCHEME
+ * @param {string} [scheme] 不信任的站台給 PREVIEW_SCHEME（見 fileSiteUrlFor）
  */
 function siteUrlFor(projectId, rel, draft, scheme = SCHEME) {
   const key = `${projectId}\0${rel}`
@@ -118,6 +118,31 @@ function siteUrlFor(projectId, rel, draft, scheme = SCHEME) {
   const host = `${Buffer.from(projectId).toString('hex')}.${SITE_TOKEN}`
   const encoded = String(rel).split('/').map(encodeURIComponent).join('/')
   return `${scheme}://${host}/${encoded}?v=${++siteVersion}`
+}
+
+/** 單一網頁檔的預覽站台：代號 → 那個檔案所在的資料夾（只留最近幾個） @type {Map<string, string>} */
+const fileSites = new Map()
+const FILE_SITE = '~file-'
+const MAX_FILE_SITES = 32
+const isFileSite = (projectId) => projectId.startsWith(FILE_SITE)
+
+function fileSiteRoot(id) {
+  if (!fileSites.has(id)) throw Object.assign(new Error('NOT_FOUND'), { code: 'NOT_FOUND' })
+  return fileSites.get(id)
+}
+
+/**
+ * 專案外任意一個網頁檔的預覽網址（獨立編輯視窗、檔案大預覽）。可能是下載來的，所以只從 PREVIEW_SCHEME 送：
+ * 載得到旁邊的圖片與樣式，腳本讀不到同資料夾其他檔案的內容。
+ * @param {string} full 本機絕對路徑
+ * @param {{ owner?: string, draft?: string }} [options] owner＝同一扇編輯視窗每次重畫都給同一個；draft＝還沒存的內容
+ */
+function fileSiteUrlFor(full, { owner = crypto.randomBytes(8).toString('hex'), draft } = {}) {
+  const id = `${FILE_SITE}${owner}`
+  fileSites.delete(id)
+  fileSites.set(id, path.dirname(full))
+  if (fileSites.size > MAX_FILE_SITES) fileSites.delete(fileSites.keys().next().value)
+  return siteUrlFor(id, path.basename(full), draft, PREVIEW_SCHEME)
 }
 
 /**
@@ -216,12 +241,11 @@ function htmlResponse(body) {
  * @param {(projectId: string) => Promise<string>} rootOf
  * @param {((full: string) => string) | undefined} [resolveLocal] 檔案總管的大預覽：
  *   把使用者給的絕對路徑驗過再回正規化的那一條（沒給就不開放 `~local`）
- * @param {(projectId: string) => boolean} [untrusted] 哪些 HTML 預覽站台不可信：只從 PREVIEW_SCHEME 送
  */
-function register(protocol, rootOf, resolveLocal, untrusted = () => false) {
+function register(protocol, rootOf, resolveLocal) {
   protocol.handle(PREVIEW_SCHEME, async (request) => {
     try {
-      return await serveSite(new URL(request.url), request, rootOf, untrusted)
+      return await serveSite(new URL(request.url), request, async (id) => fileSiteRoot(id), isFileSite)
     } catch (error) {
       console.warn('[workspace] 預覽讀取失敗', error?.code || 'ERROR')
       return new Response(null, { status: 404 })
@@ -231,7 +255,7 @@ function register(protocol, rootOf, resolveLocal, untrusted = () => false) {
     try {
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS })
       const url = new URL(request.url)
-      if (url.hostname.endsWith(`.${SITE_TOKEN}`)) return await serveSite(url, request, rootOf, (projectId) => !untrusted(projectId))
+      if (url.hostname.endsWith(`.${SITE_TOKEN}`)) return await serveSite(url, request, rootOf, (projectId) => !isFileSite(projectId))
       if (url.hostname !== TOKEN) return new Response(null, { status: 404 })
       const [projectId, ...segments] = url.pathname.slice(1).split('/').map(decodeURIComponent)
       // 檔案總管那一條：後面就是一整條絕對路徑，驗證交給呼叫端給的 `resolveLocal`
@@ -242,7 +266,7 @@ function register(protocol, rootOf, resolveLocal, untrusted = () => false) {
         return await serve(target, request)
       }
       if (projectId === OFFICE_ID) return await serve(require('./office-convert').cachedPath(segments.join('/')), request)
-      if (untrusted(projectId)) return new Response(null, { status: 404 })
+      if (isFileSite(projectId)) return new Response(null, { status: 404 })
       const root = await rootOf(projectId)
       const full = files.resolveIn(root, segments.join('/'))
       if (!files.mediaMime(full)) return new Response(null, { status: 404 })
@@ -255,4 +279,4 @@ function register(protocol, rootOf, resolveLocal, untrusted = () => false) {
   })
 }
 
-module.exports = { SCHEME, PRIVILEGES, PREVIEW_SCHEME, PREVIEW_PRIVILEGES, LOCAL_ID, urlFor, siteUrlFor, officeUrlFor, localUrlFor, localBaseFor, parseRange, register }
+module.exports = { SCHEME, PRIVILEGES, PREVIEW_SCHEME, PREVIEW_PRIVILEGES, LOCAL_ID, urlFor, siteUrlFor, fileSiteUrlFor, officeUrlFor, localUrlFor, localBaseFor, parseRange, register }

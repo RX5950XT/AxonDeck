@@ -390,7 +390,7 @@ html[data-platform="darwin"] .ed-bar {
   background: #fff;
 }
 
-/* CSV／TSV 表格：表頭與列號固定，欄位交替上色（Rainbow CSV 的味道，但收斂成 App 的色調） */
+/* CSV／TSV 表格本身的樣式在 csv-table.css */
 .ed-preview[data-kind="csv"] {
   padding: 0;
   font-size: 12.5px;
@@ -400,68 +400,4 @@ html[data-platform="darwin"] .ed-bar {
 .ed-preview[data-kind="csv"] > * {
   max-width: none;
   margin-inline: 0;
-}
-
-.ed-csv-info {
-  position: sticky;
-  left: 0;
-  margin: 0;
-  padding: 8px 14px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
-.ed-csv-table {
-  border-collapse: separate;
-  border-spacing: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.ed-csv-table th,
-.ed-csv-table td {
-  max-width: 360px;
-  padding: 4px 10px;
-  overflow: hidden;
-  border-right: 1px solid var(--glass-border);
-  border-bottom: 1px solid var(--glass-border);
-  white-space: pre;
-  text-overflow: ellipsis;
-  text-align: left;
-}
-
-.ed-csv-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--surface-solid);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.ed-csv-table .ed-csv-ln {
-  position: sticky;
-  left: 0;
-  background: var(--surface-solid);
-  color: var(--text-tertiary);
-  font-weight: 400;
-  text-align: right;
-}
-
-.ed-csv-table thead .ed-csv-ln {
-  z-index: 2;
-}
-
-.ed-csv-table .is-num {
-  text-align: right;
-}
-
-.ed-csv-table tbody tr:hover td {
-  background: var(--surface-hover);
-}
-
-.ed-csv-table [data-col="1"],
-.ed-csv-table [data-col="3"],
-.ed-csv-table [data-col="5"],
-.ed-csv-table [data-col="7"] {
-  color: var(--text-secondary);
 }

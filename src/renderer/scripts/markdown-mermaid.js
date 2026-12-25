@@ -34,7 +34,9 @@ function frameRenderer() {
       ? '../../../src/renderer/scripts/mermaid-frame.js'
       : './mermaid-frame.js'
     const script = new URL(framePath, import.meta.url).href.replace(/"/g, '%22')
-    frame.srcdoc = `<!doctype html><meta charset="utf-8"><body style="margin:0"><script type="module" src="${script}"></script>`
+    // 圖片節點（`A@{ img: "網址" }`）一畫就會去載：網址能夾帶資料，不准它連網
+    const policy = "img-src data:; font-src data:; media-src 'none'; connect-src 'none'"
+    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><body style="margin:0"><script type="module" src="${script}"></script>`
     frame.addEventListener('load', () => {
       const render = frame.contentWindow?.renderMermaid
       if (typeof render === 'function') resolve(render)

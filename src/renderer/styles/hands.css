@@ -15,10 +15,6 @@
 .hands-stage p { margin: 0; max-width: 34em; padding: 24px; color: var(--text-secondary); font-size: 14px; line-height: 1.8; text-align: center; }
 .hands-stats { min-height: 1.6em; margin: 8px 0 0; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
-.hands-stage .hands-clip-now { position: absolute; inset: auto 0 0; max-width: none; padding: 14px 16px; background: rgb(0 0 0 / .72); color: #fff; font-size: 18px; font-weight: 600; line-height: 1.5; }
-.hands-clip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.hands-clip p { flex: 1 1 16em; margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
-
 .hands-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; font-size: 14px; }
 .hands-field > span:first-child { flex: none; }
 .hands-field .select, .hands-field .custom-select { width: min(220px, 100%); min-width: 0; }

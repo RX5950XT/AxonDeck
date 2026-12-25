@@ -1,0 +1,284 @@
+/**
+ * Axon 獨立設定頁：記憶與模型、擴充工具（MCP）、Skills、網路搜尋。改了自動存。
+ */
+import { openSettingsPage, showToast } from './app.js'
+import { el } from './axon-view.js'
+import { syncCustomSelects } from './custom-select.js'
+
+const $ = (id) => document.getElementById(id)
+const KEYS = [['exa', 'axonKeyExa'], ['tavily', 'axonKeyTavily'], ['firecrawl', 'axonKeyFirecrawl']]
+const TAB_KEY = 'axonSettingsTab'
+const MAX_MEMORY_CHARS = 6000
+
+function switchRow({ name, description, on }, onChange) {
+  const row = el('label', 'axon-switch')
+  const words = el('span')
+  words.append(el('strong', '', name))
+  if (description) words.append(el('small', '', description))
+  const box = el('input', 'switch')
+  box.type = 'checkbox'
+  box.checked = on
+  box.addEventListener('change', () => onChange(box.checked))
+  row.append(words, box)
+  return row
+}
+
+/**
+ * @param {{ api: any, call: (promise: Promise<any>) => Promise<any>, onSaved: (state: any) => void }} deps
+ */
+export function initAxonSettings({ api, call, onSaved }) {
+  const view = $('axonSettingsView')
+  const tabs = [...view.querySelectorAll('.axon-set-tab')]
+  const panels = [...view.querySelectorAll('.axon-set-panel')]
+  let activeTab = localStorage.getItem(TAB_KEY) || 'general'
+  if (!tabs.some((tab) => tab.dataset.tab === activeTab)) activeTab = 'general'
+  let memory = ''
+  let mcpRows = []
+  let skillRows = []
+  let saveTimer = 0
+  let recordingHotkey = false
+  let currentHotkey = ''
+
+  const attempt = async (promise) => {
+    try { return await call(promise) } catch (error) { showToast(error.message, 'error'); return undefined }
+  }
+  const save = async (patch) => {
+    const state = await attempt(api.configure(patch))
+    if (state) onSaved(state)
+    return Boolean(state)
+  }
+
+  function setTab(next) {
+    activeTab = next
+    try { localStorage.setItem(TAB_KEY, next) } catch { /* 略過 */ }
+    for (const tab of tabs) {
+      const on = tab.dataset.tab === next
+      tab.classList.toggle('is-active', on)
+      tab.setAttribute('aria-selected', String(on))
+    }
+    for (const panel of panels) {
+      panel.hidden = panel.dataset.panel !== next
+    }
+  }
+
+  function updateCounter() {
+    const len = $('axonMemory').value.trim().length
+    $('axonMemoryCounter').textContent = `${len.toLocaleString('en-US')} / ${MAX_MEMORY_CHARS.toLocaleString('en-US')} 字`
+  }
+
+  function flashSaved(msg = '已自動儲存') {
+    const hint = $('axonMemoryStatus')
+    hint.textContent = msg
+    clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => { hint.textContent = '' }, 1800)
+  }
+
+  function showMemory(text) {
+    memory = text
+    $('axonMemory').value = text
+    updateCounter()
+  }
+
+  async function saveMemory() {
+    if (view.hidden) return true
+    const text = $('axonMemory').value
+    if (text.trim() === memory.trim()) return true
+    const saved = await attempt(api.saveMemory(text, memory))
+    if (saved === undefined) return false
+    showMemory(saved)
+    flashSaved()
+    return true
+  }
+
+  function showKey(id, filled) {
+    $(id).value = ''
+    $(id).placeholder = filled ? '已填，要換就直接貼新的並按 Enter' : '貼上 API Key（不填就用免費額度）'
+    $(`${id}Clear`).hidden = !filled
+    const stateEl = $(`${id}State`)
+    stateEl.textContent = filled ? '已設定' : '使用免費額度'
+    stateEl.classList.toggle('is-filled', filled)
+  }
+
+  async function saveKey(name, id, value) {
+    if (await save({ searchKeys: { [name]: value } })) showKey(id, Boolean(value))
+  }
+
+  function renderSwitchList(boxId, rows, query, emptyAll, onToggle) {
+    const box = $(boxId)
+    const needle = String(query || '').trim().toLowerCase()
+    const visible = needle
+      ? rows.filter((row) => row.name.toLowerCase().includes(needle) || String(row.description || '').toLowerCase().includes(needle))
+      : rows
+    if (!rows.length) {
+      box.replaceChildren(el('p', 'axon-switches-empty', emptyAll))
+      return
+    }
+    if (!visible.length) {
+      box.replaceChildren(el('p', 'axon-switches-empty', `找不到符合「${query.trim()}」的項目。`))
+      return
+    }
+    box.replaceChildren(...visible.map((row) => switchRow(row, (on) => onToggle(row.name, on))))
+  }
+
+  function updateTabCounts() {
+    const mcpOn = mcpRows.filter((r) => r.on).length
+    const skillOn = skillRows.filter((r) => r.on).length
+    $('axonMcpTabCount').textContent = mcpRows.length ? `${mcpOn}/${mcpRows.length}` : ''
+    $('axonSkillsTabCount').textContent = skillRows.length ? `${skillOn}/${skillRows.length}` : ''
+  }
+
+  function renderMcp() {
+    renderSwitchList('axonMcp', mcpRows, $('axonMcpFilter').value, '還沒有裝。到「AI 設定」頁加了就會出現在這裡。', (name, on) => {
+      mcpRows = mcpRows.map((row) => (row.name === name ? { ...row, on } : row))
+      updateTabCounts()
+      void save({ offMcp: mcpRows.filter((row) => !row.on).map((row) => row.name) })
+    })
+  }
+
+  function renderSkills() {
+    renderSwitchList('axonSkills', skillRows, $('axonSkillsFilter').value, '還沒有 Skills。', (name, on) => {
+      skillRows = skillRows.map((row) => (row.name === name ? { ...row, on } : row))
+      updateTabCounts()
+      void save({ offSkills: skillRows.filter((row) => !row.on).map((row) => row.name) })
+    })
+  }
+
+  function showImageModels({ imageModels, settings }) {
+    const box = $('axonImageModel')
+    const many = new Set(imageModels.map((row) => row.group)).size > 1
+    box.replaceChildren(...imageModels.map(({ value, id, group }) => new Option(many ? `${id}（${group}）` : id, value)))
+    if (!imageModels.length) box.append(new Option('尚未在模型設定加入生圖模型', ''))
+    box.value = settings.imageModel
+    box.disabled = !imageModels.length
+    syncCustomSelects()
+  }
+
+  function formatHotkey(acc) {
+    return acc ? acc.replace(/CommandOrControl/g, 'Ctrl').replace(/Control/g, 'Ctrl').replace(/\+/g, ' + ') : '未設定（點此錄製）'
+  }
+
+  function showOverlaySettings(settings) {
+    currentHotkey = settings.overlayHotkey || ''
+    const btn = $('axonHotkeyBtn')
+    btn.classList.remove('is-recording')
+    btn.textContent = formatHotkey(currentHotkey)
+    $('axonHotkeyClear').hidden = !currentHotkey
+    $('axonScreenGlow').checked = settings.screenGlow !== false
+  }
+
+  function eventToAccelerator(event) {
+    const mods = []
+    if (event.ctrlKey || event.metaKey) mods.push('CommandOrControl')
+    if (event.altKey) mods.push('Alt')
+    if (event.shiftKey) mods.push('Shift')
+    const code = event.code || ''
+    let main = ''
+    if (/^Key([A-Z])$/.test(code)) main = code.slice(3)
+    else if (/^Digit([0-9])$/.test(code)) main = code.slice(5)
+    else if (/^F([1-9]|1[0-2])$/.test(code)) main = code
+    else if (code === 'Space') main = 'Space'
+    else if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) main = code.replace('Arrow', '')
+    else if (['Backquote', 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Semicolon', 'Quote', 'Comma', 'Period', 'Slash'].includes(code)) {
+      const map = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/' }
+      main = map[code]
+    }
+    if (!main) return ''
+    if (!mods.length && !/^F\d+$/.test(main)) return ''
+    return [...mods, main].join('+')
+  }
+
+  function stopHotkeyRecord() {
+    if (!recordingHotkey) return
+    recordingHotkey = false
+    window.removeEventListener('keydown', onHotkeyKeyDown, true)
+    window.removeEventListener('blur', stopHotkeyRecord)
+    const btn = $('axonHotkeyBtn')
+    btn.classList.remove('is-recording')
+    btn.textContent = formatHotkey(currentHotkey)
+  }
+
+  function onHotkeyKeyDown(event) {
+    if (!recordingHotkey) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.key === 'Escape') { stopHotkeyRecord(); return }
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
+    const acc = eventToAccelerator(event)
+    if (!acc) { showToast('請搭配 Ctrl、Alt 或 Shift 加上字母／數字／空白鍵（或單按 F1–F12）', 'error'); return }
+    stopHotkeyRecord()
+    void save({ overlayHotkey: acc }).then((ok) => {
+      if (ok) showToast(`已設定懸浮視窗快捷鍵：${formatHotkey(acc)}`)
+    })
+  }
+
+  for (const tab of tabs) tab.addEventListener('click', () => setTab(tab.dataset.tab))
+  $('axonOpenOverlay').addEventListener('click', () => void attempt(api.openOverlay('type')))
+  $('axonTestGlow').addEventListener('click', () => void attempt(api.testGlow()))
+  $('axonScreenGlow').addEventListener('change', () => void save({ screenGlow: $('axonScreenGlow').checked }))
+  $('axonHotkeyBtn').addEventListener('click', () => {
+    if (recordingHotkey) { stopHotkeyRecord(); return }
+    recordingHotkey = true
+    const btn = $('axonHotkeyBtn')
+    btn.classList.add('is-recording')
+    btn.textContent = '請按下想要的組合鍵…（Esc 取消）'
+    window.addEventListener('keydown', onHotkeyKeyDown, true)
+    window.addEventListener('blur', stopHotkeyRecord, { once: true })
+  })
+  $('axonHotkeyClear').addEventListener('click', () => {
+    stopHotkeyRecord()
+    void save({ overlayHotkey: '' }).then((ok) => { if (ok) showToast('已關閉懸浮視窗快捷鍵') })
+  })
+  $('axonMemory').addEventListener('input', updateCounter)
+  $('axonMemory').addEventListener('change', () => void saveMemory())
+  $('axonMemoryFile').addEventListener('click', async () => { if (await saveMemory()) void attempt(api.openPlace('memory')) })
+  $('axonRecords').addEventListener('click', () => void attempt(api.openPlace('records')))
+  $('axonGoModelSettings').addEventListener('click', () => openSettingsPage('cloud'))
+  $('axonImageModel').addEventListener('change', () => void save({ imageModel: $('axonImageModel').value }))
+  $('axonMcpFilter').addEventListener('input', renderMcp)
+  $('axonSkillsFilter').addEventListener('input', renderSkills)
+  $('axonSkillsAllOn').addEventListener('click', () => {
+    skillRows = skillRows.map((row) => ({ ...row, on: true }))
+    updateTabCounts()
+    renderSkills()
+    void save({ offSkills: [] })
+  })
+  $('axonSkillsAllOff').addEventListener('click', () => {
+    skillRows = skillRows.map((row) => ({ ...row, on: false }))
+    updateTabCounts()
+    renderSkills()
+    void save({ offSkills: skillRows.map((row) => row.name) })
+  })
+  for (const [name, id] of KEYS) {
+    $(id).addEventListener('change', () => { if ($(id).value.trim()) void saveKey(name, id, $(id).value.trim()) })
+    $(`${id}Clear`).addEventListener('click', () => { void saveKey(name, id, ''); $(id).focus() })
+  }
+
+  setTab(activeTab)
+
+  async function load(state) {
+    const { keys } = state.settings
+    const data = await attempt(api.resources())
+    if (!data) return false
+    showMemory(data.memory)
+    $('axonMemoryFile').textContent = data.memoryFile
+    showImageModels(state)
+    showOverlaySettings(state.settings)
+    mcpRows = data.mcp
+    skillRows = data.skills
+    updateTabCounts()
+    renderMcp()
+    renderSkills()
+    for (const [name, id] of KEYS) showKey(id, keys[name])
+    return true
+  }
+
+  /** 正在設定頁時 Axon 剛好記了新的：還沒動過那一格就換成最新的 */
+  const onMemory = (text) => { if (!view.hidden && $('axonMemory').value.trim() === memory.trim()) showMemory(text) }
+
+  return {
+    load,
+    flush: async () => { stopHotkeyRecord(); return saveMemory() },
+    syncState: (state) => { showImageModels(state); showOverlaySettings(state.settings) },
+    onMemory
+  }
+}

@@ -105,14 +105,25 @@ const listDir = async (dirPath, opts) => {
   if (zipped) return zipOps.list(zipped, opts)
   return files.listDir(dirPath, opts)
 }
-/** 壓縮檔裡的檔案先解到暫存，其餘照原路徑（預覽／Markdown／大圖都吃真的檔案） */
+/** 壓縮檔裡的檔案先解到暫存，其餘照原路徑（預覽／文字／大圖都吃真的檔案） */
 async function realFile(filePath) {
   if (mtp.isMtp(filePath)) return mtp.realPath(filePath)
   const inner = await zipOps.innerOf(filePath)
   return inner ? zipOps.realPath(inner) : filePath
 }
 const preview = async (filePath) => files.preview(await realFile(filePath))
-const readMarkdown = async (filePath) => files.readMarkdown(await realFile(filePath))
+/** imageBase：Markdown 裡的相對圖片從哪裡找 */
+async function readText(filePath) {
+  const data = await files.readText(await realFile(filePath))
+  return { ...data, imageBase: require('../workspace/media').localBaseFor(data.path) }
+}
+
+/** 網頁檔的預覽網址 @param {unknown} filePath */
+async function previewHtml(filePath) {
+  const full = paths.resolveExisting(await realFile(filePath))
+  if (!/\.html?$/i.test(full)) throw paths.fail('NOT_HTML', '這不是網頁檔')
+  return { url: require('../workspace/media').fileSiteUrlFor(full) }
+}
 
 /**
  * 大預覽要用的網址。**不回 data: URI**：那會把整個檔案 base64 過一次 IPC，
@@ -984,7 +995,8 @@ module.exports = {
   listDevices,
   listDir,
   preview,
-  readMarkdown,
+  readText,
+  previewHtml,
   mediaUrl,
   inspect,
   details,

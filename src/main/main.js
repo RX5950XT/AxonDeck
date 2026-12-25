@@ -1,6 +1,6 @@
 const {
   app, BrowserWindow, ipcMain, session, desktopCapturer, screen, shell, dialog,
-  Menu, Tray, nativeImage, protocol, webContents, net
+  Menu, Tray, nativeImage, protocol, webContents, net, globalShortcut
 } = require('electron')
 const path = require('path')
 const { DEV_URL } = require('./dev-url')
@@ -47,7 +47,6 @@ const chat = require('./chat')
 const modelScope = require('./model-scope')
 const GLOSSARY_KEY = 'translateGlossary'
 const GLOSSARY_BUILTIN_KEY = 'translateGlossaryBuiltin'
-const EDITOR_SITE_PREFIX = '~editor-'
 const chatStore = require('./chat-store')
 const scriptLaunch = require('./script-launch')
 const chatParams = require('./chat-params')
@@ -70,10 +69,11 @@ const { registerWorkspaceIpc } = require('./workspace/ipc')
 // 工作區的圖片／PDF／影音串流（只載 files.js，不碰工作區其餘模組）
 const workspaceMedia = require('./workspace/media')
 const extensionManager = require('./browser-extension-manager')
+const axonVisual = require('./axon/visual')
 // 自訂協定的權限只能在 app ready 之前宣告
 // Linux 播放視窗另有自己的協定（只送播放清單裡的檔案，見 media-linux/protocol.js）；Windows 不註冊
 const linuxPlayerProtocol = process.platform === 'linux' ? require('./media-linux/protocol') : null
-protocol.registerSchemesAsPrivileged([workspaceMedia.PRIVILEGES, workspaceMedia.PREVIEW_PRIVILEGES, extensionManager.PRIVILEGES, ...(linuxPlayerProtocol ? [linuxPlayerProtocol.PRIVILEGES] : [])])
+protocol.registerSchemesAsPrivileged([workspaceMedia.PRIVILEGES, workspaceMedia.PREVIEW_PRIVILEGES, extensionManager.PRIVILEGES, axonVisual.PRIVILEGES, ...(linuxPlayerProtocol ? [linuxPlayerProtocol.PRIVILEGES] : [])])
 const { registerSysmonIpc } = require('./sysmon/ipc')
 const { registerHfModelsIpc } = require('./hfmodels/ipc')
 const { registerCloudTtsIpc } = require('./cloud-tts/ipc')
@@ -89,6 +89,7 @@ const sttArchive = require('./stt-archive')
 const { registerScreentimeIpc } = require('./screentime/ipc')
 const { registerStudioIpc } = require('./studio/ipc')
 const { registerHandsIpc } = require('./hands/ipc')
+const { registerAxonIpc } = require('./axon/ipc')
 const { registerExplorerIpc } = require('./explorer/ipc')
 
 const bootStartedAt = Date.now()
@@ -222,6 +223,7 @@ let sysmonMod = null
 let screentimeMod = null
 let studioMod = null
 let handsMod = null
+let axonMod = null
 let ccSwitchMod = null
 let codeUsageMod = null
 let hfModelsMod = null
@@ -717,6 +719,80 @@ function loadHands() {
     }
   })
   return handsMod
+}
+
+/** Axon（AI 助手）：第一次進那一頁才載；做事的程序要送出第一句話才開 */
+function loadAxon() {
+  axonMod ||= require('./axon/service').createAxonService({
+    userDataPath: app.getPath('userData'),
+    documentsPath: app.getPath('documents'),
+    providers: async () => {
+      if (!store) await initStore()
+      return require('./cloud-providers').read(store)
+    },
+    mcp: { homes: () => loadCcSwitch().mcpHomesList(), list: (home) => loadCcSwitch().listMcp(home) },
+    skills: () => loadCcSwitch().listSkills('agents'),
+    look: (wanted, opts) => require('./axon/screen').look(wanted, opts),
+    registerHotkey: (accelerator, fn) => {
+      try { return globalShortcut.register(accelerator, fn) } catch { return false }
+    },
+    unregisterHotkey: (accelerator) => {
+      try { globalShortcut.unregister(accelerator) } catch { /* ignore */ }
+    },
+    getTheme: () => (['light', 'nailong', 'deepseek'].includes(store?.get('theme', 'dark')) ? 'light' : 'dark'),
+    focusMainApp: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
+      }
+      pageWindows.navigate({ page: 'axon' }).then(() => showPageWindow('axon')).catch(() => console.warn('[axon] 開不了頁面'))
+    },
+    pickFolder: async () => {
+      const picked = await dialog.showOpenDialog(mainWindow, { title: '選擇頻道資料夾', properties: ['openDirectory', 'createDirectory'] })
+      return picked.filePaths?.[0] || ''
+    },
+    openPath: (dir) => shell.openPath(dir),
+    // 舊格式的 doc／ppt／xls：用電腦裡的 Office 或 LibreOffice 轉成讀得到字的
+    convert: async (file) => {
+      const office = require('./workspace/office-convert')
+      return office.cachedPath(await office.convert(file, /\.xls$/i.test(file) ? 'xlsx' : 'pdf'))
+    },
+    // stay＝提醒：留在畫面上等使用者按掉
+    notify: (title, body, threadId, stay = false) => {
+      const { Notification } = require('electron')
+      if (!Notification.isSupported()) return
+      const note = new Notification({ title, body, icon: APP_ICON, timeoutType: stay ? 'never' : 'default' })
+      note.on('click', () => {
+        axonMod.reveal(threadId)
+        pageWindows.navigate({ page: 'axon' }).then(() => showPageWindow('axon')).catch(() => console.warn('[axon] 開不了頁面'))
+      })
+      note.show()
+    },
+    focused: () => Boolean(BrowserWindow.getFocusedWindow())
+  })
+  return axonMod
+}
+
+/** 剛開機、剛睡醒時網路還沒好，等一下再看排程 */
+const SCHEDULE_DELAY_MS = 15 * 1000
+
+/** Axon 的排程與懸浮視窗快捷鍵：真的有用到才載入（不拖慢開機）；電腦睡醒時再看一次排程 */
+function startAxonSchedules() {
+  const check = () => axonMod?.checkSchedules().catch((error) => console.error('[axon] schedule:', error?.code || error))
+  const readSaved = () => fs.promises.readFile(path.join(app.getPath('userData'), 'axon.json'), 'utf8').then(JSON.parse).catch(() => null)
+  setTimeout(async () => {
+    const saved = await readSaved()
+    if (!saved?.settings?.overlayHotkey) return
+    await loadAxon().initOverlayHotkey()
+  }, 2000)
+  setTimeout(async () => {
+    const saved = await readSaved()
+    if (!saved?.schedules?.length) return
+    loadAxon()
+    check()
+  }, SCHEDULE_DELAY_MS)
+  require('electron').powerMonitor.on('resume', () => setTimeout(check, SCHEDULE_DELAY_MS))
 }
 
 /**
@@ -2565,7 +2641,8 @@ registerExplorerIpc({
     listDevices: (...args) => loadExplorer().listDevices(...args),
     listDir: (...args) => loadExplorer().listDir(...args),
     preview: (...args) => loadExplorer().preview(...args),
-    readMarkdown: (...args) => loadExplorer().readMarkdown(...args),
+    readText: (...args) => loadExplorer().readText(...args),
+    previewHtml: (...args) => loadExplorer().previewHtml(...args),
     // 大預覽的來源網址（`vi-media://`，邊讀邊送）
     mediaUrl: (...args) => loadExplorer().mediaUrl(...args),
     inspect: (...args) => loadExplorer().inspect(...args),
@@ -2883,6 +2960,43 @@ registerHandsIpc({
     record: (...args) => loadHands().record(...args),
     forget: (...args) => loadHands().forget(...args),
     watch: (...args) => loadHands().watch(...args)
+  },
+  isMainSender: assertMainWindowSender
+})
+
+registerAxonIpc({
+  ipcMain,
+  service: {
+    setEmitter: (...args) => loadAxon().setEmitter(...args),
+    setViewing: (...args) => loadAxon().setViewing(...args),
+    state: (...args) => loadAxon().state(...args),
+    open: (...args) => loadAxon().open(...args),
+    send: (...args) => loadAxon().send(...args),
+    stop: (...args) => loadAxon().stop(...args),
+    answer: (...args) => loadAxon().answer(...args),
+    createChannel: (...args) => loadAxon().createChannel(...args),
+    updateChannel: (...args) => loadAxon().updateChannel(...args),
+    pickChannelFolder: (...args) => loadAxon().pickChannelFolder(...args),
+    removeChannel: (...args) => loadAxon().removeChannel(...args),
+    createCategory: (...args) => loadAxon().createCategory(...args),
+    renameCategory: (...args) => loadAxon().renameCategory(...args),
+    removeCategory: (...args) => loadAxon().removeCategory(...args),
+    toggleBookmark: (...args) => loadAxon().toggleBookmark(...args),
+    removeBookmark: (...args) => loadAxon().removeBookmark(...args),
+    openOverlay: (...args) => loadAxon().openOverlay(...args),
+    closeOverlay: (...args) => loadAxon().closeOverlay(...args),
+    testGlow: (...args) => loadAxon().testGlow(...args),
+    overlayState: (...args) => loadAxon().overlayState(...args),
+    overlayOwns: (...args) => loadAxon().overlayOwns(...args),
+    overlayInteractive: (...args) => loadAxon().overlayInteractive(...args),
+    openMainFromOverlay: (...args) => loadAxon().openMainFromOverlay(...args),
+    openFolder: (...args) => loadAxon().openFolder(...args),
+    openPlace: (...args) => loadAxon().openPlace(...args),
+    image: (...args) => loadAxon().image(...args),
+    cancelSchedule: (...args) => loadAxon().cancelSchedule(...args),
+    configure: (...args) => loadAxon().configure(...args),
+    resources: (...args) => loadAxon().resources(...args),
+    saveMemory: (...args) => loadAxon().saveMemory(...args)
   },
   isMainSender: assertMainWindowSender
 })
@@ -3250,6 +3364,7 @@ function attachWebMenu(contents, hostWindow, isBrowser) {
 }
 
 app.on('web-contents-created', (_event, contents) => {
+  axonVisual.lockFrames(contents)
   // 網頁版 AI 與工作區瀏覽器：右鍵選單＋F5 重新整理（工作區瀏覽器多一組「擴充功能」，也登記成擴充功能看得到的分頁）
   if (contents.getType() === 'webview' && aiWebPartitions.has(contents.session)) {
     const isBrowser = aiWebPartitions.get(contents.session) === 'persist:wsbrowser'
@@ -3351,12 +3466,10 @@ app.whenReady().then(() => {
   // （跟檔案總管讀檔同一個入口，沒有放寬任何範圍），拿不到就丟例外 → 協定回 404。
   workspaceMedia.register(
     protocol,
-    // 獨立編輯視窗的 HTML 預覽借同一套站台，根目錄是那扇窗的檔案所在資料夾
-    async (projectId) => projectId.startsWith(EDITOR_SITE_PREFIX) ? loadEditorWindow().siteRoot(projectId) : loadWorkspace().rootOf(projectId),
-    (full) => require('./explorer/paths').resolveExisting(full),
-    // 獨立編輯視窗開的是任意檔案（下載資料夾的 HTML 也算）：預覽走不開 CORS 的 vi-preview，腳本讀不到同資料夾的檔案
-    (projectId) => projectId.startsWith(EDITOR_SITE_PREFIX)
+    async (projectId) => loadWorkspace().rootOf(projectId),
+    (full) => require('./explorer/paths').resolveExisting(full)
   )
+  axonVisual.register(protocol)
   if (linuxPlayerProtocol) linuxPlayerProtocol.register(protocol)
   session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
     desktopCapturer.getSources({ types: ['screen'] })
@@ -3389,6 +3502,7 @@ app.whenReady().then(() => {
   setImmediate(ensureHttpDispatcher)
   // 預覽／沙箱／e2e 帶 --user-data-dir：不在背景提醒或預熱（會跟正式那份重複跳通知、重複送請求）
   if (!userDataDir) startQuotaWatch()
+  startAxonSchedules()
   // 網站要 HTTP 帳密時跳登入小窗（沒接的話 Electron 直接取消、網頁只看到 401）
   require('./http-auth-prompt').install(app, { icon: APP_ICON, theme: () => store?.get('theme') || 'dark' })
   browserWindow.configure({
@@ -3590,6 +3704,7 @@ app.on('before-quit', (e) => {
     breezeMod ? breezeMod.shutdown() : Promise.resolve(),
     studioMod ? studioMod.shutdown() : Promise.resolve(),
     handsMod ? handsMod.stop() : Promise.resolve(),
+    axonMod ? axonMod.shutdown() : Promise.resolve(),
     miroxenMod ? miroxenMod.shutdown() : Promise.resolve(),
     stopTerminal,
     stopExplorer,

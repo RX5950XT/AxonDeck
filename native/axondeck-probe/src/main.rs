@@ -58,6 +58,8 @@ mod smart;
 mod statusline;
 #[cfg(windows)]
 mod tick;
+#[cfg(windows)]
+mod ui_elements;
 mod usage;
 mod vad;
 #[cfg(windows)]
@@ -160,6 +162,10 @@ fn main() {
         Some("who-locks") => std::process::exit(who_locks::run(&args[2..])),
         #[cfg(windows)]
         Some("raise-window") => std::process::exit(raise::run(&args[2..])),
+        #[cfg(windows)]
+        Some("front-windows") => std::process::exit(apps::front_windows()),
+        #[cfg(windows)]
+        Some("ui-elements") => std::process::exit(ui_elements::run(&args[2..])),
         Some("list-dir") => std::process::exit(listdir::run(&args[2..])),
         #[cfg(windows)]
         Some("hook") => std::process::exit(hook::run(&args[2..])),

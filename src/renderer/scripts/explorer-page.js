@@ -15,8 +15,9 @@ import { paintDetail as paintDetailPane } from './explorer-detail.js'
 import { paintHomePane } from './explorer-home.js'
 import { paintTabStrip } from './explorer-tabs.js'
 import { clearFileIconWork, paintFileIcons, paintDefaultFileIcon } from './explorer-icons.js'
-import { openImageViewer, imageViewerOpen } from './image-viewer.js'
-import { openPreview as openFilePreview, closePreview as closeFilePreview, previewKind, previewOpen } from './explorer-preview.js'
+import { formatBytes } from './disk-treemap.js'
+import { imageViewerOpen } from './image-viewer.js'
+import { openPreview as openFilePreview, closePreview as closeFilePreview, isPreviewable, previewOpen } from './explorer-preview.js'
 import { mountExplorerOperations } from './explorer-operations.js'
 import { handleLinuxShellResult, isLinuxShellResult } from './explorer-linux.js'
 import { nextZoomState } from './explorer-zoom.js'
@@ -240,7 +241,6 @@ function normalizeRightPaneState(raw) {
     scrollLeft: Math.max(0, Number(value.scrollLeft) || 0)
   }
 }
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg'])
 
 let started = false
 /** 就地改名中（清單、右欄、側欄都先別重畫，重畫會把輸入框拆掉） */
@@ -388,12 +388,7 @@ function rowSizeText(entry) {
 }
 
 function formatSize(bytes) {
-  const n = Number(bytes) || 0
-  if (n <= 0) return '—'
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
-  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`
+  return Number(bytes) > 0 ? formatBytes(bytes) : '—'
 }
 
 function formatTime(ms) {
@@ -3141,45 +3136,16 @@ async function runSearch(q) {
 }
 
 /**
- * 這一筆是不是開得了大預覽的圖片。`.svg` 也算——`vi-media://` 送得出它的 MIME。
- * @param {{ dir?: boolean, ext?: string, name?: string } | undefined} entry
- */
-function isImage(entry) {
-  if (!entry || entry.dir) return false
-  const ext = String(entry.ext || entry.name?.split('.').pop() || '').toLowerCase()
-  return IMAGE_EXT.has(ext)
-}
-
-function isPreviewable(entry) {
-  return Boolean(previewKind(entry) || isImage(entry))
-}
-
-/**
- * 開大預覽。←／→ 走的是**目前這個資料夾裡的圖片**，跟檔案總管一樣。
+ * 開大預覽。←／→ 走的是**目前這個資料夾裡**看得了的檔案（圖片只走圖片），跟檔案總管一樣。
  * @param {{ path: string, name: string }} entry
  */
 function openPreview(entry) {
   if (!isPreviewable(entry) || inRecycle()) return false
-  const candidates = listed().filter(isPreviewable).map((item) => ({
-    path: item.path,
-    name: item.name,
-    ext: item.ext,
-    dir: item.dir
-  }))
-  const list = candidates.length ? candidates : [entry]
-  if (isImage(entry)) {
-    const images = list.filter(isImage).map((item) => ({ path: item.path, name: item.name }))
-    return openImageViewer({
-      items: images.length ? images : [{ path: entry.path, name: entry.name }],
-      index: Math.max(0, images.findIndex((item) => item.path === entry.path)),
-      mediaUrl: (filePath) => electronAPI.explorer.mediaUrl(filePath)
-    })
-  }
+  const here = listed()
   return openFilePreview({
     item: entry,
-    list,
-    mediaUrl: (filePath) => electronAPI.explorer.mediaUrl(filePath),
-    readMarkdown: (filePath) => electronAPI.explorer.readMarkdown(filePath),
+    list: here.some((item) => item.path === entry.path) ? here : [entry],
+    files: electronAPI.explorer,
     openPath: (full, dir) => void openExplorerPath(full, dir ? 'dir' : 'file')
   })
 }

@@ -26,6 +26,7 @@ import { terminalLabel, terminalTabTitle } from './term-title.js'
 import { terminalStatuses } from './ws-terminal-status.js'
 import { watchWorktreeSetup } from './ws-worktree-flow.js'
 import { mountBigText } from './big-text-view.js'
+import { formatBytes } from './disk-treemap.js'
 import {
   addComment, listComments, removeComment, clearComments, countComments,
   formatComments, sendToChat
@@ -1184,18 +1185,6 @@ function readonlyNote(file, isSvg) {
     : file.tooLarge ? '這個檔案太大，不在這裡開啟。'
     : file.encoding === 'big5' ? '這個檔案不是 UTF-8（先用 Big5 顯示），在這裡只能看。要修改請到檔案頁點兩下，用編輯視窗「以 UTF-8 儲存」。'
     : ''
-}
-
-/**
- * 格式化檔案大小
- * @param {number} bytes
- * @returns {string}
- */
-function formatBytes(bytes) {
-  if (!bytes || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i] || 'B'}`
 }
 
 /**

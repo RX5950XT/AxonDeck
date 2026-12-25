@@ -7,6 +7,7 @@
  * shortcut: 不畫圖表、SmartArt、文字方塊外框與主題色；那些交給「原始版面」。
  */
 
+import '../styles/office-view.css'
 import {
   fetchPackage, revokeImages, all, first, kids, kid, attr, relAttr, relations, relsOf,
   imageFrom, make, hexColor, fontFamily, gridTable, sheetBook, SHEET_LIMITS

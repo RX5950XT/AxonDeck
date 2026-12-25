@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; img-src 'self' data: blob: vi-media: https: http:; connect-src 'self' https: http: vi-media:; media-src 'self' blob: vi-media:; frame-src http: https: vi-media:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; worker-src 'self' blob:; img-src 'self' data: blob: vi-media: https: http:; connect-src 'self' https: http: vi-media:; media-src 'self' blob: vi-media:; frame-src http: https: vi-media: vi-preview: axon-visual:"
     />
     <link rel="icon" type="image/png" href="../../assets/icon.png" />
     <title>AxonDeck</title>
     <link rel="stylesheet" href="./styles/themes.css" />
-    <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat browser" />
+    <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat browser axon" />
     <link rel="stylesheet" href="./styles/main.css" />
     <link rel="stylesheet" href="./styles/theme-deepseek.css" />
     <link rel="stylesheet" href="./styles/theme-nailong.css" />
@@ -29,6 +29,10 @@
           <button class="nav-tab active" data-page="chat" title="Super Intelligence" aria-label="Super Intelligence" aria-current="page">
             <span class="nav-icon" data-icon="ai"></span>
             <span class="nav-text nav-text-stack"><span>Super</span> <span>Intelligence</span></span>
+          </button>
+          <button class="nav-tab" data-page="axon" title="Axon" aria-label="Axon">
+            <span class="nav-icon" data-icon="axon"></span>
+            <span class="nav-text">Axon</span>
           </button>
           <button class="nav-tab" data-page="browser" title="瀏覽器" aria-label="瀏覽器">
             <span class="nav-icon" data-icon="browser"></span>
@@ -1413,6 +1417,259 @@
           </section>
 
           <!-- 手勢滑鼠 -->
+          <!-- Axon：AI 助手。左邊主對話與 Discord 風格頻道／分類，緊鄰可展開的收藏側邊欄，右邊是對話主區；做事的程式在 src/main/axon -->
+          <section id="page-axon" class="page" aria-label="Axon">
+            <div class="chat-layout axon">
+              <aside class="chat-sidebar axon-side" aria-label="頻道清單">
+                <div id="axonDailyRow" class="axon-row axon-daily">
+                  <button type="button" id="axonDaily" class="axon-open axon-daily-open"><span class="nav-icon" data-icon="chat"></span><span class="axon-row-title">主對話</span></button>
+                  <button type="button" id="axonDailyFolder" class="chat-list-btn axon-row-action" title="打開主對話資料夾" aria-label="打開主對話資料夾"><span class="nav-icon" data-icon="folder"></span></button>
+                </div>
+                <button type="button" id="axonScheduleBtn" class="axon-row"><span class="nav-icon" data-icon="clock"></span><span class="axon-row-title">排程</span><span id="axonScheduleCount" class="axon-count"></span></button>
+                <button type="button" id="axonBookmarksBtn" class="axon-row" aria-expanded="false" aria-controls="axonRightSide"><span class="nav-icon" data-icon="bookmark"></span><span class="axon-row-title">收藏</span><span id="axonBookmarkCount" class="axon-count"></span></button>
+                <div id="axonChannelsHead" class="axon-side-head">
+                  <h2>頻道</h2>
+                  <div class="axon-side-actions">
+                    <button type="button" id="axonAddCategory" class="chat-list-btn" title="新增分類" aria-label="新增分類"><span class="nav-icon" data-icon="folder-plus"></span></button>
+                    <button type="button" id="axonAddChannel" class="chat-list-btn" title="新增頻道" aria-label="新增頻道"><span class="nav-icon" data-icon="plus"></span></button>
+                  </div>
+                </div>
+                <div id="axonChannels" class="axon-projects"></div>
+                <button type="button" id="axonSettingsBtn" class="axon-row axon-side-foot"><span class="nav-icon" data-icon="sliders"></span><span class="axon-row-title">Axon 設定</span></button>
+              </aside>
+              <div class="sidebar-resizer" id="axonResizer" role="separator" aria-orientation="vertical" aria-label="調整清單寬度" tabindex="0"></div>
+              <aside id="axonRightSide" class="axon-right" aria-label="收藏的回應" hidden>
+                <div class="axon-right-head">
+                  <h2>收藏的回應</h2>
+                  <div class="axon-right-filters" role="group" aria-label="收藏顯示範圍">
+                    <button type="button" class="axon-right-filter" data-filter="current" aria-pressed="false">目前</button>
+                    <button type="button" class="axon-right-filter is-active" data-filter="all" aria-pressed="true">全部</button>
+                  </div>
+                  <button type="button" id="axonRightClose" class="chat-list-btn" title="收起收藏欄" aria-label="收起收藏欄"></button>
+                </div>
+                <div class="axon-right-body">
+                  <p id="axonBookmarkEmpty" class="axon-right-empty">在回答底下點「收藏」，就能把重要內容收在這裡。</p>
+                  <div id="axonBookmarkList" class="axon-bm-list"></div>
+                </div>
+              </aside>
+              <div class="sidebar-resizer" id="axonRightResizer" role="separator" aria-orientation="vertical" aria-label="調整收藏欄寬度" tabindex="0" hidden></div>
+              <div class="chat-main axon-main" id="axonMain">
+                <div id="axonChatView" class="axon-chat-view">
+                  <div id="axonBanner" class="translate-banner" role="status" hidden>
+                    <span>還沒有可以用的模型。到設定 → 模型設定新增供應商與模型就能開始。</span>
+                    <button type="button" id="axonOpenSettings" class="btn btn-secondary btn-sm">前往設定</button>
+                  </div>
+                  <div id="axonMessages" class="chat-messages axon-messages" role="log" aria-label="對話內容" tabindex="-1"></div>
+                  <div id="axonAsk" class="axon-ask" role="region" aria-live="assertive" aria-label="Axon 要問你" hidden></div>
+                  <div class="chat-composer" id="axonComposer">
+                    <div id="axonQuotes" class="axon-quotes" aria-label="已引用追問的段落" hidden></div>
+                    <div id="axonAttachments" class="axon-chips" hidden></div>
+                    <textarea id="axonInput" class="chat-input" rows="1" aria-label="交代 Axon 做事" placeholder="交代一件事…（可拖檔案、貼圖片、反白文字追問）"></textarea>
+                    <div class="chat-composer-bar">
+                      <button type="button" id="axonAttach" class="composer-btn" title="附加檔案" aria-label="附加檔案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg></button>
+                      <button type="button" id="axonModelBtn" class="axon-model-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="axonModelPopover">
+                        <span id="axonModelName" class="axon-model-name"></span>
+                        <span id="axonModelThink" class="axon-model-think"></span>
+                      </button>
+                      <span class="composer-spacer"></span>
+                      <span class="composer-hint">Enter 送出 · Shift+Enter 換行</span>
+                      <button type="button" id="axonSend" class="btn btn-primary chat-send-btn">送出</button>
+                    </div>
+                    <input type="file" id="axonFile" multiple hidden />
+                  </div>
+                </div>
+                <div id="axonSchedulesView" class="axon-subpage" role="region" aria-labelledby="axonSchedulesTitle" hidden>
+                  <div class="axon-subpage-inner">
+                    <header class="axon-subpage-head">
+                      <div>
+                        <h1 id="axonSchedulesTitle">排程</h1>
+                        <p>AxonDeck 開著就會自動執行（縮到右下角也算）；沒開而錯過的，下次打開會補做一次。</p>
+                      </div>
+                      <span id="axonScheduleSummary" class="axon-subpage-badge"></span>
+                    </header>
+                    <div id="axonScheduleEmpty" class="axon-empty-card">
+                      <p>目前沒有排程。在任何對話直接交代時間與事項即可建立，例如：</p>
+                      <div id="axonScheduleExamples" class="axon-example-list"></div>
+                    </div>
+                    <ul id="axonScheduleList" class="axon-schedules"></ul>
+                  </div>
+                </div>
+                <div id="axonSettingsView" class="axon-subpage" role="region" aria-labelledby="axonSettingsTitle" hidden>
+                  <div class="axon-subpage-inner">
+                    <header class="axon-subpage-head">
+                      <div>
+                        <h1 id="axonSettingsTitle">Axon 設定</h1>
+                        <p>所有修改都會自動儲存，從下一句話開始生效。</p>
+                      </div>
+                    </header>
+                    <nav class="axon-set-tabs" role="tablist" aria-label="設定分類">
+                      <button type="button" class="axon-set-tab is-active" role="tab" data-tab="general" aria-selected="true">記憶與模型</button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="overlay" aria-selected="false">懸浮視窗</button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="mcp" aria-selected="false">擴充工具<span id="axonMcpTabCount" class="axon-tab-count"></span></button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="skills" aria-selected="false">Skills<span id="axonSkillsTabCount" class="axon-tab-count"></span></button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="search" aria-selected="false">網路搜尋</button>
+                    </nav>
+                    <div class="axon-set-panel" data-panel="general" role="tabpanel">
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2><label for="axonMemory">全域長期記憶</label></h2>
+                            <p>記下你的習慣與喜好，主對話與所有頻道共用；各頻道自己的進度與工作紀錄則會另外存在頻道裡。一行一句，不要放密碼。</p>
+                          </div>
+                          <span id="axonMemoryCounter" class="axon-subpage-badge"></span>
+                        </div>
+                        <textarea id="axonMemory" class="input axon-memory-input" rows="7" placeholder="例如：&#10;- 回覆精簡，先講結論&#10;- 檔案一律存成繁體中文"></textarea>
+                        <div class="axon-set-card-foot">
+                          <button type="button" id="axonMemoryFile" class="axon-folder" title="打開記憶檔案"></button>
+                          <span id="axonMemoryStatus" class="axon-save-hint"></span>
+                        </div>
+                      </section>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2><label for="axonImageModel">生圖模型</label></h2>
+                            <p>直接對應設定 → 模型設定裡用途標成「生圖（聊天）」的模型。沒有的話就不啟用生圖。</p>
+                          </div>
+                        </div>
+                        <div class="axon-set-row">
+                          <select id="axonImageModel" class="select"></select>
+                          <button type="button" id="axonGoModelSettings" class="btn btn-secondary btn-sm">前往模型設定</button>
+                        </div>
+                      </section>
+                      <section class="axon-set-card axon-set-card-inline">
+                        <div>
+                          <h2>完整對話紀錄</h2>
+                          <p>主對話與各頻道的原文紀錄、頻道工作紀錄與圖庫都在這裡。</p>
+                        </div>
+                        <button type="button" id="axonRecords" class="btn btn-secondary btn-sm">打開資料夾</button>
+                      </section>
+                    </div>
+                    <div class="axon-set-panel" data-panel="overlay" role="tabpanel" hidden>
+                      <section class="axon-set-card axon-set-card-inline">
+                        <div>
+                          <h2>懸浮視窗（主對話）</h2>
+                          <p>隨時在任何程式上方叫出 Axon 主對話，支援打字、拖檔、看畫面與一鍵切回主視窗。</p>
+                        </div>
+                        <button type="button" id="axonOpenOverlay" class="btn btn-primary btn-sm">立即開啟</button>
+                      </section>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>喚出快捷鍵</h2>
+                            <p>預設關閉（避免與其他程式相撞）。按一下按鈕後按下組合鍵，例如 Ctrl+Shift+Space 或 Alt+Q；若已被其他程式佔用會當場提醒。</p>
+                          </div>
+                        </div>
+                        <div class="axon-hotkey-row">
+                          <button type="button" id="axonHotkeyBtn" class="btn btn-secondary axon-hotkey-btn">未設定（點此錄製）</button>
+                          <button type="button" id="axonHotkeyClear" class="btn btn-secondary btn-sm" hidden>清除</button>
+                        </div>
+                      </section>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>看畫面螢幕亮邊</h2>
+                            <p>當 Axon 截圖查看你的螢幕時，那塊螢幕四邊會亮起柔和光邊提醒；亮邊不會進到 AI 的截圖裡，也不會擋住滑鼠。</p>
+                          </div>
+                          <div class="axon-set-tools">
+                            <button type="button" id="axonTestGlow" class="btn btn-secondary btn-sm">測試亮邊</button>
+                            <input type="checkbox" id="axonScreenGlow" class="switch" aria-label="開啟看畫面螢幕亮邊" />
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                    <div class="axon-set-panel" data-panel="mcp" role="tabpanel" hidden>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>擴充工具（MCP）</h2>
+                            <p>跟「AI 設定」頁共用清單。平常不會背景連線，Axon 需要用到時才開啟。</p>
+                          </div>
+                          <div class="axon-set-tools">
+                            <input type="search" id="axonMcpFilter" class="input axon-filter-input" placeholder="篩選工具…" aria-label="篩選 MCP 工具" />
+                          </div>
+                        </div>
+                        <div id="axonMcp" class="axon-switches"></div>
+                      </section>
+                    </div>
+                    <div class="axon-set-panel" data-panel="skills" role="tabpanel" hidden>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>Skills</h2>
+                            <p>讀取自共用資料夾 <code>~/.agents/skills</code>，可單獨決定要不要讓 Axon 載入。</p>
+                          </div>
+                          <div class="axon-set-tools">
+                            <input type="search" id="axonSkillsFilter" class="input axon-filter-input" placeholder="篩選 Skills…" aria-label="篩選 Skills" />
+                            <button type="button" id="axonSkillsAllOn" class="btn btn-secondary btn-sm">全開</button>
+                            <button type="button" id="axonSkillsAllOff" class="btn btn-secondary btn-sm">全關</button>
+                          </div>
+                        </div>
+                        <div id="axonSkills" class="axon-switches"></div>
+                      </section>
+                    </div>
+                    <div class="axon-set-panel" data-panel="search" role="tabpanel" hidden>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>搜尋金鑰（選填）</h2>
+                            <p>不填就會使用免費公開搜尋。找照片主力為 Firecrawl（免費額度每天早上 8 點重置），額度用完時若這裡有填金鑰就會無縫接手。</p>
+                          </div>
+                        </div>
+                        <div class="axon-key-list">
+                          <div class="axon-key-row">
+                            <div class="axon-key-meta">
+                              <label for="axonKeyExa">Exa</label>
+                              <span id="axonKeyExaState" class="axon-key-state"></span>
+                            </div>
+                            <div class="axon-key-controls">
+                              <input type="password" id="axonKeyExa" class="input" autocomplete="off" />
+                              <button type="button" id="axonKeyExaClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Exa 金鑰" hidden>拿掉</button>
+                            </div>
+                          </div>
+                          <div class="axon-key-row">
+                            <div class="axon-key-meta">
+                              <label for="axonKeyTavily">Tavily</label>
+                              <span id="axonKeyTavilyState" class="axon-key-state"></span>
+                            </div>
+                            <div class="axon-key-controls">
+                              <input type="password" id="axonKeyTavily" class="input" autocomplete="off" />
+                              <button type="button" id="axonKeyTavilyClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Tavily 金鑰" hidden>拿掉</button>
+                            </div>
+                          </div>
+                          <div class="axon-key-row">
+                            <div class="axon-key-meta">
+                              <label for="axonKeyFirecrawl">Firecrawl</label>
+                              <span id="axonKeyFirecrawlState" class="axon-key-state"></span>
+                            </div>
+                            <div class="axon-key-controls">
+                              <input type="password" id="axonKeyFirecrawl" class="input" autocomplete="off" />
+                              <button type="button" id="axonKeyFirecrawlClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Firecrawl 金鑰" hidden>拿掉</button>
+                            </div>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button type="button" id="axonQuoteBtn" class="axon-quote-popup" hidden><span>追問</span></button>
+            <div id="axonModelPopover" class="axon-model-popover" role="dialog" aria-label="模型與思考強度" hidden>
+              <div class="axon-mp-section">
+                <span class="axon-mp-label">思考強度</span>
+                <div id="axonThinkGroup" class="axon-think-seg" role="radiogroup" aria-label="思考強度">
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="off" aria-checked="false">不思考</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="low" aria-checked="false">想一下</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="high" aria-checked="false">仔細想</button>
+                </div>
+              </div>
+              <div class="axon-mp-section axon-mp-models-wrap">
+                <span class="axon-mp-label">模型</span>
+                <div id="axonModelList" class="axon-mp-list" role="listbox" aria-label="模型清單"></div>
+              </div>
+            </div>
+          </section>
+
           <section id="page-hands" class="page" aria-label="手勢滑鼠">
             <div class="hands">
               <header class="hands-head">
@@ -1424,15 +1681,9 @@
               <div>
                 <div class="hands-stage">
                   <canvas id="handsView" aria-label="鏡頭看到的手"></canvas>
-                  <p id="handsStageHint">打開後鏡頭會亮起來。畫面只在這台電腦上看手，不上傳；你自己按錄影才會存檔。</p>
-                  <p id="handsClipNow" class="hands-clip-now" role="status" hidden></p>
+                  <p id="handsStageHint">打開後鏡頭會亮起來。畫面只在這台電腦上看手，不存檔、不上傳。</p>
                 </div>
                 <p id="handsStats" class="hands-stats"></p>
-                <div class="hands-clip">
-                  <p id="handsClipHint"></p>
-                  <button type="button" class="btn btn-secondary btn-sm" id="handsForgetBtn" hidden>刪掉錄影</button>
-                  <button type="button" class="btn btn-secondary btn-sm" id="handsRecordBtn">錄我的手</button>
-                </div>
               </div>
               <div>
                 <label class="hands-field"><span>游標速度</span><span class="hands-range"><input type="range" class="range-input" id="handsSpeed" min="0" max="100" value="50" /><output id="handsSpeedOut">50</output></span></label>

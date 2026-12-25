@@ -353,6 +353,30 @@ async function extractFile(archive, entry, dest) {
   if (entry.mtimeMs) await fsp.utimes(dest, new Date(), new Date(entry.mtimeMs)).catch(() => {})
 }
 
+/**
+ * 把一個小檔案直接讀進記憶體（Office 文件裡的 XML）。
+ * @param {string} archive
+ * @param {string} inner
+ * @param {number} maxBytes 解開後超過這麼大就不讀
+ * @returns {Promise<Buffer | null>} 沒有這個檔案回 null
+ */
+async function readEntry(archive, inner, maxBytes) {
+  const entry = (await readIndex(archive)).find((e) => !e.dir && e.name === inner)
+  if (!entry) return null
+  if (entry.usize > maxBytes) throw paths.fail('ZIP_TOO_LARGE', '這個檔案太大，讀不進來')
+  if (entry.flags & 0x1 || (entry.method !== 0 && entry.method !== 8)) throw paths.fail('ZIP_UNSUPPORTED', '加密或特殊壓縮的檔案不支援')
+  if (!entry.csize) return Buffer.alloc(0)
+  const start = await dataStart(archive, entry)
+  const chunks = []
+  await pipeline([
+    fs.createReadStream(archive, { start, end: start + entry.csize - 1 }),
+    ...(entry.method === 8 ? [zlib.createInflateRaw()] : []),
+    guard(entry),
+    async (source) => { for await (const chunk of source) chunks.push(chunk) }
+  ])
+  return Buffer.concat(chunks)
+}
+
 /** `inner` 底下（含自己）要解出來的檔案，與它們相對於 `inner` 所在層的路徑 */
 function collect(entries, inner) {
   const lower = inner.toLowerCase()
@@ -473,6 +497,7 @@ module.exports = {
   stat,
   extract,
   extractTemp,
+  readEntry,
   sweepTemp,
   tempRoot,
   safeName,

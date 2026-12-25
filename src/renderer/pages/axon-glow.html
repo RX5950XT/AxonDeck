@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>Axon 螢幕亮邊</title>
+    <style>
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; pointer-events: none; }
+      .glow {
+        position: fixed;
+        inset: 0;
+        border-radius: 6px;
+        opacity: 0;
+        transition: opacity 220ms cubic-bezier(0.23, 1, 0.32, 1);
+        box-shadow:
+          inset 0 0 0 3px rgba(56, 189, 248, 0.92),
+          inset 0 0 26px 4px rgba(56, 189, 248, 0.42),
+          inset 0 0 64px 2px rgba(99, 102, 241, 0.24);
+      }
+      body[data-mode="flash"] .glow,
+      body[data-mode="hold"] .glow {
+        opacity: 1;
+      }
+      body[data-mode="flash"] .glow {
+        animation: axon-glow-pulse 1.3s cubic-bezier(0.23, 1, 0.32, 1) forwards;
+      }
+      body[data-mode="hold"] .glow {
+        box-shadow:
+          inset 0 0 0 3.5px rgba(99, 102, 241, 0.95),
+          inset 0 0 32px 6px rgba(56, 189, 248, 0.48),
+          inset 0 0 72px 4px rgba(139, 92, 246, 0.28);
+        animation: axon-glow-breathe 2.6s ease-in-out infinite;
+      }
+      @keyframes axon-glow-pulse {
+        0% { opacity: 0; }
+        16% { opacity: 1; }
+        72% { opacity: 0.9; }
+        100% { opacity: 0; }
+      }
+      @keyframes axon-glow-breathe {
+        0%, 100% { opacity: 0.95; }
+        50% { opacity: 0.62; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .glow { transition: none; animation: none !important; }
+      }
+    </style>
+  </head>
+  <body data-mode="off">
+    <div class="glow" aria-hidden="true"></div>
+  </body>
+</html>

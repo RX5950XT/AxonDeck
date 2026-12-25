@@ -760,14 +760,47 @@ contextBridge.exposeInMainWorld('electronAPI', {
     configure: (patch) => ipcRenderer.invoke('hands:configure', patch || {}),
     start: () => ipcRenderer.invoke('hands:start'),
     stop: () => ipcRenderer.invoke('hands:stop'),
-    record: () => ipcRenderer.invoke('hands:record'),
-    forget: () => ipcRenderer.invoke('hands:forget'),
     watch: (on) => ipcRenderer.invoke('hands:watch', on === true),
     /** @param {(payload: any) => void} callback */
     onEvent: (callback) => {
       const handler = (_event, payload) => callback(payload)
       ipcRenderer.on('hands:event', handler)
       return () => ipcRenderer.removeListener('hands:event', handler)
+    }
+  },
+
+  // ===== Axon（AI 助手）=====
+  axon: {
+    state: () => ipcRenderer.invoke('axon:state'),
+    open: (id, before) => ipcRenderer.invoke('axon:open', id, before || 0),
+    /** @param {{ id?: string, text: string, quotes?: string[], files: string[], images: string[] }} message */
+    send: (message) => ipcRenderer.invoke('axon:send', message),
+    stop: (id) => ipcRenderer.invoke('axon:stop', id),
+    answer: (askId, value) => ipcRenderer.invoke('axon:answer', askId, value),
+    createChannel: (input) => ipcRenderer.invoke('axon:createChannel', input),
+    updateChannel: (id, patch) => ipcRenderer.invoke('axon:updateChannel', id, patch),
+    pickChannelFolder: (id) => ipcRenderer.invoke('axon:pickChannelFolder', id),
+    removeChannel: (id) => ipcRenderer.invoke('axon:removeChannel', id),
+    createCategory: (name) => ipcRenderer.invoke('axon:createCategory', name),
+    renameCategory: (id, name) => ipcRenderer.invoke('axon:renameCategory', id, name),
+    removeCategory: (id) => ipcRenderer.invoke('axon:removeCategory', id),
+    toggleBookmark: (payload) => ipcRenderer.invoke('axon:toggleBookmark', payload),
+    removeBookmark: (id) => ipcRenderer.invoke('axon:removeBookmark', id),
+    openOverlay: (mode) => ipcRenderer.invoke('axon:openOverlay', mode || 'type'),
+    testGlow: () => ipcRenderer.invoke('axon:testGlow'),
+    openFolder: (id) => ipcRenderer.invoke('axon:openFolder', id || ''),
+    openPlace: (which) => ipcRenderer.invoke('axon:openPlace', which),
+    image: (id, name) => ipcRenderer.invoke('axon:image', id, name),
+    cancelSchedule: (id) => ipcRenderer.invoke('axon:cancelSchedule', id),
+    configure: (patch) => ipcRenderer.invoke('axon:configure', patch),
+    resources: () => ipcRenderer.invoke('axon:resources'),
+    saveMemory: (text, base) => ipcRenderer.invoke('axon:saveMemory', text, base),
+    viewing: (id) => ipcRenderer.invoke('axon:viewing', id || ''),
+    /** @param {(payload: any) => void} callback */
+    onEvent: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('axon:event', handler)
+      return () => ipcRenderer.removeListener('axon:event', handler)
     }
   },
 
@@ -1016,7 +1049,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     listDir: (dirPath, opts) => ipcRenderer.invoke('explorer:listDir', dirPath, opts),
     preview: (filePath) => ipcRenderer.invoke('explorer:preview', filePath),
-    readMarkdown: (filePath) => ipcRenderer.invoke('explorer:readMarkdown', filePath),
+    /** 大預覽：Markdown、文字、程式碼、json、csv（太長只給開頭） */
+    readText: (filePath) => ipcRenderer.invoke('explorer:readText', filePath),
+    /** 大預覽：網頁檔的站台網址（`vi-preview://`） */
+    previewHtml: (filePath) => ipcRenderer.invoke('explorer:previewHtml', filePath),
     /** 大預覽的來源網址（`vi-media://`）。側欄小預覽才用 `inspect` 的 data: URI（卡 2MB）。 */
     mediaUrl: (filePath) => ipcRenderer.invoke('explorer:mediaUrl', filePath),
     inspect: (filePath) => ipcRenderer.invoke('explorer:inspect', filePath),

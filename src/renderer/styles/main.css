@@ -370,6 +370,12 @@ html[data-platform="darwin"] .nav-tab[data-page="studio"] {
   display: none;
 }
 
+/* 手勢滑鼠只有 Windows：讀鏡頭與送滑鼠那兩支程式還沒有 Mac／Linux 版 */
+html[data-platform="darwin"] .nav-tab[data-page="hands"],
+html[data-platform="linux"] .nav-tab[data-page="hands"] {
+  display: none;
+}
+
 /* 視窗控制鈕 */
 .window-controls {
   display: flex;
@@ -2828,15 +2834,20 @@ ul.md-list ul.md-list ul.md-list { list-style-type: square; }
   font-size: 1.08em;
 }
 
+/* 最上面的 * { padding: 0 } 會把矩陣、多行算式的間距也拿掉 */
+.md-math mtd { padding: 0.5ex 0.4em; }
+
 .md-math-block {
   margin: 0 0 12px;
-  overflow-x: auto;
+  padding-block: 2px;
+  overflow: auto hidden;
   text-align: center;
 }
 
 .md-math-display {
   display: block;
-  overflow-x: auto;
+  padding-block: 2px;
+  overflow: auto hidden;
   text-align: center;
 }
 

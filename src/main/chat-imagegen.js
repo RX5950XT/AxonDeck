@@ -103,7 +103,7 @@ async function toDataUrls(names) {
 
 /**
  * @param {{ data?: unknown, usage?: { completion_tokens?: unknown } }} json
- * @returns {{ images: string[], tokens: number }}
+ * @returns {{ images: string[], tokens: number, cost: number }} cost＝美元，只有 OpenRouter 會回
  */
 function parseImagesResponse(json) {
   const images = []
@@ -112,20 +112,24 @@ function parseImagesResponse(json) {
     const mime = /^image\/(png|jpeg|webp)$/.test(item?.media_type) ? item.media_type : 'image/png'
     if (b64) images.push(`data:${mime};base64,${b64}`)
   }
-  const tokens = Number(json?.usage?.completion_tokens) || 0
-  return { images, tokens }
+  const usage = json?.usage
+  // 用自己的 Google 金鑰時 cost 是 0，真正的錢在 upstream_inference_cost
+  const own = usage?.is_byok ? Number(usage.cost_details?.upstream_inference_cost) || 0 : 0
+  return { images, tokens: Number(usage?.completion_tokens) || 0, cost: (Number(usage?.cost) || 0) + own }
 }
 
 /**
  * 打 `/images/generations`。只送使用者有選的欄位；參考圖走 OpenRouter 的 `input_references`。
  * @param {{ apiUrl: string, apiKey: string, model: string, prompt: string, references: string[],
- *   options: unknown, signal: AbortSignal }} req
- * @returns {Promise<{ ok: true, images: string[], tokens: number } | { ok: false, status: number }>}
+ *   options: unknown, extra?: Record<string, unknown>, guessSize?: boolean, signal: AbortSignal }} req
+ *   extra＝那家自己的欄位；guessSize: false＝比例與解析度只照 options，不從提示詞猜
+ * @returns {Promise<{ ok: true, images: string[], tokens: number, cost: number } | { ok: false, status: number }>}
  */
 async function generate(req) {
-  const { aspectRatio, resolution, transparent } = resolveOptions(req.options, req.prompt)
+  const { transparent, ...guessed } = resolveOptions(req.options, req.prompt)
+  const { aspectRatio, resolution } = req.guessSize === false ? chatParams.sanitizeImageOptions(req.options) : guessed
   /** @type {Record<string, unknown>} */
-  const body = { model: req.model, prompt: req.prompt, n: 1 }
+  const body = { model: req.model, prompt: req.prompt, n: 1, ...req.extra }
   if (aspectRatio !== 'auto') body.aspect_ratio = aspectRatio
   if (resolution !== 'auto') body.resolution = resolution
   // 透明只有 png／webp 存得下

@@ -35,7 +35,9 @@
     "url": "https://github.com/RX5950XT/AxonDeck.git"
   },
   "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "@highlightjs/cdn-assets": "11.12.0",
+    "@silvia-odwyer/photon-node": "0.3.4",
     "concurrently": "^9.1.2",
     "electron": "43.7.5",
     "electron-builder": "^26.0.0",
@@ -141,6 +143,24 @@
         "to": "node_modules/gemoji",
         "filter": [
           "index.js"
+        ]
+      },
+      {
+        "from": "node_modules/@earendil-works/pi-coding-agent",
+        "to": "node_modules/@earendil-works/pi-coding-agent",
+        "filter": [
+          "package.json",
+          "dist/bundle/**",
+          "!dist/bundle/chunks/easter-egg*"
+        ]
+      },
+      {
+        "from": "node_modules/@silvia-odwyer/photon-node",
+        "to": "node_modules/@silvia-odwyer/photon-node",
+        "filter": [
+          "package.json",
+          "*.js",
+          "*.wasm"
         ]
       }
     ],

@@ -1,0 +1,312 @@
+/* ── Axon ── 版面與對話沿用聊天頁（chat-workspace.css），這裡只放它自己的：左欄頻道、每一步、問你、追問引用、右欄收藏、設定 */
+#page-axon [hidden] { display: none !important; }
+#page-axon :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+#page-axon .chat-input:focus-visible, #page-axon .axon-messages:focus-visible { outline: none; }
+
+/* 左欄：主對話＋Discord 風格頻道與分類 */
+.axon-side { gap: 4px; }
+.axon-row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 34px; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out); }
+.axon-row:hover { background: var(--surface-hover); color: var(--text-primary); }
+.axon-row.is-current { border-color: var(--glass-border-strong); background: var(--surface-hover); color: var(--text-primary); }
+.axon-row .nav-icon { display: flex; flex: none; }
+.axon-row .ws-tool-icon { width: 16px; height: 16px; color: inherit; }
+.axon-row-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.45; }
+.axon-daily { padding: 0 4px 0 0; font-weight: 600; cursor: default; }
+.axon-daily-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 36px; padding: 6px 4px 6px 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.axon-side .chat-status { flex: none; font-size: 11.5px; }
+.chat-status[data-state='waiting'] { color: var(--warning); }
+.chat-status[data-state='waiting']::before { background-color: var(--warning); }
+.axon-side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; padding: 2px 2px 2px 10px; border-radius: var(--radius-sm); transition: background-color 140ms var(--ease-out); }
+.axon-side-head.is-drop-target { background: var(--accent-soft); }
+.axon-side-head h2 { margin: 0; color: var(--text-secondary); font-size: 12px; font-weight: 600; letter-spacing: 0.03em; }
+.axon-side-actions { display: flex; align-items: center; gap: 2px; }
+.axon-projects { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
+.axon-ungrouped, .axon-category-list { display: flex; flex-direction: column; gap: 1px; }
+.axon-category { display: flex; flex-direction: column; gap: 2px; border: 1px solid transparent; border-radius: var(--radius-control); transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
+.axon-category.is-drop-target { border-color: color-mix(in srgb, var(--accent-primary) 50%, transparent); background: color-mix(in srgb, var(--accent-primary) 10%, transparent); }
+.axon-category-head { display: flex; align-items: center; gap: 2px; padding: 2px 2px 2px 4px; }
+.axon-category-toggle { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; padding: 3px 4px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; transition: color 140ms var(--ease-out); }
+.axon-category-toggle:hover { color: var(--text-primary); }
+.axon-chevron { display: flex; flex: none; transition: transform 150ms var(--ease-out); }
+.axon-chevron .ws-tool-icon { width: 13px; height: 13px; }
+.axon-category.is-collapsed .axon-chevron { transform: rotate(-90deg); }
+.axon-category-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.axon-side .chat-list-btn { flex: none; width: 26px; height: 26px; color: var(--text-secondary); transition: opacity 120ms var(--ease-out), background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out); }
+.axon-side .chat-list-btn:active { transform: scale(0.95); }
+.axon-side .chat-list-btn .ws-tool-icon { width: 14px; height: 14px; stroke-width: 1.8; }
+.axon-channel { position: relative; padding: 0 4px 0 0; gap: 2px; cursor: default; }
+.axon-channel.is-dragging { opacity: 0.45; }
+.axon-channel.is-drop-before::before, .axon-channel.is-drop-after::after { content: ''; position: absolute; left: 8px; right: 8px; height: 2px; border-radius: 2px; background: var(--accent-primary); pointer-events: none; }
+.axon-channel.is-drop-before::before { top: -1px; }
+.axon-channel.is-drop-after::after { bottom: -1px; }
+.axon-channel-open { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; min-height: 32px; padding: 5px 4px 5px 10px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.axon-hash { display: flex; flex: none; color: var(--text-tertiary); }
+.axon-hash .ws-tool-icon { width: 14px; height: 14px; stroke-width: 2; }
+.axon-channel.is-current .axon-hash, .axon-channel:hover .axon-hash { color: var(--text-secondary); }
+.axon-row-action, .axon-cat-action { opacity: 0.45; }
+.axon-row:hover .axon-row-action, .axon-row.is-current .axon-row-action, .axon-row:focus-within .axon-row-action, .axon-category-head:hover .axon-cat-action, .axon-category-head:focus-within .axon-cat-action { opacity: 1; }
+.axon-inline-new { border-color: var(--glass-border-strong); background: var(--surface-subtle); }
+
+/* 主區：聊天、排程、設定三視圖切換 */
+.axon-main { position: relative; }
+.axon-chat-view { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 12px; }
+
+.axon-folder { padding: 2px 0; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 12.5px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.axon-folder:hover { color: var(--text-primary); text-decoration: underline; }
+.axon-messages { gap: 0; padding-top: 8px; }
+.axon-messages > * + * { margin-top: 18px; }
+.axon-messages > .chat-msg-assistant + .axon-turn { margin-top: 4px; }
+/* 中途說的話不必給動作鈕，最後的回答才要 */
+.axon-messages > .chat-msg-assistant:has(+ .axon-step, + .axon-shot, + .chat-msg-assistant) .chat-msg-actions { display: none; }
+.axon-prose, .axon-visual { max-width: 700px; }
+.axon-prose > :last-child { margin-bottom: 0; }
+.axon-prose mark { padding: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--warning) 32%, transparent); color: inherit; }
+
+/* 跳轉到收藏原訊息時短暫高亮 */
+.chat-msg.is-flash { border-radius: var(--radius-md); animation: axon-flash 1.5s var(--ease-out); }
+@keyframes axon-flash { 0%, 25% { background: color-mix(in srgb, var(--accent-primary) 18%, transparent); } 100% { background: transparent; } }
+
+/* 收藏按鈕 */
+.axon-bookmark-action { display: inline-flex; align-items: center; gap: 5px; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out); }
+.axon-bookmark-action:active { transform: scale(0.96); }
+.axon-bookmark-action .ws-tool-icon { width: 13px; height: 13px; }
+.axon-bookmark-action.is-saved { color: var(--accent-primary); }
+
+/* 選取文字跳出的「追問」浮動按鈕 */
+.axon-quote-popup { position: fixed; z-index: 1000; display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--accent-primary) 45%, var(--glass-border-strong)); border-radius: 999px; background: var(--surface-solid); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16); color: var(--text-primary); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; opacity: 0; transform: scale(0.94) translateY(4px); transform-origin: bottom center; transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out), background-color 140ms var(--ease-out); }
+.axon-quote-popup[data-side='bottom'] { transform: scale(0.94) translateY(-4px); transform-origin: top center; }
+.axon-quote-popup.is-open { opacity: 1; transform: scale(1) translateY(0); }
+.axon-quote-popup:hover { background: var(--accent-soft); color: var(--accent-primary); }
+.axon-quote-popup:active { transform: scale(0.96); }
+.axon-quote-popup .ws-tool-icon { width: 13px; height: 13px; color: var(--accent-primary); }
+
+/* 輸入框上方的多段引用追問卡片 */
+.axon-quotes { display: flex; flex-direction: column; gap: 6px; max-height: 148px; overflow-y: auto; padding-bottom: 4px; }
+.axon-quote-chip { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px 6px 10px; border: 1px solid var(--glass-border); border-left: 3px solid var(--accent-primary); border-radius: var(--radius-sm); background: var(--surface-subtle); font-size: 12.5px; line-height: 1.5; }
+.axon-quote-chip-body { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+.axon-quote-index { flex: none; padding: 0 5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-primary); font-size: 11px; font-weight: 600; }
+.axon-quote-text { flex: 1; min-width: 0; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+
+/* 對話泡泡裡顯示的引用追問區塊 */
+.axon-msg-quotes { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.axon-msg-quote { margin: 0; padding: 6px 10px; border-left: 3px solid var(--accent-primary); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: color-mix(in srgb, var(--surface-subtle) 85%, transparent); font-size: 12.5px; line-height: 1.55; color: var(--text-secondary); }
+.axon-msg-quote-tag { display: inline-block; margin-bottom: 2px; color: var(--accent-primary); font-size: 11px; font-weight: 600; }
+.axon-msg-quote p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 收藏側邊欄（靠在左欄的右側） */
+.axon-right { display: flex; flex-direction: column; width: var(--axon-right-w, 300px); flex-shrink: 0; min-height: 0; border-right: 1px solid var(--border-color); background: var(--bg-secondary); }
+.axon-right-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 14px; border-bottom: 1px solid var(--border-light); }
+.axon-right-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.axon-right-filters { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: var(--surface-subtle); }
+.axon-right-filter { padding: 3px 8px; border: 0; border-radius: calc(var(--radius-sm) - 2px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 11.5px; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out); }
+.axon-right-filter:hover { color: var(--text-primary); }
+.axon-right-filter.is-active { background: var(--accent-soft); color: var(--accent-primary); font-weight: 600; }
+.axon-right-head .chat-list-btn { flex: none; width: 26px; height: 26px; color: var(--text-secondary); }
+.axon-right-head .chat-list-btn .ws-tool-icon { width: 14px; height: 14px; }
+.axon-right-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.axon-right-empty { margin: 24px 8px; color: var(--text-secondary); font-size: 13px; line-height: 1.7; text-align: center; }
+.axon-bm-list { display: flex; flex-direction: column; gap: 10px; }
+.axon-bm-card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--glass-border); border-radius: var(--radius-control); background: var(--surface-subtle); transition: border-color 140ms var(--ease-out); }
+.axon-bm-card:hover { border-color: var(--glass-border-strong); }
+.axon-bm-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; }
+.axon-bm-source { font-weight: 600; color: var(--accent-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.axon-bm-source.is-gone { color: var(--text-tertiary); font-weight: 500; }
+.axon-bm-time { flex: none; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.axon-bm-text { color: var(--text-primary); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.axon-bm-text.is-expandable { cursor: pointer; }
+.axon-bm-text.is-expanded { display: block; max-height: 360px; overflow-y: auto; }
+.axon-bm-actions { display: flex; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border-light); }
+.axon-bm-btn { padding: 3px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; font-size: 11.5px; cursor: pointer; transition: background-color 130ms var(--ease-out), color 130ms var(--ease-out); }
+.axon-bm-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+.axon-bm-btn.is-danger { margin-left: auto; }
+.axon-bm-btn.is-danger:hover { color: var(--danger); }
+
+/* 照片、AI 生的圖（axon-images.js）：點一下看大圖 */
+.axon-photo { display: block; width: fit-content; max-width: 100%; margin-block: 6px; }
+.axon-photo img { display: block; max-width: 100%; max-height: 440px; border-radius: var(--radius-control); cursor: zoom-in; }
+.axon-photo-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-top: 6px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.axon-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
+.axon-photos .axon-photo { width: auto; margin: 0; }
+.axon-photos .axon-photo img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+.axon-credit { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+a.axon-credit:hover { color: var(--text-primary); }
+.axon-visual-credits { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0 0; line-height: 1.5; }
+
+/* 回答裡的圖（axon-visual.js） */
+.axon-visual { margin-block: 14px; }
+.axon-visual iframe { display: block; width: 100%; height: 0; border: 0; }
+.axon-visual-wait { display: none; margin: 0; padding: 22px 0; color: var(--text-secondary); font-size: 13px; animation: axon-breathe 1.8s ease-in-out infinite; }
+.axon-visual.is-waiting .axon-visual-wait { display: block; }
+.axon-visual-note { margin: 8px 0 0; color: var(--text-secondary); font-size: 13px; }
+.axon-visual-btn { min-height: 28px; margin-top: 6px; padding: 2px 10px; border: 1px solid var(--glass-border-strong); border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; }
+.axon-visual-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+.axon-visual-note .axon-visual-btn { margin: 0 0 0 8px; }
+.axon-messages .chat-msg-action { min-height: 28px; color: var(--text-secondary); font-size: 12px; }
+.axon-waiting { color: var(--text-secondary); font-size: 12px; }
+
+/* 一步一列，點開看細節 */
+.axon-step { border-radius: var(--radius-control); font-size: 13px; }
+.axon-messages > :is(.axon-step, .axon-shot) + :is(.axon-step, .axon-shot) { margin-top: 0; }
+.axon-step > summary { display: flex; align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: inherit; color: var(--text-secondary); line-height: 1.55; list-style: none; cursor: pointer; }
+.axon-step > summary::-webkit-details-marker { display: none; }
+.axon-step > summary:hover { background: var(--surface-hover); color: var(--text-primary); }
+.axon-step-icon, .axon-step-dot { flex: none; width: 13px; height: 13px; align-self: flex-start; margin-top: 3.5px; }
+.axon-step-icon { stroke-width: 2; }
+.axon-step-icon.is-running { color: var(--accent-primary); animation: axon-spin 0.8s linear infinite; }
+.axon-step-icon.is-ok { color: var(--success); }
+.axon-step-icon.is-error { color: var(--danger); }
+.axon-step-dot::before { content: ''; display: block; width: 5px; height: 5px; margin: 4px; border-radius: 50%; background: var(--text-tertiary); }
+.axon-step-label { flex: none; color: var(--text-primary); }
+.axon-step-subject { min-width: 0; overflow-wrap: anywhere; }
+.axon-step-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin: 4px 8px 10px 29px; }
+.axon-step-block { width: 100%; }
+.axon-step-block > span { color: var(--text-secondary); font-size: 12px; }
+.axon-step-block pre, .axon-ask pre { max-height: 280px; margin: 4px 0 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text-primary); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.axon-think { margin: 0; max-width: 72ch; color: var(--text-secondary); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+.axon-step-wait { margin: 0; color: var(--text-secondary); }
+.axon-links { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.axon-links a { color: var(--accent-primary); overflow-wrap: anywhere; }
+.axon-links span { margin-left: 8px; color: var(--text-secondary); font-size: 12px; }
+.axon-shot .chat-msg-images { margin: 6px 0 4px 29px; }
+.axon-shot .chat-msg-images img { max-width: min(360px, 100%); border: 1px solid var(--glass-border); }
+
+.axon-turn, .axon-note { margin-block: 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.axon-note { text-align: center; }
+.axon-error { margin-block: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--danger) 9%, transparent); font-size: 14px; line-height: 1.6; }
+.axon-working { margin-block: 0; padding-left: 8px; color: var(--text-secondary); font-size: 13px; animation: axon-breathe 1.8s ease-in-out infinite; }
+
+.axon-ideas { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 14px; }
+.axon-ideas p { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.axon-ideas button { max-width: 100%; padding: 9px 16px; border: 1px solid var(--glass-border-strong); border-radius: 999px; background: var(--surface-subtle); color: var(--text-primary); font: inherit; font-size: 13.5px; line-height: 1.5; cursor: pointer; transition: background-color 150ms var(--ease-out); }
+.axon-ideas button:hover { background: var(--surface-hover); }
+
+/* 問你：貼在輸入框上面，捲到哪都看得到 */
+.axon-ask { flex: none; width: 100%; max-width: 880px; max-height: 45vh; margin-inline: auto; padding: 14px 16px; overflow-y: auto; border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--glass-border)); border-radius: var(--radius-md); background: var(--surface-solid); box-shadow: var(--shadow-sm); }
+.axon-ask-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.55; overflow-wrap: anywhere; }
+.axon-ask pre { max-height: 200px; margin-top: 10px; }
+.axon-ask-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.axon-ask-actions .btn { min-height: 34px; white-space: normal; text-align: left; }
+
+/* 附件與檔案 */
+.axon-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chat-msg-body > .axon-chips { margin-top: 8px; }
+.axon-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 10px; border: 1px solid var(--glass-border-strong); border-radius: var(--radius-sm); background: var(--surface-subtle); color: var(--text-primary); font: inherit; font-size: 12.5px; line-height: 1.5; text-align: left; overflow-wrap: anywhere; }
+button.axon-chip { cursor: pointer; }
+button.axon-chip:hover { background: var(--surface-hover); }
+/* 交出來的檔案：一張卡片一個，點了直接看 */
+.axon-files { display: flex; flex-wrap: wrap; gap: 10px; }
+.axon-file { display: flex; align-items: center; gap: 12px; max-width: min(360px, 100%); min-height: 60px; padding: 10px 16px 10px 12px; border: 1px solid var(--glass-border-strong); border-radius: var(--radius-control); background: var(--surface-subtle); color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms var(--ease-out); }
+.axon-file:hover { background: var(--surface-hover); }
+.axon-file-icon { flex: none; width: 30px; font-size: 26px; line-height: 1; }
+.axon-file-icon img { display: block; width: 100%; height: auto; }
+.axon-file-words { min-width: 0; }
+.axon-file strong { display: block; font-size: 14px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.axon-file small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.axon-chip-remove { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); font-size: 15px; line-height: 1; cursor: pointer; }
+.axon-chip-remove:hover { background: var(--surface-hover); color: var(--text-primary); }
+.axon-model-btn { position: relative; display: inline-flex; align-items: center; gap: 8px; flex: none; width: 268px; max-width: calc(100% - 130px); height: 36px; padding: 0 30px 0 12px; border: 1px solid var(--glass-border); border-radius: var(--radius-control); background-color: var(--surface-glass-strong); color: var(--text-primary); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 140ms var(--ease-out); }
+.axon-model-btn::after { position: absolute; top: 50%; right: 12px; width: 6px; height: 6px; border-right: 1.8px solid var(--text-secondary); border-bottom: 1.8px solid var(--text-secondary); content: ''; transform: translateY(-65%) rotate(45deg); transition: transform 160ms var(--ease-out), border-color 160ms ease; }
+.axon-model-btn:hover:not(:disabled) { border-color: var(--glass-border-strong); background-color: var(--surface-hover); }
+.axon-model-btn:active:not(:disabled) { transform: scale(0.98); }
+.axon-model-btn[aria-expanded='true'] { border-color: var(--accent-primary); background-color: var(--accent-soft); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 24%, transparent); }
+.axon-model-btn[aria-expanded='true']::after { border-color: var(--accent-primary); transform: translateY(-25%) rotate(225deg); }
+.axon-model-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.axon-model-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.axon-model-think { flex: none; padding: 2px 7px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface-subtle); color: var(--text-secondary); font-size: 11px; line-height: 1.35; white-space: nowrap; }
+.axon-model-think[data-level='high'] { border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--glass-border)); color: var(--accent-primary); }
+.axon-model-popover { position: fixed; z-index: 1000; display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); max-height: min(440px, calc(100vh - 16px)); padding: 10px; gap: 10px; border: 1px solid var(--glass-border-strong); border-radius: var(--radius-md); background-color: var(--surface-solid); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.2); color: var(--text-primary); opacity: 0; transform: scale(0.97) translateY(4px); transform-origin: bottom left; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.axon-model-popover[data-side='bottom'] { transform: scale(0.97) translateY(-4px); transform-origin: top left; }
+.axon-model-popover.is-open { opacity: 1; transform: scale(1) translateY(0); }
+.axon-mp-section { display: flex; flex-direction: column; gap: 6px; }
+.axon-mp-models-wrap { flex: 1; min-height: 0; padding-top: 8px; border-top: 1px solid var(--glass-border); }
+.axon-mp-label { padding: 0 2px; color: var(--text-secondary); font-size: 11.5px; font-weight: 600; }
+.axon-think-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 3px; border: 1px solid var(--glass-border); border-radius: var(--radius-control); background: var(--surface-subtle); }
+.axon-think-opt { min-height: 30px; padding: 0 6px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 3px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
+.axon-think-opt:hover { color: var(--text-primary); background: var(--surface-hover); }
+.axon-think-opt[aria-checked='true'] { border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent); background: var(--accent-soft); color: var(--accent-primary); font-weight: 600; }
+.axon-mp-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 290px; }
+.axon-mp-group { padding: 6px 8px 3px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.axon-mp-group:first-child { padding-top: 2px; }
+.axon-mp-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; transition: background-color 120ms var(--ease-out); }
+.axon-mp-item:hover { background: var(--surface-hover); }
+.axon-mp-item[aria-selected='true'] { background: var(--accent-soft); color: var(--accent-primary); font-weight: 500; }
+.axon-mp-item-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.axon-mp-check { flex: none; font-size: 12px; }
+.axon-main .chat-send-btn { min-width: 76px; justify-content: center; }
+
+/* 獨立頁：排程與 Axon 設定 */
+.axon-subpage { flex: 1; min-height: 0; overflow-y: auto; padding: 28px 32px 40px; }
+.axon-subpage-inner { width: 100%; max-width: 820px; margin-inline: auto; display: flex; flex-direction: column; gap: 20px; }
+.axon-subpage-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.axon-subpage-head h1 { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.35; color: var(--text-primary); }
+.axon-subpage-head p { margin: 6px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.65; }
+.axon-subpage-badge { flex: none; padding: 3px 10px; border: 1px solid var(--border-light); border-radius: 999px; background: var(--surface-subtle); color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* 排程頁 */
+.axon-count { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.axon-schedule-mark { margin-bottom: 4px; color: var(--text-secondary); font-size: 12px; }
+.axon-empty-card { padding: 22px 24px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-secondary); display: flex; flex-direction: column; gap: 14px; }
+.axon-empty-card p { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.65; }
+.axon-example-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.axon-example-btn { padding: 7px 14px; border: 1px solid var(--glass-border-strong); border-radius: 999px; background: var(--surface-subtle); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 120ms var(--ease-out); }
+.axon-example-btn:hover { background: var(--surface-hover); border-color: var(--accent-primary); }
+.axon-example-btn:active { transform: scale(0.97); }
+.axon-schedules { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.axon-schedule { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 18px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-secondary); }
+.axon-schedule-info { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.axon-schedule-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.axon-schedule-kind { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-primary); font-size: 11.5px; font-weight: 600; }
+.axon-schedule-kind.is-remind { background: color-mix(in srgb, var(--warning) 16%, transparent); color: var(--warning); }
+.axon-schedule strong { font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; color: var(--text-primary); }
+.axon-schedule-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.axon-schedule-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.axon-schedule-actions .btn { max-width: 220px; white-space: normal; text-align: left; }
+
+/* 設定頁：分頁導覽＋一致的設定卡片 */
+.axon-set-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border-light); border-radius: var(--radius-control); background: var(--bg-secondary); width: fit-content; max-width: 100%; }
+.axon-set-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 3px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
+.axon-set-tab:hover { color: var(--text-primary); background: var(--surface-hover); }
+.axon-set-tab.is-active { border-color: color-mix(in srgb, var(--accent-primary) 35%, transparent); background: var(--accent-soft); color: var(--accent-primary); font-weight: 600; }
+.axon-tab-count { font-size: 11.5px; color: inherit; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.axon-set-panel { display: flex; flex-direction: column; gap: 16px; }
+.axon-set-card { padding: 20px 22px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-secondary); display: flex; flex-direction: column; gap: 14px; }
+.axon-set-card-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.axon-set-card h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.axon-set-card p { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.65; }
+.axon-set-card code { font-family: var(--font-mono); font-size: 12.5px; }
+.axon-set-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.axon-set-card-head > div:first-child { flex: 1 1 280px; min-width: 0; }
+.axon-set-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.axon-save-hint { color: var(--text-tertiary); font-size: 12px; }
+.axon-memory-input { width: 100%; line-height: 1.7; resize: vertical; min-height: 140px; }
+.axon-set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.axon-set-row .select, .axon-set-row .custom-select { flex: 1 1 260px; min-width: 0; }
+.axon-set-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.axon-filter-input { width: 190px; height: 32px; font-size: 13px; }
+.axon-switches { display: flex; flex-direction: column; }
+.axon-switch { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 11px 4px; border-top: 1px solid var(--border-light); cursor: pointer; transition: background-color 120ms var(--ease-out); border-radius: var(--radius-sm); }
+.axon-switch:first-child { border-top: 0; }
+.axon-switch:hover { background: color-mix(in srgb, var(--surface-hover) 55%, transparent); }
+.axon-switch strong { display: block; font-size: 13.5px; font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
+.axon-switch small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.axon-switches-empty { margin: 6px 0 2px; color: var(--text-secondary); font-size: 13px; }
+.axon-key-list { display: flex; flex-direction: column; gap: 14px; }
+.axon-key-row { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border-light); }
+.axon-key-row:first-child { padding-top: 0; border-top: 0; }
+.axon-key-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.axon-key-meta label { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+.axon-key-state { font-size: 12px; color: var(--text-tertiary); }
+.axon-key-state.is-filled { color: var(--success); font-weight: 500; }
+.axon-key-controls { display: flex; align-items: center; gap: 8px; }
+.axon-key-controls .input { flex: 1 1 auto; min-width: 0; }
+.axon-key-controls .btn[hidden] { display: none; }
+.axon-hotkey-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.axon-hotkey-btn { min-width: 240px; justify-content: center; font-variant-numeric: tabular-nums; }
+.axon-hotkey-btn.is-recording { border-color: var(--accent-primary); background: var(--accent-soft); color: var(--accent-primary); }
+
+@keyframes axon-spin { to { transform: rotate(360deg); } }
+@keyframes axon-breathe { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .axon-step-icon.is-running, .axon-working, .axon-visual-wait, .chat-msg.is-flash { animation: none; }
+  .axon-model-popover, .axon-model-btn, .axon-quote-popup, .axon-chevron { transition: none; }
+}

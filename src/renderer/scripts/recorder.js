@@ -11,6 +11,7 @@ import { syncCustomSelects } from './custom-select.js'
 import { openRecordingAudio } from './recording-audio.js'
 import { markSttRecording } from './live-history.js'
 import { registerRetireGuard } from './page-windows.js'
+import { formatBytes } from './disk-treemap.js'
 
 /** 64kbps opus：200MB 上限約 7 小時，語音清楚 */
 const BITS_PER_SECOND = 64000
@@ -207,11 +208,6 @@ function formatDuration(ms) {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
-/** @param {number} bytes */
-function formatSize(bytes) {
-  return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(0)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
 /** @type {{ name: string, path: string, size: number, startedAt: number, endedAt: number }[]} */
 let items = []
 
@@ -260,7 +256,7 @@ function renderItem(r) {
   time.textContent = new Date(r.startedAt).toLocaleString()
   const meta = document.createElement('span')
   meta.className = 'dict-record-time'
-  meta.textContent = `${formatDuration(r.endedAt - r.startedAt)} · ${formatSize(r.size)}`
+  meta.textContent = `${formatDuration(r.endedAt - r.startedAt)} · ${formatBytes(r.size)}`
   const label = document.createElement('div')
   label.className = 'rec-item-label'
   label.append(time, meta)

@@ -1,0 +1,67 @@
+'use strict'
+
+/** axon:* 與 axonOverlay:* IPC。主視窗與懸浮視窗各走自己的來源守衛。 */
+
+const { makeInvoke } = require('../ipc-invoke')
+
+/** @param {{ ipcMain: any, service: any, isMainSender: (event: any) => boolean }} deps */
+function registerAxonIpc({ ipcMain, service, isMainSender }) {
+  const invoke = makeInvoke({ isMainSender, forbidden: '僅主視窗可操作 Axon', code: 'AXON_ERROR', message: 'Axon 操作失敗' })
+  const overlayInvoke = makeInvoke({
+    isMainSender: (event) => service.overlayOwns(event),
+    forbidden: '僅懸浮視窗可呼叫此操作',
+    code: 'AXON_OVERLAY_ERROR',
+    message: '懸浮視窗操作失敗'
+  })
+  let page = null
+
+  function attach(sender) {
+    if (page === sender) return
+    page = sender
+    service.setEmitter((payload) => { if (!sender.isDestroyed()) sender.send('axon:event', payload) })
+    const release = () => {
+      if (page !== sender) return
+      page = null
+      service.setEmitter(() => {})
+      service.setViewing('')
+    }
+    sender.once('destroyed', release)
+    sender.once('render-process-gone', release)
+  }
+
+  ipcMain.handle('axon:state', (event) => invoke(event, () => { attach(event.sender); return service.state() }))
+  ipcMain.handle('axon:open', (event, id, before) => invoke(event, () => service.open(String(id), before)))
+  ipcMain.handle('axon:send', (event, message) => invoke(event, () => service.send(message)))
+  ipcMain.handle('axon:stop', (event, id) => invoke(event, () => service.stop(String(id))))
+  ipcMain.handle('axon:answer', (event, askId, value) => invoke(event, () => service.answer(String(askId), value)))
+  ipcMain.handle('axon:createChannel', (event, input) => invoke(event, () => service.createChannel(input)))
+  ipcMain.handle('axon:updateChannel', (event, id, patch) => invoke(event, () => service.updateChannel(String(id), patch)))
+  ipcMain.handle('axon:pickChannelFolder', (event, id) => invoke(event, () => service.pickChannelFolder(String(id))))
+  ipcMain.handle('axon:removeChannel', (event, id) => invoke(event, () => service.removeChannel(String(id))))
+  ipcMain.handle('axon:createCategory', (event, name) => invoke(event, () => service.createCategory(String(name))))
+  ipcMain.handle('axon:renameCategory', (event, id, name) => invoke(event, () => service.renameCategory(String(id), String(name))))
+  ipcMain.handle('axon:removeCategory', (event, id) => invoke(event, () => service.removeCategory(String(id))))
+  ipcMain.handle('axon:toggleBookmark', (event, payload) => invoke(event, () => service.toggleBookmark(payload)))
+  ipcMain.handle('axon:removeBookmark', (event, id) => invoke(event, () => service.removeBookmark(String(id))))
+  ipcMain.handle('axon:openOverlay', (event, mode) => invoke(event, () => service.openOverlay(mode ? String(mode) : 'type')))
+  ipcMain.handle('axon:testGlow', (event) => invoke(event, () => service.testGlow()))
+  ipcMain.handle('axon:openFolder', (event, id) => invoke(event, () => service.openFolder(String(id))))
+  ipcMain.handle('axon:openPlace', (event, which) => invoke(event, () => service.openPlace(which)))
+  ipcMain.handle('axon:image', (event, id, name) => invoke(event, () => service.image(String(id), name)))
+  ipcMain.handle('axon:cancelSchedule', (event, id) => invoke(event, () => service.cancelSchedule(String(id))))
+  ipcMain.handle('axon:configure', (event, patch) => invoke(event, () => service.configure(patch)))
+  ipcMain.handle('axon:resources', (event) => invoke(event, () => service.resources()))
+  ipcMain.handle('axon:saveMemory', (event, text, base) => invoke(event, () => service.saveMemory(text, base)))
+  ipcMain.handle('axon:viewing', (event, id) => invoke(event, () => service.setViewing(id)))
+
+  /* ── 懸浮視窗專用（固定綁定主對話 daily） ── */
+  ipcMain.handle('axonOverlay:init', (event) => overlayInvoke(event, () => service.overlayState()))
+  ipcMain.handle('axonOverlay:send', (event, message) => overlayInvoke(event, () => service.send({ ...message, id: 'daily' })))
+  ipcMain.handle('axonOverlay:stop', (event) => overlayInvoke(event, () => service.stop('daily')))
+  ipcMain.handle('axonOverlay:answer', (event, askId, value) => overlayInvoke(event, () => service.answer(String(askId), value)))
+  ipcMain.on('axonOverlay:hide', (event) => { if (service.overlayOwns(event)) service.closeOverlay() })
+  ipcMain.on('axonOverlay:openMain', (event) => { if (service.overlayOwns(event)) service.openMainFromOverlay() })
+  ipcMain.on('axonOverlay:interactive', (event, on) => { if (service.overlayOwns(event)) service.overlayInteractive(Boolean(on)) })
+}
+
+module.exports = { registerAxonIpc }

@@ -1,0 +1,112 @@
+/* Axon 畫的圖用的現成樣式。顏色由頁面照目前主題送進來（axon-visual.js），這裡只放圖表的固定配色。
+   圖表八色固定順序、深淺各一組，六個主題的底色都用色盲檢查跑過。 */
+:root {
+  --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --c5: #d55181; --c6: #008300; --c7: #9085e9; --c8: #e66767;
+  --radius: 10px;
+}
+:root[data-light] { --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; --c5: #e87ba4; --c6: #008300; --c7: #6250d6; --c8: #e34948; }
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { overflow-x: auto; overflow-y: hidden; background: transparent; }
+body { margin: 0; background: transparent; color: var(--text); font: 14px/1.65 var(--font); overflow-wrap: anywhere; }
+#axon-visual-root { display: flow-root; padding: 2px; }
+#axon-visual-root > :first-child { margin-top: 0; }
+#axon-visual-root > :last-child { margin-bottom: 0; }
+/* 還在寫的時候一直重畫，動畫會一直重頭來 */
+.is-drafting * { animation: none !important; transition: none !important; }
+
+h1, h2, h3, h4 { margin: 18px 0 8px; font-weight: 600; line-height: 1.4; }
+h1, h2 { font-size: 17px; }
+h3 { font-size: 15px; }
+h4 { font-size: 14px; }
+p, ul, ol { margin: 0 0 10px; }
+ul, ol { padding-left: 1.5em; }
+a { color: var(--accent); }
+small { color: var(--text-2); font-size: 12.5px; }
+hr { margin: 16px 0; border: 0; border-top: 1px solid var(--line); }
+code { font-family: var(--mono); font-size: .92em; }
+img { max-width: 100%; height: auto; border-radius: 8px; vertical-align: middle; cursor: zoom-in; }
+svg { display: inline-block; vertical-align: middle; max-width: 100%; height: auto; overflow: visible; }
+svg text { fill: var(--text); font-family: var(--font); font-size: 13px; }
+
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+th { color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+:is(th, td):last-child { padding-right: 0; }
+:is(th, td).num { text-align: right; white-space: nowrap; }
+
+button { min-height: 34px; padding: 6px 14px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; }
+button:hover { background: var(--surface-2); }
+button[aria-pressed='true'], button.active { border-color: var(--accent); background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select, textarea { max-width: 100%; color: var(--text); font: inherit; accent-color: var(--accent); }
+input:not([type='range'], [type='checkbox'], [type='radio'], [type='color']), select, textarea { min-height: 34px; padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--solid); }
+input[type='range'] { width: 100%; }
+label { color: var(--text-2); font-size: 13px; }
+output { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 12px; margin-block: 12px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 10px; }
+.card { min-width: 0; padding: 14px 16px; border-radius: var(--radius); background: var(--surface); }
+.card > :first-child { margin-top: 0; }
+.card > :last-child { margin-bottom: 0; }
+.card.pick { background: var(--accent-soft); }
+.stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat > span { color: var(--text-2); font-size: 13px; }
+.stat > b { font-size: 26px; font-weight: 600; line-height: 1.25; }
+.tag { display: inline-block; padding: 1px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 12.5px; }
+.tag.good { background: color-mix(in srgb, var(--good) 22%, transparent); }
+.tag.warn { background: color-mix(in srgb, var(--warn) 24%, transparent); }
+.tag.bad { background: color-mix(in srgb, var(--bad) 22%, transparent); }
+.muted { color: var(--text-2); }
+
+/* 步驟、行程、時間軸共用：左邊一條線串起來；<time> 或 <b> 當小標 */
+.steps { margin: 12px 0; padding: 0; list-style: none; counter-reset: step; }
+.steps > li { position: relative; margin: 0; padding: 0 0 18px 38px; counter-increment: step; }
+.steps > li::before { content: counter(step); position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); font-size: 12.5px; font-weight: 600; }
+.steps > li:not(:last-child)::after { content: ''; position: absolute; top: 28px; bottom: 4px; left: 11.5px; width: 1px; background: var(--line-2); }
+.steps > li:last-child { padding-bottom: 0; }
+.steps time { margin-right: 8px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* 圖表（chart.js） */
+x-chart { position: relative; display: block; margin: 14px 0; }
+.chart-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; color: var(--text-2); font-size: 12.5px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i, .chart-tip i { flex: none; width: 12px; height: 3px; border-radius: 2px; }
+.chart-legend i.is-box { height: 10px; width: 10px; border-radius: 3px; }
+x-chart svg text { fill: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+x-chart svg text.is-value { fill: var(--text); }
+.chart-hit { fill: transparent; outline: none; }
+.chart-mark { transition: opacity 120ms; }
+x-chart.has-focus .chart-mark:not(.is-on) { opacity: .45; }
+.chart-tip { position: absolute; top: 0; left: 0; z-index: 1; max-width: 240px; padding: 7px 11px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--solid); font-size: 12.5px; line-height: 1.55; pointer-events: none; }
+.chart-tip div { display: flex; align-items: center; gap: 7px; }
+.chart-tip b { font-variant-numeric: tabular-nums; }
+.chart-tip div span { color: var(--text-2); }
+.pie { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+.pie svg { flex: none; }
+.pie table { flex: 1; width: auto; min-width: 200px; }
+.pie i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; }
+
+/* 在截圖上圈出來（marks.js）。底下是別人的畫面，深淺都有可能，所以顏色固定、外面再包一圈白 */
+x-marks { display: block; margin: 12px 0; }
+.mark-stage { position: relative; overflow: hidden; border: 1px solid var(--line-2); border-radius: var(--radius); }
+.mark-stage img { position: absolute; max-width: none; border-radius: 0; }
+.mark-ring { position: absolute; border: 3px solid #e5342b; border-radius: 8px; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px rgb(255 255 255 / .75); pointer-events: none; }
+.mark-ring b { position: absolute; display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 5px; border: 2px solid #fff; border-radius: 999px; background: #c9271f; color: #fff; font-size: 12.5px; line-height: 1; }
+.mark-callout { position: absolute; display: flex; flex-direction: column; max-width: 60%; pointer-events: none; }
+.mark-callout[data-side='center'] { align-items: center; transform: translateX(-50%); }
+.mark-callout[data-side='end'] { align-items: flex-end; }
+.mark-callout span { padding: 4px 11px; border: 2px solid #fff; border-radius: 9px; background: #c9271f; color: #fff; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+/* 箭頭：一段線加三角形，is-above 時朝下 */
+.mark-callout i { flex: none; width: 28px; height: 22px; background: #c9271f; clip-path: polygon(50% 0, 82% 48%, 60% 48%, 60% 100%, 40% 100%, 40% 48%, 18% 48%); filter: drop-shadow(0 0 1px #fff); }
+.mark-callout.is-above i { transform: rotate(180deg); }
+.mark-list { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: mark; }
+.mark-list li { position: relative; margin: 0 0 6px; padding-left: 32px; counter-increment: mark; }
+.mark-list li::before { content: counter(mark); position: absolute; left: 0; top: 1px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #c9271f; color: #fff; font-size: 12px; font-weight: 600; }
+.mark-guess { margin: 8px 0 0; color: var(--text-2); font-size: 12.5px; }
+.mark-toggle { min-height: 28px; margin-top: 8px; padding: 2px 10px; color: var(--text-2); font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

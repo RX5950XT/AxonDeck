@@ -27,11 +27,18 @@ import {
 
 /** 文件模式（見檔頭）。renderMarkdown 是同步遞迴，最外層進出時設定／還原 */
 let docMode = false
+/** 收 $…$／$$…$$ 公式（文件模式一定收；聊天要呼叫端指定） */
+let mathMode = false
+/** 聊天也收幾個排版用的標籤（`<br>`、`<sub>`…與 `<details>`）；圖片、連結標籤照舊當文字，不會載外面的東西 */
+let tagMode = false
+const CHAT_TAGS = new Set(['br', 'kbd', 'sub', 'sup', 'b', 'i', 'strong', 'em', 'u', 's', 'del', 'ins', 'mark', 'small', 'code'])
+const RE_DETAILS = /^ {0,3}<details[\s>]/
+const isHtmlStart = (line) => (docMode ? RE_HTML_START.test(line) : tagMode && RE_DETAILS.test(line))
 /** 這一份文件的參考式連結、腳註、標題錨點 */
 let doc = newDoc()
 
-function newDoc(openLink = null) {
-  return { refs: new Map(), notes: new Map(), cited: [], slugs: new Map(), openLink }
+function newDoc(openLink = null, image = null) {
+  return { refs: new Map(), notes: new Map(), cited: [], slugs: new Map(), openLink, image }
 }
 
 /**
@@ -87,7 +94,9 @@ function renderInline(parent, text, imageBase = '') {
 
 function isLiteral(m, ref) {
   // 聊天不收 HTML、公式、跳脫字元（模型常直接寫 Windows 路徑，`C:\Users\x\.claude` 的 `\.` 不能被吃掉）
-  if (!docMode && (m[10] ?? m[12] ?? m[15] ?? m[21] ?? m[22]) !== undefined) return true
+  const tag = m[10] ?? m[12]
+  if (!docMode && (m[15] !== undefined || (tag && !(tagMode && CHAT_TAGS.has(tag))))) return true
+  if (!mathMode && (m[21] ?? m[22]) !== undefined) return true
   return ref === null || (m[20] !== undefined && emojiFor(m[20]) === null)
 }
 
@@ -301,6 +310,7 @@ function resolveImage(raw, imageBase) {
 }
 
 function appendImage(parent, label, raw, imageBase) {
+  if (doc.image) { parent.appendChild(doc.image(label, raw)); return }
   const source = resolveImage(raw, imageBase)
   if (!source) { appendText(parent, `![${label}](${raw})`); return }
   const img = el('img', 'md-image')
@@ -352,7 +362,7 @@ function tryFence(lines, i, out) {
   }
   const lang = m[2].toLowerCase()
   const source = body.join('\n')
-  if (closed && docMode && lang === 'math') {
+  if (closed && mathMode && lang === 'math') {
     out.appendChild(mathBlock(source))
     return j + 1
   }
@@ -390,9 +400,9 @@ function mathBlock(source) {
   return box
 }
 
-/** `$$` 起頭的獨立公式（文件模式），收到結尾的 `$$`；沒收尾就不當公式 */
+/** `$$` 起頭的獨立公式，收到結尾的 `$$`；沒收尾就不當公式 */
 function tryMath(lines, i, out) {
-  if (!docMode) return -1
+  if (!mathMode) return -1
   const m = RE_MATH_OPEN.exec(lines[i])
   if (!m) return -1
   const same = RE_MATH_CLOSE.exec(m[1])
@@ -418,7 +428,7 @@ function tryMath(lines, i, out) {
  * 一路找到配對的 `</details>`，中間照 Markdown 畫進那個 details 裡（README 常這樣寫）。
  */
 function tryHtml(lines, i, out, depth, imageBase) {
-  if (!docMode || !RE_HTML_START.test(lines[i])) return -1
+  if (!isHtmlStart(lines[i])) return -1
   const comment = /^ {0,3}<!--/.test(lines[i])
   let j = i
   const head = []
@@ -427,7 +437,7 @@ function tryHtml(lines, i, out, depth, imageBase) {
     if (comment && lines[j].includes('-->')) { j++; break }
   }
   const html = head.join('\n')
-  const resolve = (raw) => resolveImage(raw, imageBase)
+  const resolve = (raw) => (docMode ? resolveImage(raw, imageBase) : '')
   const frag = sanitizeHtml(html, resolve)
   const open = count(html, /<details[\s>]/gi) - count(html, /<\/details\s*>/gi)
   if (open > 0 && depth < MAX_DEPTH) {
@@ -732,7 +742,8 @@ function isBlockStart(lines, i) {
   const line = lines[i]
   return (
     RE_FENCE.test(line) ||
-    (docMode && (RE_HTML_START.test(line) || RE_MATH_OPEN.test(line))) ||
+    isHtmlStart(line) ||
+    (mathMode && RE_MATH_OPEN.test(line)) ||
     RE_HEADING.test(line) ||
     RE_HR.test(line) ||
     RE_QUOTE.test(line) ||
@@ -746,16 +757,21 @@ function isBlockStart(lines, i) {
  * @param {string} text
  * @param {number} [depth] 內部遞迴用
  * @param {string} [imageBase] main 提供的專案 Markdown 串流網址，用來解析相對圖片
- * @param {{ html?: boolean, openLink?: (path: string) => void }} [options]
+ * @param {{ html?: boolean, math?: boolean, tags?: boolean, openLink?: (path: string) => void, image?: (label: string, url: string) => Node }} [options]
  *   html：文件模式（只給文件預覽；聊天裡模型寫的 `<div>`、`$` 照舊當文字）；
- *   openLink：點到相對路徑連結（`docs/a.md`、`../x#段落`，原字串照給）時呼叫
+ *   math：聊天也收數學公式；
+ *   tags：聊天也收 `<br>`、`<sub>` 這類排版標籤與 `<details>`；
+ *   openLink：點到相對路徑連結（`docs/a.md`、`../x#段落`，原字串照給）時呼叫；
+ *   image：圖片交給呼叫端畫（不載任何網址），沒給就照網址載
  * @returns {DocumentFragment}
  */
 export function renderMarkdown(text, depth = 0, imageBase = '', options) {
   if (depth > 0) return renderBlocks(text, depth, imageBase)
-  const saved = { docMode, doc }
+  const saved = { docMode, mathMode, tagMode, doc }
   docMode = options?.html === true
-  doc = newDoc(typeof options?.openLink === 'function' ? options.openLink : null)
+  mathMode = docMode || options?.math === true
+  tagMode = options?.tags === true
+  doc = newDoc(typeof options?.openLink === 'function' ? options.openLink : null, options?.image)
   try {
     const source = String(text ?? '').replace(/\r\n?/g, '\n')
     collectDefinitions(source.split('\n'))
@@ -763,7 +779,7 @@ export function renderMarkdown(text, depth = 0, imageBase = '', options) {
     appendFootnotes(out, imageBase)
     return out
   } finally {
-    ({ docMode, doc } = saved)
+    ({ docMode, mathMode, tagMode, doc } = saved)
   }
 }
 

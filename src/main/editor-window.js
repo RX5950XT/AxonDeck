@@ -37,8 +37,6 @@ const PREVIEWS = new Map([
 const MAX_BYTES = 256 * 1024 * 1024
 /** 寫得回去的編碼；其他（Big5、GBK…）只能看，要改先「以 UTF-8 儲存」 */
 const WRITABLE = new Set(['utf8', 'utf8bom', 'utf16le'])
-/** HTML 預覽站台的假專案 id 開頭（`workspace/media.js` 的 siteUrlFor；根目錄＝這扇窗的檔案所在資料夾） */
-const SITE_PREFIX = '~editor-'
 
 /** @type {Map<number, { win: Electron.BrowserWindow, file: string, dirty: boolean, closing: boolean, encoding: string, siteId: string, big?: any }>} */
 const entries = new Map()
@@ -120,7 +118,7 @@ function createWindow(file) {
   if (!isMac) win.setMenu(null)
   options.secure(win)
   const id = win.webContents.id
-  const entry = { win, file, dirty: false, closing: false, encoding: 'utf8', siteId: `${SITE_PREFIX}${crypto.randomBytes(8).toString('hex')}` }
+  const entry = { win, file, dirty: false, closing: false, encoding: 'utf8', siteId: crypto.randomBytes(8).toString('hex') }
   entries.set(id, entry)
   win.on('close', (event) => {
     if (!entry.dirty || entry.closing || options.forceClose()) return
@@ -279,21 +277,11 @@ async function openLink(entry, link) {
   await open(full, { force: unknownText, openWith: true })
 }
 
-/**
- * HTML 預覽站台的根目錄（`workspace/media.js` 用假專案 id 來問）：這扇窗的檔案所在資料夾。
- * @param {string} siteId
- */
-function siteRoot(siteId) {
-  const entry = [...entries.values()].find((one) => one.siteId === siteId)
-  if (!entry) throw fail('NOT_FOUND', '找不到這個預覽')
-  return path.dirname(entry.file)
-}
-
 /** HTML 預覽網址：送的是編輯器手上這一版（沒存也算） */
 function previewHtml(entry, content) {
   if (typeof content !== 'string' || content.length > MAX_BYTES) throw fail('BAD_CONTENT', '內容不合法')
   if (PREVIEWS.get(extOf(entry.file)) !== 'html') throw fail('UNSUPPORTED', '這個檔案不是 HTML')
-  return workspaceMedia.siteUrlFor(entry.siteId, path.basename(entry.file), content, workspaceMedia.PREVIEW_SCHEME)
+  return workspaceMedia.fileSiteUrlFor(entry.file, { owner: entry.siteId, draft: content })
 }
 
 /**
@@ -345,4 +333,4 @@ function registerIpc() {
   })
 }
 
-module.exports = { SITE_PREFIX, isEditable, isOpenWith, configure, open, askUnsaved, registerIpc, siteRoot, decode, decodeAs, encode, extOf }
+module.exports = { isEditable, isOpenWith, configure, open, askUnsaved, registerIpc, decode, decodeAs, encode, extOf }

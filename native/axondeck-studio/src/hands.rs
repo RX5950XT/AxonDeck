@@ -1,5 +1,5 @@
 //! 手勢滑鼠的眼睛：鏡頭（`lens`、`light`）→ 每隻手 21 個關節（`eyes`），一張一行送給主程序。
-//! 座標已左右鏡射（手往右，數字變大），單位是畫面高。畫面不外流；頁面開著才送小張預覽，使用者按下錄影才存檔。
+//! 座標已左右鏡射（手往右，數字變大），單位是畫面高。畫面不外流；不存檔，頁面開著才送小張預覽。
 
 mod eyes;
 mod lens;
@@ -7,9 +7,7 @@ mod light;
 mod pose;
 
 use std::fmt::Write as _;
-use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
@@ -20,7 +18,7 @@ use serde_json::{Value, json};
 use crate::camera::image::{Crop, Image};
 use crate::engine_io::{commands, emit, emit_error};
 use crate::runtime::Runtime;
-use eyes::{Eyes, Hand};
+use eyes::Eyes;
 use lens::Lens;
 use light::Meter;
 use pose::Joints;
@@ -33,9 +31,6 @@ const MOVING: u8 = 10;
 const PREVIEW_EVERY: Duration = Duration::from_millis(30);
 /// 等鏡頭時隔這麼久看一次有沒有新指令
 const LISTEN_EVERY: Duration = Duration::from_millis(100);
-const RECORD_EVERY: Duration = Duration::from_millis(100);
-/// 主程序沒叫停也不會一直錄
-const RECORD_MOST: Duration = Duration::from_secs(60);
 
 /// 座標鏡射、換成畫面高的倍數；每隻手 63 個數
 fn flat(hands: &[Joints], frame: &Image) -> Value {
@@ -50,34 +45,6 @@ fn flat(hands: &[Joints], frame: &Image) -> Value {
         text.push(']');
     }
     serde_json::from_str(&format!("[{text}]")).unwrap_or_default()
-}
-
-/// 使用者按下「錄我的手」才有：原始畫面（沒鏡射）每 0.1 秒一張，加上每一張認到什麼，修辨識時對照用。
-struct Recorder {
-    dir: PathBuf,
-    log: BufWriter<File>,
-    began: Instant,
-    saved_at: Option<Instant>,
-}
-
-impl Recorder {
-    fn start(dir: &Path) -> Result<Self> {
-        let log = BufWriter::new(File::create(dir.join("hands.jsonl"))?);
-        Ok(Self { dir: dir.to_path_buf(), log, began: Instant::now(), saved_at: None })
-    }
-
-    fn save(&mut self, frame: &Image, boxes: &[Hand], hands: &Value) -> Result<()> {
-        let at = self.began.elapsed().as_millis();
-        let boxes: Vec<Value> = boxes.iter().map(|h| json!([h.area.left, h.area.top, h.area.right, h.area.bottom, h.sure])).collect();
-        writeln!(self.log, "{}", json!({ "t": at, "boxes": boxes, "hands": hands }))?;
-        if self.saved_at.is_some_and(|saved| saved.elapsed() < RECORD_EVERY) {
-            return Ok(());
-        }
-        self.saved_at = Some(Instant::now());
-        jpeg_encoder::Encoder::new_file(self.dir.join(format!("{at:05}.jpg")), 85)?
-            .encode(frame.data.as_flattened(), frame.width as u16, frame.height as u16, jpeg_encoder::ColorType::Bgra)?;
-        Ok(())
-    }
 }
 
 /// 鏡頭固定拍得快，房間暗時畫面就暗：給人看的這張補亮（辨識用原圖，補亮反而不準）。
@@ -133,7 +100,6 @@ pub fn run(runtime_dir: &Path, models: &Path) -> Result<()> {
     let mut meter = Meter::new();
     let (mut watching, mut previewed_at) = (false, Instant::now());
     let mut previewed = None;
-    let mut recorder: Option<Recorder> = None;
     let began = Instant::now();
     loop {
         let command = match lens {
@@ -151,8 +117,6 @@ pub fn run(runtime_dir: &Path, models: &Path) -> Result<()> {
                         lens = Some(Lens::open(command["label"].as_str().unwrap_or_default().to_owned()));
                     }
                     Some("watch") => watching = command["on"] == true,
-                    // 沒給資料夾＝停
-                    Some("record") => recorder = command["dir"].as_str().map(|dir| Recorder::start(Path::new(dir))).transpose()?,
                     other => eprintln!("unknown command {other:?}"),
                 }
                 continue;
@@ -175,12 +139,6 @@ pub fn run(runtime_dir: &Path, models: &Path) -> Result<()> {
         match meter.check(frame) {
             0 => {}
             step => source.light(step),
-        }
-        if let Some(open) = recorder.as_mut() {
-            open.save(frame, &eyes.hands, &hands)?;
-            if open.began.elapsed() > RECORD_MOST {
-                recorder = None;
-            }
         }
         if watching && previewed_at.elapsed() >= PREVIEW_EVERY {
             previewed_at = Instant::now();

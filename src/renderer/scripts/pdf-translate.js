@@ -1,4 +1,5 @@
 import { electronAPI, cleanIpcError, switchPage } from './app.js'
+import { formatBytes } from './disk-treemap.js'
 
 let el
 let file = null
@@ -16,10 +17,6 @@ function setError(message = '') {
   el.error.hidden = !message
 }
 
-function formatSize(bytes) {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
 function paint() {
   const running = isPdfRunning()
   el.root.setAttribute('aria-busy', running ? 'true' : 'false')
@@ -33,7 +30,7 @@ function paint() {
   // 檔案有自己的開始／停止鈕，主翻譯鈕留給文字，兩邊可同時跑。
   el.run.textContent = running ? '停止' : '翻譯檔案'
   el.run.disabled = pending || (!running && !ready)
-  if (file) el.file.textContent = `${file.name} · ${formatSize(file.size)}`
+  if (file) el.file.textContent = `${file.name} · ${formatBytes(file.size)}`
   el.setup.hidden = ready || !file
   const missing = el.setupText.dataset.missing
   if (file && !ready) {

@@ -56,18 +56,7 @@ function render() {
   $('handsProblem').textContent = supported ? problem : '手勢滑鼠目前只有 Windows 版。'
   $('handsSpeed').value = config.speed
   $('handsSpeedOut').value = config.speed
-  renderClip(status)
   if (phase !== 'on') clearStage()
-}
-
-function renderClip({ phase, clip, clipSaved }) {
-  $('handsClipNow').hidden = !clip
-  $('handsClipNow').textContent = clip ? `${clip.step}／${clip.steps}　${clip.text}` : ''
-  $('handsRecordBtn').disabled = phase !== 'on' || Boolean(clip)
-  $('handsRecordBtn').textContent = clipSaved ? '重錄' : '錄我的手'
-  $('handsForgetBtn').hidden = !clipSaved || Boolean(clip)
-  $('handsClipHint').textContent = clip ? '錄影中，這時手勢不會動到滑鼠。'
-    : clipSaved ? '錄好了，只存在這台電腦。' : '平常用不到。一直認錯時再錄 28 秒，留下來修辨識用。'
 }
 
 function clearStage() {
@@ -127,8 +116,6 @@ function bind() {
     saveTimer = setTimeout(() => attempt(api.configure({ speed: Number(target.value) })), SAVE_DELAY_MS)
   })
   $('handsCamera').addEventListener('change', ({ target }) => attempt(api.configure({ camera: target.value })))
-  $('handsRecordBtn').addEventListener('click', () => attempt(api.record()))
-  $('handsForgetBtn').addEventListener('click', () => attempt(api.forget()))
   navigator.mediaDevices.addEventListener('devicechange', () => { if (visible && status) void fillCameras() })
   api.onEvent((event) => {
     if (event.type === 'frame') void drawFrame(event)

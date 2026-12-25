@@ -9,7 +9,8 @@ use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST,
 };
 use windows::core::BOOL;
 
@@ -40,7 +41,7 @@ fn is_app_window(hwnd: HWND) -> bool {
     }
 }
 
-fn class_is(hwnd: HWND, name: &str) -> bool {
+pub fn class_is(hwnd: HWND, name: &str) -> bool {
     let mut buf = [0u16; 64];
     let len = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
     String::from_utf16_lossy(&buf[..len]) == name
@@ -63,6 +64,32 @@ fn uwp_pid(frame: HWND) -> Option<u32> {
         let _ = EnumChildWindows(Some(frame), Some(each), LPARAM(&mut find as *mut _ as isize));
     }
     find.found
+}
+
+/// `axondeck-probe front-windows`：開著的程式視窗，最近用過的排前面，一行一個視窗代號。
+/// 系統本來就照前後順序列；一直釘在最上面的（懸浮小工具、顯示卡疊層）不代表剛用過，排到最後。
+pub fn front_windows() -> i32 {
+    for hwnd in windows_by_recent() {
+        println!("{hwnd}");
+    }
+    0
+}
+
+pub fn windows_by_recent() -> Vec<isize> {
+    unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let list = unsafe { &mut *(lparam.0 as *mut Vec<(bool, isize)>) };
+        if is_app_window(hwnd) && !unsafe { IsIconic(hwnd) }.as_bool() && !class_is(hwnd, "Windows.UI.Core.CoreWindow") {
+            let topmost = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
+            list.push((topmost, hwnd.0 as isize));
+        }
+        BOOL(1)
+    }
+    let mut list: Vec<(bool, isize)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut list as *mut _ as isize));
+    }
+    list.sort_by_key(|(topmost, _)| *topmost);
+    list.into_iter().map(|(_, hwnd)| hwnd).collect()
 }
 
 pub fn app_pids() -> HashSet<u32> {

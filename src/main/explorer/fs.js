@@ -11,6 +11,7 @@ const paths = require('./paths')
 const recycle = require('./recycle')
 const dirSizes = require('./dir-sizes')
 const { deleteError } = require('../delete-reason')
+const { decode } = require('../text-encoding')
 const { NATIVE_MIN_ENTRIES, listNative } = require('./list-native')
 
 const MAX_ENTRIES = 2000
@@ -22,7 +23,7 @@ const ATTRS_TIMEOUT_MS = 200
 const STAT_CONCURRENCY = 64
 const MAX_READ_BYTES = 2 * 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024
-const MAX_MARKDOWN_BYTES = 4 * 1024 * 1024
+const MAX_PREVIEW_TEXT_BYTES = 2 * 1024 * 1024
 const COPY_CHUNK_BYTES = 1024 * 1024
 const SORT_KEYS = new Set(['name', 'date', 'size', 'type'])
 const HIDDEN_NAMES = new Set([
@@ -773,22 +774,29 @@ async function preview(filePath) {
 }
 
 /**
- * 讀 Markdown 預覽用的文字。只接受 Markdown 副檔名並限制大小，避免把任意
- * 二進位檔或大型檔案送進 renderer。
+ * 大預覽用的文字（Markdown、程式碼、json、csv、記事本…）：太長只給開頭，編碼自動認（含 Big5）。
  * @param {unknown} filePath
+ * @returns {Promise<{ path: string, text: string, cut: boolean }>}
  */
-async function readMarkdown(filePath) {
+async function readText(filePath) {
   const full = paths.resolveExisting(filePath)
-  const ext = path.extname(full).slice(1).toLowerCase()
-  if (!['md', 'markdown', 'mdown', 'mkd'].includes(ext)) {
-    throw paths.fail('NOT_MARKDOWN', '這不是 Markdown 檔案')
-  }
-  let stat
-  try { stat = await fsp.stat(full) } catch { throw paths.fail('READ_FAILED', '讀不到這個檔案') }
+  const stat = await fsp.stat(full).catch(() => { throw paths.fail('READ_FAILED', '讀不到這個檔案') })
   if (!stat.isFile()) throw paths.fail('NOT_A_FILE', '這不是一個檔案')
-  if (stat.size > MAX_MARKDOWN_BYTES) throw paths.fail('TOO_LARGE', 'Markdown 檔案太大')
-  const text = (await fsp.readFile(full)).toString('utf8')
-  return { path: full, text, size: stat.size, mtimeMs: Number(stat.mtimeMs) || 0 }
+  const cut = stat.size > MAX_PREVIEW_TEXT_BYTES
+  const bytes = Buffer.alloc(cut ? MAX_PREVIEW_TEXT_BYTES : stat.size)
+  const handle = await fsp.open(full, 'r')
+  try {
+    await handle.read(bytes, 0, bytes.length, 0)
+  } finally {
+    await handle.close()
+  }
+  // 切在一行的結尾，才不會把一個中文字切成兩半
+  const body = cut ? bytes.subarray(0, bytes.lastIndexOf(10) + 1 || bytes.length) : bytes
+  try {
+    return { path: full, text: decode(body).content, cut }
+  } catch {
+    throw paths.fail('BINARY', '這不是文字檔，沒辦法預覽')
+  }
 }
 
 /**
@@ -989,7 +997,7 @@ module.exports = {
   listDir,
   listRecycle,
   preview,
-  readMarkdown,
+  readText,
   inspect,
   parseLnkTarget,
   createEntry,

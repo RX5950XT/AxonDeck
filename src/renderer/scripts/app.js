@@ -64,6 +64,8 @@ let sysmonPage = null
 let studioPage = null
 /** @type {typeof import('./hands-page.js') | null} */
 let handsPage = null
+/** @type {typeof import('./axon-page.js') | null} */
+let axonPage = null
 /** @type {typeof import('./ccswitch-page.js') | null} */
 let ccSwitchPage = null
 
@@ -133,6 +135,12 @@ async function loadSttPage() {
 async function loadStudioPage() {
   if (!studioPage) studioPage = await import('./studio-page.js')
   return studioPage
+}
+
+/** @returns {Promise<typeof import('./axon-page.js')>} */
+async function loadAxonPage() {
+  if (!axonPage) axonPage = await import('./axon-page.js')
+  return axonPage
 }
 
 /** @returns {Promise<typeof import('./hands-page.js')>} */
@@ -1196,6 +1204,7 @@ export function switchPage(pageName, subtab = '') {
   if (pageName === 'imagegen') import('./imagegen-page.js').then((m) => m.refreshImagegenPage())
   if (pageName === 'sysmon') loadSysmonPage().then((m) => m.refreshSysmonPage())
   if (pageName === 'studio') loadStudioPage().then((m) => m.refreshStudioPage())
+  if (pageName === 'axon') loadAxonPage().then((m) => m.refreshAxonPage())
   if (pageName === 'hands') loadHandsPage().then((m) => m.refreshHandsPage())
   if (pageName === 'stt') {
     loadSttPage().then((m) => {
@@ -1221,6 +1230,7 @@ function cooldownPage(pageName = '') {
   // 取樣器常駐：離開這一頁只收壓力測試與面板，不停 probe / nvidia-smi
   if (pageName !== 'sysmon') sysmonPage?.cooldownSysmonPage()
   if (pageName !== 'studio') studioPage?.cooldownStudioPage()
+  if (pageName !== 'axon') axonPage?.cooldownAxonPage()
   if (pageName !== 'hands') handsPage?.cooldownHandsPage()
   // AGY 反代在設定頁裡：離開設定頁就收它的輪詢
   if (pageName !== 'settings') agyPage?.cooldownAgyPage()

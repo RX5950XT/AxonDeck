@@ -29,8 +29,6 @@ function registerHandsIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('hands:configure', (event, patch) => invoke(event, () => service.configure(patch)))
   ipcMain.handle('hands:start', (event) => invoke(event, () => { attach(event.sender); return service.start() }))
   ipcMain.handle('hands:stop', (event) => invoke(event, () => service.stop()))
-  ipcMain.handle('hands:record', (event) => invoke(event, () => { attach(event.sender); return service.record() }))
-  ipcMain.handle('hands:forget', (event) => invoke(event, () => service.forget()))
   ipcMain.handle('hands:watch', (event, on) => invoke(event, () => { attach(event.sender); return service.watch(on === true) }))
 }
 

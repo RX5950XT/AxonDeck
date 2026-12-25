@@ -3,12 +3,11 @@
 /**
  * 5 小時窗口預熱（參考 magpie `provider/warmup_daily.go`、`gateway/claude_warmup.go`）。
  *
- * 5 小時窗口從「第一個請求」才開始算：早上 9 點才開工，一天只塞得下兩輪；6 點先送一句，
- * 11 點就重置，一天多一輪。時間點固定 `WARM_TIMES`（06／11／16／21 點，剛好一窗接一窗），
- * 使用者只開關每一家。到了時間點、那個 5 小時窗口沒在跑，就送一句最小的「hi」：
+ * 5 小時窗口從「第一個請求」才開始算：等開工才送第一句，要整整 5 小時後才重置；先送一句，
+ * 開工時窗口早就在倒數，一天多一輪。時間不固定：quota-watch 看到窗口沒在跑（剛重置、還沒開始）
+ * 就送一句最小的「hi」，一窗接一窗，使用者只開關每一家。
  * Claude／Codex 用官方 CLI，Antigravity 直接打上游（Gemini、Claude 兩池各自一個窗口，各送一次）。
- * 每個時間點一天只送一次（記號存檔，重開 App 不會再送）；電腦睡過頭超過 `SLACK_MS` 就放掉，
- * 晚好幾小時才開的窗口不是使用者要的。
+ * 送過先冷卻（記號存檔，重開 App 不會連送），等額度 API 反映出窗口已經在跑。
  *
  * 只預熱 CLI 目前登入的那個帳號（Claude 多帳號的其他帳號不碰，換帳號要動憑證檔）。
  */
@@ -16,10 +15,12 @@
 const { spawn } = require('child_process')
 const fsp = require('fs').promises
 
-/** 固定的預熱時間點：間隔剛好 5 小時，前一窗重置那一刻接著開下一窗 */
-const WARM_TIMES = Object.freeze(['06:00', '11:00', '16:00', '21:00'])
-const SLACK_MS = 3600_000
 const WINDOW_MS = 5 * 3600_000
+const JITTER_MS = 10 * 60_000
+/** 送成功後多久不再送：有的窗口從整點起算、不到 5 小時就重置，所以比 5 小時短 */
+const SENT_COOLDOWN_MS = 4 * 3600_000
+/** 送失敗（沒網路、CLI 壞掉）多久後再試 */
+const FAILED_COOLDOWN_MS = 3600_000
 const RUN_TIMEOUT_MS = 120_000
 
 /**
@@ -35,40 +36,26 @@ const WARM_TARGETS = Object.freeze([
 const WARM_SETTINGS = Object.freeze([...new Set(WARM_TARGETS.map((t) => t.setting))])
 
 /**
- * 最近一個已經到了的時間點（今天或昨天的同一時刻），晚超過 `SLACK_MS` 就不算。
- * @returns {number | null}
+ * 這張卡的 5 小時窗口需不需要預熱。只信剛從官方 API 讀到的，讀不到、沿用舊資料的都不送。
+ * 沒在跑的樣子：Claude 沒有這格或沒有重置時間；Codex 重置時間永遠是「現在＋整整 5 小時」。
+ * 重置時間比 5 小時遠的不是 5 小時窗口（Codex 免費方案這格是 30 天）；每週額度用完了送也沒用。
+ * @returns {boolean}
  */
-function dueSlot(nowMs, times = WARM_TIMES) {
-  let latest = null
-  for (const t of times) {
-    const [h, m] = t.split(':').map(Number)
-    const at = new Date(nowMs)
-    at.setHours(h, m, 0, 0)
-    if (at.getTime() > nowMs) at.setDate(at.getDate() - 1)
-    if (latest === null || at.getTime() > latest) latest = at.getTime()
-  }
-  return latest !== null && nowMs - latest <= SLACK_MS ? latest : null
-}
-
-/** 記號：本地日期＋時刻，一天的每個時間點各一次 */
-function slotKey(ms) {
-  const d = new Date(ms)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-/**
- * 這張卡的 5 小時窗口有沒有在跑。只信剛從官方 API 讀到的（`available`），讀不到就當不知道、不送。
- * Claude 從沒用過時沒有這格；Codex 閒置時重置時間永遠是「現在＋整整 5 小時」。
- * @returns {boolean | null} true＝沒在跑該送；false＝在跑；null＝不知道
- */
-function windowIdle(account, windowId, nowMs) {
-  if (account?.status !== 'available') return null
-  const win = (account.windows || []).find((w) => w.id === windowId)
-  if (!win) return true
+function needsWarm(account, windowId, nowMs) {
+  if (account?.status !== 'available' || account.accuracy !== 'official') return false
+  const windows = account.windows || []
+  const weekly = windows.find((w) => w.id === windowId.replace(/-5h$/, '-weekly'))
+  if (weekly && weekly.used >= weekly.limit && !(Date.parse(weekly.resetAt) <= nowMs)) return false
+  const win = windows.find((w) => w.id === windowId)
+  if (!win) return account.provider === 'claude-code'
   const reset = Date.parse(win.resetAt)
   if (!Number.isFinite(reset) || reset <= nowMs) return true
-  return win.used === 0 && reset - nowMs >= WINDOW_MS - 10 * 60_000
+  return win.used === 0 && Math.abs(reset - nowMs - WINDOW_MS) <= JITTER_MS
+}
+
+/** @param {{ at: number, ok: boolean } | undefined} mark 上次送的記號 */
+function coolingDown(mark, nowMs) {
+  return nowMs - (mark?.at || 0) < (mark?.ok ? SENT_COOLDOWN_MS : FAILED_COOLDOWN_MS)
 }
 
 /** 不帶使用者的 hooks、MCP、工具，也不留對話紀錄；用最便宜的 Haiku */
@@ -133,4 +120,4 @@ async function warm(agent, { launch, withPath, cwd, spawnImpl = spawn }) {
   })
 }
 
-module.exports = { WARM_TIMES, WARM_TARGETS, WARM_SETTINGS, dueSlot, slotKey, windowIdle, warm, warmAgy, pickAgyModel, COMMANDS }
+module.exports = { WARM_TARGETS, WARM_SETTINGS, needsWarm, coolingDown, warm, warmAgy, pickAgyModel, COMMANDS }

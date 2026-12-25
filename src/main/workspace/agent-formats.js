@@ -32,6 +32,36 @@ function dataPaths() {
   }
 }
 
+/** `history.jsonl` 解析結果，檔案沒變就重用（側欄每 5 秒掃一次） */
+let agyHistory = { sig: '', rows: [] }
+
+async function agyHistoryRows(home) {
+  const file = path.join(home, 'history.jsonl')
+  const stat = await fs.promises.stat(file).catch(() => null)
+  if (!stat) return []
+  const sig = `${file}:${stat.mtimeMs}:${stat.size}`
+  if (agyHistory.sig === sig) return agyHistory.rows
+  const seen = new Map()
+  for (const line of (await fs.promises.readFile(file, 'utf8')).split('\n')) {
+    let row; try { row = JSON.parse(line) } catch { continue }
+    if (typeof row?.conversationId !== 'string' || typeof row.workspace !== 'string') continue
+    seen.set(`${row.conversationId}|${row.workspace}`, [row.workspace, row.conversationId])
+  }
+  agyHistory = { sig, rows: [...seen.values()] }
+  return agyHistory.rows
+}
+
+/**
+ * 在這個資料夾講過話的 agy 對話。agy 有些對話不記工作區（`workspace_uris` 是空字串，2026-12-25 實測），
+ * 只能從它的輸入歷史與「每個資料夾最後開的對話」認回來。
+ */
+async function agyIdsIn(project, samePath, home) {
+  let last = {}
+  try { last = JSON.parse(await fs.promises.readFile(path.join(home, 'cache', 'last_conversations.json'), 'utf8')) || {} } catch { /* 沒有就只看輸入歷史 */ }
+  const rows = [...await agyHistoryRows(home), ...Object.entries(last)]
+  return [...new Set(rows.filter(([dir, id]) => typeof id === 'string' && samePath(dir, project)).map(([, id]) => id))]
+}
+
 async function extraSessions(project, samePath, idRe, sessionId = '', titledOnly = false) {
   const roots = dataPaths(), out = []
   for (const archive of ['sessions', 'archived_sessions']) {
@@ -56,6 +86,7 @@ async function extraSessions(project, samePath, idRe, sessionId = '', titledOnly
   }
   for (const agent of ['opencode', 'agy']) {
     const file = agent === 'agy' ? path.join(roots.agy, 'conversation_summaries.db') : roots.opencode
+    const agyIds = agent === 'agy' ? await agyIdsIn(project, samePath, roots.agy) : []
     const db = openDb(file)
     if (!db) continue
     try {
@@ -63,17 +94,19 @@ async function extraSessions(project, samePath, idRe, sessionId = '', titledOnly
         ? `SELECT conversation_id AS id,title,workspace_uris,last_modified_time FROM conversation_summaries
            WHERE parent_conversation_id = '' AND (? = '' OR conversation_id = ?)
              AND (? = 0 OR coalesce(title, '') <> '')
-             AND json_valid(workspace_uris) AND EXISTS (SELECT 1 FROM json_each(workspace_uris) WHERE lower(value) = lower(?))
+             AND CASE WHEN json_valid(workspace_uris) THEN EXISTS (SELECT 1 FROM json_each(workspace_uris) WHERE lower(value) = lower(?))
+               ELSE workspace_uris = '' AND conversation_id IN (SELECT value FROM json_each(?)) END
            ORDER BY last_modified_time DESC LIMIT 30`
         : `SELECT id,title,directory,time_updated FROM ${opencodeV2(db) ? 'session_v2' : 'session'} WHERE parent_id IS NULL
            AND (? = '' OR id = ?) AND (? = 0 OR (coalesce(title, '') <> '' AND title NOT GLOB 'New session - *'))
            AND lower(rtrim(replace(directory, char(92), '/'), '/')) = lower(?)
            ORDER BY time_updated DESC LIMIT 30`
       const location = agent === 'agy' ? pathToFileURL(project).href : project.replace(/\\/g, '/').replace(/\/+$/, '')
-      for (const row of db.prepare(sql).iterate(sessionId, sessionId, titledOnly ? 1 : 0, location)) {
+      for (const row of db.prepare(sql).iterate(sessionId, sessionId, titledOnly ? 1 : 0, location, ...(agent === 'agy' ? [JSON.stringify(agyIds)] : []))) {
         if (!idRe.test(row.id)) continue
         let inside = samePath(row.directory, project)
-        if (agent === 'agy') { try { inside = JSON.parse(row.workspace_uris).some(uri => samePath(fileURLToPath(uri), project)) } catch { inside = false } }
+        if (agent === 'agy' && !row.workspace_uris) inside = agyIds.includes(row.id)
+        else if (agent === 'agy') { try { inside = JSON.parse(row.workspace_uris).some(uri => samePath(fileURLToPath(uri), project)) } catch { inside = false } }
         if (!inside) continue
         out.push({ agent, id: row.id, title: row.title || '', mtime: agent === 'agy' ? Date.parse(row.last_modified_time) : row.time_updated, home: agent === 'agy' ? roots.agy : path.dirname(file), file: agent === 'agy' ? path.join(roots.agy, 'conversations', row.id + '.db') : file })
       }

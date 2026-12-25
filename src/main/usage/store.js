@@ -51,7 +51,7 @@ function sanitizeBar(raw) {
 }
 
 /**
- * 預熱：每家一個開關（時間點固定，見 warmup.js）。舊版存的是時間清單，有填任何時間就當作打開。
+ * 預熱：每家一個開關（自動偵測，見 warmup.js）。舊版存的是時間清單，有填任何時間就當作打開。
  * @param {unknown} raw
  */
 function sanitizeWarmup(raw) {

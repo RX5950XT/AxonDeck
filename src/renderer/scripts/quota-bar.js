@@ -75,13 +75,12 @@ const BAR_TOGGLES = [
   ['compact', '只顯示用得最多的一條'],
   ['hideDisconnected', '隱藏從未連線的工具']
 ]
-/** 預熱開關：key 對應 settings.warmup（main 的 warmup.js 固定時間點） */
+/** 預熱開關：key 對應 settings.warmup（main 的 warmup.js 自動偵測） */
 const WARM_TOGGLES = [
   ['claude', 'Claude Code', '官方 CLI 目前登入的帳號'],
   ['codex', 'Codex', '官方 CLI 目前登入的帳號'],
   ['antigravity', 'Antigravity', 'Gemini、Claude 兩池各送一次']
 ]
-const WARM_TIMES = ['06:00', '11:00', '16:00', '21:00']
 const DEFAULT_BAR = Object.freeze({
   kinds: ['rolling-5h', 'weekly', 'monthly'],
   showReset: true,
@@ -777,7 +776,6 @@ function populateSettingsDialog() {
     chip(key, label, key.startsWith('kind:') ? bar.kinds.includes(key.slice(5)) : Boolean(bar[key])))))
   byId('usageAgyPools').value = bar.agyPools
   byId('usageResetReminder').checked = state.settings.alerts?.resetReminder !== false
-  byId('usageWarmTimes').textContent = WARM_TIMES.join('、')
   const warm = state.settings.warmup || {}
   byId('usageWarmToggles').replaceChildren(...WARM_TOGGLES.map(([key, title, desc]) => switchRow(key, title, desc, warm[key] === true)))
 }

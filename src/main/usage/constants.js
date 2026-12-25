@@ -69,7 +69,7 @@ const DEFAULT_USAGE_SETTINGS = Object.freeze({
     // Antigravity 條上顯示哪一池：both（Gemini 在前）／gemini／claude；詳情一律全顯示
     agyPools: 'both'
   }),
-  // 週額度快重置還沒用完、Codex 重置次數快過期時跳通知（quota-alerts.js）
+  // 週額度快重置還沒用完、Codex／Antigravity 重置次數快過期時跳通知（quota-alerts.js）
   alerts: Object.freeze({ resetReminder: true }),
   // 5 小時窗口預熱：每家一個開關，時間點固定（warmup.js 的 WARM_TIMES）
   warmup: Object.freeze({ claude: false, codex: false, antigravity: false })

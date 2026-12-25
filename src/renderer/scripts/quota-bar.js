@@ -44,12 +44,22 @@ const WINDOW_LABELS = {
 }
 /** 詳情一行一個視窗，名字要短 */
 const WINDOW_NAMES = { 'rolling-5h': '5 小時', weekly: '每週', monthly: '每月' }
-/** 用掉重置之後 Codex 回的結果 */
+/** 用掉重置之後的結果（Codex 的 outcome＋Antigravity 的 `antigravity-reset.js`） */
 const RESET_OUTCOMES = {
-  reset: ['Codex 額度已重置', 'success'],
+  reset: ['額度已重置', 'success'],
   nothingToReset: ['目前沒有需要重置的額度，次數沒有扣', 'info'],
   noCredit: ['已經沒有可用的重置次數', 'error'],
-  alreadyRedeemed: ['這次重置已經用過了', 'info']
+  alreadyRedeemed: ['這次重置已經用過了', 'info'],
+  belowThreshold: ['額度還夠用，Google 還不讓你重置；次數沒有扣', 'info'],
+  planManagerOnly: ['只有 Google One 家庭方案的管理員能用；次數沒有扣', 'error'],
+  notClaimable: ['Google 說這次重置現在不能用；次數沒有扣', 'error'],
+  unconfirmed: ['沒收到 Google 的結果，看一下次數有沒有少再決定要不要重試', 'error']
+}
+/** Antigravity 現在還不能用的原因，寫在那一次的下面 */
+const RESET_BLOCKED = {
+  belowThreshold: '額度還夠用，用得差不多了才能重置',
+  planManagerOnly: '只有 Google One 家庭方案的管理員能用',
+  notClaimable: '現在還不能用'
 }
 /** 條上的短名：寬度只有一點點 */
 const WINDOW_SHORT = { 'rolling-5h': '5h', weekly: '週', monthly: '月' }
@@ -232,9 +242,12 @@ function formatExpiry(expiresAt) {
   return `${text} 到期`
 }
 
-async function redeemReset(creditId, button) {
-  const ok = await askConfirm('用掉一次 Codex 重置？', {
-    desc: '5 小時與每週額度會立刻歸零重算，這一次用掉就沒了。',
+async function redeemReset(provider, credit, button) {
+  const { label } = PROVIDER_META.get(provider)
+  // Antigravity 一次只補某幾條，上游會說是哪幾條；Codex 固定兩條一起
+  const scope = credit.scope || (provider === 'codex' ? '5 小時與每週' : '')
+  const ok = await askConfirm(`用掉一次 ${label} 重置？`, {
+    desc: `${scope ? `${scope}額度` : '額度'}會立刻歸零重算，這一次用掉就沒了。`,
     confirmText: '用掉一次'
   })
   if (!ok) return
@@ -242,19 +255,19 @@ async function redeemReset(creditId, button) {
   button.textContent = '重置中…'
   button.setAttribute('aria-busy', 'true')
   try {
-    const { outcome, state: next } = unwrap(await electronAPI.usage.redeemCodexReset(creditId))
+    const { outcome, state: next } = unwrap(await electronAPI.usage.redeemReset(provider, credit.id))
     if (next) state = next
-    const [message, type] = RESET_OUTCOMES[outcome] || ['Codex 回了看不懂的結果', 'error']
+    const [message, type] = RESET_OUTCOMES[outcome] || [`${label} 回了看不懂的結果`, 'error']
     showToast(message, type)
   } catch (error) {
-    showToast(error.message || 'Codex 重置失敗', 'error')
+    showToast(error.message || `${label} 重置失敗`, 'error')
   } finally {
     render()
   }
 }
 
-/** Codex 的重置次數：還有幾次、每一次什麼時候到期，旁邊直接用 */
-function createResetSection(resetCredits) {
+/** Codex／Antigravity 的重置次數：還有幾次、每一次什麼時候到期，旁邊直接用 */
+function createResetSection(provider, resetCredits) {
   const section = createElement('section', 'usage-resets')
   const head = createElement('div', 'usage-resets-head')
   head.append(createElement('span', '', '重置次數'), createElement('strong', '', String(resetCredits.available)))
@@ -263,12 +276,16 @@ function createResetSection(resetCredits) {
   const list = createElement('ul', 'usage-resets-list')
   for (const credit of resetCredits.credits) {
     const item = createElement('li', 'usage-resets-item')
-    const expiry = createElement('span', 'usage-resets-expiry', formatExpiry(credit.expiresAt))
+    const text = [credit.scope, formatExpiry(credit.expiresAt), credit.count && `${credit.count} 次`].filter(Boolean).join(' · ')
+    const expiry = createElement('span', 'usage-resets-expiry', text)
     if (credit.title) expiry.title = credit.title
+    if (credit.blocked) expiry.appendChild(createElement('span', 'usage-resets-note', RESET_BLOCKED[credit.blocked]))
     const use = createElement('button', 'btn btn-secondary btn-sm', '使用')
     use.type = 'button'
-    use.setAttribute('aria-label', `使用一次 Codex 重置（${formatExpiry(credit.expiresAt)}）`)
-    use.addEventListener('click', () => void redeemReset(credit.id, use))
+    use.setAttribute('aria-label', `使用一次 ${PROVIDER_META.get(provider).label} 重置（${text}）`)
+    // 其他原因不鎖：面板的資料最多舊 30 分鐘，額度可能剛好用完了；按下去會先問一次最新的，不能用就不扣
+    use.disabled = credit.blocked === 'planManagerOnly'
+    use.addEventListener('click', () => void redeemReset(provider, credit, use))
     item.append(expiry, use)
     list.appendChild(item)
   }
@@ -332,7 +349,7 @@ function createCard(account) {
   } else {
     card.appendChild(createElement('p', 'usage-empty', account.notes || '尚未取得額度資料'))
   }
-  if (account.resetCredits) card.appendChild(createResetSection(account.resetCredits))
+  if (account.resetCredits) card.appendChild(createResetSection(account.provider, account.resetCredits))
   // 只有「這是舊資料」要講；平常的「已從某某 API 讀取」不佔位子
   if (account.windows.length && account.accuracy === 'estimated' && account.notes) {
     card.appendChild(createElement('p', 'usage-card-note', account.notes))

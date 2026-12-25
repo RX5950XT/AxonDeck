@@ -86,9 +86,12 @@ function normalizeWindow(raw) {
   }
 }
 
+/** Antigravity 現在不給用的原因（`antigravity.js#parseBankedResets`） */
+const RESET_BLOCKED_SET = new Set(['belowThreshold', 'planManagerOnly', 'notClaimable'])
+
 /**
- * Codex 的重置次數（其他家沒有這個欄位）。id 會被拿回來兌換，所以格式要卡：
- * 兌換前 main 還會比對它確實在這份清單裡。
+ * Codex 與 Antigravity 的重置次數（其他家沒有這個欄位）。id 會被拿回來兌換，所以格式要卡：
+ * 兌換前 main 還會比對它確實在這份清單裡。`count`／`scope`／`blocked` 只有 Antigravity 有。
  */
 function normalizeResetCredits(raw) {
   if (!raw || typeof raw !== 'object') return undefined
@@ -96,14 +99,18 @@ function normalizeResetCredits(raw) {
   if (!Number.isInteger(available) || available < 0 || available > 1000) return undefined
   const credits = Array.isArray(raw.credits)
     ? raw.credits
-      .filter((credit) => typeof credit?.id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(credit.id))
+      .filter((credit) => typeof credit?.id === 'string' && /^[\x21-\x7e]{1,500}$/.test(credit.id))
       .slice(0, 20)
       .map((credit) => {
         const expires = safeString(credit.expiresAt, '', 100)
+        const scope = safeString(credit.scope, '', 120)
         return {
           id: credit.id,
           title: safeString(credit.title, '', 120),
-          expiresAt: expires && Number.isFinite(Date.parse(expires)) ? expires : ''
+          expiresAt: expires && Number.isFinite(Date.parse(expires)) ? expires : '',
+          ...(Number.isInteger(credit.count) && credit.count > 1 ? { count: credit.count } : {}),
+          ...(scope ? { scope } : {}),
+          ...(RESET_BLOCKED_SET.has(credit.blocked) ? { blocked: credit.blocked } : {})
         }
       })
     : []
@@ -311,6 +318,8 @@ async function fetchJson(url, options = {}) {
       })
       if (!response?.ok) {
         const status = Number(response?.status) || 0
+        // 不讀的 body 要收掉：留著的話對方一關連線，undici 會丟沒人接得到的 AssertionError（Node 22／24 都會）
+        void response?.body?.cancel?.().catch(() => {})
         if (status === 429) {
           noteRateLimited(cooldownKey, Number(response.headers?.get?.('retry-after')))
           throw new UsageError('RATE_LIMITED', `${label}查詢太頻繁，稍後自動再試`, 429)

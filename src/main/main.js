@@ -2339,7 +2339,7 @@ registerUsageIpc({
     load: (...args) => loadUsage().load(...args),
     sync: (...args) => loadUsage().sync(...args),
     saveSettings: (...args) => loadUsage().saveSettings(...args),
-    redeemCodexReset: (...args) => loadUsage().redeemCodexReset(...args),
+    redeemReset: (...args) => loadUsage().redeemReset(...args),
     listClaudeAccounts: () => loadUsage().listClaudeAccounts(),
     switchClaudeAccount: (id) => loadUsage().switchClaudeAccount(id),
     removeClaudeAccount: (id) => loadUsage().removeClaudeAccount(id),

@@ -265,7 +265,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     load: () => ipcRenderer.invoke('usage:load'),
     sync: () => ipcRenderer.invoke('usage:sync'),
     saveSettings: (settings) => ipcRenderer.invoke('usage:saveSettings', settings),
-    redeemCodexReset: (creditId) => ipcRenderer.invoke('usage:redeemCodexReset', creditId),
+    redeemReset: (provider, creditId) => ipcRenderer.invoke('usage:redeemReset', provider, creditId),
     claudeAccounts: () => ipcRenderer.invoke('usage:claudeAccounts'),
     claudeSwitch: (id) => ipcRenderer.invoke('usage:claudeSwitch', id),
     claudeRemove: (id) => ipcRenderer.invoke('usage:claudeRemove', id),

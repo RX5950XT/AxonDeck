@@ -2509,7 +2509,7 @@ option:disabled:checked {
   overflow-wrap: anywhere;
 }
 
-/* Codex 的重置次數：一行總數，底下每一次一行（到期日＋使用） */
+/* Codex／Antigravity 的重置次數：一行總數，底下每一次一行（到期日＋使用） */
 .usage-resets {
   padding-top: 10px;
   border-top: 1px solid var(--border-light);
@@ -2544,6 +2544,21 @@ option:disabled:checked {
   justify-content: space-between;
   gap: 8px;
   color: var(--text-primary);
+}
+
+.usage-resets-expiry {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.usage-resets-item .btn {
+  flex: none;
+}
+
+.usage-resets-note {
+  display: block;
+  color: var(--text-tertiary);
+  font-size: 11px;
 }
 
 .usage-card-note {

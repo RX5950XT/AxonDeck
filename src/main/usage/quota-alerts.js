@@ -3,7 +3,7 @@
 /**
  * 額度提醒（參考 magpie `provider/quota_alert.go` 的 reset reminder）：
  * - 週／月窗口再 `LEAD_MS` 內就重置、但還有一大截沒用（用量 < `UNDER_PERCENT`）→「記得用掉」
- * - Codex 重置次數快過期 →「N 次重置將於幾點過期」
+ * - Codex／Antigravity 重置次數快過期 →「N 次重置將於幾點過期」
  * 每一次窗口只講一次：記號存「這一輪的重置時間」，讀到的重置時間跟記號差不到 `SAME_RUN_MS` 就是同一輪
  * （Codex 的重置時間是「現在＋剩幾秒」，每次讀都會飄一點）。
  */
@@ -45,15 +45,15 @@ function cardAlerts(provider, who, windows, resetCredits, nowMs) {
       body: `${w.label ? `${w.label} ` : ''}${span}額度還剩 ${Math.round(100 - used)}%，${clock(until, nowMs)} 重置，記得用掉`
     })
   }
-  const expiring = (resetCredits?.credits || []).map((c) => Date.parse(c.expiresAt))
-    .filter((ms) => Number.isFinite(ms) && ms > nowMs && ms - nowMs <= LEAD_MS)
+  const expiring = (resetCredits?.credits || []).map((c) => ({ ms: Date.parse(c.expiresAt), count: c.count || 1 }))
+    .filter(({ ms }) => Number.isFinite(ms) && ms > nowMs && ms - nowMs <= LEAD_MS)
   if (expiring.length) {
-    const until = Math.min(...expiring)
+    const until = Math.min(...expiring.map(({ ms }) => ms))
     out.push({
       key: `${provider}|${who}|reset-credits`,
       until,
       title: `${title}重置次數快過期了`,
-      body: `${expiring.length} 次重置還沒用，最早 ${clock(until, nowMs)} 過期`
+      body: `${expiring.reduce((sum, { count }) => sum + count, 0)} 次重置還沒用，最早 ${clock(until, nowMs)} 過期`
     })
   }
   return out
@@ -72,7 +72,7 @@ function dueReminders(accounts, marks, nowMs) {
     const cards = account.profiles?.length
       ? account.profiles.map((p) => ({ who: p.email || p.id, windows: p.windows }))
       : [{ who: '', windows: account.windows }]
-    // 重置次數只掛在整張卡上（Codex 沒有多帳號）
+    // 重置次數只掛在整張卡上（Codex、Antigravity 沒有多帳號）
     cards[0].resetCredits = account.resetCredits
     for (const card of cards) {
       for (const alert of cardAlerts(account.provider, card.who, card.windows, card.resetCredits, nowMs)) {

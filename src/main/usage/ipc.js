@@ -14,8 +14,8 @@ function registerUsageIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('usage:saveSettings', (event, settings) => (
     invoke(event, () => service.saveSettings(settings))
   ))
-  ipcMain.handle('usage:redeemCodexReset', (event, creditId) => (
-    invoke(event, () => service.redeemCodexReset(creditId))
+  ipcMain.handle('usage:redeemReset', (event, provider, creditId) => (
+    invoke(event, () => service.redeemReset(provider, creditId))
   ))
   ipcMain.handle('usage:claudeAccounts', (event) => invoke(event, () => service.listClaudeAccounts()))
   ipcMain.handle('usage:claudeSwitch', (event, id) => invoke(event, () => service.switchClaudeAccount(id)))

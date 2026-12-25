@@ -282,6 +282,50 @@ function poolModelsText(summary) {
   }).join('；')
 }
 
+/** 這次重置會補滿哪幾條：`Gemini 5 小時＋每週、Claude 每週`。上游沒說就回空字串 */
+function bankedScope(bucketIds, groups) {
+  const ids = new Set(Array.isArray(bucketIds) ? bucketIds : [])
+  return (Array.isArray(groups) ? groups : []).flatMap((group) => {
+    const family = familyFor(group?.displayName, '')
+    const slots = (Array.isArray(group?.buckets) ? group.buckets : [])
+      .filter((bucket) => ids.has(bucket?.bucketId))
+      .map((bucket) => slotFor(bucket.window))
+    const names = [slots.includes('5h') && '5 小時', slots.includes('weekly') && '每週'].filter(Boolean)
+    return family && names.length ? [`${family === 'claude' ? 'Claude' : 'Gemini'} ${names.join('＋')}`] : []
+  }).join('、')
+}
+
+function bankedBlocked(reset) {
+  if (reset.claimable === true) return ''
+  const reason = String(reset.ineligibleReason || '')
+  if (reason.endsWith('USAGE_BELOW_THRESHOLD')) return 'belowThreshold'
+  return reason.endsWith('PLAN_MANAGER_ONLY') ? 'planManagerOnly' : 'notClaimable'
+}
+
+/**
+ * 重置次數（agy 叫 banked reset）。欄位照 agy 1.6.4 內嵌的 protobuf 描述檔 `QuotaSummaryBankedReset`；
+ * 沒有重置的帳號整個 `bankedResets` 不會出現（2026-12-25 實測），那時回 null、面板不顯示這一塊。
+ * proto3 的 JSON 會省略 0／false：沒有 `remainingCount` 又不能用的就是用完了，不列。
+ */
+function parseBankedResets(summary) {
+  if (!Array.isArray(summary?.bankedResets)) return null
+  const credits = summary.bankedResets.flatMap((reset) => {
+    if (typeof reset?.resetId !== 'string' || !reset.resetId) return []
+    const remaining = Number(reset.remainingCount)
+    const count = Number.isInteger(remaining) && remaining > 0 ? remaining : reset.claimable === true ? 1 : 0
+    if (!count) return []
+    return [{
+      id: reset.resetId,
+      title: typeof reset.displayLabel === 'string' ? reset.displayLabel : '',
+      expiresAt: typeof reset.expireTime === 'string' ? reset.expireTime : '',
+      count,
+      scope: bankedScope(reset.bucketIds, summary.groups),
+      blocked: bankedBlocked(reset)
+    }]
+  })
+  return { available: credits.reduce((sum, credit) => sum + credit.count, 0), credits }
+}
+
 function applyAntigravityQuota({ summary, models, tier, nowMs }) {
   const account = createBaseAccount('antigravity', nowMs)
   const slots = parseQuotaSummary(summary)
@@ -298,6 +342,8 @@ function applyAntigravityQuota({ summary, models, tier, nowMs }) {
     account.status = 'connected'
     account.notes = 'Antigravity 已連線，但沒有回傳 Claude／Gemini 額度。'
   }
+  const resetCredits = parseBankedResets(summary)
+  if (resetCredits) account.resetCredits = resetCredits
   return normalizeAccount(account)
 }
 
@@ -492,9 +538,11 @@ async function syncAntigravity({
 }
 
 module.exports = {
+  antigravityHeaders,
   applyAntigravityQuota,
   fetchLoadCodeAssist,
   mergeExpectedWindows,
+  parseBankedResets,
   parseCredential,
   parseModelsFallback,
   parseQuotaSummary,

@@ -2,6 +2,7 @@
 
 const path = require('path')
 const { syncAntigravity, mergeExpectedWindows } = require('./antigravity')
+const { claimAntigravityReset } = require('./antigravity-reset')
 const { syncClaude } = require('./claude')
 const claudeAccounts = require('./claude-accounts')
 const { syncCommandCode } = require('./commandcode')
@@ -193,23 +194,30 @@ async function saveSettings(raw) {
   }))
 }
 
+/** 有重置次數可以用的兩家，各自怎麼兌換 */
+const RESET_CLAIMERS = new Map([
+  ['codex', (creditId) => consumeCodexReset(creditId, { version: APP_VERSION })],
+  ['antigravity', (creditId) => claimAntigravityReset(creditId)]
+])
+
 /**
- * 用掉一次 Codex 重置，再同步一次讓面板拿到歸零後的額度與剩下的次數。
- * creditId 來自 renderer：只收目前快取清單裡真的有的那幾張（不讓外面塞任意 id 進 CLI）。
- * @param {unknown} creditId
+ * 用掉一次重置，再同步一次讓面板拿到歸零後的額度與剩下的次數。
+ * 兩個參數都來自 renderer：creditId 只收目前快取清單裡真的有的那幾張（不讓外面塞任意 id 進 CLI／上游）。
+ * @param {unknown} provider @param {unknown} creditId
  */
-async function redeemCodexReset(creditId) {
+async function redeemReset(provider, creditId) {
   const invalid = new UsageError('INVALID_CREDIT', '這張重置已經不在清單裡，請先同步')
-  if (typeof creditId !== 'string' || !creditId) throw invalid
-  const codex = (await usageStore.loadState()).accounts.find((account) => account.provider === 'codex')
-  const known = codex?.resetCredits?.credits || []
+  const claim = RESET_CLAIMERS.get(provider)
+  if (!claim || typeof creditId !== 'string' || !creditId) throw invalid
+  const account = (await usageStore.loadState()).accounts.find((item) => item.provider === provider)
+  const known = account?.resetCredits?.credits || []
   if (!known.some((credit) => credit.id === creditId)) {
     throw invalid
   }
-  const outcome = await consumeCodexReset(creditId, { version: APP_VERSION })
+  const outcome = await claim(creditId)
   let state = null
   try {
-    // 正在跑的那輪可能在重置前就查完 Codex；直接共用會拿到舊額度，要等它結束再開新的一輪
+    // 正在跑的那輪可能在重置前就查完這一家；直接共用會拿到舊額度，要等它結束再開新的一輪
     await syncInFlight?.catch(() => {})
     state = await sync()
   } catch {
@@ -258,7 +266,7 @@ module.exports = {
   load,
   mergeAccountState,
   publicError,
-  redeemCodexReset,
+  redeemReset,
   removeClaudeAccount,
   resetForTests,
   saveSettings,

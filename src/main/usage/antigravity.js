@@ -347,13 +347,16 @@ function applyAntigravityQuota({ summary, models, tier, nowMs }) {
   return normalizeAccount(account)
 }
 
-function mergeExpectedWindows(current, previous) {
-  return EXPECTED_WINDOWS.map(([id, label, kind]) => {
+/**
+ * 這輪沒回的那幾道，上次的還沒過重置時間就先留著；過了、或從來沒有過就不畫
+ * （有的方案本來就沒有那一道，補成「已用盡」是騙人）。
+ */
+function mergeExpectedWindows(current, previous, nowMs) {
+  return EXPECTED_WINDOWS.flatMap(([id, label, kind]) => {
     const fresh = current.find((window) => window.id === id)
-    if (fresh) return { ...fresh }
+    if (fresh) return [{ ...fresh }]
     const cached = previous?.windows?.find((window) => window.id === id)
-    if (cached) return { ...cached, id, label, kind }
-    return createWindow(id, label, kind, 100, 100, '')
+    return cached && Date.parse(cached.resetAt) > nowMs ? [{ ...cached, id, label, kind }] : []
   })
 }
 
@@ -519,10 +522,8 @@ async function syncAntigravity({
       quota = await syncQuota(fresh, fetchImpl, log)
     }
     // 這裡**不要**先 mergeExpectedWindows：補視窗是 usage/index.js 的工作，
-    // 只有它拿得到上一次的快取。在這裡先用 previous=null 補一輪，等於把上游沒回的
-    // 那幾條寫成「100/100 已用盡」，index.js 再看到時每個 id 都已存在——
-    // 既撿不回快取裡的真實值，也偵測不到「這是補的」而把 accuracy 降成 estimated，
-    // 結果是憑空的 100% 用盡被標成「官方 API」。只回上游真的給了的視窗。
+    // 只有它拿得到上一次的快取，也才知道哪幾條是補的（要把 accuracy 降成 estimated）。
+    // 只回上游真的給了的視窗。
     return normalizeAccount(applyAntigravityQuota({ ...quota, nowMs }))
   } catch (error) {
     log(`antigravity: quota failed ${error.status ? `HTTP ${error.status}` : error.code || 'unknown'}`)

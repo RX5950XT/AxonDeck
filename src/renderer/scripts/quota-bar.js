@@ -243,8 +243,9 @@ function formatExpiry(expiresAt) {
 
 async function redeemReset(provider, credit, button) {
   const { label } = PROVIDER_META.get(provider)
-  // Antigravity 一次只補某幾條，上游會說是哪幾條；Codex 固定兩條一起
-  const scope = credit.scope || (provider === 'codex' ? '5 小時與每週' : '')
+  // Antigravity 一次只補某幾條，上游會說是哪幾條；Codex 是方案有的那幾條一起
+  const codexWindows = provider === 'codex' ? state.accounts.find((account) => account.provider === provider)?.windows || [] : []
+  const scope = credit.scope || codexWindows.map((window) => WINDOW_NAMES[window.kind]).filter(Boolean).join('與')
   const ok = await askConfirm(`用掉一次 ${label} 重置？`, {
     desc: `${scope ? `${scope}額度` : '額度'}會立刻歸零重算，這一次用掉就沒了。`,
     confirmText: '用掉一次'

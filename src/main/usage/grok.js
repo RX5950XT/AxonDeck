@@ -9,7 +9,9 @@ const {
   normalizeAccount,
   readJsonFile,
   readJwtClaims,
-  runCliRefresh
+  runCliRefresh,
+  windowId,
+  windowKind
 } = require('./shared')
 
 /**
@@ -49,7 +51,7 @@ function applyGrokBilling(raw, nowMs) {
   if (!config || !Number.isFinite(used)) {
     account.status = 'connected'
     account.accuracy = 'official'
-    account.notes = 'Grok billing 已連線，但沒有回傳 weekly credit。'
+    account.notes = 'Grok billing 已連線，但沒有回傳額度。'
     return normalizeAccount(account)
   }
 
@@ -59,19 +61,12 @@ function applyGrokBilling(raw, nowMs) {
   account.status = 'available'
   account.accuracy = 'official'
   account.planName = tier ? `Grok ${tier}` : 'Grok'
-  account.notes = '已從 Grok CLI billing API 讀取每週額度。'
-  account.windows.push(createWindow(
-    'grok-weekly',
-    '',
-    'weekly',
-    used,
-    100,
-    typeof config?.currentPeriod?.end === 'string'
-      ? config.currentPeriod.end
-      : typeof config.billingPeriodEnd === 'string'
-        ? config.billingPeriodEnd
-        : ''
-  ))
+  account.notes = '已從 Grok CLI billing API 讀取真實額度。'
+  const [start, end] = typeof config.currentPeriod?.end === 'string'
+    ? [config.currentPeriod.start, config.currentPeriod.end]
+    : [config.billingPeriodStart, config.billingPeriodEnd]
+  const kind = windowKind((Date.parse(end) - Date.parse(start)) / 1000, 'weekly')
+  account.windows.push(createWindow(windowId('grok', kind), '', kind, used, 100, typeof end === 'string' ? end : ''))
   return normalizeAccount(account)
 }
 

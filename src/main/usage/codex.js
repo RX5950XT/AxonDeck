@@ -8,7 +8,9 @@ const {
   fetchJson,
   normalizeAccount,
   readJsonFile,
-  readJwtClaims
+  readJwtClaims,
+  windowId,
+  windowKind
 } = require('./shared')
 
 /** 新版 auth.json 沒有頂層 plan_type，方案藏在 id_token 的這個自訂 claim 裡 */
@@ -64,17 +66,18 @@ function applyCodexUsage(raw, auth, nowMs, resetList = null) {
   if (plan) account.planName = `ChatGPT ${plan}`
 
   const windows = [
-    ['codex-5h', 'rolling-5h', raw?.rate_limit?.primary_window],
-    ['codex-weekly', 'weekly', raw?.rate_limit?.secondary_window]
+    ['rolling-5h', raw?.rate_limit?.primary_window],
+    ['weekly', raw?.rate_limit?.secondary_window]
   ]
-  for (const [id, kind, source] of windows) {
+  for (const [usual, source] of windows) {
     const used = Number(source?.used_percent)
     const resetSeconds = Number(source?.reset_at)
     if (!Number.isFinite(used)) continue
     const resetAt = Number.isFinite(resetSeconds)
       ? new Date(resetSeconds * 1000).toISOString()
       : ''
-    account.windows.push(createWindow(id, '', kind, used, 100, resetAt))
+    const kind = windowKind(Number(source.limit_window_seconds), usual)
+    account.windows.push(createWindow(windowId('codex', kind), '', kind, used, 100, resetAt))
   }
   if (!account.windows.length) {
     account.status = 'connected'

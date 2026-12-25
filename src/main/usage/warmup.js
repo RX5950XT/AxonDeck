@@ -38,7 +38,7 @@ const WARM_SETTINGS = Object.freeze([...new Set(WARM_TARGETS.map((t) => t.settin
 /**
  * 這張卡的 5 小時窗口需不需要預熱。只信剛從官方 API 讀到的，讀不到、沿用舊資料的都不送。
  * 沒在跑的樣子：Claude 沒有這格或沒有重置時間；Codex 重置時間永遠是「現在＋整整 5 小時」。
- * 重置時間比 5 小時遠的不是 5 小時窗口（Codex 免費方案這格是 30 天）；每週額度用完了送也沒用。
+ * 方案沒有 5 小時窗口（Codex 免費）、或每週額度用完了，送也沒用。
  * @returns {boolean}
  */
 function needsWarm(account, windowId, nowMs) {

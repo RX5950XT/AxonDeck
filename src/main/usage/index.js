@@ -51,8 +51,7 @@ function mergeAccountState(currentRaw, previousRaw, nowMs = Date.now()) {
   current.hasConnected = current.hasConnected || previous?.hasConnected === true
 
   let restoredAntigravity = false
-  // 只在上游真的回了至少一個視窗時才補齊缺槽。空陣列代表 API 失敗或沒給額度，
-  // 這時 mergeExpectedWindows 會用 100/100 填滿四條，看起來像「官方已用盡」。
+  // 只在上游真的回了至少一個視窗時才補缺槽。空陣列代表 API 失敗或沒給額度，
   // 空窗交給下面的 6h soft cache；沒快取就維持空，跟其他家同一套降級。
   if (
     current.provider === 'antigravity' &&
@@ -60,7 +59,7 @@ function mergeAccountState(currentRaw, previousRaw, nowMs = Date.now()) {
     current.windows.length > 0
   ) {
     const present = new Set(current.windows.map((window) => window.id))
-    const merged = mergeExpectedWindows(current.windows, previous)
+    const merged = mergeExpectedWindows(current.windows, previous, nowMs)
     restoredAntigravity = merged.some((window) => !present.has(window.id))
     current.windows = merged
   }
@@ -83,7 +82,7 @@ function mergeAccountState(currentRaw, previousRaw, nowMs = Date.now()) {
     current.notes = appendCacheNote(current.notes)
   } else if (restoredAntigravity && current.accuracy === 'official') {
     current.accuracy = 'estimated'
-    current.notes = '部分 Antigravity 額度未回傳，已保留上次資料或顯示為已用盡。'
+    current.notes = '部分 Antigravity 額度未回傳，先保留上次的資料。'
   }
   if (current.profiles && previous?.profiles) current.profiles = mergeProfiles(current.profiles, previous.profiles, nowMs)
   return normalizeAccount(current)

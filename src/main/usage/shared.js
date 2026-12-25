@@ -62,6 +62,24 @@ function createInitialAccounts(nowMs = Date.now()) {
   }))
 }
 
+const DAY_SECONDS = 86400
+
+/**
+ * 這道額度是 5 小時、每週還是每月：照上游給的長度分。同一家不同方案長度不一樣
+ * （Codex 付費是 5 小時＋每週，免費只有一道 30 天），照欄位位置猜會標錯。
+ * @param {number} seconds @param {string} fallback 上游沒給長度時用的
+ */
+function windowKind(seconds, fallback) {
+  if (!(seconds > 0)) return fallback
+  if (seconds <= DAY_SECONDS) return 'rolling-5h'
+  return seconds <= 14 * DAY_SECONDS ? 'weekly' : 'monthly'
+}
+
+/** 視窗 id：`codex-5h`、`codex-weekly`、`grok-monthly`… */
+function windowId(provider, kind) {
+  return `${provider}-${kind === 'rolling-5h' ? '5h' : kind}`
+}
+
 function createWindow(id, label, kind, used, limit, resetAt) {
   return { id, label, kind, used, limit, resetAt }
 }
@@ -393,6 +411,8 @@ module.exports = {
   createBaseAccount,
   createInitialAccounts,
   createWindow,
+  windowKind,
+  windowId,
   normalizeAccount,
   readJsonFile,
   readResponseText,

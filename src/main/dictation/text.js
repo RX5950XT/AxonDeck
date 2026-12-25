@@ -211,6 +211,28 @@ function cleanAsrOutput(raw, prompt = '') {
   return cleaned
 }
 
+/**
+ * 整句都是英文（至少三個詞、沒有中文字）：可能真的在講英文，也可能是 Whisper 把含糊的中文
+ * 誤判成英文、直接吐出譯文，要再聽一次才知道。一兩個詞多半就是在念專有名詞，不算。
+ * @param {string} heard
+ * @returns {boolean}
+ */
+function isAllEnglish(heard) {
+  const input = String(heard || '')
+  return !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(input)
+    && (input.match(/[A-Za-z][A-Za-z'’.-]*/g) || []).length >= 3
+}
+
+/**
+ * 鎖中文重聽時的提示。一定要有英文：實測沒帶提示時真的英文只保住一半（被硬聽成中文），
+ * 帶了英文詞 24 次都原樣保住。
+ * @param {string} prompt 第一次聽用的提示
+ * @returns {string}
+ */
+function recheckPrompt(prompt) {
+  return /[A-Za-z]{2}/.test(prompt) ? prompt : 'Claude Code, GitHub, API'
+}
+
 /** 常見前景程式 → 簡短情境分類（三平台名稱皆納入；只送分類與程式名，不讀視窗標題以保隱私） */
 const APP_CONTEXT_RULES = [
   [/^(?:code|visual studio code|cursor|windsurf|zed|idea\w*|intellij.*|pycharm\w*|webstorm\w*|goland\w*|rider\w*|clion\w*|devenv|sublime_text|sublime text|notepad\+\+|antigravity|xcode|android studio|neovim|nvim|vim|emacs)$/i, '程式編輯器／IDE'],
@@ -871,6 +893,8 @@ module.exports = {
   buildAsrPrompt,
   asrPhrases,
   cleanAsrOutput,
+  isAllEnglish,
+  recheckPrompt,
   describeAppContext,
   applyDictionary,
   learnPairs,

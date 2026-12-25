@@ -444,6 +444,27 @@ async function cleanup(raw, opts = {}) {
 }
 
 /**
+ * 雲端聽出整句英文時，鎖中文再聽一次：聽得出中文才換掉，真的在講英文會得到一樣的英文、維持原樣。
+ * 重聽失敗或太慢就用第一次的結果，不讓使用者一直等。
+ * @param {string} heard 第一次聽到的（已清理）
+ * @param {{ samples: Float32Array, sampleRate: number, prompt: string, phrases: string[] }} req
+ * @param {number} hedgeMs
+ * @returns {Promise<string>}
+ */
+async function recheckEnglish(heard, req, hedgeMs) {
+  if (!text.isAllEnglish(heard)) return heard
+  const prompt = text.recheckPrompt(req.prompt)
+  try {
+    const again = await hedged(() => transcribeFn({ ...req, lang: 'zh-TW', prompt, timeoutMs: hedgeMs * 3 }), hedgeMs)
+    const cleaned = text.cleanAsrOutput(again, prompt)
+    return /\p{Script=Han}/u.test(cleaned) ? cleaned : heard
+  } catch (err) {
+    console.error('[dictation] 鎖中文重聽失敗，用第一次的結果:', err?.message || err)
+    return heard
+  }
+}
+
+/**
  * 錄音結束後的完整流程。
  * @param {{ samples: unknown, sampleRate?: number, durationMs?: number }} req
  * @returns {Promise<{ ok: boolean, raw?: string, text?: string, inserted?: boolean,
@@ -483,16 +504,18 @@ async function submit(req) {
       const prompt = text.buildAsrPrompt(hotwords, text.joinSegments(parts))
       // autoDetect: true 解除語言鎖定，中英夾雜時不會把英文硬聽成中文諧音；lang 只讓聽到的中文轉成繁體
       const transcribeOnce = () => transcribeFn({ samples: segments[i], sampleRate, lang: 'zh-TW', autoDetect: true, prompt, phrases })
-      const attempt = () => (cloudAsr
-        ? hedged(transcribeOnce, HEDGE_ASR_MS + segments[i].length / sampleRate * HEDGE_ASR_PER_AUDIO_SEC_MS)
-        : transcribeOnce())
+      const hedgeMs = HEDGE_ASR_MS + segments[i].length / sampleRate * HEDGE_ASR_PER_AUDIO_SEC_MS
+      const attempt = () => (cloudAsr ? hedged(transcribeOnce, hedgeMs) : transcribeOnce())
       try {
         const piece = String(await attempt().catch(async (err) => {
           if (!cloudAsr || !isTransientCloudAsrError(err)) throw err
           await new Promise((resolve) => setTimeout(resolve, ASR_RETRY_MS))
           return attempt()
         }) || '')
-        const cleaned = text.cleanAsrOutput(piece, prompt)
+        const heard = text.cleanAsrOutput(piece, prompt)
+        const cleaned = cloudAsr
+          ? await recheckEnglish(heard, { samples: segments[i], sampleRate, prompt, phrases }, hedgeMs)
+          : heard
         if (cleaned) parts.push(cleaned)
       } catch (err) {
         // 前面講的話不能因為後面一段連不上就整段消失：有內容就照樣輸出，再講清楚少了哪裡

@@ -356,16 +356,21 @@ function classifyHttpError(status, modelId = '') {
  * @param {string} base
  * @param {unknown} prompt
  * @param {unknown} phrases
+ * @param {boolean} [locked] 有鎖語言：DeepInfra 會把別種語言硬聽成那個語言，不讓它接
  * @returns {object}
  */
-function promptField(base, prompt, phrases) {
+function promptField(base, prompt, phrases, locked = false) {
   const text = typeof prompt === 'string' ? prompt.trim().slice(-MAX_PROMPT_CHARS) : ''
   if (!/^https:\/\/openrouter\.ai(\/|$)/.test(base)) return text ? { prompt: text } : {}
   const options = {
     ...(text ? { groq: { prompt: text }, openai: { prompt: text }, primeintellect: { prompt: text } } : {}),
     ...(Array.isArray(phrases) && phrases.length ? { azure: { phraseList: { phrases } } } : {})
   }
-  return Object.keys(options).length ? { provider: { options } } : {}
+  const provider = {
+    ...(Object.keys(options).length ? { options } : {}),
+    ...(locked ? { ignore: ['deepinfra'] } : {})
+  }
+  return Object.keys(provider).length ? { provider } : {}
 }
 
 /**
@@ -398,7 +403,7 @@ async function transcribeAudio(opts) {
   // language 同時決定輸出要不要轉繁體；detectLanguage 時只拿來轉繁體，語言讓模型自己聽
   const lang = opts.detectLanguage ? undefined : toWhisperLang(language)
   if (lang) body.language = lang
-  Object.assign(body, promptField(base, opts.prompt, opts.phrases))
+  Object.assign(body, promptField(base, opts.prompt, opts.phrases, Boolean(lang)))
 
   const requested = Number(opts.timeoutMs)
   const timeoutMs = Number.isFinite(requested) && requested >= 1000 && requested <= 180000

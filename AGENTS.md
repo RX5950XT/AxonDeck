@@ -189,6 +189,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 焦點在自己視窗時不走剪貼簿（`insertIntoOwnWindow`）；自動化測試一律把 `insert` 換成 stub。右 Alt 只能用低階鍵盤 hook；HUD `focusable: false`＋`showInactive()`；`await` rAF 一定配逾時（視窗被遮住 rAF 不跑）。
 - 字幕的 `lang` 是翻譯目標，不可當辨識語言送（實測 1.2 秒英文被聽成「今天我們會說」）；中途結果失敗不算錯、不佔連續失敗；字幕視窗更新只能就地改字（換節點會清掉使用者的選取）。
 - 語音輸入有沒有說話只由 Silero VAD 判斷（Rust `axondeck-probe vad`，`dictation/vad.js` 只負責把權重＋樣本送過去；權重在 `silero-vad/`），不要改回音量門檻：呼吸、打字聲會過關，Whisper 一定編字。probe 失敗時 `audio.js` 整段照送。
+- 語音輸入先讓 Whisper 自己聽語言；聽出整句英文才鎖中文重聽一次（`recheckEnglish`，聽出中文才換）。Whisper 會把含糊的中文誤判成英文、直接吐譯文。不可改成一律鎖中文；重聽一定要帶英文提示、避開 DeepInfra，不然真的英文會被硬聽成中文（實測沒帶提示只保住一半）。
 - 整理模型關思考用 `THINK_OFF`（`reasoning_effort: none` → 400 就 `minimal` → 不帶）；`reasoning.exclude` 只是藏起來，模型照想照慢。翻譯語言在膠囊上選（`dictationTranslate`，main 直接寫，不進 allowlist），由同一次整理完成；譯文不學詞、不套字典。
 - 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 

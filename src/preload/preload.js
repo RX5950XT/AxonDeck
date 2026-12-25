@@ -754,6 +754,23 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
+  // ===== 手勢滑鼠 =====
+  hands: {
+    status: () => ipcRenderer.invoke('hands:status'),
+    configure: (patch) => ipcRenderer.invoke('hands:configure', patch || {}),
+    start: () => ipcRenderer.invoke('hands:start'),
+    stop: () => ipcRenderer.invoke('hands:stop'),
+    record: () => ipcRenderer.invoke('hands:record'),
+    forget: () => ipcRenderer.invoke('hands:forget'),
+    watch: (on) => ipcRenderer.invoke('hands:watch', on === true),
+    /** @param {(payload: any) => void} callback */
+    onEvent: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('hands:event', handler)
+      return () => ipcRenderer.removeListener('hands:event', handler)
+    }
+  },
+
   // ===== 使用時長（Tai 相容庫）=====
   // kind／range／date 是白名單；路徑與 SQL 不出 renderer。
   screentime: {

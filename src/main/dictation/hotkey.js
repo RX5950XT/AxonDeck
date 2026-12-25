@@ -148,6 +148,11 @@ function createMachine(opts = {}) {
       startedByThisPress = false
       return 'cancel'
     },
+    /** 不是按鍵開始的（手勢）：之後按一下右 Alt 就是停止 */
+    begin() {
+      recording = true
+      startedByThisPress = false
+    },
     isRecording() {
       return recording
     },
@@ -322,6 +327,11 @@ function isRecording() {
   return !!active?.machine.isRecording()
 }
 
+/** 手勢開始錄了：右 Alt 那邊也要知道正在錄（沒啟用時不必） */
+function begin() {
+  active?.machine.begin()
+}
+
 /** 外部（例如錄音失敗）把狀態機拉回未錄音 */
 function reset() {
   active?.machine.reset()
@@ -339,6 +349,7 @@ module.exports = {
   stop,
   isRunning,
   isRecording,
+  begin,
   reset,
   detectDisplayServer,
   hotkeyLimitations,

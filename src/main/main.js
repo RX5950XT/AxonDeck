@@ -88,6 +88,7 @@ const { registerDictationIpc } = require('./dictation/ipc')
 const sttArchive = require('./stt-archive')
 const { registerScreentimeIpc } = require('./screentime/ipc')
 const { registerStudioIpc } = require('./studio/ipc')
+const { registerHandsIpc } = require('./hands/ipc')
 const { registerExplorerIpc } = require('./explorer/ipc')
 
 const bootStartedAt = Date.now()
@@ -220,6 +221,7 @@ function loadBreeze() {
 let sysmonMod = null
 let screentimeMod = null
 let studioMod = null
+let handsMod = null
 let ccSwitchMod = null
 let codeUsageMod = null
 let hfModelsMod = null
@@ -704,6 +706,17 @@ function loadStudio() {
     })
   }
   return studioMod
+}
+
+/** 手勢滑鼠：第一次進那一頁才載，鏡頭要使用者自己打開 */
+function loadHands() {
+  handsMod ||= require('./hands/service').createHandsService({
+    userDataPath: app.getPath('userData'),
+    onTalk: (action) => {
+      loadDictation().then((d) => d.talk(action)).catch((err) => console.error('[hands] dictation failed:', err?.message || err))
+    }
+  })
+  return handsMod
 }
 
 /**
@@ -2859,6 +2872,21 @@ registerStudioIpc({
   isMainSender: assertMainWindowSender
 })
 
+registerHandsIpc({
+  ipcMain,
+  service: {
+    setEmitter: (...args) => loadHands().setEmitter(...args),
+    status: (...args) => loadHands().status(...args),
+    configure: (...args) => loadHands().configure(...args),
+    start: (...args) => loadHands().start(...args),
+    stop: (...args) => loadHands().stop(...args),
+    record: (...args) => loadHands().record(...args),
+    forget: (...args) => loadHands().forget(...args),
+    watch: (...args) => loadHands().watch(...args)
+  },
+  isMainSender: assertMainWindowSender
+})
+
 // ===== Claude Code 工作台（供應商切換／MCP／CLI 版本） =====
 // 端點與 npm 套件名都是 main 的固定表；格式值由白名單驗證後才送入路由，renderer 只送 preset key 與工具 key。
 // 寫入的是使用者家目錄的 ~/.claude/settings.json 與 ~/.claude.json，一律備份＋原子替換，
@@ -3561,6 +3589,7 @@ app.on('before-quit', (e) => {
     require.cache[require.resolve('./cloud-tts')] ? loadCloudTts().shutdown() : Promise.resolve(),
     breezeMod ? breezeMod.shutdown() : Promise.resolve(),
     studioMod ? studioMod.shutdown() : Promise.resolve(),
+    handsMod ? handsMod.stop() : Promise.resolve(),
     miroxenMod ? miroxenMod.shutdown() : Promise.resolve(),
     stopTerminal,
     stopExplorer,

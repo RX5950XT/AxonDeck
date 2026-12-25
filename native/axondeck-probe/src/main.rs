@@ -15,6 +15,7 @@
 //! - `axondeck-probe raise-window <reuse,…>` ＝ Ctrl+G 開出來的編輯器抬到最前面（`terminal/foreground.js`）。
 //! - `axondeck-probe list-dir <path>` ＝ 檔案頁列一層資料夾，一趟拿大小／時間／隱藏（`explorer/fs.js`）。
 //! - `axondeck-probe hook [--key 0xA5]` ＝ 語音輸入的全域熱鍵（見 hook.rs）。
+//! - `axondeck-probe pointer` ＝ 手勢滑鼠：把手勢變成真的滑鼠訊號（`hands/pointer.js`，見 pointer.rs）。
 //! - `axondeck-probe claude-hook` ＝ Claude Code 的 hook。stdin 收事件、寫到 exe 旁邊的 events/，**stdout 保持空白**。
 //! - `axondeck-probe statusline` ＝ Claude Code／Antigravity／Grok 的狀態列（statusline.rs）。
 //! - `axondeck-probe vad` ＝ 語音輸入的說話偵測（Silero VAD，`dictation/vad.js` 呼叫），權重與樣本走 stdin。
@@ -43,6 +44,8 @@ mod inventory;
 mod listdir;
 #[cfg(windows)]
 mod observer;
+#[cfg(windows)]
+mod pointer;
 #[cfg(windows)]
 mod procs;
 #[cfg(windows)]
@@ -160,11 +163,13 @@ fn main() {
         Some("list-dir") => std::process::exit(listdir::run(&args[2..])),
         #[cfg(windows)]
         Some("hook") => std::process::exit(hook::run(&args[2..])),
+        #[cfg(windows)]
+        Some("pointer") => std::process::exit(pointer::run()),
         Some("claude-hook") => std::process::exit(claude_hook::run()),
         Some("statusline") => std::process::exit(statusline::run()),
         Some("vad") => std::process::exit(vad::run()),
         _ => {
-            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|agy-usage|drives|dir-size|disk-tree|search|walk|procs-json|who-locks|raise-window|list-dir|hook|claude-hook|statusline|vad");
+            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|agy-usage|drives|dir-size|disk-tree|search|walk|procs-json|who-locks|raise-window|list-dir|hook|pointer|claude-hook|statusline|vad");
             std::process::exit(2);
         }
     }

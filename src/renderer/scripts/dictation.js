@@ -10,6 +10,7 @@
  *
  * 麥克風在「啟用語音輸入」時就一直開著：每次按鍵才 `getUserMedia` 要等 200～500ms，
  * 那段等待正好吃掉開頭第一個字。代價是麥克風指示燈會亮著，所以這是使用者自己按的開關。
+ * 沒啟用時只有打電話手勢會叫到這裡：錄的時候才開麥克風，錄完就關。
  */
 
 import { electronAPI, showToast } from './app.js'
@@ -59,6 +60,8 @@ let chunkSamples = 0
 let maxTimer = null
 /** @type {number | null} */
 let tailTimer = null
+/** 提示音放完才關麥克風 */
+const RELEASE_DELAY_MS = 200
 let bound = false
 
 /**
@@ -78,8 +81,8 @@ const HUD_STATE = {
  * @param {object} [detail]
  */
 function emit(state, detail = {}) {
-  document.dispatchEvent(new CustomEvent('dictation-state', { detail: { state, ...detail } }))
-  dictationChannel.postMessage({ type: 'state', detail: { state, ...detail } })
+  document.dispatchEvent(new CustomEvent('dictation-state', { detail: { state, enabled, ...detail } }))
+  dictationChannel.postMessage({ type: 'state', detail: { state, enabled, ...detail } })
   // 使用者按下右 Alt 的時候多半正在別的程式裡，看不到主視窗的 Toast；
   // 錯誤與降級提示要送到指示器上，否則等於什麼都沒說
   electronAPI.dictation?.hudState({
@@ -220,6 +223,12 @@ async function teardownMic() {
   }
 }
 
+/** 沒啟用語音輸入（手勢臨時錄的）：錄完把麥克風關掉 */
+function releaseMic() {
+  if (enabled) return
+  setTimeout(() => { if (!enabled && !recording) void teardownMic() }, RELEASE_DELAY_MS)
+}
+
 function clearMaxTimer() {
   if (maxTimer !== null) {
     clearTimeout(maxTimer)
@@ -238,7 +247,7 @@ async function startRecording() {
   if (recording) return
   const seq = ++startSeq
   if (!(await ensureMic())) return
-  if (seq !== startSeq) return
+  if (seq !== startSeq) return releaseMic()
   clearTailTimer()
   stopping = false
   // 把按下熱鍵前 ~256ms 的滾動預錄接在最前面，避免吃掉開頭字音
@@ -281,6 +290,7 @@ async function finishStop(seq, durationMs) {
   chunks = []
   chunkSamples = 0
   beep(660)
+  releaseMic()
 
   if (durationMs < MIN_MS || samples.length < SAMPLE_RATE / 4) {
     emit('idle', { reason: 'too-short' })
@@ -350,6 +360,7 @@ function cancelRecording() {
   chunks = []
   chunkSamples = 0
   beep(440)
+  releaseMic()
   emit('idle', { reason: 'cancelled' })
 }
 

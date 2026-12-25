@@ -1,5 +1,5 @@
 # AxonDeck todo
-最後更新：2026-12-24
+最後更新：2026-12-25
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
@@ -52,7 +52,7 @@
 - 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻、收音與鏡頭；Linux 不開放超頻、虛擬鏡頭，OCR 要自編。合併時抓到四處 Linux 移植把 Mac 一起擋掉（安裝分頁、使用時長、Office 轉檔、預設程式查詢），新寫平台判斷照 AGENTS 寫三分支。
 
 ## 待辦
-
+- [ ] 新頁「Axon」（語音 AI 助手＋Agent、眼神視窗；做好才放上導覽列）：規劃與施工順序看 `docs/axon-page.md`，現在做第 1 步（打字版 Agent）。第 0 步「手勢滑鼠」（獨立一頁，`src/main/hands/`＋`axondeck-studio hands`，看 log 的 `[hands]`）使用者 2026-12-25 說先到這裡；發行前要決定「錄我的手」去留、測跟「收音與鏡頭」共用鏡頭、補 README 功能表與平台支援（目前只有 Windows）、確認 Mac／Linux 不會露出這一頁。
 ### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast；未發版）
 - 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。
 - 架構：`native/axondeck-studio`（Rust）`mic`／`camera` 各一支程序，stdin/stdout 一行一個 JSON，stdin 斷就自己結束；`src/main/studio/` 管下載（`<userData>/studio`）、設定（`studio.json`）、監督、安裝。沒程式在用就放掉實體裝置與模型；去背失敗時整格不送，絕不外流原背景。

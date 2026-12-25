@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>AxonDeck 手勢</title>
+    <style>
+      html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+      svg { position: absolute; inset: 0; width: 96px; height: 96px; opacity: 0; transition: opacity 90ms ease-out; }
+      body[data-state="press"] .ring, body[data-state="right"] .ring, body[data-state="hold"] .ring,
+      body[data-state="scroll"] .scroll, body[data-state="talk"] .talk { opacity: 1; }
+      /* 開始拖之後游標會離開，圈就不用留著 */
+      body[data-state="drag"] .ring { opacity: 0; transition: opacity 200ms ease-out; }
+      * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      /* 底下墊一圈深色，白底黑底的程式上都看得到 */
+      .edge { stroke: rgb(0 0 0 / .55); stroke-width: 6; }
+      .line { stroke: #fff; stroke-width: 3; }
+      body[data-state="right"] .line { stroke: #ffc857; }
+      body[data-state="talk"] .line { stroke: #ff7a7a; }
+      /* 還抓著、等手換好位置 */
+      body[data-state="hold"] .line { stroke: #7ad7ff; stroke-dasharray: 10 10.4; }
+    </style>
+  </head>
+  <body>
+    <svg class="ring" viewBox="0 0 96 96">
+      <circle class="edge" cx="48" cy="48" r="26" />
+      <circle class="line" cx="48" cy="48" r="26" />
+    </svg>
+    <svg class="scroll" viewBox="0 0 96 96">
+      <g class="edge"><path d="M41 21l7-7 7 7" /><path d="M41 75l7 7 7-7" /></g>
+      <g class="line"><path d="M41 21l7-7 7 7" /><path d="M41 75l7 7 7-7" /></g>
+    </svg>
+    <svg class="talk" viewBox="0 0 96 96">
+      <g class="edge"><rect x="42" y="14" width="12" height="20" rx="6" /><path d="M36 28a12 12 0 0 0 24 0M48 40v6" /></g>
+      <g class="line"><rect x="42" y="14" width="12" height="20" rx="6" /><path d="M36 28a12 12 0 0 0 24 0M48 40v6" /></g>
+    </svg>
+  </body>
+</html>

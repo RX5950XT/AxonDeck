@@ -50,6 +50,8 @@ const RUNTIMES = {
 /** 不支援的平台是 null：ready() 一律 false，頁面也不會讓人按下載 */
 const RUNTIME = RUNTIMES[`${process.platform}-${process.arch}`] || null
 
+/** 官方只放壓縮檔：zip＝要解出的那一個檔案，與壓縮檔自己的大小、雜湊 */
+const OPENMMLAB = 'https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk'
 const MODELS = {
   denoise: {
     file: 'dpdfnet2_48khz_hr.onnx',
@@ -74,18 +76,45 @@ const MODELS = {
     url: 'https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx',
     bytes: 232589,
     sha256: '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4'
+  },
+  /** Apache-2.0，出自 ai-forever/dynamic_gestures */
+  handJudge: {
+    file: 'hagrid_hand.onnx',
+    url: 'https://raw.githubusercontent.com/ai-forever/dynamic_gestures/557a836bf82fce8d36494d0c17e95ca236f5611c/models/hand_detector.onnx',
+    bytes: 1219959,
+    sha256: 'a8ef73d466b61a8e8677be9c47008b217a11d1b265d95e36bf2521ff93329af6'
+  },
+  handDetect: {
+    file: 'rtmdet_hand.onnx',
+    url: `${OPENMMLAB}/rtmdet_nano_8xb32-300e_hand-267f9c8f.zip`,
+    bytes: 4010667,
+    zip: {
+      member: '20230831/rtmdet_onnx/rtmdet_nano_8xb32-300e_hand-267f9c8f/end2end.onnx',
+      bytes: 3840129,
+      sha256: '9c0370a43c02b2fe42b4382aba7383d97cfa3ed35623b655cac4f0c25cfde402'
+    }
+  },
+  handPose: {
+    file: 'rtmpose_hand.onnx',
+    url: `${OPENMMLAB}/rtmpose-m_simcc-hand5_pt-aic-coco_210e-256x256-74fb594_20230320.zip`,
+    bytes: 55080248,
+    zip: {
+      member: '20230831/rtmpose_onnx/rtmpose-m_simcc-hand5_pt-aic-coco_210e-256x256-74fb594_20230320/end2end.onnx',
+      bytes: 51270352,
+      sha256: '45c9e1aa21b8fe33859973c49bce4647645d312e7a226e398a42f9137d44a56d'
+    }
   }
 }
-const PACKS = { mic: ['denoise'], camera: ['matte', 'matteLight', 'face'] }
+/** hands＝手勢滑鼠（`src/main/hands/service.js`），跟鏡頭共用同一份執行元件 */
+const PACKS = { mic: ['denoise'], camera: ['matte', 'matteLight', 'face'], hands: ['handJudge', 'handDetect', 'handPose'] }
 
 function sizeOf(file) {
   try { return fs.statSync(file).size } catch { return 0 }
 }
 
 /** 只解出要用的檔案（Windows 內建的 bsdtar 解得了 zip；Linux 的 GNU tar 自己認得 gzip） */
-function extractRuntime(zip, staging) {
+function extract(zip, staging, members) {
   const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
-  const members = RUNTIME.files.map(([from]) => `${RUNTIME.root}/${from}`)
   return new Promise((resolve, reject) => {
     execFile(tar, ['-xf', zip, '-C', staging, ...members], { windowsHide: true }, (error) => {
       if (error) reject(fail('STUDIO_EXTRACT_FAILED', '執行元件解壓失敗，請再下載一次。'))
@@ -105,18 +134,23 @@ function createAssets(root) {
   const missing = (kind) => [
     ...(runtimeReady() || !RUNTIME ? [] : [{ ...RUNTIME, dest: path.join(root, RUNTIME.file), runtime: true }]),
     ...PACKS[kind].filter((key) => sizeOf(modelPath(key)) !== MODELS[key].bytes)
-      .map((key) => ({ ...MODELS[key], dest: modelPath(key) }))
+      .map((key) => {
+        const { zip, ...model } = MODELS[key]
+        const dest = modelPath(key)
+        return zip ? { url: model.url, ...zip, dest: `${dest}.zip`, target: dest } : { ...model, dest }
+      })
   ]
 
-  async function installRuntime(zip) {
-    const staging = path.join(root, 'runtime-new')
+  /** @param {[string, string][]} files [壓縮檔裡的路徑, 放到哪裡] */
+  async function unpack(zip, files) {
+    const staging = `${zip}-new`
     removeTreeSync(staging)
     fs.mkdirSync(staging, { recursive: true })
-    fs.mkdirSync(runtimeDir, { recursive: true })
     try {
-      await extractRuntime(zip, staging)
-      for (const [from, to] of RUNTIME.files) {
-        fs.renameSync(path.join(staging, RUNTIME.root, from), path.join(runtimeDir, to))
+      await extract(zip, staging, files.map(([from]) => from))
+      for (const [from, to] of files) {
+        fs.mkdirSync(path.dirname(to), { recursive: true })
+        fs.renameSync(path.join(staging, from), to)
       }
     } finally {
       removeTreeSync(staging)
@@ -130,7 +164,7 @@ function createAssets(root) {
     modelPath,
     ready: (kind) => Boolean(RUNTIME) && missing(kind).length === 0,
     pendingBytes: (kind) => missing(kind).reduce((sum, item) => sum + item.bytes, 0),
-    /** @param {'mic'|'camera'} kind */
+    /** @param {'mic'|'camera'|'hands'} kind */
     async ensure(kind, { signal, onProgress }) {
       const items = missing(kind)
       const total = items.reduce((sum, item) => sum + item.bytes, 0)
@@ -140,7 +174,8 @@ function createAssets(root) {
           url: item.url, dest: item.dest, expectedBytes: item.bytes, sha256: item.sha256, signal,
           onProgress: ({ received }) => onProgress({ received: done + received, total })
         })
-        if (item.runtime) await installRuntime(item.dest)
+        if (item.runtime) await unpack(item.dest, RUNTIME.files.map(([from, to]) => [`${RUNTIME.root}/${from}`, path.join(runtimeDir, to)]))
+        if (item.target) await unpack(item.dest, [[item.member, item.target]])
         done += item.bytes
       }
     }

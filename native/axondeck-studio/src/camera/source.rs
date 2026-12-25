@@ -68,6 +68,11 @@ pub fn list() -> Result<Vec<Device>> {
     Ok(all()?.into_iter().filter(|device| !VIRTUAL.iter().any(|v| device.name.contains(v))).collect())
 }
 
+/// 網頁看到的名稱（後面多了廠商代號）→ 這裡的鏡頭代號。
+pub fn id_of(label: &str) -> Option<String> {
+    list().ok()?.into_iter().find(|device| label.starts_with(&device.name)).map(|device| device.id)
+}
+
 /// 視訊軟體清單裡看到的全名（Windows 會自己在後面加註是虛擬鏡頭）。
 pub fn listed_name(prefix: &str) -> Option<String> {
     all().ok()?.into_iter().map(|device| device.name).find(|name| name.starts_with(prefix))
@@ -153,6 +158,11 @@ impl Camera {
             (self.width, self.height) = (width as usize, height as usize);
         }
         Ok(())
+    }
+
+    /// 鏡頭本身的調整介面（曝光之類），不支援就沒有。
+    pub fn control<T: Interface>(&self) -> Option<T> {
+        self.source.cast().ok()
     }
 
     /// 等到下一張為止。

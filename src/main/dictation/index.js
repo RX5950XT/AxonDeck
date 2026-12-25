@@ -154,6 +154,28 @@ function onHotkey(action) {
   send(action, {})
 }
 
+/** 這次錄音是手勢開始的 */
+let talking = false
+
+/**
+ * 打電話手勢：比著就錄、收掉就停。沒開右 Alt 也能用；開著的話跟它共用狀態，Esc 與再按一下右 Alt 都停得下來。
+ * @param {'start'|'stop'|'cancel'} action
+ */
+function talk(action) {
+  if (action === 'start') {
+    // 右 Alt 已經在錄：收掉手勢時也不能把它停掉
+    if (talking || hotkey.isRecording()) return
+    talking = !busy
+    if (talking) hotkey.begin()
+    onHotkey('start')
+    return
+  }
+  if (!talking) return
+  talking = false
+  hotkey.reset()
+  send(action, {})
+}
+
 /**
  * 依設定啟用或停用全域熱鍵。
  * @returns {{ ok: boolean, enabled: boolean, error?: string }}
@@ -540,6 +562,7 @@ module.exports = {
   submit,
   cleanup,
   resetHotkey: hotkey.reset,
+  talk,
   shutdown,
   listRecords: store.listRecords,
   removeRecord: store.removeRecord,

@@ -1,5 +1,5 @@
 //! AxonDeck 收音與鏡頭引擎。每個子命令一個程序，彼此獨立：
-//! `mic`（降噪 → 虛擬麥克風）、`camera`（去背／自動置中 → 虛擬鏡頭）、`devices`（列裝置）、
+//! `mic`（降噪 → 虛擬麥克風）、`camera`（去背／自動置中 → 虛擬鏡頭）、`hands`（鏡頭 → 手的 21 點，手勢滑鼠用）、`devices`（列裝置）、
 //! `guard-defaults`（裝虛擬麥克風時護住預設喇叭）、`name-cable`（替它改名）、`install-vcam`／`uninstall-vcam`（提權執行一次）。
 //! Linux 只有麥克風：`install-cable` 在 PulseAudio／PipeWire 建虛擬麥克風，其餘鏡頭相關的子命令不存在。
 
@@ -8,6 +8,8 @@ mod camera;
 #[cfg_attr(target_os = "linux", path = "devices_linux.rs")]
 mod devices;
 mod engine_io;
+#[cfg(windows)]
+mod hands;
 mod mic;
 mod runtime;
 
@@ -25,6 +27,8 @@ fn run() -> Result<()> {
         Some("mic") => mic::run(&option("--runtime")?, &option("--model")?),
         #[cfg(windows)]
         Some("camera") => camera::run(&option("--runtime")?, &option("--models")?),
+        #[cfg(windows)]
+        Some("hands") => hands::run(&option("--runtime")?, &option("--models")?),
         Some("devices") => devices::run(),
         #[cfg(windows)]
         Some("guard-defaults") => mic::guard_defaults(),

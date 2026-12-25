@@ -62,6 +62,8 @@ let sttPage = null
 /** @type {typeof import('./sysmon-page.js') | null} */
 let sysmonPage = null
 let studioPage = null
+/** @type {typeof import('./hands-page.js') | null} */
+let handsPage = null
 /** @type {typeof import('./ccswitch-page.js') | null} */
 let ccSwitchPage = null
 
@@ -131,6 +133,12 @@ async function loadSttPage() {
 async function loadStudioPage() {
   if (!studioPage) studioPage = await import('./studio-page.js')
   return studioPage
+}
+
+/** @returns {Promise<typeof import('./hands-page.js')>} */
+async function loadHandsPage() {
+  if (!handsPage) handsPage = await import('./hands-page.js')
+  return handsPage
 }
 
 /** @returns {Promise<typeof import('./sysmon-page.js')>} */
@@ -1188,6 +1196,7 @@ export function switchPage(pageName, subtab = '') {
   if (pageName === 'imagegen') import('./imagegen-page.js').then((m) => m.refreshImagegenPage())
   if (pageName === 'sysmon') loadSysmonPage().then((m) => m.refreshSysmonPage())
   if (pageName === 'studio') loadStudioPage().then((m) => m.refreshStudioPage())
+  if (pageName === 'hands') loadHandsPage().then((m) => m.refreshHandsPage())
   if (pageName === 'stt') {
     loadSttPage().then((m) => {
       m.refreshSttPage()
@@ -1212,6 +1221,7 @@ function cooldownPage(pageName = '') {
   // 取樣器常駐：離開這一頁只收壓力測試與面板，不停 probe / nvidia-smi
   if (pageName !== 'sysmon') sysmonPage?.cooldownSysmonPage()
   if (pageName !== 'studio') studioPage?.cooldownStudioPage()
+  if (pageName !== 'hands') handsPage?.cooldownHandsPage()
   // AGY 反代在設定頁裡：離開設定頁就收它的輪詢
   if (pageName !== 'settings') agyPage?.cooldownAgyPage()
   // **離開 HF模型頁不關 router**：聊天要用它，關掉等於每次切頁都把模型卸載一次。

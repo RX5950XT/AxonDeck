@@ -104,7 +104,7 @@ function renderState(detail) {
   const label = box.querySelector('.dict-status-text')
   const map = {
     off: '未啟用',
-    idle: '待命中（按住右 Alt）',
+    idle: detail.enabled === false ? '未啟用' : '待命中（按住右 Alt）',
     recording: '錄音中…',
     processing: '轉文字與整理中…',
     error: detail.message || '出了點問題',

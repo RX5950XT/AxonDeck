@@ -1,0 +1,37 @@
+/* ── 手勢滑鼠 ── 左邊看得到自己的手，右邊的動作表兼當指示燈：認到哪一個，哪一列亮 */
+#page-hands [hidden] { display: none !important; }
+#page-hands :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+
+.hands { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 20px 28px; align-items: start; max-width: 1280px; margin: 0 auto; color: var(--text-primary); }
+.hands-head { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
+.hands-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.hands-state { margin: 0; color: var(--text-secondary); font-size: 14px; }
+.hands-state[data-live="true"] { color: var(--success); font-weight: 600; }
+.hands-power { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 14px; cursor: pointer; }
+.hands-problem { grid-column: 1 / -1; margin: 0; padding: 12px 16px; border-radius: var(--radius-md); background: var(--accent-soft); font-size: 14px; line-height: 1.6; }
+
+.hands-stage { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-lg); background: var(--app-bg-deep); }
+.hands-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hands-stage p { margin: 0; max-width: 34em; padding: 24px; color: var(--text-secondary); font-size: 14px; line-height: 1.8; text-align: center; }
+.hands-stats { min-height: 1.6em; margin: 8px 0 0; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+.hands-stage .hands-clip-now { position: absolute; inset: auto 0 0; max-width: none; padding: 14px 16px; background: rgb(0 0 0 / .72); color: #fff; font-size: 18px; font-weight: 600; line-height: 1.5; }
+.hands-clip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.hands-clip p { flex: 1 1 16em; margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+
+.hands-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; font-size: 14px; }
+.hands-field > span:first-child { flex: none; }
+.hands-field .select, .hands-field .custom-select { width: min(220px, 100%); min-width: 0; }
+.hands-range { display: flex; align-items: center; gap: 12px; width: min(220px, 100%); }
+.hands-range .range-input { flex: 1; min-width: 0; }
+.hands-range output { flex: none; width: 3ch; text-align: right; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.hands-moves { margin: 12px 0 0; border-top: 1px solid var(--border-light); }
+.hands-moves > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 9px 10px; border-bottom: 1px solid var(--border-light); font-size: 14px; line-height: 1.5; transition: background-color 120ms ease-out; }
+.hands-moves dt { color: var(--text-secondary); }
+.hands-moves dd { margin: 0; font-weight: 600; }
+.hands-moves > div[data-on="true"] { background: var(--accent-soft); }
+.hands-moves > div[data-on="true"] dt { color: var(--text-primary); }
+.hands-hint { margin: 12px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
+
+@media (max-width: 960px) { .hands { grid-template-columns: minmax(0, 1fr); } }

@@ -161,6 +161,11 @@ impl Desk {
         Ok(shown.filter_map(|entry| entry.window()).filter(|window| !window.title.is_empty() && window.rect.width() >= 40 && window.rect.height() >= 40).collect())
     }
 
+    /// 正在用的那個
+    pub fn front(&mut self) -> Result<Option<Window>, String> {
+        Ok(self.windows()?.into_iter().find(|window| !window.minimized))
+    }
+
     pub fn shot(&mut self, _window: &Window) -> Result<Shot, String> {
         Err("macOS 的視窗截圖由 AxonDeck 拍".into())
     }
@@ -199,7 +204,7 @@ impl Desk {
     }
 
     pub fn insert_text(&mut self, item: &Item, text: &str) -> Result<&'static str, String> {
-        item.node.insert_text(text)
+        item.node.insert_text(text, item.focused)
     }
 
     /// 不搶焦點，把按鍵直接交給那支程式（它會送給自己最前面的視窗）

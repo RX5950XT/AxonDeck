@@ -92,4 +92,53 @@ function tuckAway(win) {
   }
 }
 
-module.exports = { isWayland, getSources, pickSource, ownWindowIds, toDipRect, toScreenRect, COVER_WINDOW, showOnEverySpace, tuckAway }
+/** 畫面有沒有靜下來：跟 Windows 原生端（cua_look.rs 的 Calm）同一套數字 */
+const GRID = Object.freeze({ width: 96, height: 54 })
+const COLOR_GAP = 14
+const FRESH_CELLS = 20
+const REPEAT_MS = 900
+const CALM_MS = 280
+const POLL_MS = 60
+
+/** 這次跟上次比，新變動的格子有幾個；一直在動的（影片、轉圈圈）不算新的。`movedAt` 會更新 */
+function countFresh(last, next, movedAt, now) {
+  let fresh = 0
+  for (let i = 0; i + 3 < next.length; i += 4) {
+    if ([0, 1, 2].every((c) => Math.abs(next[i + c] - last[i + c]) <= COLOR_GAP)) continue
+    if (!(now - movedAt.get(i) <= REPEAT_MS)) fresh += 1
+    movedAt.set(i, now)
+  }
+  return fresh
+}
+
+/**
+ * Mac／Linux 前景操控用（Windows 由原生端一次做完）：連拍小縮圖，等畫面不再有新變動。
+ * 縮圖很小，自家的亮邊與膠囊在裡面也不會動，不用每次都收起來。
+ * @param {() => Promise<Electron.Display>} locate 要看哪一塊；新視窗可能晚一點才在別塊螢幕冒出來，所以每次都問
+ * @param {{ minMs: number, maxMs: number }} settle `minMs` 內不下定論，最多等到 `maxMs`
+ */
+async function waitStill(locate, { minMs, maxMs }) {
+  const started = Date.now()
+  let [display, last, movedAt, since] = [null, null, new Map(), 0]
+  for (;;) {
+    const at = await locate()
+    const source = pickSource(await getSources({ types: ['screen'], thumbnailSize: GRID }), at)
+    const frame = source?.thumbnail.toBitmap() || Buffer.alloc(0)
+    const now = Date.now() - started
+    const moved = at.id !== display?.id || frame.length !== last.length
+    if (moved) movedAt = new Map()
+    if (moved || countFresh(last, frame, movedAt, now) >= FRESH_CELLS) since = now
+    ;[display, last] = [at, frame]
+    const settled = now >= minMs && now - since >= CALM_MS
+    if (settled || now >= maxMs) return { display, settled }
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+  }
+}
+
+/** X11 顯示或移動視窗後，會晚幾十毫秒把滑鼠穿透悄悄重設（沒有事件可聽）；不補設，整個桌面都點不到 */
+function keepClickThrough(w) {
+  const apply = () => { if (!w.isDestroyed()) w.setIgnoreMouseEvents(true) }
+  for (const ms of [0, 60, 200, 600]) setTimeout(apply, ms)
+}
+
+module.exports = { isWayland, getSources, waitStill, pickSource, ownWindowIds, toDipRect, toScreenRect, COVER_WINDOW, showOnEverySpace, keepClickThrough, tuckAway }

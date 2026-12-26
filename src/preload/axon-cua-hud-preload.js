@@ -15,7 +15,6 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 else bind()
 
 ipcRenderer.on('axonCuaHud:state', (_event, payload) => {
-  if (payload?.theme) document.documentElement.dataset.theme = String(payload.theme)
   const hud = document.getElementById('hud')
   const badge = document.getElementById('hudBadge')
   const text = document.getElementById('hudText')
@@ -24,11 +23,12 @@ ipcRenderer.on('axonCuaHud:state', (_event, payload) => {
   if (!hud || !badge || !text) return
   const isBg = payload?.mode === 'background'
   hud.classList.toggle('is-bg', isBg)
+  hud.classList.toggle('is-done', Boolean(payload?.done))
   badge.textContent = String(payload?.badge || (isBg ? '背景並行' : 'AI 操控中'))
   text.textContent = String(payload?.text || '正在操作…')
   if (pipBtn) {
     pipBtn.hidden = !payload?.hasPip
     pipBtn.textContent = payload?.pipOpen ? '隱藏預覽' : '觀看畫面'
   }
-  if (stopBtn) stopBtn.textContent = isBg ? '全部停止' : '停止 (Esc)'
+  if (stopBtn) stopBtn.textContent = payload?.done ? '全部關閉' : isBg ? '全部停止' : '停止 (Esc)'
 })

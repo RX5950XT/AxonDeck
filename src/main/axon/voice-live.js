@@ -17,15 +17,23 @@ const { createWebSearch } = require('./web-search')
 
 const TRANSCRIPT_FLUSH_MS = 45
 const END_VOICE_DRAIN_MS = 2200
-const END_BLOCK_RE = /(?:不要|別|别|不用[關关]|幫我|帮我|把|視窗|窗口|程式|程序|網頁|网页|瀏覽器|浏览器|分頁|标签页|音樂|音乐|影片|视频|軟體|软件|檔案|文件|遊戲|游戏|電腦|电脑|系統|系统|螢幕|屏幕|燈|灯|通知)/
-const END_PHRASE_RE = /(?:(?:可以|你可以)?(?:退下|[關关]掉|[關关][閉闭]|[掛挂][斷断]|收[起起][來来])(?:了|吧|囉|啰)?|(?:[結结]束|[關关][閉闭]|停止)(?:[語语]音|通[話话]|[對对][話话])(?:了|吧|囉|啰)?|先[這这][樣样](?:了|吧|囉|啰)?|不用[聽听]了|不用再[聽听]了|[沒没]事了.*(?:退下|[關关]掉|掰掰|拜拜|再[見见])|^(?:好(?:了|的)?|嗯|啊|[謝谢][謝谢]|感[謝谢]|行|ok)[\s，,。！!]*(?:掰掰|拜拜|再[見见]|bye|goodbye)[\s，,。！!]*$|^(?:掰掰|拜拜|再[見见]|bye|goodbye)[\s，,。！!]*$)/i
+/** 前面的招呼與後面的語助詞不影響意思 */
+const END_LEAD = '(?:好(?:了|的|啦|喔)?|嗯|啊|喔|ok|okay|那就?|行|[謝谢]{2}你?|感[謝谢]你?|[沒没]事了|axon)*'
+const END_TAIL = '(?:了|吧|囉|啰|啦|喔|哦|[謝谢]{2}你?|掰掰|拜拜|再[見见]|bye)*'
+const END_TALK = '(?:[語语]音|通[話话]|[對对][話话])'
+const END_PHRASE_RE = new RegExp(`^${END_LEAD}(?:${[
+  `你?(?:可以)?(?:先)?(?:退下|[關关]掉|[關关][閉闭]|[掛挂][斷断]|收[起][來来])${END_TALK}?`,
+  `${END_TALK}(?:可以)?(?:[關关]掉|[關关][閉闭]|[結结]束|[掛挂][斷断])`, `(?:[結结]束|停止)${END_TALK}`,
+  '先[這这][樣样]', '不用再?[聽听]了', '掰掰', '拜拜', '再[見见]', 'bye(?:bye)?', 'goodbye'
+].join('|')})${END_TAIL}$`, 'i')
 
-/** 辨識使用者明確要求掛斷語音的簡短指令（雙重保險：避免模型只口頭說再見卻漏叫 end_voice） */
+/**
+ * 使用者是不是明確要掛斷語音（保險用：模型可能口頭說了再見卻漏叫 end_voice）。
+ * 整句都是掛斷的意思才算：「關掉手勢」「先這樣寫就好」是在講別的事，交給模型判斷。
+ */
 function isExplicitEndUtterance(raw) {
-  const s = String(raw || '').replace(/[\r\n]+/g, ' ').trim()
-  if (!s || s.length > 26) return false
-  if (END_BLOCK_RE.test(s)) return false
-  return END_PHRASE_RE.test(s)
+  const said = String(raw || '').replace(/[\s，,。.！!、~～]+/g, '')
+  return said.length <= 26 && END_PHRASE_RE.test(said)
 }
 const MAX_AUTO_RECONNECTS = 6
 const RECONNECT_DELAYS_MS = [500, 1000, 1800, 2800, 4200, 6000]
@@ -140,10 +148,10 @@ const VOICE_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'answer_agent',
-    description: '當背景助手暫停並透過你向使用者發問或請求確認（例如選項選擇、危險動作確認）時，把使用者的口頭回答傳回給背景助手讓它繼續執行。',
+    description: '當背景助手暫停並透過你向使用者發問或請求確認（例如選項選擇、危險動作確認）時，把使用者的口頭回答傳回給背景助手讓它繼續執行。一定要等使用者親口回答才呼叫。',
     parameters: {
       type: 'object',
-      properties: { reply: { type: 'string', description: '使用者的選擇或確認回答（例如選項內容、「同意」、「取消」）' } },
+      properties: { reply: { type: 'string', description: '使用者說的原話，一字不改；不要自己改寫成「同意」' } },
       required: ['reply']
     }
   },
@@ -270,6 +278,8 @@ function createVoiceLive(deps) {
   let drainTimer = null
   let cancelPendingOpen = null
   let agentDelegated = false
+  /** 連線還沒接好時要說的話，接好再補送 @type {string[]} */
+  let pendingNotes = []
   let aiTurn = null
   let userTurn = null
   let aiFlushTimer = null
@@ -483,6 +493,7 @@ function createVoiceLive(deps) {
       emitStatus('listening')
       if (totalCostDollars() > 0) emitCost()
       if (wasRotated) deps.onSessionRotated?.()
+      if (pendingNotes.length) sendNote(pendingNotes.splice(0).join('\n\n'))
       return
     }
     if (type === 'openrouter.session.cost') {
@@ -711,6 +722,8 @@ function createVoiceLive(deps) {
       const settleErr = (err) => {
         if (settled) return
         settled = true
+        // 這條已經放棄，重試由叫的人決定；不放手的話隨後的 close 會自己再排一次重連，變成兩條連線
+        if (ws === socket) ws = null
         clearTimeout(openTimer)
         if (cancelPendingOpen === cancelSelf) cancelPendingOpen = null
         reject(err)
@@ -752,7 +765,8 @@ function createVoiceLive(deps) {
         const authDenied = code === 1008 || code === 4001 || code === 4003
         if (!settled) {
           if (!isReconnect && !silentFail) cleanup(reason)
-          settleErr(new Error(authDenied ? '金鑰或模型權限被拒，請檢查 OpenRouter API Key（需為 Global 區域）與模型設定。' : `語音連線已關閉（${code || '連線失敗'}）。`))
+          const message = authDenied ? '金鑰或模型權限被拒，請檢查 OpenRouter API Key（需為 Global 區域）與模型設定。' : `語音連線已關閉（${code || '連線失敗'}）。`
+          settleErr(Object.assign(new Error(message), { authDenied }))
           return
         }
         const unexpected = !pendingCloseAfterReply
@@ -775,7 +789,7 @@ function createVoiceLive(deps) {
   }
 
   async function start(model, { voice = '' } = {}) {
-    if (ws && status !== 'idle') return { status, model: activeModel?.id || '' }
+    if (status !== 'idle') return { status, model: activeModel?.id || '' }
     activeModel = model
     activeVoice = String(voice || '').trim()
     closingByUser = false
@@ -806,8 +820,7 @@ function createVoiceLive(deps) {
         return await openSocket(model, { isReconnect: attempt > 0, silentFail: attempt < MAX_START_RETRIES })
       } catch (err) {
         lastErr = err
-        const denied = /金鑰|權限|API Key/i.test(String(err?.message || ''))
-        if (denied || closingByUser || attempt >= MAX_START_RETRIES) {
+        if (err?.authDenied || closingByUser || attempt >= MAX_START_RETRIES) {
           cleanup('start_failed')
           throw err
         }
@@ -839,6 +852,7 @@ function createVoiceLive(deps) {
     activeToolCalls = 0
     lastWireSentAt = 0
     pendingCalls.clear()
+    pendingNotes = []
     silenceGate.reset()
     if (old && (old.readyState === WebSocket.OPEN || old.readyState === WebSocket.CONNECTING)) {
       try { old.close(1000, 'done') } catch { /* ignore */ }
@@ -894,51 +908,51 @@ function createVoiceLive(deps) {
     })
   }
 
+  /** 讓模型照這段話開口；連線還沒設定好就送會被上游退掉 */
+  function sendNote(note) {
+    if (!configured || !ws || ws.readyState !== WebSocket.OPEN) return false
+    markActivity()
+    const sent = sendJson({
+      type: 'conversation.item.create',
+      item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: note }] }
+    })
+    return sent && sendJson({ type: 'response.create' })
+  }
+
+  /** 一定要講到的話：通話還在、只是正在重連的話先留著，接好再講 */
+  function say(note) {
+    if (status === 'idle') return false
+    if (!sendNote(note)) pendingNotes.push(note)
+    return true
+  }
+
   /** 主對話 Agent 跑完背景任務時，把結論送進還在通話的語音裡，讓它口頭回報 */
   function notifyAgentDone(summary, failed = false) {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !agentDelegated) return false
+    if (!agentDelegated) return false
     agentDelegated = false
-    markActivity()
     const clean = String(summary || '').trim().slice(0, 3000)
     const note = failed
       ? `[主對話助手剛剛處理工作時遇到問題，請簡短告知使用者：${clean || '沒有完成'}]`
       : `[主對話助手已經完成剛剛交辦的工作，請用自然簡短的繁體中文口語把重點念給使用者聽：\n${clean || '已完成。'}]`
-    sendJson({
-      type: 'conversation.item.create',
-      item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: note }] }
-    })
-    sendJson({ type: 'response.create' })
-    return true
+    return say(note)
   }
+
+  /** 使用者動手中止了操控。交辦的工作不一定結束，之後真的做完還是要唸 */
+  const notifyAborted = (text) => say(`[${text}請簡短告知使用者已經停手。]`)
 
   /** 背景助手需要使用者做選擇或安全確認時，透過 Live 口頭轉問，再由 answer_agent 回傳 */
   function notifyAgentAsk({ kind, title, options = [] } = {}) {
-    if (!ws || !configured || ws.readyState !== WebSocket.OPEN) return false
-    markActivity()
     const optLine = Array.isArray(options) && options.length ? ` 選項：${options.join('、')}。` : ''
     const prompt = kind === 'approve'
       ? `[背景助手需要使用者同意一個高風險動作：${title}。請立刻用簡短口語問使用者同不同意，聽到回答後呼叫 answer_agent 回傳。]`
       : `[背景助手有一個問題想請使用者決定：${title}。${optLine}請用簡短口語問使用者，聽到回答後呼叫 answer_agent 回傳。]`
-    sendJson({
-      type: 'conversation.item.create',
-      item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] }
-    })
-    sendJson({ type: 'response.create' })
-    return true
+    return say(prompt)
   }
 
   /** 排程提醒到時間且目前正在語音通話中：讓 Live 直接插一句口頭提醒（不跟 Edge TTS 打架） */
   function injectReminder(text) {
-    if (!ws || !configured || ws.readyState !== WebSocket.OPEN) return false
     const clean = String(text || '').trim().slice(0, 400)
-    if (!clean) return false
-    markActivity()
-    sendJson({
-      type: 'conversation.item.create',
-      item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `[排程提醒時間到了，請用自然簡短的一句繁體中文口語提醒使用者：${clean}]` }] }
-    })
-    sendJson({ type: 'response.create' })
-    return true
+    return clean ? sendNote(`[排程提醒時間到了，請用自然簡短的一句繁體中文口語提醒使用者：${clean}]`) : false
   }
 
   function getState() {
@@ -952,7 +966,7 @@ function createVoiceLive(deps) {
     }
   }
 
-  return { start, stop, sendAudio, sendFrame, notifyAgentDone, notifyAgentAsk, injectReminder, getState, isActive: () => status !== 'idle' }
+  return { start, stop, sendAudio, sendFrame, notifyAgentDone, notifyAborted, forgetAgentTask: () => { agentDelegated = false }, notifyAgentAsk, injectReminder, getState, isActive: () => status !== 'idle' }
 }
 
-module.exports = { createVoiceLive, createSilenceGate, pcm16Rms, isExplicitEndUtterance, VOICE_TOOLS, buildInstructions, buildSessionPayload }
+module.exports = { createVoiceLive, isExplicitEndUtterance }

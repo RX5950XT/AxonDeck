@@ -557,6 +557,13 @@ export async function getSettings() {
 
 // ===== DOM 元素 =====
 const navItems = document.querySelectorAll('.nav-tab')
+// 手勢會動滑鼠又開著鏡頭：在哪一頁都要看得出來開著
+window.electronAPI?.hands?.onLive?.((on) => {
+  const nav = document.querySelector('.nav-tab[data-page="hands"]')
+  if (!nav) return
+  nav.classList.toggle('is-recording', on)
+  nav.title = on ? '手勢滑鼠（開著）' : '手勢滑鼠'
+})
 const pages = document.querySelectorAll('.page')
 const ttsRateInput = document.getElementById('ttsRateInput')
 const ttsRateLabel = document.getElementById('ttsRateLabel')

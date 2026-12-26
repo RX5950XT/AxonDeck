@@ -212,7 +212,7 @@ fn handle(desk: &mut Desk, req: &Value) -> Result<Value, String> {
         "win_elements" => win_elements(desk, req),
         "win_action" => actions::in_window(desk, req),
         // 最前面的視窗在哪：新視窗可能開在別塊螢幕，主程式要跟過去拍
-        "front" => Ok(desk.windows()?.into_iter().find(|window| !window.minimized).map_or(Value::Null, |window| {
+        "front" => Ok(desk.front()?.map_or(Value::Null, |window| {
             let (x, y) = window.rect.middle();
             json!({ "title": window.title, "x": x, "y": y })
         })),

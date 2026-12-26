@@ -442,18 +442,24 @@ async function removeProject(item) {
     showToast(error?.message || '移除失敗', 'error')
     return
   }
-  if (currentId === item.id) {
-    projectSeq += 1
-    currentId = ''
-    try { await setActiveProject(null) } catch { /* 切走失敗仍要把這個專案的網頁收掉 */ }
-  }
-  forgetProjectBrowsers(item.id)
+  await leaveProject(item.id)
   try {
     await reloadList()
   } catch {
     return
   }
   renderPanel()
+}
+
+/** 專案從清單拿掉之後：正開著的話先離開，再收掉它的網頁 */
+async function leaveProject(id) {
+  if (currentId === id) {
+    projectSeq += 1
+    currentId = ''
+    void electronAPI.workspace.unwatch?.().catch(() => {})
+    try { await setActiveProject(null) } catch { /* 切走失敗仍要把這個專案的網頁收掉 */ }
+  }
+  forgetProjectBrowsers(id)
 }
 
 /**
@@ -2824,6 +2830,32 @@ async function removeWorktree(project, tree) {
     await showAlert('移不掉這棵工作樹', { desc: `${state.reason}${detail}` })
     return
   }
+  if (!await confirmRemoveWorktree(tree, state)) return
+  const wasCurrent = Boolean(tree.projectId) && tree.projectId === currentId
+  try {
+    const { leftover, mainProjectId } = await deleteOrExplain(electronAPI.workspace.worktreeRemove(project.id, tree.path), '移不掉這棵工作樹')
+    if (leftover) void showAlert('工作樹已移除，但資料夾還在', { desc: `${leftover}${NEWLINE}${tree.path}` })
+    else showToast('已移除工作樹')
+    if (tree.projectId) await leaveProject(tree.projectId)
+    await reloadList()
+    if (wasCurrent && mainProjectId) await selectProject(mainProjectId)
+    else if (wasCurrent) renderPanel()
+    else await renderWorktrees()
+  } catch {
+    // call() 已經提示過了
+  }
+}
+
+/** 移除前最後問一次，會不見的東西全部講清楚 */
+function confirmRemoveWorktree(tree, state) {
+  const title = `確定要移除工作樹 ${tree.branch || tree.path} 嗎？`
+  if (state.missing) {
+    return askConfirm(title, {
+      desc: `資料夾已經不在了，只會把它從清單清掉，分支與提交仍會保留。${NEWLINE}如果它放在外接磁碟，請先接上磁碟，不要在這裡清掉。`,
+      confirmText: '清掉',
+      danger: true
+    })
+  }
   // git 移除時會連被 .gitignore 忽略的檔案（.env、本機設定）一起刪，事前講清楚
   const ignored = state.ignored
   const ignoredNote = !ignored
@@ -2832,21 +2864,14 @@ async function removeWorktree(project, tree) {
       ? `${NEWLINE}以下 ${ignored.count} 項被 .gitignore 忽略的檔案也會一起刪掉：${NEWLINE}` +
         ignored.samples.join(NEWLINE) + (ignored.count > ignored.samples.length ? `${NEWLINE}…` : '')
       : ''
-  const yes = await askConfirm(`確定要移除工作樹 ${tree.branch || tree.path} 嗎？`, {
-    desc: '裡面沒有未提交的變更，移除後資料夾會消失，分支與提交仍會保留。' +
-      (state.unpushed > 0 ? `${NEWLINE}這個分支還有 ${state.unpushed} 個提交沒推上遠端。` : '') + ignoredNote,
+  const unpushedNote = state.unpushed === null
+    ? `${NEWLINE}讀不出這個分支有沒有還沒推上遠端的提交。`
+    : state.unpushed > 0 ? `${NEWLINE}這個分支還有 ${state.unpushed} 個提交沒推上遠端。` : ''
+  return askConfirm(title, {
+    desc: `裡面沒有未提交的變更，移除後資料夾會消失，分支與提交仍會保留。${unpushedNote}${ignoredNote}`,
     confirmText: '移除',
     danger: true
   })
-  if (!yes) return
-  try {
-    await deleteOrExplain(electronAPI.workspace.worktreeRemove(project.id, tree.path), '移不掉這棵工作樹')
-    showToast('已移除工作樹')
-    await reloadList()
-    await renderWorktrees()
-  } catch {
-    // call() 已經提示過了
-  }
 }
 
 /**

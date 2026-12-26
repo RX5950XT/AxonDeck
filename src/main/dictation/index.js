@@ -16,7 +16,8 @@ const insert = require('./insert')
 const store = require('./store')
 const text = require('./text')
 const audio = require('./audio')
-const { normalizeSamples, isTransientCloudAsrError } = require('../cloud-asr')
+const { normalizeSamples, isTransientCloudAsrError, readConfig } = require('../cloud-asr')
+const models = require('../models')
 const modelScope = require('../model-scope')
 
 /** 雲端整理的逾時（口述通常 1～3 秒回來，這只是防它卡住） */
@@ -151,7 +152,26 @@ function onHotkey(action) {
     send('busy', {})
     return
   }
+  const problem = action === 'start' ? asrProblem() : null
+  if (problem) {
+    hotkey.reset()
+    send('problem', { message: problem.message })
+    return
+  }
   send(action, {})
+}
+
+/**
+ * 語音模型現在能不能用。沒檢查就開始錄的話，使用者要講完整段才知道不行，講的話也沒了。
+ * @returns {{ message: string, page: 'hfmodels' | 'settings' } | null} page＝去哪一頁處理；可以用回 null
+ */
+function asrProblem() {
+  const asr = modelScope.readAsr(storeRef, 'dictation')
+  if (asr.engine === 'local') {
+    return models.isDownloaded(asr.modelKey) ? null : { message: '語音模型還沒下載，請到 Local SI 的推薦下載', page: 'hfmodels' }
+  }
+  const { apiUrl, apiKey } = readConfig(storeRef, 'dictation')
+  return apiUrl && apiKey ? null : { message: '雲端語音轉文字還沒設好，請到設定補上網址與 API Key', page: 'settings' }
 }
 
 /** 這次錄音是手勢開始的 */
@@ -160,20 +180,24 @@ let talking = false
 /**
  * 打電話手勢：比著就錄、收掉就停。沒開右 Alt 也能用；開著的話跟它共用狀態，Esc 與再按一下右 Alt 都停得下來。
  * @param {'start'|'stop'|'cancel'} action
+ * @returns {string} 不能錄的原因；沒問題是空字串
  */
 function talk(action) {
   if (action === 'start') {
     // 右 Alt 已經在錄：收掉手勢時也不能把它停掉
-    if (talking || hotkey.isRecording()) return
+    if (talking || hotkey.isRecording()) return ''
+    const problem = asrProblem()
+    if (problem) return problem.message
     talking = !busy
     if (talking) hotkey.begin()
     onHotkey('start')
-    return
+    return ''
   }
-  if (!talking) return
+  if (!talking) return ''
   talking = false
   hotkey.reset()
   send(action, {})
+  return ''
 }
 
 /**
@@ -586,6 +610,7 @@ module.exports = {
   cleanup,
   resetHotkey: hotkey.reset,
   talk,
+  asrProblem,
   shutdown,
   listRecords: store.listRecords,
   removeRecord: store.removeRecord,

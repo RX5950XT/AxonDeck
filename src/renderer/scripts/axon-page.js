@@ -14,7 +14,7 @@ import { initSchedules } from './axon-schedules.js'
 import { initAxonSettings } from './axon-settings.js'
 import { createSide } from './axon-side.js'
 import { initAxonVoice } from './axon-voice-audio.js'
-import { baseName, buildItem, el, paintBookmarkButton, replaceItem } from './axon-view.js'
+import { askNodes, baseName, buildItem, el, paintBookmarkButton, replaceItem } from './axon-view.js'
 import { openImageViewer } from './image-viewer.js'
 import { registerRetireGuard } from './page-windows.js'
 import { initResizer } from './pane-resize.js'
@@ -39,7 +39,8 @@ let before = 0
 /** 正在載入對話時先收著的事件 @type {any[] | null} */
 let queue = null
 let openToken = 0
-let ask = null
+/** 還沒回答的問題，每段對話可能同時有好幾題（平行的子代理各問各的） @type {any[]} */
+let asks = []
 let sending = false
 /** @type {Map<string, { item: any, node: HTMLElement | null }>} */
 const shown = new Map()
@@ -210,7 +211,7 @@ async function openThread(id) {
   queue = []
   localStorage.setItem(LAST_KEY, id)
   resetMessages()
-  setAsk(null)
+  renderAsk()
   restoreDraft()
   renderAll()
   void api.viewing(id)
@@ -222,7 +223,8 @@ async function openThread(id) {
     else busy.delete(id)
     if (page.items.length) mergeItems(page.items)
     else renderEmpty()
-    setAsk(page.asks[0] || null)
+    asks = [...asks.filter((ask) => ask.threadId !== id), ...page.asks.map((ask) => ({ ...ask, threadId: id }))]
+    renderAsk()
     const missed = queue
     queue = null
     missed.forEach(onEvent)
@@ -333,30 +335,29 @@ async function jumpToBookmark(row) {
 
 /* ── 問你 ── */
 
-function setAsk(next) {
-  ask = next
+const firstAsk = () => asks.find((ask) => ask.threadId === current)
+
+/** 一次只放一題，答完換下一題；同一題不重畫，免得按到一半按鈕被換掉 */
+function renderAsk() {
   const box = $('axonAsk')
-  box.hidden = !next
-  box.replaceChildren()
-  $('axonInput').placeholder = next?.kind === 'question' ? '打字回答，或按上面的選項' : '交代一件事…（可拖檔案、貼圖片、反白文字追問）'
-  if (!next) return
-  const approve = next.kind === 'approve'
-  box.append(el('p', 'axon-ask-title', approve ? `這一步${next.title}，可以嗎？` : next.title))
-  if (next.detail) box.append(el('pre', '', next.detail))
-  const row = el('div', 'axon-ask-actions')
-  const choices = approve ? [['不要', false], ['允許這一次', true]] : next.options.map((option) => [option, option])
-  choices.forEach(([label, value], index) => {
-    const button = el('button', `btn btn-sm ${(approve ? value : index === 0) ? 'btn-primary' : 'btn-secondary'}`, label)
-    button.type = 'button'
-    button.addEventListener('click', () => void reply(value))
-    row.append(button)
-  })
-  box.append(row)
+  const ask = firstAsk()
+  box.hidden = !ask
+  if (box.dataset.askId !== (ask?.id || '')) {
+    box.dataset.askId = ask?.id || ''
+    box.replaceChildren(...(ask ? askNodes(ask, (value) => void reply(value)) : []))
+  }
+  $('axonInput').placeholder = ask?.kind === 'question' ? '打字回答，或按上面的選項' : '交代一件事…（可拖檔案、貼圖片、反白文字追問）'
+  if (!ask) return
+  const left = asks.filter((row) => row.threadId === current).length - 1
+  const more = box.querySelector('.axon-ask-more')
+  more.hidden = !left
+  more.textContent = `後面還有 ${left} 題`
 }
 
 async function reply(value) {
-  const { id } = ask
-  setAsk(null)
+  const { id } = firstAsk()
+  asks = asks.filter((ask) => ask.id !== id)
+  renderAsk()
   try { await call(api.answer(id, value)) } catch (error) { showToast(error.message, 'error') }
 }
 
@@ -368,17 +369,26 @@ function onEvent(event) {
   if (event.type === 'wake') { state.wake = event.wake; settings.onWake?.(event.wake); return }
   if (event.type === 'gaze') { state.gaze = event.gaze; settings.onGaze?.(event.gaze); return }
   if (event.type === 'schedules') { state.schedules = event.rows; schedules.render(event.rows); return }
-  if (event.type === 'ask') asking.add(event.id)
-  if (event.type === 'answered') asking.delete(event.id)
+  if (event.type === 'ask') {
+    asking.add(event.id)
+    asks = [...asks.filter((ask) => ask.id !== event.ask.id), { ...event.ask, threadId: event.id }]
+  }
+  if (event.type === 'answered') {
+    asks = asks.filter((ask) => ask.id !== event.askId)
+    if (!asks.some((ask) => ask.threadId === event.id)) asking.delete(event.id)
+  }
   const started = event.type === 'items' && !event.voice && !busy.has(event.id)
   if (started) busy.add(event.id)
-  if (event.type === 'settled') { busy.delete(event.id); asking.delete(event.id) }
+  if (event.type === 'settled') {
+    busy.delete(event.id)
+    asking.delete(event.id)
+    asks = asks.filter((ask) => ask.threadId !== event.id)
+  }
   if (event.id === current) {
     if (queue) { queue.push(event); return }
     if (event.type === 'items') mergeItems(event.items)
-    if (event.type === 'ask') setAsk(event.ask)
-    if (event.type === 'answered' && ask?.id === event.askId) setAsk(null)
     if (event.type === 'settled') onSettled()
+    renderAsk()
     renderWorking()
   }
   if (event.type === 'settled') giveBack(event.id, event.unsent)
@@ -502,7 +512,7 @@ async function submit() {
   const text = $('axonInput').value.trim()
   const files = attached
   const quoteList = quotes.get()
-  if (ask?.kind === 'question' && text && !files.length && !quoteList.length) { setComposer('', [], []); void reply(text); return }
+  if (firstAsk()?.kind === 'question' && text && !files.length && !quoteList.length) { setComposer('', [], []); void reply(text); return }
   const targetId = current || DAILY
   sending = true
   setComposer('', [], [])
@@ -616,6 +626,7 @@ function applyState(next) {
   asking.clear()
   next.busy.forEach((id) => busy.add(id))
   next.asking.forEach((id) => asking.add(id))
+  settings.showPlatformNotes(next.wayland)
   renderModels()
   voice?.syncState(next)
   renderAll()

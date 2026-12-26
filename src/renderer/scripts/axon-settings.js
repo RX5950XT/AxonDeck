@@ -4,6 +4,7 @@
 import { openSettingsPage, showToast } from './app.js'
 import { el } from './axon-view.js'
 import { syncCustomSelects } from './custom-select.js'
+import { bindTablistKeys } from './tablist-keys.js'
 
 const $ = (id) => document.getElementById(id)
 const IS_MAC = window.electronAPI.platform === 'darwin'
@@ -60,9 +61,13 @@ export function initAxonSettings({ api, call, onSaved }) {
   let saveTimer = 0
   let recordingHotkey = false
   let currentHotkey = ''
+  let wayland = false
   let wakeBusy = false
   let gazeBusy = false
   let gazeCalibrating = false
+  /** 最近一次的狀態：上面幾個「忙」清掉之後要拿它重畫，不然按鈕會停在忙的樣子 */
+  let lastWake = null
+  let lastGaze = null
   /** @type {HTMLAudioElement | null} */
   let previewAudio = null
 
@@ -229,8 +234,9 @@ export function initAxonSettings({ api, call, onSaved }) {
     return acc.replace(/CommandOrControl/g, 'Ctrl').replace(/Control/g, 'Ctrl').replace(/\+/g, ' + ')
   }
 
-  /** index.html 寫的是 Windows 的說法，這裡換成 Mac／Linux 實際的樣子 */
-  function showPlatformNotes(wayland) {
+  /** index.html 寫的是 Windows 的說法，這裡換成 Mac／Linux 實際的樣子（排程頁也有一句，所以拿到狀態就換，不等打開設定） */
+  function showPlatformNotes(onWayland) {
+    wayland = Boolean(onWayland)
     if (!IS_MAC && !IS_LINUX) return
     $('axonScheduleNote').textContent = 'AxonDeck 開著就會自動執行（關掉視窗、留在背景也算）；沒開而錯過的，下次打開會補做一次。'
     if (IS_MAC) $('axonHotkeyNote').textContent = '預設關閉（避免與其他程式相撞）。按一下按鈕後按下組合鍵，例如 ⌃⇧Space 或 ⌘⇧A；若已被其他程式佔用會當場提醒。'
@@ -238,35 +244,27 @@ export function initAxonSettings({ api, call, onSaved }) {
       ? 'Wayland 桌面不允許程式在螢幕上蓋一層不擋滑鼠的畫面，所以沒有亮邊，也不能在螢幕上框出目標。Axon 看畫面時，系統會先跳視窗讓你選要分享哪裡。'
       : '當 Axon 截圖查看你的螢幕時，那塊螢幕四邊會亮起柔和光邊提醒，也不會擋住滑鼠。'
     if (!wayland) return
+    $('axonGazeNote').textContent = 'Wayland 桌面不讓程式自己搬視窗，懸浮視窗不會跟著你的頭換螢幕；要換位置，請按住它的標題列拖過去。'
     $('axonHotkeyNote').textContent = '預設關閉。Wayland 的快捷鍵由桌面決定要不要給：第一次可能會跳出同意視窗；按了沒反應，請到系統設定的鍵盤快速鍵查看。'
     $('axonOverlayNote').textContent = '叫出 Axon 主對話，支援打字、拖檔、看畫面與一鍵切回主視窗。Wayland 桌面不能固定在最上層，按住標題列可以自己移動。'
     $('axonTestGlow').disabled = true
     $('axonScreenGlow').disabled = true
   }
 
-  function renderWakeDevices(selectedId = '') {
-    const box = $('axonWakeDevice')
-    if (!box) return
-    box.replaceChildren(
-      new Option('自動（實體麥克風）', ''),
-      ...wakeDevices.map((d) => new Option(d.name, d.id))
+  /** 選過但現在沒接的裝置要列出來：默默顯示成「自動」的話，看到的跟實際設定對不上 */
+  function renderDevices(id, autoLabel, rows, selectedId = '') {
+    const missing = selectedId && !rows.some((row) => row.id === selectedId)
+    $(id).replaceChildren(
+      new Option(autoLabel, ''),
+      ...(missing ? [new Option('上次選的裝置（沒接上）', selectedId)] : []),
+      ...rows.map((row) => new Option(row.name, row.id))
     )
-    box.value = wakeDevices.some((d) => d.id === selectedId) ? selectedId : ''
-    syncCustomSelects()
-  }
-
-  function renderGazeCameras(selectedId = '') {
-    const box = $('axonGazeCamera')
-    if (!box) return
-    box.replaceChildren(
-      new Option('自動（第一顆實體鏡頭）', ''),
-      ...gazeCameras.map((c) => new Option(c.name, c.id))
-    )
-    box.value = gazeCameras.some((c) => c.id === selectedId) ? selectedId : ''
+    $(id).value = selectedId
     syncCustomSelects()
   }
 
   function showGazeState(gaze, enabledOverride) {
+    lastGaze = gaze
     const card = $('axonGazeCard')
     const toggle = $('axonGazeEnabled')
     const badge = $('axonGazeState')
@@ -306,9 +304,11 @@ export function initAxonSettings({ api, call, onSaved }) {
       off: '已關閉'
     }
     badge.textContent = !supported
-      ? '僅支援 Windows'
+      ? (wayland ? 'Wayland 不支援' : '這個版本沒有附追蹤元件')
       : (labels[gaze?.state] || (enabled ? '待命中' : '已關閉'))
     badge.classList.toggle('is-filled', gaze?.state === 'tracking' || gaze?.state === 'calibrating')
+
+    if (!supported && !wayland) $('axonGazeNote').textContent = '有好幾個螢幕時，按住懸浮視窗的標題列拖到另一個螢幕，它就會換過去。'
 
     const screensBox = $('axonGazeDisplays')
     if (screensBox) {
@@ -330,10 +330,8 @@ export function initAxonSettings({ api, call, onSaved }) {
     }
 
     let hint = ''
-    if (!supported) {
-      hint = '此平台尚未支援鏡頭跟隨，多螢幕可直接拖曳懸浮視窗標題列切換。'
-    } else if (gaze?.error) {
-      hint = gaze.error
+    if (gaze?.error) {
+      hint = gaze.state === 'error' && enabled ? `${gaze.error}處理好後再按一次開關就會重試；要關掉，先收起懸浮視窗再按。` : gaze.error
     } else if (gaze?.progress) {
       hint = `${gaze.progress.label}（${gaze.progress.percent}%）`
     } else if (calibrating && gaze?.calibrating?.displayLabel) {
@@ -363,13 +361,14 @@ export function initAxonSettings({ api, call, onSaved }) {
     if (remindBox) remindBox.checked = settings.remindVoice !== false
     const phraseEl = $('axonWakePhrase')
     if (phraseEl && document.activeElement !== phraseEl) phraseEl.value = settings.wakeWordPhrase || 'Hey Axon'
-    renderWakeDevices(settings.wakeWordDevice || '')
-    renderGazeCameras(settings.gazeCamera || '')
+    renderDevices('axonWakeDevice', '自動（實體麥克風）', wakeDevices, settings.wakeWordDevice)
+    renderDevices('axonGazeCamera', '自動（第一顆實體鏡頭）', gazeCameras, settings.gazeCamera)
     if (wake) showWakeState(wake, settings.wakeWordEnabled)
     if (gaze) showGazeState(gaze, settings.gazeEnabled)
   }
 
   function showWakeState(wake, enabledOverride) {
+    lastWake = wake
     const enabled = enabledOverride !== undefined ? Boolean(enabledOverride) : Boolean(wake?.enabled)
     const toggle = $('axonWakeEnabled')
     const stateEl = $('axonWakeState')
@@ -408,7 +407,8 @@ export function initAxonSettings({ api, call, onSaved }) {
     hintEl.classList.toggle('is-error', Boolean(wake?.error))
 
     const wakeBody = $('axonWakeBody')
-    if (wakeBody) wakeBody.hidden = !wake?.supported || (!enabled && !downloading && !wake?.error)
+    // 下載過就一直看得到，不然關掉之後找不到「移除模型」
+    if (wakeBody) wakeBody.hidden = !wake?.supported || (!enabled && !installed && !downloading && !wake?.error)
 
     const meterRow = $('axonWakeMeterRow')
     const devEl = $('axonWakeActiveDevice')
@@ -422,6 +422,16 @@ export function initAxonSettings({ api, call, onSaved }) {
         fillEl.style.width = `${pct}%`
       }
     }
+  }
+
+  async function installWake(on) {
+    wakeBusy = true
+    showWakeState(lastWake, on)
+    const next = await attempt(api.wakeInstall())
+    wakeBusy = false
+    if (next) onSaved(next)
+    else showWakeState(lastWake)
+    return Boolean(next)
   }
 
   function eventToAccelerator(event) {
@@ -475,13 +485,15 @@ export function initAxonSettings({ api, call, onSaved }) {
   }
 
   for (const tab of tabs) tab.addEventListener('click', () => setTab(tab.dataset.tab))
+  bindTablistKeys(view.querySelector('.axon-set-tabs'))
   $('axonOpenOverlay').addEventListener('click', () => void attempt(api.openOverlay('type')))
   $('axonGazeEnabled')?.addEventListener('change', async () => {
-    const on = $('axonGazeEnabled').checked
+    // 鏡頭開不起來時再按一次是「重試」，不是關掉
+    const on = $('axonGazeEnabled').checked || lastGaze?.state === 'error'
     gazeBusy = true
-    const ok = await save({ gazeEnabled: on })
+    await save({ gazeEnabled: on })
     gazeBusy = false
-    if (!ok) $('axonGazeEnabled').checked = !on
+    showGazeState(lastGaze)
   })
   $('axonGazeCamera')?.addEventListener('change', () => {
     void save({ gazeCamera: $('axonGazeCamera').value || '' })
@@ -497,7 +509,7 @@ export function initAxonSettings({ api, call, onSaved }) {
     if (next) {
       onSaved(next)
       showToast('多螢幕快速校準已完成')
-    }
+    } else showGazeState(lastGaze)
   })
   $('axonGazeClearCal')?.addEventListener('click', async () => {
     const next = await attempt(api.gazeClearCalibration())
@@ -511,22 +523,11 @@ export function initAxonSettings({ api, call, onSaved }) {
   $('axonRemindVoice')?.addEventListener('change', () => void save({ remindVoice: $('axonRemindVoice').checked }))
   $('axonWakeEnabled')?.addEventListener('change', async () => {
     const on = $('axonWakeEnabled').checked
-    if (on && !$('axonWakeInstall').hidden) {
-      wakeBusy = true
-      showWakeState({ supported: true, installed: false, state: 'downloading', enabled: true })
-      const installedState = await attempt(api.wakeInstall())
-      wakeBusy = false
-      if (!installedState) { $('axonWakeEnabled').checked = false; return }
-      onSaved(installedState)
-    }
-    await save({ wakeWordEnabled: on })
+    if (on && !$('axonWakeInstall').hidden && !await installWake(true)) return
+    if (!await save({ wakeWordEnabled: on })) showWakeState(lastWake)
   })
   $('axonWakeInstall')?.addEventListener('click', async () => {
-    wakeBusy = true
-    showWakeState({ supported: true, installed: false, state: 'downloading', enabled: $('axonWakeEnabled').checked })
-    const next = await attempt(api.wakeInstall())
-    wakeBusy = false
-    if (next) { onSaved(next); showToast('本機喚醒詞模型已就緒') }
+    if (await installWake($('axonWakeEnabled').checked)) showToast('本機喚醒詞模型已就緒')
   })
   $('axonWakeRemove')?.addEventListener('click', async () => {
     const next = await attempt(api.wakeRemove())
@@ -608,7 +609,8 @@ export function initAxonSettings({ api, call, onSaved }) {
   return {
     load,
     flush: async () => { stopHotkeyRecord(); stopVoicePreview(); return saveMemory() },
-    syncState: (state) => { showPlatformNotes(state.wayland); showExtraModels(state); showOverlaySettings(state.settings, state.wake, state.gaze) },
+    showPlatformNotes,
+    syncState: (state) => { showExtraModels(state); showOverlaySettings(state.settings, state.wake, state.gaze) },
     onWake: (wake) => showWakeState(wake),
     onGaze: (gaze) => showGazeState(gaze),
     onMemory

@@ -11,7 +11,7 @@
 const { BrowserWindow, screen } = require('electron')
 const path = require('path')
 const { isDarwin, isLinux, isWindows } = require('../platform')
-const { COVER_WINDOW, isWayland, showOnEverySpace, tuckAway } = require('./capture')
+const { COVER_WINDOW, isWayland, keepClickThrough, showOnEverySpace, tuckAway } = require('./capture')
 
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-glow.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-glow-preload.js')
@@ -21,29 +21,25 @@ const MARK_MS = 8000
 /** Linux：亮邊剛出現時還會擋滑鼠，過這麼久才確定穿透（前景操控要等它） */
 const SETTLE_MS = 250
 
-/** X11 顯示或移動視窗後，會晚幾十毫秒把滑鼠穿透悄悄重設（沒有事件可聽）；不補設，整個桌面都點不到 */
-function keepClickThrough(w) {
-  const apply = () => { if (!w.isDestroyed()) w.setIgnoreMouseEvents(true) }
-  for (const ms of [0, 60, 200, 600]) setTimeout(apply, ms)
-}
-
 const none = () => {}
-const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, setBanner: none, clearBanner: none, setTheme: none, whenReady: () => Promise.resolve(), hideForCapture: () => null, stop: none, destroy: none })
+const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, setBanner: none, clearBanner: none, whenReady: () => Promise.resolve(), hideForCapture: () => null, stop: none, destroy: none })
 
-function createScreenGlow({ getTheme } = {}) {
+function createScreenGlow() {
   if (isWayland()) return NO_GLOW
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
   let readyWaiters = []
-  let currentTheme = getTheme?.() || 'dark'
   let pendingMode = 'off'
   let pendingMarks = []
   let pendingCursor = null
   let pendingBanner = null
   let currentKey = ''
+  /** 誰要哪一塊一直亮著（持續看畫面、前景操控）；最後加的先顯示，它收掉就亮回前一個 */
+  const holds = new Map()
   let hideTimer = null
   let marksTimer = null
+  let tucked = false
 
   function flushReadyWaiters() {
     const list = readyWaiters.splice(0)
@@ -124,7 +120,6 @@ function createScreenGlow({ getTheme } = {}) {
       ready = true
       // 會被自己的截圖拍到的平台，一直亮著時不要呼吸，免得被當成畫面有變而一直送圖
       if (!isWindows) void created.webContents.insertCSS('body[data-mode="hold"] .glow { animation: none !important }')
-      created.webContents.send('axonGlow:theme', getTheme?.() || currentTheme)
       if (pendingMode !== 'off') created.webContents.send('axonGlow:mode', pendingMode)
       if (pendingMarks.length) created.webContents.send('axonGlow:marks', pendingMarks)
       if (pendingCursor) created.webContents.send('axonGlow:cursor', pendingCursor)
@@ -209,21 +204,29 @@ function createScreenGlow({ getTheme } = {}) {
     })
   }
 
-  function setTheme(theme) {
-    currentTheme = String(theme || 'dark')
-    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:theme', currentTheme)
-  }
-
   function flash(display, ms = FLASH_MS) {
     if (pendingMode === 'hold' && currentKey === boundsKey(resolveBounds(display))) return
     clearTimer()
     showMode(display, 'flash')
-    hideTimer = setTimeout(() => stop(), ms)
+    hideTimer = setTimeout(rest, ms)
   }
 
-  function hold(display) {
+  /** 一直亮著，直到同一個 `who` 叫 stop */
+  function hold(display, who = 'watch') {
+    holds.delete(who)
+    holds.set(who, display)
     clearTimer()
     showMode(display, 'hold')
+  }
+
+  /** 閃完、畫完框、有人收掉之後：還有人要一直亮就亮回那一塊，不然使用者會以為已經沒在看了 */
+  function rest() {
+    clearTimer()
+    const held = [...holds.values()].at(-1)
+    if (held) return showMode(held, 'hold')
+    pendingMode = 'off'
+    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:mode', 'off')
+    hideIfIdle()
   }
 
   /** 直接在使用者實體螢幕上畫出發光框與標籤（滑鼠穿透、不干擾點擊、時間到自動淡出） */
@@ -289,23 +292,29 @@ function createScreenGlow({ getTheme } = {}) {
     clearMarksTimer()
     pendingMarks = []
     if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:marks', [])
-    hideIfIdle()
+    goHome()
   }
 
-  function stop() {
-    clearTimer()
-    pendingMode = 'off'
-    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:mode', 'off')
-    hideIfIdle()
+  /** 框畫在別塊螢幕時，亮邊視窗跟著搬過去了：框收掉要搬回來。正在拍畫面就等拍完，免得入鏡 */
+  function goHome() {
+    if (pendingMode === 'hold' && !tucked) rest()
+    else hideIfIdle()
+  }
+
+  function stop(who = 'watch') {
+    holds.delete(who)
+    rest()
   }
 
   /** 操控到一半再看畫面時，亮邊與游標光環會蓋在目標上 */
   function hideForCapture() {
     const show = tuckAway(win)
+    if (show) tucked = true
     return show && (() => {
+      tucked = false
       show()
       if (isLinux && win) keepClickThrough(win)
-      hideIfIdle()
+      goHome()
     })
   }
 
@@ -326,6 +335,7 @@ function createScreenGlow({ getTheme } = {}) {
   function destroy() {
     clearTimer()
     clearMarksTimer()
+    holds.clear()
     pendingMode = 'off'
     pendingMarks = []
     pendingCursor = null
@@ -336,7 +346,7 @@ function createScreenGlow({ getTheme } = {}) {
     ready = false
   }
 
-  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, setBanner, clearBanner, setTheme, whenReady, hideForCapture, stop, destroy }
+  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, setBanner, clearBanner, whenReady, hideForCapture, stop, destroy }
 }
 
 module.exports = { createScreenGlow, SETTLE_MS }

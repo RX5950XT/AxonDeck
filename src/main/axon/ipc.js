@@ -59,7 +59,6 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.on('axon:voiceAudio', (event, b64) => { if (isMainSender(event)) service.voiceAudio('main', b64) })
   ipcMain.handle('axon:wakeInstall', (event) => invoke(event, () => service.wakeInstall()))
   ipcMain.handle('axon:wakeRemove', (event) => invoke(event, () => service.wakeRemove()))
-  ipcMain.handle('axon:gazeInstall', (event) => invoke(event, () => service.gazeInstall()))
   ipcMain.handle('axon:gazeCalibrate', (event) => invoke(event, () => service.gazeCalibrate()))
   ipcMain.handle('axon:gazeCancelCalibration', (event) => invoke(event, () => service.gazeCancelCalibration()))
   ipcMain.handle('axon:gazeClearCalibration', (event) => invoke(event, () => service.gazeClearCalibration()))

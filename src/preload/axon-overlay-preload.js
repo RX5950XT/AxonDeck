@@ -47,10 +47,5 @@ contextBridge.exposeInMainWorld('axonOverlay', {
     const handler = (_event, payload) => callback(payload)
     ipcRenderer.on('axonOverlay:show', handler)
     return () => ipcRenderer.removeListener('axonOverlay:show', handler)
-  },
-  onTheme: (callback) => {
-    const handler = (_event, theme) => callback(theme)
-    ipcRenderer.on('axonOverlay:theme', handler)
-    return () => ipcRenderer.removeListener('axonOverlay:theme', handler)
   }
 })

@@ -18,13 +18,12 @@ const PRELOAD = path.join(__dirname, '../../preload/axon-cua-hud-preload.js')
 const WIDTH = 520
 const HEIGHT = 56
 
-/** @param {{ onStop: () => void, onTogglePip?: () => void, getTheme?: () => string }} deps */
-function createCuaHud({ onStop, onTogglePip, getTheme } = {}) {
+/** @param {{ onStop: () => void, onTogglePip?: () => void }} deps */
+function createCuaHud({ onStop, onTogglePip } = {}) {
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
   let readyWaiters = []
-  let currentTheme = getTheme?.() || 'dark'
   let lastState = null
   let currentDisplayId = null
 
@@ -106,7 +105,7 @@ function createCuaHud({ onStop, onTogglePip, getTheme } = {}) {
       // Wayland 不能指定位置，桌面多半放在正中間，要讓使用者拖得走
       if (isWayland()) void created.webContents.insertCSS('.hud { -webkit-app-region: drag } .btn { -webkit-app-region: no-drag }')
       if (lastState) {
-        created.webContents.send('axonCuaHud:state', { ...lastState, theme: getTheme?.() || currentTheme })
+        created.webContents.send('axonCuaHud:state', lastState)
         if (!created.isVisible()) created.showInactive()
       }
       flushReadyWaiters()
@@ -126,15 +125,8 @@ function createCuaHud({ onStop, onTogglePip, getTheme } = {}) {
     lastState = state
     const w = ensureWindow(display)
     if (ready) {
-      w.webContents.send('axonCuaHud:state', { ...state, theme: getTheme?.() || currentTheme })
+      w.webContents.send('axonCuaHud:state', state)
       if (!w.isVisible()) w.showInactive()
-    }
-  }
-
-  function setTheme(theme) {
-    currentTheme = String(theme || 'dark')
-    if (win && !win.isDestroyed() && ready && lastState) {
-      win.webContents.send('axonCuaHud:state', { ...lastState, theme: currentTheme })
     }
   }
 
@@ -170,7 +162,7 @@ function createCuaHud({ onStop, onTogglePip, getTheme } = {}) {
     hide()
   }
 
-  return { update, setTheme, whenReady, hide, hideForCapture: () => tuckAway(win), destroy }
+  return { update, whenReady, hide, hideForCapture: () => tuckAway(win), destroy }
 }
 
 module.exports = { createCuaHud }

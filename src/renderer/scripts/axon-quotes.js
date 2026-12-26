@@ -3,6 +3,7 @@
  * 在對話區反白任意文字，跳出「追問」浮動按鈕；點了把這段文字掛在輸入框上方，
  * 可以連續選 A、選 B 帶進多段，打完問題一起送出。
  */
+import { showToast } from './app.js'
 import { el } from './axon-view.js'
 import { toolIcon } from './ws-tool-icons.js'
 
@@ -10,7 +11,7 @@ const MAX_QUOTES = 12
 const MAX_QUOTE_CHARS = 4000
 const MARGIN = 10
 
-const cleanSelection = (raw) => String(raw || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_QUOTE_CHARS)
+const tidy = (raw) => String(raw || '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 
 /**
  * @param {{ messagesEl: HTMLElement, boxEl: HTMLElement, popupEl: HTMLButtonElement, onChange: () => void, onPick?: () => void }} deps
@@ -32,7 +33,7 @@ export function initQuotes({ messagesEl, boxEl, popupEl, onChange, onPick }) {
   function validSelection() {
     const sel = window.getSelection()
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null
-    const text = cleanSelection(sel.toString())
+    const text = tidy(sel.toString())
     if (!text) return null
     const range = sel.getRangeAt(0)
     const ancestor = range.commonAncestorContainer
@@ -88,25 +89,26 @@ export function initQuotes({ messagesEl, boxEl, popupEl, onChange, onPick }) {
     }))
   }
 
+  /** 回傳要告訴使用者的話；順利加進去就是空字串 */
   function add(text) {
-    const clean = cleanSelection(text)
-    if (!clean) return false
-    if (quotes.includes(clean)) return false
-    if (quotes.length >= MAX_QUOTES) return false
-    quotes = [...quotes, clean]
+    const quote = text.slice(0, MAX_QUOTE_CHARS)
+    if (quotes.includes(quote)) return '這段已經引用了'
+    if (quotes.length >= MAX_QUOTES) return `最多引用 ${MAX_QUOTES} 段，先拿掉幾段再加`
+    quotes = [...quotes, quote]
     render()
     onChange()
-    return true
+    return text.length > MAX_QUOTE_CHARS ? `這段太長，只引用前 ${MAX_QUOTE_CHARS} 字` : ''
   }
 
   // mousedown preventDefault 讓反白選取不會在點下「追問」瞬間被清掉
   popupEl.addEventListener('mousedown', (event) => event.preventDefault())
   popupEl.addEventListener('click', () => {
-    const picked = pendingText || cleanSelection(window.getSelection()?.toString())
+    const picked = pendingText || tidy(window.getSelection()?.toString())
     hidePopup()
     window.getSelection()?.removeAllRanges()
     if (!picked) return
-    add(picked)
+    const note = add(picked)
+    if (note) showToast(note)
     onPick?.()
   })
 
@@ -125,14 +127,9 @@ export function initQuotes({ messagesEl, boxEl, popupEl, onChange, onPick }) {
   return {
     get: () => [...quotes],
     set: (list) => {
-      quotes = Array.isArray(list) ? list.map(cleanSelection).filter(Boolean).slice(0, MAX_QUOTES) : []
+      quotes = Array.isArray(list) ? list.map((text) => tidy(text).slice(0, MAX_QUOTE_CHARS)).filter(Boolean).slice(0, MAX_QUOTES) : []
       render()
     },
-    clear: () => {
-      quotes = []
-      render()
-    },
-    add,
     hidePopup,
     hasQuotes: () => quotes.length > 0
   }

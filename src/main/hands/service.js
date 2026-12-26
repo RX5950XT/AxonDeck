@@ -6,26 +6,26 @@
  * 這裡管起停、設定、下載模型，以及三個安全規矩：碰到真滑鼠讓出、連按兩下 Esc 全停、任何一段掛掉就整個停。
  */
 
-const { execFile } = require('child_process')
-const fs = require('fs')
 const path = require('path')
 const { screen } = require('electron')
 const { createSerialStore } = require('../serial-store')
 const { resolveProbeExe } = require('../native-probe')
 const { createAssets } = require('../studio/assets')
+const { listCameras, studioExe } = require('../studio/camera')
 const { createEngine } = require('../studio/engine')
 const { fail } = require('../user-error')
-const { isWindows } = require('../platform')
+const { isDarwin } = require('../platform')
 const { startPointer } = require('./pointer')
 const { openRingWindow } = require('./ring-window')
 const { createGestures } = require('./gesture')
 const { createPicker, readHand } = require('./pose')
+const { checkAccess, openSettings, problemError, problemOf, unsupportedReason } = require('./support')
 
 const DEFAULTS = { speed: 50, camera: '' }
 const RULES = {
   speed: (v) => Number.isFinite(v) && v >= 0 && v <= 100,
-  /** 鏡頭名稱；代號每個程式看到的不一樣，不能存 */
-  camera: (v) => typeof v === 'string' && v.length <= 256
+  /** `axondeck-studio devices` 給的代號；舊設定存的是名稱，引擎兩種都認得 */
+  camera: (v) => typeof v === 'string' && v.length <= 512
 }
 const ESC_TWICE_MS = 600
 /** 跟 pointer.rs 的 YIELD 一致 */
@@ -35,14 +35,12 @@ const PLACE_DELAY_MS = 20
 const COAST_MS = 16
 /** 每張算多久不一樣，游標固定晚這麼多張才走到，早到晚到就看不出來 */
 const BUFFER_FRAMES = 1.4
-const PROBLEMS = {
-  CAMERA_BUSY: '鏡頭正被其他外部程式佔用（AxonDeck 內的虛擬鏡頭與扭頭跟隨已自動共用）。請先關閉該程式，或改選其他鏡頭。',
-  CAMERA_DENIED: '這台電腦不讓程式使用鏡頭，請到 Windows 設定的「相機」打開。',
-  CAMERA_NONE: '找不到鏡頭，請確認有接好。',
-  CAMERA_LOST: '鏡頭斷線了，重新接好再打開。',
-  VISION_FAILED: '手部辨識開不起來，請再試一次。',
-  POINTER_FAILED: '控制滑鼠的元件開不起來，請再試一次。'
-}
+/** 引擎啟動要載模型、第一張要等鏡頭醒來，都給寬一點 */
+const READY_MS = 60_000
+const FIRST_FRAME_MS = 20_000
+/** 畫面停住這麼久先放開按著的鍵；再等不到就整個停 */
+const STALL_MS = 800
+const LOST_MS = 8000
 
 const cleanPatch = (patch) => Object.fromEntries(Object.entries(patch || {})
   .filter(([key, value]) => Object.hasOwn(RULES, key) && RULES[key](value)))
@@ -52,7 +50,7 @@ const reachOfScreens = () => screen.getAllDisplays().reduce((sum, { size }) => s
 const gestureConfig = ({ speed }) => ({ speed: 2 ** ((speed - 50) / 50), reach: reachOfScreens() })
 const isHand = (hand) => Array.isArray(hand) && hand.length === 63 && hand.every(Number.isFinite)
 
-/** 手勢動作 → pointer.rs 的一行指令。height＝游標所在螢幕的實體高度，這段位移花 spread 毫秒走完 */
+/** 手勢動作 → pointer.rs 的一行指令。height＝游標所在螢幕多高，這段位移花 spread 毫秒走完 */
 function toLine(action, height, spread) {
   switch (action?.type) {
     case 'move': return `m ${(finite(action.dx) * height).toFixed(2)} ${(finite(action.dy) * height).toFixed(2)} ${action.now ? 0 : spread}`
@@ -133,24 +131,38 @@ function createSession({ config, act, onState }) {
   }
 }
 
+/** 位移的單位：Windows 與 Linux X11 是實際像素，macOS 是點，算錯 Retina 螢幕會快一倍 */
+function screenHeight() {
+  const { size, scaleFactor } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  return isDarwin ? size.height : size.height * scaleFactor
+}
+
 /**
- * @param {{ userDataPath: string, onTalk: (action: 'start'|'stop'|'cancel') => void }} deps
- *   onTalk＝打電話手勢：開始錄音、收掉送出、不要了
+ * @param {{ userDataPath: string, onTalk: (action: 'start'|'stop'|'cancel') => void,
+ *   speechProblem: () => Promise<{ message: string, page: string } | null>,
+ *   onLive: () => void, onCrash: (message: string, watching: boolean) => void }} deps
+ *   onTalk＝打電話手勢：開始錄音、收掉送出、不要了；speechProblem＝語音輸入現在為什麼不能用；
+ *   onLive＝開著或關掉了；onCrash＝不是使用者自己關的，watching＝手勢頁正開著
  */
-function createHandsService({ userDataPath, onTalk }) {
+function createHandsService({ userDataPath, onTalk, speechProblem, onLive, onCrash }) {
   const { getStore, withStore } = createSerialStore('hands')
   // 跟「收音與鏡頭」頁共用同一份執行元件，裝過就不用再下載
   const assets = createAssets(path.join(userDataPath, 'studio'))
-  const engineExe = () => resolveProbeExe({ name: 'axondeck-studio.exe', folder: 'studio' })
   let emit = () => {}
   let config = null
-  let cameras = []
+  /** @type {{ id: string, name: string }[] | null} null＝還沒問到 */
+  let cameras = null
+  let scanId = 0
+  let speech = null
   /** @type {'off'|'downloading'|'starting'|'on'} */
   let phase = 'off'
   let progress = null
   /** @type {AbortController | null} */
   let download = null
-  let problem = ''
+  /** @type {ReturnType<typeof problemOf> | null} */
+  let problem = null
+  let live = false
+  let watchdog = null
   let watching = false
   let pointer = null
   let engine = null
@@ -162,28 +174,32 @@ function createHandsService({ userDataPath, onTalk }) {
   /** 每次停止就換號：途中被關掉的啟動流程醒來時才知道自己作廢了 */
   let run = 0
 
-  const snapshot = () => ({ supported: isWindows, phase, progress, problem, yielding: Boolean(yielding), config, cameras })
-  const publish = () => emit({ type: 'status', status: snapshot() })
+  function snapshot() {
+    const unsupported = unsupportedReason()
+    return {
+      supported: !unsupported, unsupported, phase, progress, problem, yielding: Boolean(yielding), config, cameras, speech,
+      downloadMb: !unsupported && phase === 'off' ? Math.round(assets.pendingBytes('hands') / 1e6) : 0
+    }
+  }
 
-  function listCameras() {
-    const exe = engineExe()
-    if (!isWindows || !exe || !fs.existsSync(exe)) return Promise.resolve([])
-    return new Promise((resolve) => {
-      execFile(exe, ['devices'], { windowsHide: true, timeout: 6000 }, (err, stdout) => {
-        if (err) { resolve([]); return }
-        for (const line of String(stdout || '').split(/\r?\n/)) {
-          if (!line.trim()) continue
-          try {
-            const msg = JSON.parse(line)
-            if (msg.type === 'devices' && Array.isArray(msg.cameras)) {
-              resolve(msg.cameras.map((c) => ({ id: String(c.id || ''), name: String(c.name || '') })).filter((c) => c.id && c.name))
-              return
-            }
-          } catch { /* ignore */ }
-        }
-        resolve([])
-      })
-    })
+  function publish() {
+    emit({ type: 'status', status: snapshot() })
+    if (live === (phase !== 'off')) return
+    live = !live
+    onLive()
+  }
+
+  /** 要開一支小程式去問，慢的時候好幾百毫秒：畫面先出來，問到再補 */
+  async function scan() {
+    const id = ++scanId
+    try {
+      const found = await Promise.all([unsupportedReason() ? [] : listCameras(), speechProblem()])
+      if (id !== scanId) return
+      [cameras, speech] = found
+      publish()
+    } catch (error) {
+      console.error('[hands] scan:', error?.message || error)
+    }
   }
 
   async function load() {
@@ -209,7 +225,7 @@ function createHandsService({ userDataPath, onTalk }) {
     } catch (error) {
       if (id !== run) throw error
       console.error('[hands] hand model download failed:', error?.message || error)
-      throw fail('HANDS_MODEL', '手部辨識模型下載失敗，請檢查網路再打開一次。')
+      throw problemError('MODEL_FAILED')
     } finally {
       if (id === run) progress = null
     }
@@ -233,19 +249,38 @@ function createHandsService({ userDataPath, onTalk }) {
     const now = Date.now()
     // 講錯了按 Esc：這段不要，跟語音輸入一樣
     talk('cancel')
-    if (now - escapedAt < ESC_TWICE_MS) void stop('已連按兩下 Esc 停止')
+    if (now - escapedAt < ESC_TWICE_MS) void stop('STOPPED')
     escapedAt = now
   }
 
-  const crash = (code) => { void stop(PROBLEMS[code] || PROBLEMS.VISION_FAILED) }
+  function crash(code) {
+    if (phase === 'off') return
+    void stop(code)
+    onCrash(problem.message, watching)
+  }
+
+  /** 多久內沒消息就當壞了 */
+  function expect(ms, whenSilent) {
+    clearTimeout(watchdog)
+    watchdog = setTimeout(whenSilent, ms)
+  }
+
+  /** 鏡頭或辨識卡住時不會報錯也不會結束，按著的鍵就沒人放開 */
+  function onStall() {
+    pointer?.send('x')
+    session?.yield(0)
+    expect(LOST_MS, () => crash('CAMERA_LOST'))
+  }
+
+  const expectFirstFrame = () => expect(FIRST_FRAME_MS, () => crash('NO_FRAMES'))
 
   function act(list, spread) {
     if (!list.length) return
-    const { size, scaleFactor } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const height = screenHeight()
     const ms = Math.min(160, Math.max(8, Math.round(spread)))
     for (const action of list) {
       if (action.type === 'talk') talk(action.on ? 'start' : 'stop')
-      const line = toLine(action, size.height * scaleFactor, ms)
+      const line = toLine(action, height, ms)
       if (line) pointer?.send(line)
     }
   }
@@ -257,6 +292,7 @@ function createHandsService({ userDataPath, onTalk }) {
 
   function onEngine(message) {
     if (message.type === 'hands') {
+      expect(STALL_MS, onStall)
       session?.see(message)
       // 認完一張才算真的開好
       if (phase === 'starting') { phase = 'on'; publish() }
@@ -269,53 +305,69 @@ function createHandsService({ userDataPath, onTalk }) {
   function openEngine() {
     return createEngine({
       name: 'hands',
-      exe: engineExe,
+      exe: studioExe,
       args: () => ['hands', '--runtime', assets.runtimeDir, '--models', assets.modelsDir],
       onReady: () => {
         engine?.send({ cmd: 'watch', on: watching })
         engine?.send({ cmd: 'camera', label: config.camera })
+        expectFirstFrame()
       },
       onMessage: onEngine,
       onExit: () => crash('VISION_FAILED')
     })
   }
 
+  /** 途中被關掉就回 null */
+  async function openPointer(id) {
+    const started = await startPointer({ exe: resolveProbeExe(), onReal: yieldToMouse, onEscape, onExit: () => crash('POINTER_FAILED') })
+      .catch((error) => {
+        console.error('[hands]', error?.message || error)
+        throw problemError(['NO_ACCESS', 'WAYLAND'].includes(error?.code) ? error.code : 'POINTER_FAILED')
+      })
+    if (id === run) return started
+    await started.stop()
+    return null
+  }
+
   async function start() {
-    if (!isWindows) throw fail('HANDS_UNSUPPORTED', '手勢滑鼠目前只有 Windows 版')
+    const unsupported = unsupportedReason()
+    if (unsupported) throw fail('HANDS_UNSUPPORTED', unsupported)
     if (phase !== 'off') return snapshot()
     const id = ++run
-    problem = ''
+    problem = null
     phase = 'starting'
     try {
       await load()
+      publish()
+      await checkAccess()
+      if (id !== run) return snapshot()
       await ensureModels(id)
       if (id !== run) return snapshot()
       phase = 'starting'
       publish()
-      const exe = resolveProbeExe()
-      if (!exe) throw fail('HANDS_POINTER', PROBLEMS.POINTER_FAILED)
-      if (!engineExe()) throw fail('HANDS_VISION', PROBLEMS.VISION_FAILED)
-      const started = await startPointer({ exe, onReal: yieldToMouse, onEscape, onExit: () => crash('POINTER_FAILED') })
-        .catch((error) => { console.error('[hands]', error?.message || error); throw fail('HANDS_POINTER', PROBLEMS.POINTER_FAILED) })
-      if (id !== run) { await started.stop(); return snapshot() }
-      pointer = started
+      const opened = await openPointer(id)
+      if (!opened) return snapshot()
+      pointer = opened
       ring = openRingWindow()
       session = createSession({ config, act, onState })
       engine = openEngine()
+      expect(READY_MS, () => crash('VISION_FAILED'))
       engine.start()
     } catch (error) {
       // 使用者自己中途關掉的不算錯
       if (id !== run) return snapshot()
-      await stop(error?.userMessage || PROBLEMS.VISION_FAILED)
+      console.error('[hands] start:', error?.message || error)
+      await stop(error?.code || 'VISION_FAILED')
       throw error
     }
     return snapshot()
   }
 
-  /** @param {string} [reason] 不是使用者自己關的，要告訴他為什麼停了 */
-  async function stop(reason = '') {
+  /** @param {string} [code] 不是從開關關掉的，要告訴使用者為什麼停了 */
+  async function stop(code = '') {
     run += 1
     download?.abort()
+    clearTimeout(watchdog)
     const old = [engine, pointer]
     session?.close()
     talk('stop')
@@ -325,7 +377,7 @@ function createHandsService({ userDataPath, onTalk }) {
     yielding = null
     progress = null
     phase = 'off'
-    problem = reason
+    problem = code ? problemOf(code) : null
     publish()
     await Promise.all(old.map((part) => part?.stop()))
     return snapshot()
@@ -335,7 +387,7 @@ function createHandsService({ userDataPath, onTalk }) {
     setEmitter(next) { emit = next },
     async status() {
       await load()
-      cameras = await listCameras()
+      void scan()
       return snapshot()
     },
     async configure(patch) {
@@ -345,13 +397,20 @@ function createHandsService({ userDataPath, onTalk }) {
       config = { ...config, ...clean }
       const value = config
       session?.configure(config)
-      if (cameraChanged) engine?.send({ cmd: 'camera', label: config.camera })
+      if (cameraChanged && engine) {
+        engine.send({ cmd: 'camera', label: config.camera })
+        // 換鏡頭要重開，跟第一張一樣慢
+        if (phase === 'on') expectFirstFrame()
+      }
       await withStore(async () => (await getStore()).set('config', value))
       publish()
       return snapshot()
     },
+    /** 開著或正在開 */
+    get live() { return live },
     start,
     stop: () => stop(),
+    openSettings: () => openSettings(problem?.code),
     watch(on) {
       watching = on === true
       engine?.send({ cmd: 'watch', on: watching })
@@ -360,4 +419,4 @@ function createHandsService({ userDataPath, onTalk }) {
   }
 }
 
-module.exports = { createHandsService, createSession, toLine }
+module.exports = { createHandsService }

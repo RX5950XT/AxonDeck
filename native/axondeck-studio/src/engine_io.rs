@@ -7,9 +7,8 @@ use serde_json::Value;
 
 pub fn emit(value: Value) {
     let mut out = std::io::stdout().lock();
-    if writeln!(out, "{value}").and_then(|_| out.flush()).is_err() {
-        std::process::exit(0);
-    }
+    // 寫不出去＝App 不在了，stdin 也會跟著關：由主迴圈正常收尾，鏡頭的曝光才還得回去
+    let _ = writeln!(out, "{value}").and_then(|_| out.flush());
 }
 
 /// 使用者看得懂的錯誤只送代碼，文字由主程序對照；細節留在 stderr。

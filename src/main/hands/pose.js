@@ -91,4 +91,4 @@ function createPicker() {
   }
 }
 
-module.exports = { readHand, classify, palmSize, createPicker }
+module.exports = { readHand, createPicker }

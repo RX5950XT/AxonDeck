@@ -40,6 +40,7 @@
         flex: none;
         animation: pulse 1.2s ease-in-out infinite;
       }
+      .hud.is-done .dot { animation: none; }
       .badge {
         font-size: 11px;
         font-weight: 700;
@@ -52,11 +53,12 @@
       .text {
         flex: 1;
         min-width: 0;
-        font-size: 13px;
-        font-weight: 500;
-        white-space: nowrap;
+        max-height: 34px;
         overflow: hidden;
-        text-overflow: ellipsis;
+        font-size: 12.5px;
+        line-height: 17px;
+        font-weight: 500;
+        overflow-wrap: anywhere;
       }
       .btn {
         border: 0;

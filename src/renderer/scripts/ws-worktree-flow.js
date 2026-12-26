@@ -125,7 +125,7 @@ function dialogActions(dialog) {
 }
 
 function unwrap(result) {
-  if (!result?.ok) throw new Error('WORKTREE_STEP_FAILED')
+  if (!result?.ok) throw new Error(result?.error?.message || '')
   return result.data
 }
 
@@ -206,18 +206,25 @@ async function finishWorktree(ctx, source, made, selection) {
   }
 }
 
+/** 跟 main 的 worktree.js 收的副檔名一致 */
+const SETUP_SCRIPT = {
+  win32: { example: 'scripts/setup.ps1', kinds: '.ps1、.cmd、.bat' },
+  darwin: { example: 'scripts/setup.sh', kinds: '.sh、.zsh、.command' },
+  linux: { example: 'scripts/setup.sh', kinds: '.sh、.desktop' }
+}[window.electronAPI.platform]
+
 async function configureSetup(ctx, project) {
   const rel = await ctx.input('設定 worktree 初始化腳本', {
-    value: project.setupScript || '', placeholder: 'scripts/setup.ps1',
-    desc: '填專案內的相對路徑，只接受 .ps1、.cmd、.bat。留空可清除設定。', confirmText: '儲存'
+    value: project.setupScript || '', placeholder: SETUP_SCRIPT.example,
+    desc: `填專案內的相對路徑，只接受 ${SETUP_SCRIPT.kinds}。留空可清除設定。`, confirmText: '儲存'
   })
   if (rel === null) return
   try {
     unwrap(await ctx.api.setSetupScript(project.id, rel.trim()))
     await ctx.reloadList()
     ctx.notify('已儲存初始化腳本設定')
-  } catch {
-    ctx.notify('儲存初始化腳本失敗，請確認檔案位於專案內且副檔名正確', 'error')
+  } catch (error) {
+    ctx.notify(error?.message || '儲存初始化腳本失敗', 'error')
   }
 }
 

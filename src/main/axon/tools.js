@@ -10,6 +10,7 @@ const params = (properties, required = Object.keys(properties)) => ({ type: 'obj
 const string = (description) => ({ type: 'string', description })
 
 const HIDDEN_ACTIONS = HAS_HIDDEN_DESKTOP ? ['desktop_create', 'desktop_launch', 'desktop_windows', 'desktop_observe', 'desktop_act', 'desktop_list', 'desktop_close'] : []
+/** 把別的視窗叫到最前面：macOS 的原生端還做不到 */
 const CUA_MODES = [
   ...(HAS_HIDDEN_DESKTOP ? [`${HIDDEN_DESKTOP}多開（${HIDDEN_ACTIONS.join('／')}）：把系統軟體啟動在最多 4 張看不見的隱藏桌面裡並行運作，完全不跳上使用者螢幕、不動實體滑鼠（記事本等文字編輯區會列出 document／edit 元件，用 set_value 或 type 直接在背景寫入），desktop_launch 會自己建桌面、等視窗出來並回傳畫面，不用另外列視窗；做完記得 desktop_close 釋放${HIDDEN_DESKTOP_TIP && `；${HIDDEN_DESKTOP_TIP}`}`] : []),
   '背景視窗直控（list_windows／bg_observe／bg_act）：直接操控已開著的視窗而不搶滑鼠焦點（支援 invoke／set_value／type），做完會附上新的畫面與元件編號',
@@ -89,7 +90,7 @@ function createTools({ search, searchHistory, rpc, saveShot, readShot }) {
     name: 'look_at_screen',
     label: '看畫面',
     description: '看一眼使用者的畫面，回傳一張圖。留空或填「螢幕」「螢幕2」會看整塊螢幕（不只限單一程式）；若只想看某個應用程式，給視窗標題的一部分即可。只有使用者問到畫面時才用。',
-    parameters: params({ window: string('留空或「螢幕」「螢幕2」看整塊螢幕；或填視窗標題的一部分看單一視窗') }, []),
+    parameters: params({ window: string('留空或「螢幕2」「左邊螢幕」「主螢幕」看整塊螢幕；或填視窗標題的一部分看單一視窗') }, []),
     async execute(_id, { window = '' }, signal) {
       const shot = await rpc('look', { window }, signal)
       const name = await saveShot(Buffer.from(shot.full || shot.data, 'base64'), shot.items.map(({ box }) => ({ box })), shot.rect || null)
@@ -339,10 +340,10 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
   }, {
     name: 'cua_browser',
     label: '背景網頁操控（可多開並行）',
-    description: '在隱藏的背景瀏覽器工作槽操控網頁，完全不碰使用者的真滑鼠與視窗，支援多頻道／多 session 同時並行（最多 4 個）。優先用於網站操作、填表、點擊動態頁面、擷取內容；預設只讀輕量 DOM 元件清單（15ms 級、省資源），需要看視覺版面再設 with_image=true。',
+    description: '在隱藏的背景瀏覽器工作槽操控網頁，完全不碰使用者的真滑鼠與視窗，支援多頻道／多 session 同時並行（最多 7 個，同一個代號就是同一個分頁）。優先用於網站操作、填表、點擊動態頁面、擷取內容；預設只讀輕量 DOM 元件清單（15ms 級、省資源），需要看視覺版面再設 with_image=true。',
     parameters: params({
       action: { type: 'string', enum: ['open', 'act', 'observe', 'extract', 'list', 'close'] },
-      session_id: string('選填：工作槽代號（例如 web1、web2，多開並行時用不同代號；留空預設使用目前對話代號）'),
+      session_id: string('選填：工作槽代號（例如 web1、web2，多開並行時用不同代號；留空就用自己的那一個）'),
       url: string('open 時選填：要開啟的 http(s) 網址'),
       actions: {
         type: 'array',
@@ -394,7 +395,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
       observe_after: { type: 'boolean', description: 'fg_act／bg_act／desktop_act／desktop_launch 選填：做完等畫面穩定，回傳最新畫面與編號，預設 true；純熱鍵、不需要看結果才填 false' },
       url: string('fg_act 選填：用使用者平常的瀏覽器（已登入他的帳號）開這個 http(s) 網址，載入好就回傳畫面。要到某個網站時用這個，不要去點工作列、分頁或網址列；單獨送，不要同時給 actions'),
       image: string('fg_act 選填：最近一次 fg_act／fg_observe（或 look_at_screen）回傳的圖名（如 p4.jpg），填入後動作可直接用 id 精準點擊按鈕中心並自動對應螢幕座標；也可不填直接給 screen＋0..1000 座標或熱鍵'),
-      screen: string('fg_observe／fg_act 選填：指定螢幕名稱（如 螢幕1、螢幕2）；留空自動選使用者正看著或滑鼠所在螢幕'),
+      screen: string('fg_observe／fg_act 選填：指定螢幕（如 螢幕1、螢幕2、左邊螢幕、主螢幕）；留空自動選使用者正看著或滑鼠所在螢幕'),
       summary: string('fg_act 強烈建議填寫：簡短說明這一步在做什麼（例如「點擊 YouTube 並搜尋」），會即時顯示在螢幕頂部 HUD 讓使用者一眼看懂'),
       keep_open: { type: 'boolean', description: 'fg_act 做完是否保持發光游標與 HUD 開著（緊接著還要做下一步時填 true；最後一步填 false 或呼叫 fg_stop）' },
       actions: {
@@ -404,7 +405,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
         items: {
           type: 'object',
           properties: {
-            op: { type: 'string', enum: ['click', 'double_click', 'right_click', 'middle_click', 'drag', 'scroll', 'type', 'key', 'move', 'wait', ...(isWindows ? ['focus'] : [])], description: `fg_act 動作類型；wait 只用在連招中間${isWindows ? '；focus 把標題含 title 的視窗叫到最前面' : ''}` },
+            op: { type: 'string', enum: ['click', 'double_click', 'right_click', 'middle_click', 'drag', 'scroll', 'type', 'key', 'move', 'wait', 'focus'], description: `fg_act 動作類型；wait 只用在連招中間；focus 把標題含 title 的視窗叫到最前面` },
             action: { type: 'string', enum: ['invoke', 'set_value', 'click', 'rclick', 'type', 'key'], description: 'bg_act／desktop_act 動作類型（優先 invoke／set_value）' },
             id: { type: 'integer', minimum: 1, description: 'fg_act 搭配 image 時的按鈕編號' },
             index: { type: 'integer', minimum: 1, description: 'bg_act／desktop_act 搭配 observe 的元件編號' },
@@ -419,7 +420,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
             text: string('輸入文字（支援中文 Unicode）'),
             clear: { type: 'boolean', description: 'fg_act 的 type：先全選清空' },
             submit: { type: 'boolean', description: 'fg_act 的 type：打完按 Enter' },
-            ...(isWindows ? { title: string('focus 用：視窗標題的一部分，例如 PowerPoint') } : {}),
+            title: string('focus 用：視窗標題的一部分，例如 PowerPoint'),
             combo: string(`按鍵或組合鍵，例如 ${isDarwin ? 'Enter、Cmd+C、Cmd+Tab、F5（macOS 的快速鍵多半是 Cmd，不是 Ctrl）' : 'Enter、Ctrl+C、Alt+Tab、F5'}`),
             label: string('動作簡短標籤'),
             ms: { type: 'integer', minimum: 20, maximum: 5000 }
@@ -430,15 +431,19 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
     }, ['action']),
     async execute(_id, args, signal) {
       const payload = { ...args }
+      // 沒有圖就不知道編號是哪裡，原生端會直接點在滑鼠現在的位置
+      const lost = args.action === 'fg_act' && !args.image && (args.actions || []).find((a) => (a.id || a.index) && !(Number.isFinite(a.x) && Number.isFinite(a.y)))
+      if (lost) throw new Error(`動作用了編號 ${lost.id || lost.index}，要一起給 image（那份清單的圖名），或改給 x、y。這一串都還沒做。`)
       if (args.action === 'fg_act' && args.image && readShot) {
         const { about } = await readShot(args.image).catch(() => { throw new Error(`找不到截圖 ${args.image}`) })
         if (!about?.rect) throw new Error(`${args.image} 缺少螢幕座標，請先呼叫 look_at_screen。`)
         const items = Array.isArray(about.items) ? about.items : []
         payload.rect = about.rect
         payload.actions = (args.actions || []).map((a) => {
-          if (!a.id) return a
-          const box = items[Number(a.id) - 1]?.box
-          if (!Array.isArray(box) || box.length !== 4) throw new Error(`截圖 ${args.image} 找不到編號 ${a.id}`)
+          const id = a.id || a.index
+          if (!id) return a
+          const box = items[Number(id) - 1]?.box
+          if (!Array.isArray(box) || box.length !== 4) throw new Error(`截圖 ${args.image} 找不到編號 ${id}`)
           return { ...a, x: Math.round((box[0] + box[2]) / 2), y: Math.round((box[1] + box[3]) / 2) }
         })
       }

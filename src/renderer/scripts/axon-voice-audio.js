@@ -8,8 +8,13 @@ const TARGET_RATE = 24000
 const CHUNK_SAMPLES = 2400
 const TOOL_LABELS = {
   web_search: '搜尋網路', look_at_screen: '看畫面', stop_watching_screen: '停止看畫面', ask_agent: '交給主對話處理',
-  agent_status: '查看背景進度', steer_agent: '補充指示', stop_agent: '停止背景工作', end_voice: '結束語音'
+  agent_status: '查看背景進度', steer_agent: '補充指示', answer_agent: '轉達回覆', stop_agent: '停止背景工作', end_voice: '結束語音'
 }
+const MIC_DENIED = {
+  win32: '沒有麥克風權限，請到 Windows 設定的「隱私權與安全性 › 麥克風」打開，再試一次。',
+  darwin: '沒有麥克風權限，請到「系統設定 › 隱私權與安全性 › 麥克風」打開 AxonDeck，再試一次。',
+  linux: '系統不讓 AxonDeck 用麥克風，請到系統設定的隱私權或音效檢查，再試一次。'
+}[window.electronAPI.platform]
 
 function resampleTo24k(input, fromRate) {
   if (fromRate === TARGET_RATE) return input
@@ -177,7 +182,6 @@ export function initAxonVoice(deps) {
     deps.barEl.classList.toggle('is-speaking', status === 'speaking')
     deps.barEl.classList.toggle('is-working', status === 'working' || status === 'reconnecting')
     deps.btnEl.classList.toggle('is-live', active)
-    deps.btnEl.disabled = starting
     deps.btnEl.title = active ? '結束端到端語音對話' : hasVoiceModel ? '在目前對話開啟端到端語音' : '尚未設定即時語音模型（點此前往模型設定）'
     deps.watchTagEl.hidden = !active || !watching
     deps.watchTagEl.title = watchMode === 'continuous'
@@ -188,7 +192,7 @@ export function initAxonVoice(deps) {
     const cost = costText()
     if (status === 'connecting') {
       deps.statusEl.textContent = `${where}正在連線端到端語音…`
-      deps.hintEl.textContent = '連上後就能直接開口說話'
+      deps.hintEl.textContent = '連上後就能直接開口說話 · 再按一次麥克風可以取消'
     } else if (status === 'reconnecting') {
       deps.statusEl.textContent = isRotation ? `${where}整理對話記憶，無縫接續中…` : `${where}連線抖動，正在自動重新連線…`
       deps.hintEl.textContent = isRotation ? `幫你省流量，馬上接回${cost}` : `不用重按，稍等一下就好${cost}`
@@ -221,9 +225,11 @@ export function initAxonVoice(deps) {
     try {
       await deps.onBeforeStart()
       await startMic()
-      if (userStopped) return
+      if (userStopped) { stopMic(); return }
       const res = await deps.call(deps.api.voiceStart(threadId))
       if (userStopped || res?.cancelled) {
+        // 取消時主程序可能還沒開始連，接著才連上：那條線要再關一次，不然會一直開著計費
+        if (!res?.cancelled) await deps.api.voiceStop().catch(() => {})
         stopMic()
         stopPlayback()
         owner = ''
@@ -237,7 +243,7 @@ export function initAxonVoice(deps) {
       status = 'idle'
       if (!userStopped) {
         const msg = error?.name === 'NotAllowedError'
-          ? '沒有麥克風權限，請在系統設定允許 AxonDeck 使用麥克風'
+          ? MIC_DENIED
           : error?.name === 'NotFoundError'
             ? '找不到可用的麥克風裝置'
             : (error?.message || '無法啟動語音對話')

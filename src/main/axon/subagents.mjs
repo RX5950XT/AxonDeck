@@ -21,6 +21,7 @@ const MAX_BOARD = 80
 const MAX_MSG_CHARS = 4000
 const MAX_REPLY_CHARS = 6000
 const MAX_PEER_TURNS = 12
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function slugName(raw) {
   const clean = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_\u4e00-\u9fff-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
@@ -57,7 +58,8 @@ function buildSubagentPrompt({ id, role, cwd, tmpDir, peersText }) {
 - 可用 send_agent_message 直接傳訊息給其他子代理（填對方名稱或 "all"）交換資料、核對介面或請對方協助，也可以傳給 "main" 向主代理回報關鍵發現或提問。
 - 可用 read_agent_messages 閱讀共用訊息板上來自其他代理的訊息。
 - 收到同組子代理的訊息時，直接處理並回傳有用資訊；雙方確認完畢就收尾，不要無意義客套來回互傳。
-- 任務結束時把完整結論寫在最後回覆中，主代理會透過 wait_subagent 讀取並彙整給使用者。`
+- 任務結束時把完整結論寫在最後回覆中，主代理會讀取並彙整給使用者。
+- 用 cua_browser 時分頁是你自己的，每次交出結論就會關掉；主代理需要的內容與網址要寫進結論。`
 }
 
 /**
@@ -70,11 +72,12 @@ function buildSubagentPrompt({ id, role, cwd, tmpDir, peersText }) {
  *   agentDir: string,
  *   config: any,
  *   createGate: (threadId: string, api: any) => any,
- *   createSharedTools: () => any[]
+ *   createSharedTools: (id: string) => any[],
+ *   releaseBrowser: (id: string) => void
  * }} deps
  */
 export function createSubagentPool(deps) {
-  const { thread, runtime, model, cwd, tmpDir, agentDir, config, createGate, createSharedTools } = deps
+  const { thread, runtime, model, cwd, tmpDir, agentDir, config, createGate, createSharedTools, releaseBrowser } = deps
   /** @type {Map<string, any>} */
   const agents = new Map()
   /** @type {Array<{ seq: number, from: string, to: string, text: string, at: number }>} */
@@ -83,6 +86,8 @@ export function createSubagentPool(deps) {
   const mainInbox = []
   let msgSeq = 0
   let disposed = false
+  /** 關掉對話時手上還有子代理：重開後要告訴主代理它們不在了 */
+  let dropped = false
 
   function uniqueId(raw) {
     const base = slugName(raw)
@@ -97,6 +102,9 @@ export function createSubagentPool(deps) {
   function liveAgents() {
     return [...agents.values()].filter((a) => a.status !== 'stopped')
   }
+
+  const running = () => [...agents.values()].filter((rec) => rec.status === 'running')
+  const unread = () => [...agents.values()].filter((rec) => rec.unread)
 
   function peersLine(excludeId = '') {
     const list = ['主代理（main）']
@@ -130,19 +138,19 @@ export function createSubagentPool(deps) {
     rec.waiters.clear()
   }
 
-  function runPrompt(rec, promptText, { steer = false } = {}) {
-    if (disposed || rec.status === 'stopped' || !rec.session) return false
+  function runPrompt(rec, promptText) {
+    if (disposed || rec.status === 'stopped' || !rec.session) return
     rec.status = 'running'
     rec.lastError = ''
-    const opts = { expandPromptTemplates: false, ...(steer && rec.session.isStreaming ? { streamingBehavior: 'steer' } : {}) }
-    rec.session.prompt(promptText, opts).catch((err) => {
+    rec.runs += 1
+    rec.session.prompt(promptText, { expandPromptTemplates: false, streamingBehavior: 'steer' }).catch((err) => {
       if (rec.status === 'stopped') return
       rec.status = 'error'
       rec.lastError = friendlyError(err?.message)
+      rec.unread = true
       syncCost(rec)
       notifyWaiters(rec)
-    })
-    return true
+    }).finally(() => { rec.runs -= 1 })
   }
 
   function deliverToSubagent(target, fromId, body) {
@@ -154,7 +162,10 @@ export function createSubagentPool(deps) {
       }
       return `子代理「${target.id}」目前不可用，無法接收訊息。`
     }
-    if (fromId !== 'main') {
+    if (fromId === 'main') {
+      // 主代理派了新工作：互傳次數重新算，不然前幾輪用完就再也叫不醒
+      target.peerTurns = 0
+    } else {
       if (target.peerTurns >= MAX_PEER_TURNS) {
         return `訊息已寫入共用板，但「${target.id}」已達子代理互傳喚醒上限（${MAX_PEER_TURNS} 次），不再自動喚醒以免無窮迴圈。`
       }
@@ -163,7 +174,7 @@ export function createSubagentPool(deps) {
     const senderLabel = fromId === 'main' ? '主代理（main）' : `子代理「${fromId}」`
     const prompt = `[來自 ${senderLabel} 的訊息]\n${body}\n\n（如需回覆對方或協作，請直接用 send_agent_message 傳給 "${fromId}"，完成工作後輸出最終結論。）`
     const wasRunning = Boolean(target.session.isStreaming)
-    runPrompt(target, prompt, { steer: true })
+    runPrompt(target, prompt)
     return wasRunning ? `已即時插話送給正在工作的「${target.id}」。` : `已送達並喚醒「${target.id}」處理。`
   }
 
@@ -272,6 +283,9 @@ export function createSubagentPool(deps) {
       lastReply: '',
       lastError: '',
       peerTurns: 0,
+      runs: 0,
+      /** 做完了但主代理還沒看過結果 */
+      unread: false,
       pendingMsgs: [],
       waiters: new Set()
     }
@@ -284,7 +298,7 @@ export function createSubagentPool(deps) {
       })
       const ext = (api) => {
         api.on('tool_call', createGate(thread.threadId, api))
-        for (const tool of [...createSharedTools(), ...createPeerTools(id)]) api.registerTool(tool)
+        for (const tool of [...createSharedTools(id), ...createPeerTools(id)]) api.registerTool(tool)
       }
       const resourceLoader = new DefaultResourceLoader({
         cwd, agentDir, settingsManager,
@@ -300,7 +314,7 @@ export function createSubagentPool(deps) {
         sessionManager: SessionManager.inMemory(cwd)
       })
       await session.bindExtensions({ onError: (error) => console.error('[axon-sub] extension', error?.event || '') })
-      if (disposed || rec.status === 'stopped') {
+      if (disposed || rec.status === 'stopped' || signal?.aborted) {
         try { session.dispose() } catch { /* ignore */ }
         agents.delete(id)
         throw new Error('子代理啟動期間已取消')
@@ -309,7 +323,9 @@ export function createSubagentPool(deps) {
       session.subscribe((event) => {
         if (event.type !== 'agent_settled') return
         syncCost(rec)
+        releaseBrowser(id)
         if (rec.status === 'stopped') { notifyWaiters(rec); return }
+        rec.unread = !event.aborted
         const last = session.messages.findLast((m) => m.role === 'assistant')
         if (last?.stopReason === 'error') {
           rec.status = 'error'
@@ -334,7 +350,7 @@ export function createSubagentPool(deps) {
     }
 
     if (wait) return waitFor([id], 180, signal)
-    return `已啟動子代理「${id}」（角色：${cleanRole}），正在背景執行。你可以同時再啟動其他子代理平行分工，或呼叫 wait_subagent 等它們做完並彙整結果。`
+    return `已啟動子代理「${id}」（角色：${cleanRole}），正在背景執行。你可以同時再啟動其他子代理平行分工，再呼叫 wait_subagent 等它們做完並彙整結果；先回覆使用者也可以，它們都做完時系統會把成果交給你收尾。`
   }
 
   function waitOne(rec, timeoutMs, signal) {
@@ -385,9 +401,10 @@ export function createSubagentPool(deps) {
       await Promise.race(running.map((a) => waitOne(a, left, signal)))
       pushProgress()
       // 給微任務一個機會讓剛送出的 peer wakeup 標記成 running
-      await new Promise((r) => setTimeout(r, 20))
+      await pause(20)
     }
 
+    for (const a of wanted) if (a.status !== 'running') a.unread = false
     const sections = wanted.map((a) => {
       const head = `【子代理 ${a.id}｜${a.role}｜狀態：${a.status}】`
       if (a.status === 'error') return `${head}\n失敗：${a.lastError || '執行出錯'}`
@@ -425,18 +442,41 @@ export function createSubagentPool(deps) {
     return `已停止並釋放 ${targets.length} 個子代理（${targets.map((t) => t.id).join('、')}）。`
   }
 
+  /** 全部同時停：一個一個等的話，還沒輪到的會用訊息把停好的又叫醒 */
   async function abortAll() {
-    for (const rec of agents.values()) {
-      if (rec.status !== 'running') continue
-      try { rec.session?.clearQueue?.() } catch { /* ignore */ }
-      try { await rec.session?.abort?.() } catch { /* ignore */ }
+    for (const rec of unread()) rec.unread = false
+    await Promise.all(running().map(async (rec) => {
+      // 還在啟動的沒有東西可停，先記成停止，啟動完 spawn 會收掉
+      if (!rec.session) {
+        rec.status = 'stopped'
+        notifyWaiters(rec)
+        return
+      }
+      // 剛派的工作還沒真的開跑時停不掉，等它開跑
+      while (rec.runs && !rec.session.isStreaming) await pause(10)
+      try {
+        rec.session.clearQueue()
+        await rec.session.abort()
+      } catch (error) { console.error('[axon-sub] abort:', error?.name || 'Error') }
       syncCost(rec)
-      rec.status = 'idle'
+      if (rec.status === 'running') rec.status = 'idle'
+      rec.unread = false
       notifyWaiters(rec)
+    }))
+  }
+
+  /** 等到沒有子代理在跑（做完的可能又被同伴的訊息叫醒，所以要重看） */
+  async function whenIdle() {
+    for (;;) {
+      await pause(20)
+      const busy = running()
+      if (!busy.length) return
+      await Promise.race(busy.map((rec) => waitOne(rec, 60 * 1000)))
     }
   }
 
   async function disposeAll() {
+    dropped = agents.size > 0
     disposed = true
     await stopTarget('all')
     board.length = 0
@@ -505,6 +545,10 @@ export function createSubagentPool(deps) {
     mainTools,
     abortAll,
     disposeAll,
-    activeCount: () => liveAgents().length
+    whenIdle,
+    /** 還在做，或做完了主代理還沒看過 */
+    hasWork: () => running().length > 0 || unread().length > 0,
+    collect: () => waitFor(unread().map((rec) => rec.id)),
+    lost: () => dropped
   }
 }

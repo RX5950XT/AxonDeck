@@ -2,19 +2,21 @@
 
 /**
  * 背景多開並行瀏覽器槽（Electron 隱藏 BrowserWindow 池）：
- * - 支援多個頻道／任務同時在背景開各自獨立的網頁槽（最多 4 條並行），完全不碰使用者真滑鼠與前景視窗
+ * - 支援多個頻道／任務同時在背景開各自獨立的網頁槽（主代理加六個子代理各一條），完全不碰使用者真滑鼠與前景視窗
  * - 優先讀取 DOM 互動元件編號樹（15ms 級、省 token），需要看版面才截圖
  * - 支援一鍵切換「子母畫面（PiP）」小窗即時偷看背景 AI 在做什麼
  * - 閒置 5 分鐘自動釋放，零常駐記憶體開銷
  */
 
-const { BrowserWindow, screen } = require('electron')
+const { BrowserWindow, screen, session: electronSession } = require('electron')
 const { isDarwin, isWindows } = require('../platform')
 const appTheme = require('../app-theme')
 const { fail } = require('../user-error')
 const { tuckAway } = require('./capture')
 
-const MAX_SESSIONS = 4
+/** 主代理加同時最多六個子代理（subagents.mjs） */
+const MAX_SESSIONS = 7
+const PARTITION = 'persist:axon-cua'
 const IDLE_MS = 5 * 60_000
 const VIEW_W = 1280
 const VIEW_H = 800
@@ -80,23 +82,43 @@ const EXTRACT_SCRIPT = `(() => ({
   text: (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, ${MAX_EXTRACT})
 }))()`
 
-/** @param {{ onChange?: () => void }} [deps] */
+/** 子代理的名稱是「對話:子代理」，不能把字換掉或截太短，不然不同的會變成同一個 */
+const keyOf = (raw) => String(raw || '').trim().slice(0, 120) || 'default'
+
+/** @param {{ onChange?: (active: boolean) => void }} [deps] `active`＝有人正在用，不是關掉或切小窗 */
 function createCuaBrowserPool({ onChange } = {}) {
   /** @type {Map<string, { id: string, win: BrowserWindow, label: string, status: string, lastUsed: number, timer: any }>} */
   const pool = new Map()
   let pipOpen = false
+  let guarded = false
 
-  function notify() {
-    onChange?.()
+  function notify(active = false) {
+    onChange?.(active)
+  }
+
+  /** 沒有人看著的視窗：網站要鏡頭、麥克風、位置一律不給，下載一律不收（不然會憑空跳出另存新檔） */
+  function guard() {
+    if (guarded) return
+    guarded = true
+    const own = electronSession.fromPartition(PARTITION)
+    own.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    own.setPermissionCheckHandler(() => false)
+    own.on('will-download', (event, item, contents) => {
+      event.preventDefault()
+      const from = [...pool.values()].find((s) => !s.win.isDestroyed() && s.win.webContents === contents)
+      if (from) from.notice = `網站要下載「${item.getFilename()}」，背景瀏覽器不收下載；要這個檔案就用指令下載：${item.getURL().slice(0, 500)}`
+    })
   }
 
   function pipBounds(slotIndex) {
     const d = screen.getPrimaryDisplay()
     const area = d.workArea || d.bounds
     const gap = 12
-    const x = Math.round(area.x + area.width - PIP_W - gap)
-    const y = Math.round(area.y + area.height - PIP_H - gap - slotIndex * (PIP_H + 8))
-    return { x, y: Math.max(area.y + 64, y), width: PIP_W, height: PIP_H }
+    // 由下往上疊，一排放滿就往左開下一排
+    const rows = Math.max(1, Math.floor((area.height - 64) / (PIP_H + 8)))
+    const x = Math.round(area.x + area.width - (PIP_W + gap) * (Math.floor(slotIndex / rows) + 1))
+    const y = Math.round(area.y + area.height - PIP_H - gap - (slotIndex % rows) * (PIP_H + 8))
+    return { x: Math.max(area.x, x), y: Math.max(area.y + 64, y), width: PIP_W, height: PIP_H }
   }
 
   function applyPipLayout() {
@@ -120,11 +142,11 @@ function createCuaBrowserPool({ onChange } = {}) {
     if (statusText) session.status = statusText
     clearTimeout(session.timer)
     session.timer = setTimeout(() => close(session.id), IDLE_MS)
-    notify()
+    notify(true)
   }
 
   function open(rawId = 'default', label = '') {
-    const id = String(rawId || 'default').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'default'
+    const id = keyOf(rawId)
     const existing = pool.get(id)
     if (existing && !existing.win.isDestroyed()) {
       touch(existing)
@@ -133,6 +155,7 @@ function createCuaBrowserPool({ onChange } = {}) {
     if (pool.size >= MAX_SESSIONS) {
       throw fail('POOL_FULL', `背景瀏覽器最多同時開 ${MAX_SESSIONS} 個工作槽，請先關閉不需要的 session。`)
     }
+    guard()
     const win = new BrowserWindow({
       x: -3200,
       y: -3200,
@@ -144,7 +167,9 @@ function createCuaBrowserPool({ onChange } = {}) {
       skipTaskbar: true,
       focusable: false,
       webPreferences: {
-        partition: 'persist:axon-cua',
+        partition: PARTITION,
+        // 看不見的視窗跳 alert 會卡住整頁，也會有不知哪來的對話框蓋在使用者畫面上
+        disableDialogs: true,
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
@@ -162,7 +187,9 @@ function createCuaBrowserPool({ onChange } = {}) {
     win.webContents.on('will-navigate', (event, url) => {
       if (!ALLOWED_URL.test(url) && url !== 'about:blank') event.preventDefault()
     })
-    const session = { id, win, label: label || id, status: '待命中', lastUsed: Date.now(), timer: null }
+    // 「確定要離開嗎」沒有人能回答，直接離開
+    win.webContents.on('will-prevent-unload', (event) => event.preventDefault())
+    const session = { id, win, label: label || id, status: '待命中', notice: '', lastUsed: Date.now(), timer: null }
     win.on('closed', () => {
       clearTimeout(session.timer)
       pool.delete(id)
@@ -174,9 +201,17 @@ function createCuaBrowserPool({ onChange } = {}) {
     return session
   }
 
+  /** 已經開著的那一個；被使用者停掉或放太久關掉的，不要默默開一個空白的當作還在 */
+  function opened(rawId) {
+    const session = pool.get(keyOf(rawId))
+    if (!session || session.win.isDestroyed()) throw fail('NO_SESSION', '這個背景瀏覽器沒有開著（沒開過、太久沒用自動關了，或使用者按了停止）。要用就先 open 並帶網址。')
+    return session
+  }
+
   async function goto(session, rawUrl) {
     const url = String(rawUrl || '').trim()
     if (!ALLOWED_URL.test(url)) throw fail('BAD_URL', '網址必須以 http:// 或 https:// 開頭')
+    session.notice = ''
     touch(session, `前往 ${url.replace(/^https?:\/\//i, '').slice(0, 40)}`)
     // 不等圖片、廣告全部載完（那要好幾秒），內容出來、不再變就能用；連不上時 loadURL 會先失敗
     const wc = session.win.webContents
@@ -190,7 +225,9 @@ function createCuaBrowserPool({ onChange } = {}) {
     const loaded = session.win.loadURL(url).then(() => null, (error) => (error?.errno === -3 ? null : error))
     const error = await Promise.race([loaded, shown, pause(12_000)])
     if (!session.win.isDestroyed()) wc.removeListener('did-navigate', onNavigate)
-    if (error) throw fail('LOAD_FAILED', `打不開這個網頁（${error.code || '連線失敗'}）`)
+    // 網址本身是檔案：擋掉下載也會算「打不開」，下載的通知晚幾毫秒才到，由 notice 去說
+    if (error) await pause(100)
+    if (error && !session.notice) throw fail('LOAD_FAILED', `打不開這個網頁（${error.code || '連線失敗'}）`)
     await waitCalm(session, { minMs: 250, maxMs: 5000 })
   }
 
@@ -294,7 +331,7 @@ function createCuaBrowserPool({ onChange } = {}) {
   }
 
   async function observe(id = 'default', { withImage = false } = {}) {
-    const session = open(id)
+    const session = opened(id)
     touch(session, '讀取網頁元件')
     const dom = await session.win.webContents.executeJavaScript(SCAN_SCRIPT)
     let imageData = ''
@@ -305,19 +342,21 @@ function createCuaBrowserPool({ onChange } = {}) {
         imageData = resized.toJPEG(72).toString('base64')
       }
     }
-    return { sessionId: session.id, ...dom, ...(imageData ? { imageData } : {}) }
+    const { notice } = session
+    session.notice = ''
+    return { sessionId: session.id, ...dom, ...(notice ? { notice } : {}), ...(imageData ? { imageData } : {}) }
   }
 
   async function extract(id = 'default') {
-    const session = open(id)
+    const session = opened(id)
     touch(session, '擷取網頁文字')
     const data = await session.win.webContents.executeJavaScript(EXTRACT_SCRIPT)
     return { sessionId: session.id, ...data }
   }
 
   async function act(id = 'default', actions = [], { withImage = false } = {}) {
-    const session = open(id)
     const list = Array.isArray(actions) ? actions.slice(0, 12) : []
+    const session = list[0]?.op === 'goto' ? open(id) : opened(id)
     for (const step of list) {
       if (session.win.isDestroyed()) throw fail('CLOSED', '背景瀏覽器已被關閉')
       await runOne(session, step)
@@ -327,7 +366,8 @@ function createCuaBrowserPool({ onChange } = {}) {
     return observe(session.id, { withImage })
   }
 
-  function close(id) {
+  function close(rawId) {
+    const id = keyOf(rawId)
     const s = pool.get(id)
     if (!s) return false
     clearTimeout(s.timer)
@@ -337,6 +377,12 @@ function createCuaBrowserPool({ onChange } = {}) {
     }
     notify()
     return true
+  }
+
+  /** 關掉這個對話（或這個子代理）名下的：名稱就是 `prefix`，或以 `prefix:` 開頭 */
+  function closeOwned(prefix) {
+    const owner = keyOf(prefix)
+    return [...pool.keys()].filter((id) => id === owner || id.startsWith(`${owner}:`)).filter(close).length
   }
 
   function closeAll() {
@@ -365,7 +411,7 @@ function createCuaBrowserPool({ onChange } = {}) {
     }))
   }
 
-  return { open, observe, extract, act, close, closeAll, togglePip, hideForCapture, isPipOpen: () => pipOpen, list, count: () => pool.size }
+  return { open, observe, extract, act, close, closeOwned, closeAll, togglePip, hideForCapture, isPipOpen: () => pipOpen, list, count: () => pool.size }
 }
 
-module.exports = { createCuaBrowserPool, MAX_SESSIONS }
+module.exports = { createCuaBrowserPool }

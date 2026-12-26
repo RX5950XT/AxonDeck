@@ -457,6 +457,8 @@ export async function initDictation() {
     else if (type === 'stop') stopRecording()
     else if (type === 'cancel') cancelRecording()
     else if (type === 'busy') showToast('上一段還在處理中', 'error')
+    // 人在別的程式裡，提示要顯示在膠囊上才看得到
+    else if (type === 'problem') void electronAPI.dictation.hudState({ state: 'error', message: payload.data?.message })
   })
   await refreshDictationRuntime()
 }

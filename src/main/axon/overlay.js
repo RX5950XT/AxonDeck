@@ -20,7 +20,7 @@ const PAGE = path.join(__dirname, '../../renderer/pages/axon-overlay.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-overlay-preload.js')
 
 /**
- * @param {{ getTheme?: () => string, onVisibility?: (visible: boolean) => void }} [opts]
+ * @param {{ onVisibility?: (visible: boolean) => void }} [opts]
  */
 function createOverlay(opts = {}) {
   /** @type {BrowserWindow | null} */
@@ -58,12 +58,12 @@ function createOverlay(opts = {}) {
     }
   }
 
-  function placeOn(display) {
+  function placeOn(display, force = false) {
     if (!win || win.isDestroyed()) return
     const { displayId, bounds } = boundsFor(display)
     currentDisplayId = displayId
     const cur = win.getBounds()
-    if (Math.abs(cur.x - bounds.x) <= 1 && Math.abs(cur.y - bounds.y) <= 1) return
+    if (!force && Math.abs(cur.x - bounds.x) <= 1 && Math.abs(cur.y - bounds.y) <= 1) return
     win.setBounds(bounds)
     // 跨不同 DPI 螢幕時補設一次，避免 Windows 縮放跳動
     win.setBounds(bounds)
@@ -157,7 +157,7 @@ function createOverlay(opts = {}) {
   function show(mode = 'type', display = null, extra = {}) {
     const w = ensureWindow()
     placeOn(display)
-    const payload = { mode, theme: opts.getTheme?.() || 'dark', wake: Boolean(extra?.wake) }
+    const payload = { mode, wake: Boolean(extra?.wake) }
     if (!w.isVisible()) {
       w.setIgnoreMouseEvents(false)
       w.show()
@@ -173,6 +173,12 @@ function createOverlay(opts = {}) {
     if (currentDisplayId === display.id) return
     pinnedDisplayId = display.id
     placeOn(display)
+  }
+
+  /** 螢幕拔掉、改解析度或縮放後重新擺好；原本那塊不在了就換到釘住的或滑鼠所在的那塊。Wayland 位置由桌面決定 */
+  function relocate() {
+    if (isWayland() || !isVisible()) return
+    placeOn(screen.getAllDisplays().find((d) => d.id === currentDisplayId) || null, true)
   }
 
   function hide() {
@@ -222,11 +228,6 @@ function createOverlay(opts = {}) {
     win.setIgnoreMouseEvents(!on, { forward: true })
   }
 
-  function setTheme(theme) {
-    if (!win || win.isDestroyed() || !ready) return
-    win.webContents.send('axonOverlay:theme', String(theme || 'dark'))
-  }
-
   function sendEvent(payload) {
     if (!win || win.isDestroyed() || !ready) return
     win.webContents.send('axon:event', payload)
@@ -262,7 +263,7 @@ function createOverlay(opts = {}) {
     currentDisplayId = null
   }
 
-  return { show, hide, toggle, moveToDisplay, dragDisplay, getCurrentDisplayId, hideForCapture, setCard, setInteractive, setTheme, sendEvent, sendVoice, sendGaze, owns, isVisible, destroy }
+  return { show, hide, toggle, moveToDisplay, relocate, dragDisplay, getCurrentDisplayId, hideForCapture, setCard, setInteractive, sendEvent, sendVoice, sendGaze, owns, isVisible, destroy }
 }
 
 module.exports = { createOverlay, SIZE }

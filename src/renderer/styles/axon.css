@@ -113,9 +113,8 @@
 .axon-bm-source.is-gone { color: var(--text-tertiary); font-weight: 500; }
 .axon-bm-time { flex: none; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 .axon-bm-text { color: var(--text-primary); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-.axon-bm-text.is-expandable { cursor: pointer; }
 .axon-bm-text.is-expanded { display: block; max-height: 360px; overflow-y: auto; }
-.axon-bm-actions { display: flex; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border-light); }
+.axon-bm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border-light); }
 .axon-bm-btn { padding: 3px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font: inherit; font-size: 11.5px; cursor: pointer; transition: background-color 130ms var(--ease-out), color 130ms var(--ease-out); }
 .axon-bm-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
 .axon-bm-btn.is-danger { margin-left: auto; }
@@ -184,6 +183,7 @@ a.axon-credit:hover { color: var(--text-primary); }
 .axon-ask { flex: none; width: 100%; max-width: 880px; max-height: 45vh; margin-inline: auto; padding: 14px 16px; overflow-y: auto; border: 1px solid color-mix(in srgb, var(--warning) 55%, var(--glass-border)); border-radius: var(--radius-md); background: var(--surface-solid); box-shadow: var(--shadow-sm); }
 .axon-ask-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.55; overflow-wrap: anywhere; }
 .axon-ask pre { max-height: 200px; margin-top: 10px; }
+.axon-ask-more { margin: 10px 0 0; font-size: 12.5px; color: var(--text-secondary); }
 .axon-ask-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .axon-ask-actions .btn { min-height: 34px; white-space: normal; text-align: left; }
 
@@ -329,7 +329,7 @@ button.axon-chip:hover { background: var(--surface-hover); }
 .axon-gaze-displays { display: flex; flex-wrap: wrap; gap: 6px; }
 .axon-gaze-screen { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-light); background: var(--bg-secondary); font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .axon-gaze-screen.is-looking { border-color: color-mix(in srgb, var(--accent-primary) 65%, transparent); background: var(--accent-soft); color: var(--text-primary); font-weight: 500; }
-.axon-gaze-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex: none; }
+.axon-gaze-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); flex: none; }
 .axon-gaze-screen.is-looking .axon-gaze-dot { background: var(--success); }
 .axon-subpage-badge.is-filled { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 

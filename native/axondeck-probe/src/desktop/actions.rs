@@ -105,7 +105,7 @@ fn focus(desk: &mut Desk, title: &str) -> Result<(), String> {
     desk.focus(&window)?;
     for _ in 0..30 {
         live()?;
-        if desk.windows()?.first().is_some_and(|front| front.id == window.id && !front.minimized) {
+        if desk.front()?.is_some_and(|front| front.id == window.id) {
             return Ok(());
         }
         pause(25);

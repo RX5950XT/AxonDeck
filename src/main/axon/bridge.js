@@ -188,10 +188,6 @@ function createBridge({ library, mainDir, live, asks, dispatchToChannel }) {
     return inspect(found.target.id, query)
   }
 
-  async function readMain(callerId, { query = '' } = {}) {
-    return readChannel(callerId, { channel: DAILY, query })
-  }
-
   async function sendToChannel(callerId, { channel, message } = {}) {
     const cleanMsg = String(message || '').trim()
     if (!cleanMsg) return '訊息內容不能是空的。'
@@ -217,7 +213,7 @@ function createBridge({ library, mainDir, live, asks, dispatchToChannel }) {
     return `${reply}\n目前本對話工作紀錄：\n${text || '（空的）'}`
   }
 
-  return { noteOf, dropNote, resetHop, statusOf, listChannels, readChannel, readMain, sendToChannel, applyNote }
+  return { noteOf, dropNote, resetHop, statusOf, listChannels, readChannel, sendToChannel, applyNote }
 }
 
 module.exports = { createBridge }

@@ -177,6 +177,11 @@ impl X11 {
         Ok(apps.filter(listed).map(|window| if window.title.is_empty() { Window { title: "（沒有標題，可能是選單）".into(), ..window } } else { window }).collect())
     }
 
+    /// 拿到鍵盤的視窗；看不見的桌面沒有視窗管理員，不會有
+    pub fn active(&self) -> Option<i64> {
+        self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW).first().map(|&window| window.into())
+    }
+
     /// 工作列、面板
     pub fn docks(&self) -> Vec<Window> {
         self.stack().unwrap_or_default().into_iter().filter(|&window| self.layer(window) == Layer::Dock).filter_map(|window| self.describe(window)).collect()

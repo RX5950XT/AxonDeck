@@ -22,12 +22,16 @@ const path = require('path')
 const { runProcess } = require('../proc-broker')
 const store = require('./store')
 const files = require('./files')
+const fsp = require('../raw-fs').promises
 const { fail } = require('../user-error')
 
 /** worktree 的建立要 checkout 整棵樹，比一般 git 指令久 */
 const TIMEOUT_MS = 120000
 /** 最多列幾個（正常人不會超過十幾個，這只是防呆） */
 const MAX_TREES = 50
+
+/** 只有確定「沒有這個資料夾」才回 false；沒權限、讀不到都當成還在 */
+const folderExists = (dir) => fsp.stat(dir).then(() => true, (error) => !['ENOENT', 'ENOTDIR'].includes(error.code))
 
 /**
  * @param {string} cwd
@@ -49,6 +53,8 @@ async function run(cwd, args) {
     }
   })
   if (res.error === 'TIMEOUT') throw fail('TIMEOUT', 'git 沒有在時間內回應')
+  // 工作資料夾不存在時系統回的錯跟「沒有這支程式」一模一樣，要自己分
+  if (res.error && !await folderExists(cwd)) throw fail('NO_FOLDER', '這個資料夾已經不在了，或磁碟沒接上')
   if (res.error) throw fail('NO_GIT', '這台機器上找不到 git')
   // stderr 刻意整包丟掉：裡面有遠端網址、使用者名稱，有時候還有 token
   return { code: res.code === -1 ? 1 : res.code, stdout: res.stdout }
@@ -68,11 +74,11 @@ async function rootOf(projectId) {
  * 解析 `git worktree list --porcelain`。
  *
  * 格式是「一段一個工作樹、空行分隔」，每段的第一行一定是 `worktree <路徑>`，
- * 之後可能有 `HEAD <sha>`／`branch refs/heads/x`／`detached`／`bare`／`locked`。
+ * 之後可能有 `HEAD <sha>`／`branch refs/heads/x`／`detached`／`bare`／`locked`／`prunable`。
  * **逐行看關鍵字、不要數行號**——沒有分支的那種段落會少好幾行。
  *
  * @param {string} raw
- * @returns {Array<{ path: string, branch: string, head: string, detached: boolean, bare: boolean, locked: boolean }>}
+ * @returns {Array<{ path: string, branch: string, head: string, detached: boolean, bare: boolean, locked: boolean, prunable: boolean }>}
  */
 function parseList(raw) {
   const out = []
@@ -95,7 +101,8 @@ function parseList(raw) {
         head: '',
         detached: false,
         bare: false,
-        locked: false
+        locked: false,
+        prunable: false
       }
       continue
     }
@@ -105,6 +112,8 @@ function parseList(raw) {
     else if (text === 'detached') current.detached = true
     else if (text === 'bare') current.bare = true
     else if (text === 'locked' || text.startsWith('locked ')) current.locked = true
+    // 資料夾被手動刪掉，git 只剩一筆紀錄
+    else if (text === 'prunable' || text.startsWith('prunable ')) current.prunable = true
   }
   flush()
   return out.slice(0, MAX_TREES)
@@ -205,16 +214,27 @@ function parseDirty(stdout) {
   return { dirty, samples }
 }
 
+const LOCKED_REASON = '這棵樹被 git 鎖住了（先 git worktree unlock）'
+
 /**
  * 移除前先問「有沒有東西擋著」。git 自己會擋，但那時只回一個非 0，
  * 使用者看到的是「移不掉」——講不出是**哪幾個檔案**還沒提交。
  *
  * @param {string} projectId
  * @param {unknown} treePath
- * @returns {Promise<{ path: string, branch: string, main: boolean, locked: boolean, dirty: number, samples: string[], removable: boolean, reason: string }>}
+ * 資料夾已經不在的（`missing`）沒有東西可以檢查，直接准許清掉那筆紀錄。
+ *
+ * @returns {Promise<{ path: string, branch: string, main: boolean, locked: boolean, missing?: boolean, dirty: number, samples: string[], removable: boolean, reason: string }>}
  */
 async function check(projectId, treePath) {
   const { tree, index } = await locate(projectId, treePath)
+  if (index > 0 && !await folderExists(tree.path)) {
+    return {
+      path: tree.path, branch: tree.branch, main: false, locked: tree.locked, missing: true,
+      dirty: 0, samples: [], ignored: null, runningTerminals: [], unpushed: null,
+      removable: !tree.locked, reason: tree.locked ? LOCKED_REASON : ''
+    }
+  }
   const res = await run(tree.path, ['status', '--porcelain', '-z'])
   if (res.code !== 0) throw fail('CHECK_FAILED', '讀不到工作樹狀態，暫時無法移除')
   const { dirty, samples } = parseDirty(res.stdout)
@@ -225,7 +245,7 @@ async function check(projectId, treePath) {
   const reason = main
     ? '這是主工作樹，不能從這裡移除'
     : tree.locked
-      ? '這棵樹被 git 鎖住了（先 git worktree unlock）'
+      ? LOCKED_REASON
       : dirty
         ? `裡面有 ${dirty} 個還沒提交的變更，移掉就沒了`
         : runningTerminals.length
@@ -293,10 +313,17 @@ async function unpushedCount(tree) {
   }
 }
 
+/** 跟 `store.normalizeSetupScript` 收的副檔名一致 */
+function scriptKinds() {
+  const { isWindows, isDarwin } = require('../platform')
+  if (isWindows) return '.ps1、.cmd 或 .bat'
+  return isDarwin ? '.sh、.zsh 或 .command' : '.sh 或 .desktop'
+}
+
 async function setSetupScript(projectId, raw) {
   const root = await rootOf(projectId)
   const rel = raw === '' ? '' : store.normalizeSetupScript(raw)
-  if (raw !== '' && !rel) throw fail('BAD_SCRIPT', require('../platform').isWindows ? '初始化腳本只接受專案內的 .ps1、.cmd 或 .bat 檔案' : '初始化腳本只接受專案內的 .sh 或 .desktop 檔案')
+  if (raw !== '' && !rel) throw fail('BAD_SCRIPT', `初始化腳本只接受專案內的 ${scriptKinds()} 檔案`)
   if (rel) {
     const full = files.resolveIn(root, rel)
     const stat = await require('../raw-fs').promises.stat(full).catch(() => null)
@@ -401,26 +428,51 @@ async function add(projectId, rawName, base = '') {
  *
  * @param {string} projectId
  * @param {string} treePath
+ * @returns {Promise<{ path: string, leftover: string, mainProjectId: string }>}
+ *   leftover＝git 已經移除、但資料夾清不乾淨的原因；mainProjectId＝主工作樹在側欄的編號（移掉目前這棵時要切過去）
  */
 async function remove(projectId, treePath) {
-  const cwd = await rootOf(projectId)
+  const { trees } = await locate(projectId, treePath)
   const state = await check(projectId, treePath)
   // 先講清楚是什麼擋著（git 只會回一個非 0，使用者看到的是「移不掉」三個字）
   if (!state.removable) throw fail('BLOCKED', state.reason || '這個工作樹現在移不掉')
 
+  // 一定從主工作樹下指令：要移的可能就是目前這棵，站在裡面 Windows 刪不掉那個資料夾
+  const cwd = trees[0].path
   const res = await run(cwd, ['worktree', 'remove', state.path])
-  if (res.code !== 0) {
+  // git 刪到一半有檔案被占用時會回失敗，但紀錄已經拿掉、內容也刪了，不能跟使用者說「沒移掉」
+  if (res.code !== 0 && await stillListed(cwd, state.path)) {
     const inUse = await require('../delete-reason').whoIsUsing(state.path)
     throw inUse || fail('REMOVE_FAILED', '移不掉（git 拒絕了，細節看終端機）')
   }
+  const leftover = res.code === 0 ? '' : await sweepShell(state.path)
   try {
     const wanted = keyOf(state.path)
     const project = (await store.list()).find((one) => keyOf(one.path) === wanted)
     if (project) await store.remove(project.id)
-  } catch {
+  } catch (error) {
     // 側欄沒清掉不影響工作樹本身已經移除
+    console.error('[worktree] 側欄沒清掉:', error?.code || error)
   }
-  return { path: state.path }
+  return { path: state.path, leftover, mainProjectId: trees[0].projectId }
+}
+
+/** 讀不到清單就當成還在，寧可回報失敗 */
+async function stillListed(cwd, treePath) {
+  const res = await run(cwd, ['worktree', 'list', '--porcelain'])
+  return res.code !== 0 || parseList(res.stdout).some((tree) => keyOf(tree.path) === keyOf(treePath))
+}
+
+/** 只收空殼（rmdir 不碰還有東西的資料夾）；收不掉就回一句原因 */
+async function sweepShell(dir) {
+  try {
+    await fsp.rmdir(dir)
+    return ''
+  } catch (error) {
+    if (error.code === 'ENOENT') return ''
+    const inUse = await require('../delete-reason').whoIsUsing(dir)
+    return inUse?.userMessage || '裡面有東西刪不掉，或有程式正在用它。關掉那個程式，再到檔案頁刪除這個資料夾。'
+  }
 }
 
 module.exports = {

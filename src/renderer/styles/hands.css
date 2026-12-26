@@ -43,7 +43,11 @@
 .hands-power { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
 .hands-problem {
   grid-column: 1 / -1;
-  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
   padding: 11px 14px;
   border-radius: var(--radius-md);
   border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
@@ -52,6 +56,8 @@
   font-size: 13px;
   line-height: 1.55;
 }
+.hands-problem[data-tone="note"] { border-color: var(--border-light); background: var(--surface-subtle); }
+.hands-problem .btn, .hands-practice-off .btn, .hands-speech-off .btn { flex: none; }
 
 .hands-main, .hands-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .hands-card {
@@ -89,6 +95,7 @@
   text-align: center;
 }
 .hands-stage-empty p { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.65; }
+.hands-stage-empty p:empty { display: none; }
 .hands-live-pill {
   position: absolute;
   top: 12px;
@@ -162,6 +169,19 @@
 }
 .hands-step-tab.is-done .hands-step-dot { background: var(--success); }
 .hands-step-tab.is-active:not(.is-done) .hands-step-dot { background: var(--accent-primary); }
+
+.hands-practice-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.hands-arena[inert] { opacity: .5; }
 
 .hands-practice-prompt { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
 .hands-arena {
@@ -298,7 +318,7 @@
 }
 
 /* 關卡 5：提起與語音 */
-.hands-pose-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 440px; }
+.hands-pose-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 520px; }
 .hands-pose-card {
   padding: 14px;
   border-radius: var(--radius-control);
@@ -316,6 +336,8 @@
   background: color-mix(in srgb, var(--success) 12%, var(--bg-secondary));
 }
 .hands-pose-card.is-done strong { color: var(--success); }
+.hands-talk-text { grid-column: 1 / -1; min-height: 58px; padding: 8px 10px; font-size: 13px; user-select: text; }
+.hands-speech-off { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; grid-column: 1 / -1; color: var(--text-primary); font-size: 12.5px; line-height: 1.5; }
 
 /* 右側控制與手勢一覽 */
 .hands-controls { gap: 10px; }

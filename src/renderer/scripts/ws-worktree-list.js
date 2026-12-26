@@ -50,15 +50,15 @@ function iconButton(className, text, title, label, onClick) {
   return button
 }
 
-function statText(stat) {
-  if (!stat) return '讀不到狀態'
+function statText({ stat, prunable }) {
+  if (!stat) return prunable ? '資料夾不見了' : '讀不到狀態'
   const changed = stat.changed ? `改 ${stat.changed}${stat.truncated ? '+' : ''} 檔` : '沒有變更'
   return stat.behind ? `${changed}・落後 ${stat.behind}` : changed
 }
 
 function statTitle(tree, main) {
   const { stat } = tree
-  if (!stat) return '資料夾可能不在了，或磁碟沒接上'
+  if (!stat) return tree.prunable ? '資料夾被刪掉了，按 × 可以從清單清掉' : '資料夾可能不在了，或磁碟沒接上'
   const base = treeLabel(main)
   return [
     tree.main ? `${stat.dirty} 個檔案還沒提交` : `跟 ${base} 分開後改了 ${stat.changed} 個檔案，其中 ${stat.dirty} 個還沒提交`,
@@ -161,7 +161,7 @@ export function createWorktreeList(options) {
   function buildMeta(tree) {
     const meta = document.createElement('div')
     meta.className = 'ws-worktree-meta'
-    const stat = textEl('span', 'ws-worktree-stat', statText(tree.stat))
+    const stat = textEl('span', 'ws-worktree-stat', statText(tree))
     stat.title = statTitle(tree, trees[0])
     meta.append(stat)
     if (!tree.overlapFiles) return [meta]

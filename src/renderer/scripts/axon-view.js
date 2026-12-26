@@ -29,6 +29,15 @@ const hostOf = (url) => { try { return new URL(url).hostname } catch { return ur
 const MEMORY_LABELS = { forget: '忘掉', replace: '改記成' }
 const SCHEDULE_LABELS = { add: '排程', list: '看排程', change: '改排程', cancel: '取消排程' }
 
+/** 操控電腦與 App 的動作代號 → 畫面上的說法 */
+const ACTION_LABELS = {
+  open: '打開網頁', act: '操作', observe: '查看', extract: '讀內容', list: '看清單', close: '關閉',
+  desktop_create: '準備桌面', desktop_launch: '啟動程式', desktop_windows: '找視窗', desktop_observe: '查看', desktop_act: '操作', desktop_list: '看清單', desktop_close: '關閉',
+  list_windows: '找視窗', bg_observe: '查看', bg_act: '操作',
+  status: '看狀態', start: '啟動', stop: '停止', load: '載入模型', unload: '卸載模型', jobs: '看進度', cancel: '取消'
+}
+const actionLabel = (action, fallback) => ACTION_LABELS[action || fallback] || '操作'
+
 /** 每種工具用一句白話說在做什麼 */
 const LABELS = {
   read: ({ path }) => ['看檔案', baseName(path)],
@@ -44,7 +53,7 @@ const LABELS = {
   make_image: ({ prompt, from }) => [[from].flat().some(Boolean) ? `拿 ${[from].flat().map(baseName).join('、')} 改圖` : '畫一張圖', firstLine(prompt)],
   show_image: ({ path }) => ['放圖片', baseName(path)],
   find_in_image: ({ things }) => ['在圖上找位置', [things].flat().filter(Boolean).join('、')],
-  look_at_screen: ({ window }) => ['看畫面', window || '剛剛在用的視窗'],
+  look_at_screen: ({ window }) => ['看畫面', window || '整塊螢幕'],
   highlight_screen: ({ marks }) => ['在螢幕上框出來', (marks || []).map((m) => m.text).filter(Boolean).join('、') || `${(marks || []).length || 1} 個位置`],
   remember: ({ action, text }) => [MEMORY_LABELS[action] || '記住', text],
   channel_note: ({ action, text }) => [MEMORY_LABELS[action] ? `頻道筆記：${MEMORY_LABELS[action]}` : '記下頻道筆記', text],
@@ -60,21 +69,21 @@ const LABELS = {
   show_file: ({ paths }) => ['交付檔案', [paths].flat().filter(Boolean).map(baseName).join('、')],
   search_history: ({ query }) => ['找以前的對話', query],
   axondeck_settings: ({ action, key }) => [action === 'set' ? '修改 App 設定' : '讀取 App 設定', key || '全部'],
-  axondeck_local_si: ({ action, model_id: modelId }) => [`Local SI：${action || 'status'}`, modelId || ''],
+  axondeck_local_si: ({ action, model_id: modelId }) => [`Local SI：${actionLabel(action, 'status')}`, modelId || ''],
   axondeck_transcribe: ({ file_path: filePath }) => ['音訊轉文字', baseName(filePath)],
   axondeck_tts: ({ text }) => ['語音朗讀', firstLine(text)],
   axondeck_translate: ({ pdf_path: pdfPath, text }) => [pdfPath ? 'PDF 翻譯' : '翻譯', pdfPath ? baseName(pdfPath) : firstLine(text)],
-  axondeck_system: ({ scope }) => ['查看系統狀態', scope || 'overview'],
-  axondeck_usage: ({ scope }) => ['查看額度與花費', scope || 'quota'],
-  axondeck_imagegen: ({ action, type, prompt }) => [action === 'generate' ? (type === 'video' ? '本機生成影片' : '本機生成圖片') : `本機生圖：${action || 'status'}`, firstLine(prompt)],
+  axondeck_system: ({ scope }) => ['查看系統狀態', { processes: '程式排行', screentime: '使用時長' }[scope] || '硬體與溫度'],
+  axondeck_usage: ({ scope }) => ['查看額度與花費', scope === 'spend' ? '花費' : '額度'],
+  axondeck_imagegen: ({ action, type, prompt }) => [action === 'generate' ? (type === 'video' ? '本機生成影片' : '本機生成圖片') : `本機生圖：${actionLabel(action, 'status')}`, firstLine(prompt)],
   axondeck_navigate: ({ page, url, folder }) => ['操作 App 畫面', page || url || baseName(folder)],
-  cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${action || 'observe'}`, url ? hostOf(url) : (sid || '')],
+  cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${actionLabel(action, 'observe')}`, url ? hostOf(url) : (sid || '')],
   cua_desktop: ({ action, summary, command, desktop, screen }) => {
     if (action === 'fg_observe') return ['前景擷取畫面', screen || '目前螢幕']
     if (action === 'fg_act') return ['前景操控電腦', summary || '執行桌面操作']
     if (action === 'fg_stop') return ['結束前景操控', '']
-    if (String(action || '').startsWith('desktop_')) return [`隱藏桌面：${action.replace(/^desktop_/, '')}`, command || desktop || '']
-    return [`背景操控視窗：${action || ''}`, summary || '']
+    if (String(action || '').startsWith('desktop_')) return [`隱藏桌面：${actionLabel(action)}`, command || desktop || '']
+    return [`背景操控視窗：${actionLabel(action)}`, summary || '']
   },
   spawn_subagent: ({ name, role }) => ['開啟子代理', [name, role].filter(Boolean).join(' · ')],
   message_subagent: ({ to, message }) => [`傳訊息給子代理 ${to || ''}`, firstLine(message)],
@@ -91,6 +100,26 @@ function labelOf({ name, input = {} }) {
 }
 
 /* ── 各種項目 ── */
+
+/** 「問你」那一塊的內容：同意某一步，或回答一個問題 */
+export function askNodes(ask, onReply) {
+  const approve = ask.kind === 'approve'
+  const row = el('div', 'axon-ask-actions')
+  const choices = approve ? [['不要', false], ['允許這一次', true]] : ask.options.map((option) => [option, option])
+  choices.forEach(([label, value], index) => {
+    const button = el('button', `btn btn-sm ${(approve ? value : index === 0) ? 'btn-primary' : 'btn-secondary'}`, label)
+    button.type = 'button'
+    // 連點的第二下不算：下一題的按鈕會出現在同一個位置，不能沒看到就同意
+    button.addEventListener('click', (event) => { if (event.detail < 2) onReply(value) })
+    row.append(button)
+  })
+  return [
+    el('p', 'axon-ask-title', approve ? `這一步${ask.title}，可以嗎？` : ask.title),
+    ...(ask.detail ? [el('pre', '', ask.detail)] : []),
+    row,
+    el('p', 'axon-ask-more')
+  ]
+}
 
 function images(list, onImage) {
   const box = el('div', 'chat-msg-images')

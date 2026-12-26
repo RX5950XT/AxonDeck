@@ -765,6 +765,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     start: () => ipcRenderer.invoke('hands:start'),
     stop: () => ipcRenderer.invoke('hands:stop'),
     watch: (on) => ipcRenderer.invoke('hands:watch', on === true),
+    openSettings: () => ipcRenderer.invoke('hands:openSettings'),
+    /** 手勢開著沒有：先給一次現在的，之後變了再給；每一頁都收得到 @param {(on: boolean) => void} callback */
+    onLive: (callback) => {
+      const handler = (_event, on) => callback(on === true)
+      ipcRenderer.on('hands:live', handler)
+      void ipcRenderer.invoke('hands:live').then((result) => callback(result?.data === true)).catch(() => {})
+      return () => ipcRenderer.removeListener('hands:live', handler)
+    },
     /** @param {(payload: any) => void} callback */
     onEvent: (callback) => {
       const handler = (_event, payload) => callback(payload)
@@ -804,7 +812,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     voiceAudio: (b64) => ipcRenderer.send('axon:voiceAudio', b64),
     wakeInstall: () => ipcRenderer.invoke('axon:wakeInstall'),
     wakeRemove: () => ipcRenderer.invoke('axon:wakeRemove'),
-    gazeInstall: () => ipcRenderer.invoke('axon:gazeInstall'),
     gazeCalibrate: () => ipcRenderer.invoke('axon:gazeCalibrate'),
     gazeCancelCalibration: () => ipcRenderer.invoke('axon:gazeCancelCalibration'),
     gazeClearCalibration: () => ipcRenderer.invoke('axon:gazeClearCalibration'),

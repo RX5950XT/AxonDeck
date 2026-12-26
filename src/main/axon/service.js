@@ -11,6 +11,7 @@ const { listModels, pickModel, pickImageModel, pickVoiceModel, listMcp } = requi
 const { createAppBridge } = require('./app-bridge')
 const { createBridge } = require('./bridge')
 const { readImage, saveImage } = require('./gallery')
+const { readConsent } = require('./guard')
 const { createHostLink } = require('./host-link')
 const { mergeItem, packUserText } = require('./items')
 const { DAILY, MAIN_TITLE, createLibrary } = require('./library')
@@ -100,7 +101,7 @@ function createAxonService(deps) {
   let cua = null
   /** @type {ReturnType<typeof import('./overlay').createOverlay> | null} */
   let overlay = null
-  const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow({ getTheme: deps.getTheme }))
+  const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow())
   const getPreferredDisplay = () => {
     try {
       const { screen } = require('electron')
@@ -113,23 +114,33 @@ function createAxonService(deps) {
       return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     } catch { return null }
   }
-  const getCua = () => (cua ||= require('./cua').createCua({
-    getGlow,
-    getTheme: deps.getTheme,
-    getPreferredDisplay,
-    onAbort: (reason) => {
-      if (voice.isActive()) voice.notifyAgentDone(`使用者已手動中止 Computer Use（${reason === 'mouse' ? '移動了真滑鼠' : reason === 'esc' ? '按了 Esc' : '按了停止鈕'}）。`, true)
+  /** 這一輪用過 Computer Use 的對話 @type {Set<string>} */
+  const cuaUsers = new Set()
+  /**
+   * 「停止」鈕連背景的一起收，所以用到的對話都要真的停，不然模型下一步又會把滑鼠搶回去；
+   * 動滑鼠或按 Esc 只收前景，由 cua 回 USER_ABORTED 讓模型自己停手。
+   */
+  function onCuaAbort(reason, owner = '') {
+    if (reason === 'hud') {
+      for (const id of new Set([owner, ...cuaUsers])) stopThread(id).catch((error) => console.error('[axon] stop:', error?.code || error))
     }
-  }))
-  const getOverlay = () => (overlay ||= require('./overlay').createOverlay({
-    getTheme: deps.getTheme,
-    onVisibility: (visible) => {
-      overlayVisible = visible
-      gaze.setOverlayVisible(visible)
-    },
-    onManualMove: () => gaze.notifyManualMove(),
-    onHide: () => { if (!snipping && voiceOwner === 'overlay' && voice.isActive()) voice.stop('overlay_hidden') }
-  }))
+    if (owner && owner !== voiceThreadId) return
+    voice.notifyAborted(`使用者已手動中止 Computer Use（${reason === 'mouse' ? '移動了真滑鼠' : reason === 'esc' ? '按了 Esc' : '按了停止鈕'}）。`)
+  }
+  const getCua = () => (cua ||= require('./cua').createCua({ getGlow, getPreferredDisplay, aroundCapture, onAbort: onCuaAbort }))
+  function getOverlay() {
+    if (overlay) return overlay
+    overlay = require('./overlay').createOverlay({
+      onVisibility: (visible) => {
+        overlayVisible = visible
+        gaze.setOverlayVisible(visible)
+      },
+      onManualMove: () => gaze.notifyManualMove(),
+      onHide: () => { if (!snipping && voiceOwner === 'overlay' && voice.isActive()) voice.stop('overlay_hidden') }
+    })
+    void loadGaze()
+    return overlay
+  }
   const getDisplays = () => {
     try { return require('electron').screen.getAllDisplays() } catch { return [] }
   }
@@ -161,14 +172,32 @@ function createAxonService(deps) {
       await library.configure({ gazeCalibration: cal })
     }
   })
+  async function applyGaze() {
+    const { settings } = await library.read()
+    await gaze.applyConfig({
+      // 元件還沒下載就先當沒開，不要因為讀設定就開始下載
+      enabled: Boolean(settings.gazeEnabled && gaze.status().installed),
+      camera: settings.gazeCamera || '',
+      calibration: settings.gazeCalibration || null
+    })
+  }
+  let gazeLoaded = null
+  /** 開機背景工作不一定會跑（沒設快捷鍵也沒開喚醒詞時），所以開懸浮視窗前也要把存檔的設定交給追蹤器，只交一次 */
+  const loadGaze = () => (gazeLoaded ||= applyGaze().catch((error) => {
+    gazeLoaded = null
+    console.warn('[axon] gaze:', error?.code || error)
+  }))
   let displayWatchOff = null
   function ensureDisplayWatch() {
     if (displayWatchOff) return
     try {
-      const { powerMonitor, screen } = require('electron')
+      const { screen } = require('electron')
       const cleanups = []
       if (screen?.on) {
-        const refresh = () => gaze.refreshDisplays()
+        const refresh = () => {
+          overlay?.relocate()
+          gaze.refreshDisplays()
+        }
         screen.on('display-added', refresh)
         screen.on('display-removed', refresh)
         screen.on('display-metrics-changed', refresh)
@@ -178,20 +207,7 @@ function createAxonService(deps) {
           screen.removeListener('display-metrics-changed', refresh)
         })
       }
-      if (powerMonitor?.on) {
-        const onPause = () => gaze.setSuspended(true)
-        const onResume = () => gaze.setSuspended(false)
-        powerMonitor.on('suspend', onPause)
-        powerMonitor.on('lock-screen', onPause)
-        powerMonitor.on('resume', onResume)
-        powerMonitor.on('unlock-screen', onResume)
-        cleanups.push(() => {
-          powerMonitor.removeListener('suspend', onPause)
-          powerMonitor.removeListener('lock-screen', onPause)
-          powerMonitor.removeListener('resume', onResume)
-          powerMonitor.removeListener('unlock-screen', onResume)
-        })
-      }
+      cleanups.push(require('../platform/away').watchAway((away) => gaze.setSuspended(away)))
       if (cleanups.length) displayWatchOff = () => cleanups.forEach((fn) => fn())
     } catch { /* 非完整 Electron 測試環境略過 */ }
   }
@@ -203,8 +219,23 @@ function createAxonService(deps) {
     if (shows.length) await new Promise((resolve) => setTimeout(resolve, 80))
     return () => shows.splice(0).forEach((show) => show())
   }
-  async function lookOnce(target, opts) {
-    const restore = await tuckOwnWindows()
+  let lookQueue = Promise.resolve()
+  /**
+   * 拍螢幕前先收起自家視窗，拍完放回；`fn` 拿到「放回來」，拍到了就能先叫。Windows 有內容保護，直接拍。
+   * Mac／Linux 一次拍一張：同時拍的話，後一張會拍到前一張剛放回來的視窗。Wayland 要等使用者選畫面，排隊會卡住後面的。
+   */
+  async function aroundCapture(fn) {
+    if (isWindows) return fn(() => {})
+    const shoot = async () => {
+      const restore = await tuckOwnWindows()
+      try { return await fn(restore) } finally { restore() }
+    }
+    if (require('./capture').isWayland()) return shoot()
+    const turn = lookQueue.then(shoot)
+    lookQueue = turn.catch(() => {})
+    return turn
+  }
+  const takeLook = (target, opts) => aroundCapture(async (restore) => {
     const preferredDisplayId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
     try {
       return await deps.look(target, { preferredDisplayId, ...opts, onCaptured: restore })
@@ -212,18 +243,8 @@ function createAxonService(deps) {
       // 失敗時不要留著亮邊，除非別的事還在用它
       if (!screenWatch.isWatching() && !cua?.isForegroundActive()) glow?.stop()
       throw error
-    } finally {
-      restore()
     }
-  }
-  let lookQueue = Promise.resolve()
-  /** Mac／Linux 一次拍一張：同時拍的話，後一張會拍到前一張剛放回來的視窗。Wayland 要等使用者選畫面，排隊會卡住後面的 */
-  function takeLook(target, opts) {
-    if (isWindows || require('./capture').isWayland()) return lookOnce(target, opts)
-    const turn = lookQueue.then(() => lookOnce(target, opts))
-    lookQueue = turn.catch(() => {})
-    return turn
-  }
+  })
   const emit = (payload) => {
     pageEmit(payload)
     overlay?.sendEvent(payload)
@@ -321,15 +342,32 @@ function createAxonService(deps) {
     emit({ type: 'items', id, items })
   }
 
-  function dropAsks(match) {
-    for (const [askId, ask] of asks) {
-      if (!match(ask)) continue
-      asks.delete(askId)
-      emit({ type: 'answered', id: ask.threadId, askId })
-    }
+  /** 收掉一個問題並回覆等著的那邊；不回覆的話，還在等的子代理會一直卡在執行中 */
+  function closeAsk(ask, value) {
+    asks.delete(ask.id)
+    ask.resolve(value)
+    emit({ type: 'answered', id: ask.threadId, askId: ask.id })
+    speakAsk(ask.threadId)
   }
 
-  function finish(id, { failed = false, items = [] }) {
+  function dropAsks(match) {
+    const gone = [...asks.values()].filter(match)
+    // 先全部拿掉再逐一回覆，語音才不會接著問下一個其實也要收掉的
+    for (const { id } of gone) asks.delete(id)
+    for (const ask of gone) closeAsk(ask, ask.kind === 'approve' ? false : '')
+  }
+
+  const firstAsk = (threadId) => [...asks.values()].find((ask) => ask.threadId === threadId)
+  let spokenAsk = ''
+  /** 語音一次只問一個：同時問兩個的話，一句「同意」會不知道是對哪一個說的 */
+  function speakAsk(threadId) {
+    const ask = firstAsk(threadId)
+    if (!ask || ask.id === spokenAsk || threadId !== voiceThreadId || !voice.isActive()) return
+    spokenAsk = ask.id
+    voice.notifyAgentAsk({ kind: ask.kind, title: ask.title, options: ask.options })
+  }
+
+  function finish(id, { failed = false, stopped = false, items = [] }) {
     if (!live.has(id)) return
     if (items.length) pushItems(id, items)
     dropAsks((ask) => ask.threadId === id)
@@ -337,27 +375,30 @@ function createAxonService(deps) {
     const doneItems = [...live.get(id).values()]
     const unsent = doneItems.filter((item) => item.waiting).map(({ key, text, quotes, files, images }) => ({ key, text, quotes: quotes || [], files, images }))
     live.delete(id)
-    if (cua?.isForegroundActive()) cua.releaseForeground()
+    cuaUsers.delete(id)
+    cua?.releaseThread(id, cuaUsers.size > 0)
     emit({ type: 'settled', id, unsent })
-    if (id === voiceThreadId && voice.isActive()) {
+    if (stopped && id === voiceThreadId) voice.forgetAgentTask()
+    if (!stopped && id === voiceThreadId && voice.isActive()) {
       const rawText = doneItems.filter((item) => item.type === 'text' && item.text).map((item) => item.text).join('\n\n')
       const spokenText = rawText
         .replace(/```(?:visual|mermaid)[\s\S]*?```/g, '（已把圖表放進對話紀錄）')
         .replace(/<x-marks\b[^>]*>[\s\S]*?<\/x-marks>/g, '')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
-      const ranHighlight = doneItems.some((item) => item.type === 'tool' && item.name === 'highlight_screen' && item.state === 'done' && !item.error)
+      const ranHighlight = doneItems.some((item) => item.type === 'tool' && item.name === 'highlight_screen' && item.state === 'ok')
       const note = spokenText || (ranHighlight ? '已直接在螢幕上畫出發光框標示給使用者看。' : '')
       const lastErr = doneItems.findLast((item) => item.type === 'error')?.text || ''
       voice.notifyAgentDone(failed ? (lastErr || note) : note, failed)
     }
-    tell(id, failed ? 'Axon 沒做完' : 'Axon 做完了')
+    // 使用者自己按停的，不用再跟他說做完了
+    if (!stopped) tell(id, failed ? 'Axon 沒做完' : 'Axon 做完了')
     void runHeld(id)
   }
 
   const HOST_EVENTS = {
     items: ({ threadId, items }) => pushItems(threadId, items),
-    settled: ({ threadId, failed }) => finish(threadId, { failed }),
+    settled: ({ threadId, failed, stopped }) => finish(threadId, { failed, stopped }),
     cancel: ({ rpc }) => dropAsks((ask) => ask.rpc === rpc)
   }
 
@@ -366,9 +407,7 @@ function createAxonService(deps) {
       const ask = { id: crypto.randomUUID(), threadId, rpc, resolve, kind: args.kind, title: String(args.title), detail: args.detail || '', options: args.options || [] }
       asks.set(ask.id, ask)
       emit({ type: 'ask', id: threadId, ask: publicAsk(ask) })
-      if (threadId === voiceThreadId && voice.isActive()) {
-        voice.notifyAgentAsk({ kind: ask.kind, title: ask.title, options: ask.options })
-      }
+      speakAsk(threadId)
       tell(threadId, ask.kind === 'approve' ? `Axon 要你同意：${ask.title}` : 'Axon 要問你')
     }),
     look: async ({ args }) => {
@@ -392,7 +431,6 @@ function createAxonService(deps) {
     channelNote: ({ threadId, args }) => bridge.applyNote(threadId, args),
     listChannels: ({ threadId }) => bridge.listChannels(threadId),
     readChannel: ({ threadId, args }) => bridge.readChannel(threadId, args),
-    readMain: ({ threadId, args }) => bridge.readMain(threadId, args),
     sendToChannel: ({ threadId, args }) => bridge.sendToChannel(threadId, args),
     appSettings: ({ args }) => appBridge.settings(args),
     appLocalSi: ({ args }) => appBridge.localSi(args),
@@ -403,7 +441,10 @@ function createAxonService(deps) {
     appUsage: ({ args }) => appBridge.usage(args),
     appImagegen: ({ args }) => appBridge.imagegen(args),
     appNavigate: ({ args }) => appBridge.navigate(args),
+    // 子代理做完一輪，它自己的瀏覽器分頁就關掉；名額有限，留著別人會開不了
+    releaseBrowser: ({ threadId, args }) => { cua?.browsers.closeOwned(`${threadId}:${args.id}`); return true },
     cuaBrowser: async ({ threadId, args }) => {
+      cuaUsers.add(threadId)
       const pool = getCua().browsers
       const sid = String(args?.session_id || threadId || 'default')
       const action = String(args?.action || 'observe')
@@ -419,6 +460,7 @@ function createAxonService(deps) {
       return pool.observe(sid, { withImage: Boolean(args?.with_image) })
     },
     cuaDesktop: async ({ threadId, args }) => {
+      cuaUsers.add(threadId)
       const eng = getCua()
       const action = String(args?.action || '')
       if (action.startsWith('desktop_')) {
@@ -438,9 +480,9 @@ function createAxonService(deps) {
       if (action === 'bg_act') {
         return eng.actWindow(args?.hwnd, args?.actions || [], { withImage: args?.with_image !== false, observeAfter: args?.observe_after !== false })
       }
-      if (action === 'fg_stop') { eng.releaseForeground(); return { ok: true, stopped: true } }
+      if (action === 'fg_stop') { await eng.releaseForeground(threadId); return { ok: true, stopped: true } }
       if (action === 'fg_observe') {
-        const [{ settings }] = await Promise.all([library.read()])
+        const { settings } = await library.read()
         const preferredDisplayId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
         return eng.observeForeground({
           displayName: args?.screen || '',
@@ -452,6 +494,7 @@ function createAxonService(deps) {
       if (action === 'fg_act') {
         const preferredDisplayId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
         return eng.runForeground({
+          owner: threadId,
           actions: args?.actions || [],
           rect: args?.rect || null,
           displayName: args?.screen || '',
@@ -532,7 +575,7 @@ function createAxonService(deps) {
       if (!live.has(targetId)) return '背景助手目前閒置，沒有正在執行的工作。'
       const items = [...live.get(targetId).values()]
       const running = items.filter((it) => it.type === 'tool' && it.state === 'running').map((it) => it.name)
-      const waitAsk = [...asks.values()].find((a) => a.threadId === targetId)
+      const waitAsk = firstAsk(targetId)
       if (waitAsk) return `助手正在等待使用者確認：${waitAsk.title}${waitAsk.options?.length ? `（選項：${waitAsk.options.join('、')}）` : ''}`
       return running.length ? `助手正在執行：${running.join('、')}` : '助手正在思考與整理結果中。'
     },
@@ -543,22 +586,23 @@ function createAxonService(deps) {
       return live.has(targetId) ? '已把補充指示插話送給背景助手。' : '已送出新指令給背景助手。'
     },
     answerAgent: async (reply) => {
-      const targetId = voiceThreadId || DAILY
-      const pending = [...asks.values()].find((a) => a.threadId === targetId)
+      const pending = firstAsk(voiceThreadId || DAILY)
       if (!pending) return '目前背景助手沒有在等回答。'
       const clean = String(reply || '').trim()
-      const value = pending.kind === 'approve'
-        ? /^(?:好|可以|確定|同意|行|要|是|對|繼續|執行|ok|yes|allow|sure)/i.test(clean)
-        : (clean || pending.options?.[0] || '')
-      answer(pending.id, value)
-      return pending.kind === 'approve'
-        ? (value ? '已轉達同意，背景助手繼續執行。' : '已轉達取消，背景助手會略過該動作。')
-        : `已把使用者的決定「${value}」轉達給背景助手繼續執行。`
+      if (pending.kind !== 'approve') {
+        if (!clean) return `沒有聽到答案，請再問一次：${pending.title}`
+        answer(pending.id, clean)
+        return `已把使用者的決定「${clean}」轉達給背景助手繼續執行。`
+      }
+      const consent = readConsent(clean)
+      if (!consent) return `還不能算同意，動作先停著。請再問一次「${pending.title}，同意還是取消？」，並把使用者的原話一字不改傳回來，不要自己改寫成同意。`
+      answer(pending.id, consent === 'yes')
+      return consent === 'yes' ? '已轉達同意，背景助手繼續執行。' : '已轉達取消，背景助手會略過該動作。'
     },
     stopAgent: async () => {
       const targetId = voiceThreadId || DAILY
-      if (!live.has(targetId) || !host.running()) return '目前沒有正在執行的背景工作。'
-      await host.request('stop', { threadId: targetId })
+      if (!live.has(targetId)) return '目前沒有正在執行的背景工作。'
+      await stopThread(targetId)
       return '已停止背景助手的工作。'
     },
     lookAtScreen: async (req) => {
@@ -804,10 +848,13 @@ function createAxonService(deps) {
   function answer(askId, value) {
     const ask = asks.get(askId)
     if (!ask) return false
-    asks.delete(askId)
-    ask.resolve(ask.kind === 'approve' ? value === true : String(value || '').slice(0, 4000))
-    emit({ type: 'answered', id: ask.threadId, askId })
+    closeAsk(ask, ask.kind === 'approve' ? value === true : String(value || '').slice(0, 4000))
     return true
+  }
+
+  async function stopThread(id) {
+    cua?.releaseForeground(id)
+    if (live.has(id) && host.running()) await host.request('stop', { threadId: id })
   }
 
   async function close(id) {
@@ -859,21 +906,17 @@ function createAxonService(deps) {
     if (settings.wakeWordEnabled && wakeWord.isInstalled()) {
       wakeWord.applyConfig({ on: true, keyword: settings.wakeWordPhrase, device: settings.wakeWordDevice })
     }
-    await gaze.applyConfig({
-      enabled: Boolean(settings.gazeEnabled && gaze.status().installed),
-      camera: settings.gazeCamera || '',
-      calibration: settings.gazeCalibration || null
-    }).catch(() => {})
+    await loadGaze()
   }
 
   async function overlayState() {
     ensureDisplayWatch()
+    await loadGaze()
     const [{ settings }, providers, page] = await Promise.all([library.read(), deps.providers(), open(DAILY)])
     const models = listModels(providers)
     const picked = models.find((row) => row.value === settings.model) || models[0] || null
     const voicePicked = pickVoiceModel(providers, settings.voiceModel)
     return {
-      theme: deps.getTheme?.() || 'dark',
       wayland: require('./capture').isWayland(),
       hasModel: Boolean(picked),
       hasVoiceModel: Boolean(voicePicked),
@@ -894,6 +937,8 @@ function createAxonService(deps) {
     if (!model) {
       throw fail('NO_VOICE_MODEL', '尚未在設定 → 模型設定加入即時語音模型（例如 OpenRouter 的 google/gemini-4-live）')
     }
+    // 等使用者答應用麥克風的時候，懸浮視窗可能已經收掉了；不擋的話會在背景接通並開始計費
+    if (owner === 'overlay' && !overlayVisible && !snipping) return { status: 'idle', cancelled: true }
     if (voice.isActive() && (voiceOwner !== owner || voiceThreadId !== targetId)) voice.stop('switch_owner')
     voiceOwner = owner
     voiceThreadId = targetId
@@ -947,19 +992,15 @@ function createAxonService(deps) {
       wakeWord.applyConfig({ on: settings.wakeWordEnabled, keyword: settings.wakeWordPhrase, device: settings.wakeWordDevice })
     }
     if (patch && (Object.hasOwn(patch, 'gazeEnabled') || Object.hasOwn(patch, 'gazeCamera') || Object.hasOwn(patch, 'gazeCalibration'))) {
-      const { settings } = await library.read()
-      await gaze.applyConfig({
-        enabled: settings.gazeEnabled,
-        camera: settings.gazeCamera,
-        calibration: settings.gazeCalibration
-      })
+      await applyGaze()
     }
     return state()
   }
 
   async function toggleGaze() {
     const { settings } = await library.read()
-    const next = !settings.gazeEnabled
+    // 出錯時按一下是再試一次，不是關掉
+    const next = !settings.gazeEnabled || gaze.status().state === 'error'
     if (next && getDisplays().length < 2) {
       throw fail('SINGLE_DISPLAY', '目前只有單一螢幕，接上多螢幕時才會用到扭頭跟隨')
     }
@@ -971,10 +1012,7 @@ function createAxonService(deps) {
     state,
     open,
     send,
-    stop: async (id) => {
-      if (cua?.isForegroundActive()) cua.releaseForeground()
-      if (live.has(id) && host.running()) await host.request('stop', { threadId: id })
-    },
+    stop: stopThread,
     answer,
     createChannel: async (input) => {
       const channelId = await library.createChannel(input)
@@ -1006,7 +1044,6 @@ function createAxonService(deps) {
     removeBookmark: async (id) => library.removeBookmark(id),
     openOverlay: (mode = 'type') => { getOverlay().show(mode); return true },
     closeOverlay: () => { overlay?.hide(); return true },
-    setTheme: (theme) => { overlay?.setTheme(theme); glow?.setTheme(theme); cua?.setTheme(theme) },
     testGlow: () => {
       if (!getGlow().available) throw fail('NO_GLOW', 'Wayland 桌面不能在螢幕上畫亮邊')
       getGlow().flash(null)
@@ -1020,7 +1057,6 @@ function createAxonService(deps) {
     voiceAudio: (owner, b64) => sendVoiceAudio(owner, b64),
     wakeInstall: async () => { await wakeWord.install(); return state() },
     wakeRemove: async () => { wakeWord.remove(); await library.configure({ wakeWordEnabled: false }); return state() },
-    gazeInstall: async () => { await gaze.ensureAssets(); return state() },
     gazeCalibrate: async () => { await gaze.startCalibration(); return state() },
     gazeCancelCalibration: () => { gaze.cancelCalibration(); return gaze.status() },
     gazeClearCalibration: async () => configure({ gazeCalibration: null }),
@@ -1039,7 +1075,6 @@ function createAxonService(deps) {
       pageEmit({ type: 'reveal', id: DAILY })
       deps.focusMainApp?.()
     },
-    initOverlayHotkey: initBackground,
     initBackground,
     openFolder: async (id) => {
       const target = await library.find(id || DAILY)

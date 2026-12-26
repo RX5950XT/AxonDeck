@@ -157,4 +157,26 @@ function checkMcp(name, hints = {}) {
   return MCP_PAY_RE.test(tool) ? 'pay' : null
 }
 
-module.exports = { LABELS, checkShell, checkMcp }
+/** 問句：「可以嗎」「是不是會刪檔案」都還沒答應 */
+const ASKING_RE = /[?？嗎吗呢]|什麼|什么|怎麼|怎么|為何|为何|為什|为什|是不是|會不會|会不会|能不能|可不可以|要不要/
+/** 整段就是答應。「好了」「可以了」是夠了的意思、「是喔」「對喔」只是應聲，都不算 */
+const YES_RE = new RegExp(`^(?:${[
+  '好{1,3}', '好[的啊呀喔哦啦吧]', '(?:可以){1,2}[的啊呀喔哦]?', '行啊?', '[沒没][問问][題题]', '是的?', '[對对]{1,3}[的啊]?',
+  '我?(?:同意|[確确]定|[確确][認认]|允[許许])', '(?:[請请]|可以|同意|[確确]定|好的?)?(?:[繼继][續续]|[執执]行){1,2}吧?', 'ok|okay|yes|sure|allow'
+].join('|')})$`)
+const NO_RE = /^(?:我|還是|还是|先|那|請|请|[對对]不起|抱歉|不好意思)*(?:不(?!好意思)|別|别|取消|拒[絕绝]|停|算了|no(?:pe)?$|stop|cancel|don'?t|deny|reject)/
+
+/**
+ * 使用者用講的回答危險動作（清空磁碟、關機、付款）算不算同意。每一段都要是明確的答應才算；
+ * 「嗯」「謝謝」只是應聲，不影響判斷；有否定就是拒絕，疑問、猶豫、聽不懂都回空字串，要再問一次。
+ * @param {string} raw @returns {'yes' | 'no' | ''}
+ */
+function readConsent(raw) {
+  const said = String(raw || '').normalize('NFKC').toLowerCase().trim()
+  const parts = said.replace(/^使用者(?:說|回答|表示)?/, '').split(/[\s，,。.！!、；;：:~「」"]+/).filter((part) => part && !/^(?:嗯+|[謝谢]{2}你?)$/.test(part))
+  if (parts.some((part) => NO_RE.test(part))) return 'no'
+  if (!parts.length || ASKING_RE.test(said)) return ''
+  return parts.every((part) => YES_RE.test(part)) ? 'yes' : ''
+}
+
+module.exports = { LABELS, checkShell, checkMcp, readConsent }

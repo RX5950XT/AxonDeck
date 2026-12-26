@@ -1794,7 +1794,10 @@
                   <input type="checkbox" class="switch" id="handsOn" disabled />
                 </label>
               </header>
-              <p id="handsProblem" class="hands-problem" role="alert" hidden></p>
+              <div id="handsProblem" class="hands-problem" role="alert" hidden>
+                <span id="handsProblemText"></span>
+                <button type="button" id="handsProblemBtn" class="btn btn-secondary btn-sm">再試一次</button>
+              </div>
               <div class="hands-main">
                 <div class="hands-stage">
                   <canvas id="handsView" aria-label="鏡頭看到的手"></canvas>
@@ -1802,6 +1805,7 @@
                   <span id="handsStats" class="hands-live-stats" hidden></span>
                   <div id="handsStageHint" class="hands-stage-empty">
                     <p>伸出食指就能當滑鼠用。畫面全程只在本機算，不存檔、不上傳。</p>
+                    <p id="handsDownloadNote"></p>
                     <button type="button" id="handsStartBtn" class="btn btn-primary btn-sm">開啟手勢滑鼠</button>
                   </div>
                 </div>
@@ -1813,15 +1817,19 @@
                     </div>
                     <button type="button" id="handsPracticeReset" class="btn btn-secondary btn-sm">重練</button>
                   </header>
+                  <div id="handsPracticeOff" class="hands-practice-off">
+                    <span id="handsPracticeOffText">先開啟手勢滑鼠再練習。</span>
+                    <button type="button" id="handsPracticeStart" class="btn btn-secondary btn-sm">開啟</button>
+                  </div>
                   <nav id="handsPracticeTabs" class="hands-practice-tabs" role="tablist" aria-label="練習關卡">
-                    <button type="button" class="hands-step-tab is-active" role="tab" data-step="click" aria-selected="true"><span class="hands-step-dot"></span>點擊</button>
-                    <button type="button" class="hands-step-tab" role="tab" data-step="drag" aria-selected="false"><span class="hands-step-dot"></span>拖曳</button>
-                    <button type="button" class="hands-step-tab" role="tab" data-step="scroll" aria-selected="false"><span class="hands-step-dot"></span>滾動</button>
-                    <button type="button" class="hands-step-tab" role="tab" data-step="right" aria-selected="false"><span class="hands-step-dot"></span>右鍵</button>
-                    <button type="button" class="hands-step-tab" role="tab" data-step="lift" aria-selected="false"><span class="hands-step-dot"></span>提起與語音</button>
+                    <button type="button" class="hands-step-tab is-active" role="tab" id="handsStep-click" data-step="click" aria-controls="handsArena" aria-selected="true"><span class="hands-step-dot"></span>點擊</button>
+                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-drag" data-step="drag" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>拖曳</button>
+                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-scroll" data-step="scroll" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>滾動</button>
+                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-right" data-step="right" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>右鍵</button>
+                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-lift" data-step="lift" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>提起與語音</button>
                   </nav>
-                  <p id="handsPracticePrompt" class="hands-practice-prompt"></p>
-                  <div id="handsArena" class="hands-arena"></div>
+                  <p id="handsPracticePrompt" class="hands-practice-prompt" aria-live="polite"></p>
+                  <div id="handsArena" class="hands-arena" role="tabpanel" aria-labelledby="handsStep-click"></div>
                 </section>
               </div>
               <aside class="hands-side">
@@ -1836,9 +1844,9 @@
                   <div class="hands-field-wrap">
                     <label class="hands-field">
                       <span>追蹤鏡頭</span>
-                      <select class="select" id="handsCamera"></select>
+                      <select class="select" id="handsCamera" disabled><option value="">讀取鏡頭中…</option></select>
                     </label>
-                    <small class="hands-share-note">自動與虛擬鏡頭、多螢幕扭頭跟隨共用同一顆鏡頭。</small>
+                    <small id="handsCameraNote" class="hands-share-note">AxonDeck 別的功能也在用鏡頭時，會自動共用同一顆。</small>
                   </div>
                 </section>
                 <section class="hands-card hands-guide" aria-label="手勢一覽">
@@ -1846,7 +1854,7 @@
                   <dl id="handsMoves" class="hands-moves">
                     <div data-state="point"><dt><span class="hands-move-dot"></span>食指指著螢幕</dt><dd>移動游標</dd></div>
                     <div data-state="press"><dt><span class="hands-move-dot"></span>拇指按下去再放開</dt><dd>左鍵／連點</dd></div>
-                    <div data-state="drag hold"><dt><span class="hands-move-dot"></span>拇指按住移／握拳續拖</dt><dd>拖曳搬運</dd></div>
+                    <div data-state="drag hold"><dt><span class="hands-move-dot"></span>拇指按住再移動（握拳可換位置）</dt><dd>拖曳搬運</dd></div>
                     <div data-state="scroll"><dt><span class="hands-move-dot"></span>食指中指一起伸上下移</dt><dd>頁面滾動</dd></div>
                     <div data-state="right"><dt><span class="hands-move-dot"></span>兩指伸著，拇指按一下</dt><dd>右鍵點擊</dd></div>
                     <div data-state="lift"><dt><span class="hands-move-dot"></span>手張開</dt><dd>提起暫停</dd></div>

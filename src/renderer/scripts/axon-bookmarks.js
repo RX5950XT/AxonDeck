@@ -8,6 +8,8 @@ import { toolIcon } from './ws-tool-icons.js'
 
 const OPEN_KEY = 'axonRightOpen'
 const FILTER_KEY = 'axonBookmarkFilter'
+/** 卡片平常只露五行；側欄最窄時五行大約放得下這麼多字 */
+const SHORT_CHARS = 70
 
 function formatTime(ms) {
   if (!ms) return ''
@@ -74,7 +76,6 @@ export function initBookmarks(deps) {
 
   function cardNode(row) {
     const source = resolveSource(row.threadId)
-    const isExpanded = expanded.has(row.id)
     const card = el('article', 'axon-bm-card')
 
     const head = el('div', 'axon-bm-head')
@@ -83,23 +84,28 @@ export function initBookmarks(deps) {
       el('span', 'axon-bm-time', formatTime(row.createdAt))
     )
 
-    const body = el('div', `axon-bm-text${isExpanded ? ' is-expanded' : ''}`, isExpanded ? row.text : (row.preview || row.text))
-    const canExpand = row.text.length > (row.preview || '').length || row.text.includes('\n')
-    if (canExpand) {
-      body.classList.add('is-expandable')
-      body.title = isExpanded ? '點一下收起' : '點一下看全文'
-      body.addEventListener('click', () => {
-        if (expanded.has(row.id)) expanded.delete(row.id)
-        else expanded.add(row.id)
-        renderList()
-      })
+    const body = el('div', 'axon-bm-text')
+    const more = el('button', 'axon-bm-btn')
+    more.type = 'button'
+    more.hidden = row.text.length <= SHORT_CHARS && !row.text.includes('\n')
+    const paint = () => {
+      const isExpanded = expanded.has(row.id)
+      body.classList.toggle('is-expanded', isExpanded)
+      body.textContent = isExpanded ? row.text : (row.preview || row.text)
+      more.textContent = isExpanded ? '收起' : '看全文'
+      more.setAttribute('aria-expanded', String(isExpanded))
     }
+    more.addEventListener('click', () => {
+      if (!expanded.delete(row.id)) expanded.add(row.id)
+      paint()
+    })
+    paint()
 
     const actions = el('div', 'axon-bm-actions')
     const copy = el('button', 'axon-bm-btn', '複製')
     copy.type = 'button'
     copy.addEventListener('click', () => deps.onCopy(row.text, copy))
-    actions.append(copy)
+    actions.append(more, copy)
 
     if (source.exists) {
       const jump = el('button', 'axon-bm-btn', '跳到原處')
@@ -155,8 +161,6 @@ export function initBookmarks(deps) {
     },
     isBookmarked(threadId, itemKey) {
       return rows.some((row) => row.threadId === threadId && row.itemKey === itemKey)
-    },
-    open: () => setOpen(true),
-    close: () => setOpen(false)
+    }
   }
 }

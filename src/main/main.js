@@ -715,13 +715,54 @@ function loadStudio() {
 
 /** 手勢滑鼠：第一次進那一頁才載，鏡頭要使用者自己打開 */
 function loadHands() {
-  handsMod ||= require('./hands/service').createHandsService({
+  if (handsMod) return handsMod
+  handsMod = require('./hands/service').createHandsService({
     userDataPath: app.getPath('userData'),
     onTalk: (action) => {
-      loadDictation().then((d) => d.talk(action)).catch((err) => console.error('[hands] dictation failed:', err?.message || err))
+      loadDictation().then((d) => {
+        const problem = d.talk(action)
+        if (problem) loadDictationHud().update({ state: 'error', message: problem })
+      }).catch((err) => console.error('[hands] dictation failed:', err?.message || err))
+    },
+    speechProblem: () => loadDictation().then((d) => d.asrProblem()),
+    onLive: () => {
+      sendToPages('hands:live', handsMod.live)
+      refreshTray()
+    },
+    // 正看著手勢頁就不用再跳通知，頁面上已經寫了
+    onCrash: (message, watching) => { if (!watching || !BrowserWindow.getFocusedWindow()) notifyHands(message) }
+  })
+  let paused = false
+  require('./platform/away').watchAway((away) => {
+    if (away && handsMod.live) {
+      paused = true
+      handsMod.stop().catch((error) => console.error('[hands] stop:', error?.message || error))
+    } else if (!away && paused) {
+      paused = false
+      handsMod.start().catch((error) => notifyHands(error?.userMessage || '手勢滑鼠開不起來，請再試一次。'))
     }
   })
   return handsMod
+}
+
+/** 使用者多半在別的程式裡用手勢：停掉要說一聲，不然只看到游標突然不動 */
+function notifyHands(message) {
+  const { Notification } = require('electron')
+  if (!Notification.isSupported()) return
+  const note = new Notification({ title: '手勢滑鼠', body: message, icon: APP_ICON })
+  note.on('click', () => {
+    showMainWindow()
+    pageWindows.navigate({ page: 'hands' }).then(() => showPageWindow('hands')).catch(() => console.warn('[hands] 開不了頁面'))
+  })
+  note.show()
+}
+
+/** 系統匣的開關：不用回主視窗也能開關 */
+function toggleHands() {
+  const hands = loadHands()
+  const done = hands.live ? hands.stop() : hands.start()
+  // 開失敗時勾勾已經被按上去了，要畫回來
+  done.catch((error) => notifyHands(error?.userMessage || '手勢滑鼠開不起來，請再試一次。')).finally(refreshTray)
 }
 
 /** 語音輸入的全域鍵盤 hook 就看這個開關，改完立刻套用 @param {boolean} on */
@@ -743,7 +784,6 @@ function saveTheme(value) {
   appTheme.set(theme)
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(mainBackgroundColor())
   pageWindows?.repaint()
-  axonMod?.setTheme(theme)
 }
 
 /** Axon 透過安全白名單修改 App 全站設定，並同步通知所有頁面即時生效 */
@@ -872,7 +912,6 @@ function loadAxon() {
       axonHotkeys.delete(accelerator)
       try { globalShortcut.unregister(accelerator) } catch { /* ignore */ }
     },
-    getTheme: appTheme.current,
     focusMainApp: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore()
@@ -929,7 +968,7 @@ function startAxonSchedules() {
   const readSaved = () => fs.promises.readFile(path.join(app.getPath('userData'), 'axon.json'), 'utf8').then(JSON.parse).catch(() => null)
   setTimeout(async () => {
     const saved = await readSaved()
-    if (!saved?.settings?.overlayHotkey && !saved?.settings?.wakeWordEnabled) return
+    if (!saved?.settings?.overlayHotkey && !saved?.settings?.wakeWordEnabled && !saved?.settings?.gazeEnabled) return
     await loadAxon().initBackground()
   }, 2000)
   setTimeout(async () => {
@@ -1355,16 +1394,24 @@ function ensureTray() {
     icon = icon.resize({ width: 18, height: 18 })
   }
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
-  tray.setToolTip('AxonDeck（背景執行中）')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '顯示 AxonDeck', click: showMainWindow },
-    { type: 'separator' },
-    { label: '結束 AxonDeck', click: () => app.quit() }
-  ]))
+  refreshTray()
   if (!platform.isDarwin) {
     tray.on('click', showMainWindow)
     tray.on('double-click', showMainWindow)
   }
+}
+
+/** 選單與提示跟著手勢滑鼠開沒開重畫（Linux 改了項目一定要整份重設才會變） */
+function refreshTray() {
+  if (!tray || tray.isDestroyed()) return
+  const handsOn = handsMod?.live === true
+  tray.setToolTip(handsOn ? 'AxonDeck（手勢滑鼠與鏡頭開著）' : 'AxonDeck（背景執行中）')
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '顯示 AxonDeck', click: showMainWindow },
+    { label: '手勢滑鼠', type: 'checkbox', checked: handsOn, visible: !require('./hands/support').unsupportedReason(), click: toggleHands },
+    { type: 'separator' },
+    { label: '結束 AxonDeck', click: () => app.quit() }
+  ]))
 }
 
 /**
@@ -3093,10 +3140,10 @@ registerHandsIpc({
     configure: (...args) => loadHands().configure(...args),
     start: (...args) => loadHands().start(...args),
     stop: (...args) => loadHands().stop(...args),
-    record: (...args) => loadHands().record(...args),
-    forget: (...args) => loadHands().forget(...args),
+    openSettings: (...args) => loadHands().openSettings(...args),
     watch: (...args) => loadHands().watch(...args)
   },
+  isLive: () => handsMod?.live === true,
   isMainSender: assertMainWindowSender
 })
 
@@ -3130,7 +3177,6 @@ registerAxonIpc({
     voiceAudio: (...args) => loadAxon().voiceAudio(...args),
     wakeInstall: (...args) => loadAxon().wakeInstall(...args),
     wakeRemove: (...args) => loadAxon().wakeRemove(...args),
-    gazeInstall: (...args) => loadAxon().gazeInstall(...args),
     gazeCalibrate: (...args) => loadAxon().gazeCalibrate(...args),
     gazeCancelCalibration: (...args) => loadAxon().gazeCancelCalibration(...args),
     gazeClearCalibration: (...args) => loadAxon().gazeClearCalibration(...args),

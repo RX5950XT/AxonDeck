@@ -516,7 +516,7 @@ function createGazeTracker(deps) {
     }
     cal.collecting = false
     cal.samples = []
-    glow?.hold(display)
+    glow?.hold(display, 'gaze')
     show(`請自然看著「${label}」…`, 0, 'prepare')
     await cal.sleep(CAL_PREPARE_MS)
 
@@ -586,7 +586,7 @@ function createGazeTracker(deps) {
     } finally {
       activeCal = null
       glow?.clearBanner?.()
-      glow?.stop?.()
+      glow?.stop?.('gaze')
       settle()
     }
   }

@@ -11,8 +11,8 @@
  *    - Windows：`PrintWindow` 截圖＋UIA 元素樹＋UIA `Invoke`/`SetValue`／`PostMessage`
  *    - macOS：desktopCapturer 截圖＋輔助使用（AX）；Linux：Composite 截圖＋AT-SPI
  *    - 看不見的獨立桌面：Windows `CreateDesktop`、Linux `Xvfb`，macOS 沒有
- * 3. 背景瀏覽器多開並行槽（`cua-browser.js`，最多 4 條獨立網頁線程同時跑，附 PiP 偷看）
- * 4. 零常駐開銷：沒用時不啟動 probe 也不建 HUD 視窗，閒置 90 秒自動回收
+ * 3. 背景瀏覽器多開並行槽（`cua-browser.js`，附 PiP 偷看）
+ * 4. 零常駐開銷：沒用時不啟動 probe 也不建 HUD 視窗，閒置 90 秒自動回收；對話收工後隱藏桌面五分鐘沒人用就關
  */
 
 const { nativeImage, screen, shell, systemPreferences } = require('electron')
@@ -20,14 +20,21 @@ const { spawn } = require('child_process')
 const { resolveProbeExe } = require('../native-probe')
 const { isDarwin, isLinux, isWindows } = require('../platform')
 const { fail } = require('../user-error')
-const { getSources, isWayland, pickSource, toDipRect, toScreenRect } = require('./capture')
+const { getSources, isWayland, pickSource, toDipRect, toScreenRect, waitStill } = require('./capture')
+const { sortDisplays } = require('./displays')
+const { currentDisplay, displayByName, pressables } = require('./screen')
 const { SETTLE_MS } = require('./screen-glow')
 const { createCuaHud } = require('./cua-hud')
 const { createCuaBrowserPool } = require('./cua-browser')
 
 const IDLE_STOP_MS = 90_000
+const DESKTOP_IDLE_MS = 5 * 60_000
 const CALL_TIMEOUT_MS = 20_000
+/** 喊停不排在連招後面，原生端馬上會回；等不到就別讓使用者一直等 */
+const DISARM_TIMEOUT_MS = 3000
 const MAC_SHOT_SIDE = 1280
+/** 跟 Windows 原生端（cua_look.rs）一樣多 */
+const MAX_ITEMS = 200
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** 操作完要看畫面時：`minMs` 內不下定論（按下去要一下才有反應），最多等到 `maxMs`；載入好就提早回來 */
@@ -43,18 +50,45 @@ const LAUNCH_WAIT_MS = 5000
  * type 的 clear／submit 拆成按鍵，跟背景瀏覽器同一套寫法。
  */
 function planForeground(actions) {
-  const steps = [...actions]
+  // `step`＝模型寫的第幾步；拆開之後失敗了，才說得出是它的哪一步
+  const steps = actions.map((act, i) => ({ ...act, step: i + 1 }))
   let waited = 0
   while (steps.at(-1)?.op === 'wait') waited += Number(steps.pop().ms) || 200
   const list = steps.flatMap(({ clear, submit, ...act }) => (act.op !== 'type' ? [act] : [
-    ...(clear ? [{ op: 'key', combo: isDarwin ? 'Cmd+A' : 'Ctrl+A' }] : []),
+    ...(clear ? [{ op: 'key', combo: isDarwin ? 'Cmd+A' : 'Ctrl+A', step: act.step }] : []),
     act,
-    ...(submit ? [{ op: 'key', combo: 'Enter' }] : [])
+    ...(submit ? [{ op: 'key', combo: 'Enter', step: act.step }] : [])
   ]))
   const last = list.at(-1)
   const opens = last?.op === 'key' && /^(enter|return|f5)$/i.test(String(last.combo || '').trim())
   const base = opens || waited ? AFTER_LOAD : AFTER_ACT
-  return { list, waited, settle: { minMs: waited && !list.length ? 0 : base.minMs, maxMs: Math.max(base.maxMs, Math.min(waited, 8000)) } }
+  // 只是再等一下：Windows 看得出網頁還在不在載入，好了就能走；其他平台只看畫面有沒有在動，要多給一點時間
+  const justWait = isWindows && waited && !list.length
+  return { list, waited, settle: { minMs: justWait ? 0 : base.minMs, maxMs: Math.max(base.maxMs, Math.min(waited, 8000)) } }
+}
+
+/** 連招要多久：等待與打字的時間要另外加上去，不然做到一半就會被當成沒反應 */
+const batchTimeout = (actions) => actions.reduce((sum, { op, ms, text }) => sum + (op === 'wait' ? Math.min(5000, Number(ms) || 200) : 0) + String(text || '').length * 30, CALL_TIMEOUT_MS)
+
+/** 一步一步送；中途失敗要講前面做到哪，不然模型整串重來，字會打兩次 */
+async function runEach(acts, send) {
+  const results = []
+  for (const act of acts) {
+    try {
+      results.push(await send(act))
+    } catch (error) {
+      const why = error?.userMessage || error?.message || String(error)
+      throw results.length ? fail(error?.code || 'CUA_ERR', `第 ${results.length + 1} 步失敗（前面 ${results.length} 步已經做了，不要重做）：${why}`) : error
+    }
+  }
+  return results
+}
+
+/** 原生端給的像素 → JPEG */
+function toJpeg(shot, quality) {
+  if (!shot?.bgraBase64 || !(shot.width > 0 && shot.height > 0)) return ''
+  const image = nativeImage.createFromBitmap(Buffer.from(shot.bgraBase64, 'base64'), { width: shot.width, height: shot.height })
+  return image.isEmpty() ? '' : image.toJPEG(quality).toString('base64')
 }
 
 /** macOS 的原生小程式不拍視窗，由 Electron 拍；其他平台拿回來的是像素 */
@@ -75,8 +109,12 @@ function toWindowAct({ id, op, ...rest }) {
 /** 先全部檢查過再送，不會做到一半才發現後面的寫錯 */
 const toWindowActs = (actions) => (Array.isArray(actions) ? actions.slice(0, 12) : []).map(toWindowAct)
 
-/** @param {{ getGlow: () => any, getTheme?: () => string, getPreferredDisplay?: () => any, onAbort?: (reason: string) => void }} deps */
-function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
+/**
+ * @param {{ getGlow: () => any, getPreferredDisplay?: () => any, onAbort?: (reason: string, owner: string) => void,
+ *   aroundCapture?: <T>(fn: () => Promise<T>) => Promise<T> }} deps
+ *   `aroundCapture`＝Mac／Linux 拍螢幕前先收起自家視窗、拍完放回（Windows 有內容保護，直接拍）；`owner`＝發起前景操控的對話，可能是空的
+ */
+function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn) => fn() } = {}) {
   let child = null
   let readyPromise = null
   let nextId = 1
@@ -84,6 +122,14 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
   let fgActive = false
   let fgDisplay = null
   let fgText = ''
+  let fgOwner = ''
+  /** 正在送動作，還是停在兩步之間等模型想 */
+  let fgRunning = false
+  /** 兩步之間被使用者中止、那個對話還不知道：下一次動手前要先告訴它。null＝沒有 */
+  let missedAbort = null
+  let deskTimer = null
+  /** 對話都收工了，只剩背景的東西還開著 */
+  let resting = false
   let bgWinCount = 0
   let bgWinText = ''
   let hiddenDesktops = 0
@@ -92,10 +138,15 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
   /** @type {Map<number, { resolve: Function, reject: Function, timer: any }>} */
   const pending = new Map()
 
-  const browsers = createCuaBrowserPool({ onChange: syncHud })
+  const browsers = createCuaBrowserPool({
+    onChange: (active) => {
+      if (active) resting = false
+      syncHud()
+    }
+  })
   const hud = createCuaHud({
-    getTheme,
-    onStop: () => void abortAll('hud'),
+    // 已經沒有人在操控，按下去只是收東西，不要跟對話說「使用者中止了」
+    onStop: () => void (resting && !fgActive ? closeBackground() : abortAll('hud')),
     onTogglePip: () => { browsers.togglePip(); syncHud() }
   })
 
@@ -115,7 +166,14 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     if (totalBg > 0) {
       const brList = browsers.list()
       const label = brList[0]?.status || bgWinText || (hiddenDesktops > 0 ? `隱藏桌面運行中（${hiddenDesktops} 張）` : '背景任務運行中…')
-      hud.update({
+      hud.update(resting ? {
+        mode: 'background',
+        done: true,
+        badge: '已完成',
+        text: `${totalBg} 個背景視窗還開著，五分鐘沒用會自動關`,
+        hasPip: brCount > 0,
+        pipOpen: browsers.isPipOpen()
+      } : {
         mode: 'background',
         badge: totalBg > 1 ? `背景並行 ×${totalBg}` : '背景運行中',
         text: label,
@@ -144,6 +202,10 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     const proc = child
     child = null
     readyPromise = null
+    // 隱藏桌面由那支程式開的，它結束就跟著收掉了
+    hiddenDesktops = 0
+    clearTimeout(deskTimer)
+    deskTimer = null
     for (const [, p] of pending) {
       clearTimeout(p.timer)
       p.reject(fail('CUA_STOPPED', 'Computer Use 引擎已停止'))
@@ -201,10 +263,12 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
           } else if (msg.type === 'cursor') {
             if (fgActive) getGlow().showCursor(msg.x, msg.y, msg.action || 'move')
           } else if (msg.type === 'abort') {
+            // 剛好在收尾時動了滑鼠：已經不是操控中了
+            if (!fgActive) continue
             handleAbort(msg.reason || 'user')
             // Windows 自己已經停止監看；再送一次會把使用者正按著的滑鼠鍵放開
-            if (!isWindows) void callProbe('disarm').catch(() => {})
-            scheduleIdle()
+            if (isWindows) scheduleIdle()
+            else void disarm()
           } else if (msg.id && pending.has(msg.id)) {
             const entry = pending.get(msg.id)
             pending.delete(msg.id)
@@ -217,24 +281,24 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
 
       proc.once('error', (err) => {
         if (!settled) { settled = true; clearTimeout(bootTimer); reject(err) }
-        if (child === proc) stopProbe()
+        if (child === proc) { stopProbe(); syncHud() }
       })
       proc.once('close', () => {
         if (!settled) { settled = true; clearTimeout(bootTimer); reject(fail('CUA_EXIT', 'Computer Use 引擎意外結束')) }
-        if (child === proc) stopProbe()
+        if (child === proc) { stopProbe(); syncHud() }
       })
     })
     return readyPromise
   }
 
-  async function callProbe(op, payload = {}) {
+  async function callProbe(op, payload = {}, timeoutMs = CALL_TIMEOUT_MS) {
     const proc = await ensureProbe()
     return new Promise((resolve, reject) => {
       const id = nextId++
       const timer = setTimeout(() => {
         pending.delete(id)
         reject(fail('CUA_TIMEOUT', `Computer Use 指令逾時（${op}）`))
-      }, CALL_TIMEOUT_MS)
+      }, timeoutMs)
       pending.set(id, { resolve, reject, timer })
       try {
         proc.stdin.write(`${JSON.stringify({ ...payload, id, op })}\n`)
@@ -246,44 +310,77 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     })
   }
 
-  function handleAbort(reason) {
-    lastAbortReason = reason
-    fgActive = false
-    fgText = ''
-    fgDisplay = null
-    const glow = getGlow()
-    glow.clearCursor()
-    glow.stop()
-    syncHud()
-    onAbort?.(reason)
+  /** 停手、放開所有按鍵、不再盯著使用者的滑鼠 */
+  async function disarm() {
+    if (child) await callProbe('disarm', {}, DISARM_TIMEOUT_MS).catch((error) => console.error('[axon] cua disarm:', error?.userMessage || error))
+    scheduleIdle()
   }
 
-  function releaseForeground() {
-    if (!fgActive) return
+  function endForeground() {
     fgActive = false
     fgText = ''
+    fgOwner = ''
     fgDisplay = null
     const glow = getGlow()
     glow.clearCursor()
-    glow.stop()
+    glow.stop('cua')
     syncHud()
-    if (child) void callProbe('disarm').catch(() => {})
+  }
+
+  function handleAbort(reason) {
+    const owner = fgOwner
+    if (fgActive && !fgRunning) missedAbort = owner
+    lastAbortReason = reason
+    endForeground()
+    onAbort?.(reason, owner)
+  }
+
+  /** 沒給 `owner` 就是不管誰在操控 */
+  const isForegroundActive = (owner) => fgActive && (!owner || owner === fgOwner)
+
+  /** 前景操控收掉；給了 `owner` 而現在是別的對話在操控，就不動它 */
+  async function releaseForeground(owner) {
+    if (!isForegroundActive(owner)) return
+    endForeground()
+    await disarm()
+  }
+
+  /**
+   * 對話收工：歸還滑鼠，隱藏桌面沒人再用就五分鐘後關（背景瀏覽器自己會計時）
+   * @param {boolean} othersBusy 別的對話還在用電腦：背景的東西是它的，不算收工
+   */
+  function releaseThread(threadId, othersBusy) {
+    void releaseForeground(threadId)
+    if (missedAbort === threadId) missedAbort = null
+    if (othersBusy) return
+    if (hiddenDesktops > 0) deskTimer ||= setTimeout(() => void closeDesktops(), DESKTOP_IDLE_MS)
+    resting = !fgActive && bgWinCount === 0
+    syncHud()
+  }
+
+  async function closeDesktops() {
+    clearTimeout(deskTimer)
+    deskTimer = null
+    if (!child) return
+    for (const { desktop } of await refreshDesktopCount()) {
+      await callProbe('desktop_close', { desktop }).catch((error) => console.error('[axon] cua desktop_close:', error?.userMessage || error))
+    }
+    await refreshDesktopCount()
+  }
+
+  async function closeBackground() {
+    browsers.closeAll()
+    await closeDesktops()
+    bgWinCount = 0
+    bgWinText = ''
+    syncHud()
     scheduleIdle()
   }
 
   async function abortAll(reason = 'user') {
     handleAbort(reason)
-    if (child) {
-      await callProbe('disarm').catch(() => {})
-      const list = await callProbe('desktop_list').catch(() => ({ desktops: [] }))
-      for (const d of (list?.desktops || [])) await callProbe('desktop_close', { desktop: d.desktop }).catch(() => {})
-    }
-    browsers.closeAll()
-    bgWinCount = 0
-    hiddenDesktops = 0
-    bgWinText = ''
-    syncHud()
-    scheduleIdle()
+    await disarm()
+    await closeBackground()
     return true
   }
 
@@ -296,101 +393,92 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     return { x: Math.round(dipX), y: Math.round(dipY) }
   }
 
-  /** 由左到右：螢幕1、螢幕2… */
-  const orderedDisplays = () => [...screen.getAllDisplays()].sort((a, b) => {
-    const dx = a.bounds.x - b.bounds.x
-    return Math.abs(dx) > 60 ? dx : a.bounds.y - b.bounds.y
-  })
+  /** 實體像素的這一點在哪一塊螢幕（macOS 本來就是同一套座標） */
+  function displayAt({ x, y }) {
+    const at = { x: Math.round(x), y: Math.round(y) }
+    return screen.getDisplayNearestPoint(typeof screen.screenToDipPoint === 'function' ? screen.screenToDipPoint(at) : at)
+  }
 
+  /** 「螢幕2」「左邊螢幕」，只寫「2」「左邊」也認。看不懂就講清楚，不要默默換一塊去點 */
   function resolveDisplay(name, preferredDisplayId = null) {
-    const ordered = orderedDisplays()
-    const m = String(name || '').match(/(\d+)/)
-    if (m) {
-      const idx = Number(m[1]) - 1
-      if (ordered[idx]) return ordered[idx]
-    }
-    if (preferredDisplayId != null) {
-      const pref = ordered.find((d) => d.id === preferredDisplayId)
-      if (pref) return pref
-    }
-    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    const said = String(name || '').trim().replace(/^(?:monitor|display)\s*/i, '螢幕')
+    if (!said) return currentDisplay(preferredDisplayId)
+    const display = displayByName(said, preferredDisplayId) || displayByName(`${said}螢幕`, preferredDisplayId)
+    if (!display) throw fail('NO_SCREEN', `看不懂「${name}」是哪塊螢幕，請用「螢幕1」「螢幕2」、「主螢幕」或「左邊螢幕」這種說法。`)
+    return display
   }
 
   /**
    * 前景取圖＋按鈕清單（不需先叫 look_at_screen）。Windows 由原生端等畫面穩定後一次交出；
-   * 其他平台固定等 `minMs` 再走 Electron 截圖。`follow`＝改看最前面的視窗所在的螢幕。
+   * Mac／Linux 自己連拍比對，再走 Electron 截圖。`follow`＝改看最前面的視窗所在的螢幕。
    */
-  async function observeForeground({ glow = true, settle = PEEK, follow = false, ...where } = {}) {
+  async function observeForeground({ glow = true, settle = PEEK, follow = false, displayName = '', preferredDisplayId = null, withElements = true } = {}) {
     checkAccess({ foreground: true })
-    const display = resolveDisplay(where.displayName, where.preferredDisplayId)
-    if (glow) getGlow().flash(display, 1400)
+    const display = resolveDisplay(displayName, preferredDisplayId)
+    const flash = (target) => { if (glow) getGlow().flash(target, 1400) }
     if (!isWindows) {
-      await pause(settle.minMs)
-      return observeByElectron(where)
+      const seen = await observeStill(display, { settle, follow, withElements })
+      // 這兩個平台的截圖會拍到亮邊，拍完才亮
+      flash(seen.display)
+      return seen
     }
+    flash(display)
     const { bounds } = display
     const at = toPhysicalPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     const seen = await callProbe('look', { ...at, follow, ...settle })
     scheduleIdle()
+    const shown = displayAt({ x: seen.x + 40, y: seen.y + 40 })
     // 獨佔全螢幕的遊戲用這個方法拍會是全黑，換 Electron 的拍法
-    if (seen.blank) return observeByElectron(where)
-    const displays = orderedDisplays()
-    const screenAt = (x, y) => displays.find(({ bounds: b }) => {
-      const dip = screen.screenToDipPoint({ x: Math.round(x), y: Math.round(y) })
-      return dip.x >= b.x && dip.x < b.x + b.width && dip.y >= b.y && dip.y < b.y + b.height
-    })
-    const shown = screenAt(seen.x + 40, seen.y + 40) || display
-    const frontAt = seen.front && screenAt(seen.front.x, seen.front.y)
-    const image = nativeImage.createFromBitmap(Buffer.from(seen.bgraBase64, 'base64'), { width: seen.width, height: seen.height })
+    if (seen.blank) return observeByElectron(shown, withElements, { front: seen.front, settled: seen.settled })
+    return describeShot(shown, { items: seen.items, settled: seen.settled, waitedMs: seen.waitedMs, front: seen.front, jpegBase64: toJpeg(seen, 74) })
+  }
+
+  /** 截圖附上它是哪一塊螢幕、最前面的視窗在哪 */
+  function describeShot(display, { front, ...shot }) {
+    const displays = sortDisplays(screen.getAllDisplays())
+    const numberOf = ({ id }) => displays.findIndex((d) => d.id === id) + 1
+    const { x, y, width, height } = display.bounds
     return {
-      screen: displays.findIndex((d) => d.id === shown.id) + 1,
+      screen: numberOf(display) || 1,
       totalScreens: displays.length,
-      display: shown,
-      rect: { x: shown.bounds.x, y: shown.bounds.y, width: shown.bounds.width, height: shown.bounds.height },
-      items: seen.items,
-      settled: seen.settled,
-      waitedMs: seen.waitedMs,
-      ...(seen.front ? { front: { title: seen.front.title, screen: frontAt ? displays.indexOf(frontAt) + 1 : 0 } } : {}),
-      jpegBase64: image.toJPEG(74).toString('base64')
+      display,
+      rect: { x, y, width, height },
+      ...(front ? { front: { title: front.title, screen: numberOf(displayAt(front)) } } : {}),
+      ...shot
     }
   }
 
-  async function observeByElectron({ displayName = '', preferredDisplayId = null, withElements = true } = {}) {
-    const rawDisplays = screen.getAllDisplays()
-    const ordered = orderedDisplays()
-    const display = resolveDisplay(displayName, preferredDisplayId)
-    const sources = await getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 1280 } })
-    const source = pickSource(sources, display, rawDisplays)
+  const frontWindow = () => callProbe('front').catch((error) => { console.error('[axon] cua front:', error?.userMessage || error); return null })
+
+  /** Mac／Linux：等畫面不動了再拍；開網址、切視窗之後要跟到新視窗所在的那塊螢幕 */
+  async function observeStill(display, { settle, follow, withElements }) {
+    const watched = fgActive && fgRunning
+    const locate = async () => {
+      if (watched && !fgActive) throw fail('USER_ABORTED', '使用者已中止 Computer Use')
+      const front = follow && await frontWindow()
+      return front ? displayAt(front) : display
+    }
+    // 沒有等就不知道靜下來了沒，不寫 settled
+    const still = settle.minMs > 0 ? await waitStill(locate, settle) : { display: await locate() }
+    const seen = await observeByElectron(still.display, withElements, { front: await frontWindow(), settled: still.settled })
+    scheduleIdle()
+    return seen
+  }
+
+  /** 截圖跟按鈕清單同時開始，才是同一個畫面 */
+  async function observeByElectron(display, withElements, extra) {
+    const { x, y, width, height } = toScreenRect(display.bounds)
+    const [sources, { items }] = await Promise.all([
+      aroundCapture(() => getSources({ types: ['screen'], thumbnailSize: { width: 1280, height: 1280 } })),
+      withElements ? pressables(['screen', x, y, x + width, y + height].map(String)) : { items: [] }
+    ])
+    const source = pickSource(sources, display)
     if (!source || source.thumbnail.isEmpty()) throw fail('CAPTURE_FAILED', '拍不到前景螢幕畫面')
-    const jpg = source.thumbnail.toJPEG(74).toString('base64')
-    const idx = ordered.findIndex((d) => d.id === display.id) + 1
-    let items = []
-    if (withElements) {
-      const exe = resolveProbeExe()
-      if (exe) {
-        const { runProbe } = require('../native-probe')
-        const { x, y, width, height } = toScreenRect(display.bounds)
-        const out = await runProbe(exe, ['ui-elements', 'screen', String(x), String(y), String(x + width), String(y + height)], { timeoutMs: 1400 }).catch(() => '')
-        const rows = out.toString().split(/\r?\n/).filter(Boolean).map((line) => {
-          const [kind, l, t, r, b, ...rest] = line.split('\t')
-          return { kind, name: rest.join(' ').trim().slice(0, 50), sides: [l, t, r, b].map(Number) }
-        })
-        const [fl, ft, fr, fb] = rows.shift()?.sides || []
-        if (fr > fl && fb > ft) {
-          const part = (v, a, b) => Math.round(Math.min(1, Math.max(0, (v - a) / (b - a))) * 1000)
-          items = rows.slice(0, 180).map(({ kind, name, sides: [x1, y1, x2, y2] }, i) => ({
-            id: i + 1, kind, name, box: [part(x1, fl, fr), part(y1, ft, fb), part(x2, fl, fr), part(y2, ft, fb)]
-          }))
-        }
-      }
-    }
-    return {
-      screen: idx || 1,
-      totalScreens: ordered.length,
-      rect: { x: Math.round(display.bounds.x), y: Math.round(display.bounds.y), width: Math.round(display.bounds.width), height: Math.round(display.bounds.height) },
-      items,
-      jpegBase64: jpg
-    }
+    return describeShot(display, {
+      ...extra,
+      items: items.slice(0, MAX_ITEMS).map((item, i) => ({ id: i + 1, ...item })),
+      jpegBase64: source.thumbnail.toJPEG(74).toString('base64')
+    })
   }
 
   function describeBatch(actions) {
@@ -412,17 +500,38 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     return actions.length > 1 ? `${base}（共 ${actions.length} 步連招）` : base
   }
 
+  /** 滑鼠鍵盤只有一份：使用者剛喊停、別的對話正在用、上一串還沒做完，都不能動手 */
+  function claimForeground(owner) {
+    if (missedAbort === owner) {
+      missedAbort = null
+      throw fail('USER_ABORTED', '使用者剛才已中止 Computer Use，這一步沒有做。立刻停手，不要重試。')
+    }
+    if (fgActive && fgOwner !== owner) throw fail('FG_BUSY', '另一個對話正在操控滑鼠鍵盤，等它做完再來。')
+    if (fgRunning) throw fail('FG_BUSY', '上一串動作還沒做完，等它回報再送下一串。')
+  }
+
+  /** 動作裡 0..1000 的相對位置換成 `base` 這塊的實體像素 */
+  function toPixels(act, base) {
+    const at = (x, y) => (Number.isFinite(Number(x)) && Number.isFinite(Number(y))
+      ? toPhysicalPoint(base.x + (Number(x) / 1000) * base.width, base.y + (Number(y) / 1000) * base.height)
+      : null)
+    const [from, to] = act.op === 'drag' ? [at(act.x1, act.y1), at(act.x2, act.y2)] : []
+    if (from && to) return { ...act, x1: from.x, y1: from.y, x2: to.x, y2: to.y }
+    return { ...act, ...at(act.x, act.y) }
+  }
+
   /**
    * 執行前景跨螢幕批次動作：
    * 每個動作可用 { x, y }（0..1000 相對 rect 或指定螢幕）或直接給已換算好的實體座標；
    * `url` 用使用者平常的瀏覽器開網址（已登入的那個），不用找工作列、分頁、網址列
    */
-  async function runForeground({ actions, rect, displayName, preferredDisplayId = null, summary, url = '', keepArmed = false, observeAfter = true } = {}) {
+  async function runForeground({ actions, rect, displayName, preferredDisplayId = null, summary, url = '', keepArmed = false, observeAfter = true, owner = '' } = {}) {
     const asked = Array.isArray(actions) ? actions : []
     if (!asked.length && !url) throw fail('EMPTY_ACTIONS', '請至少提供一個動作，或給 url')
     if (url && asked.length) throw fail('BAD_ACTION', 'url 與 actions 分兩次送：先開網址，看到畫面再操作')
     if (url && !/^https?:\/\//i.test(url)) throw fail('BAD_URL', '網址必須以 http:// 或 https:// 開頭')
     checkAccess({ foreground: true })
+    claimForeground(owner)
     lastAbortReason = ''
     const baseRect = rect && rect.width > 10 && rect.height > 10 ? rect : resolveDisplay(displayName, preferredDisplayId).bounds
     const centerDisplay = screen.getDisplayNearestPoint({
@@ -433,26 +542,18 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     const plan = planForeground(asked.slice(0, 16))
     // 不回傳畫面時沒有人幫忙看，等待就照字面等
     const steps = !observeAfter && plan.waited ? [...plan.list, { op: 'wait', ms: plan.waited }] : plan.list
-    const mapped = steps.map((a) => {
-      const next = { ...a }
-      if (a.op === 'drag' && Number.isFinite(Number(a.x1)) && Number.isFinite(Number(a.y1)) && Number.isFinite(Number(a.x2)) && Number.isFinite(Number(a.y2))) {
-        const p1 = toPhysicalPoint(baseRect.x + (Number(a.x1) / 1000) * baseRect.width, baseRect.y + (Number(a.y1) / 1000) * baseRect.height)
-        const p2 = toPhysicalPoint(baseRect.x + (Number(a.x2) / 1000) * baseRect.width, baseRect.y + (Number(a.y2) / 1000) * baseRect.height)
-        next.x1 = p1.x; next.y1 = p1.y; next.x2 = p2.x; next.y2 = p2.y
-      } else if (Number.isFinite(Number(a.x)) && Number.isFinite(Number(a.y))) {
-        const p = toPhysicalPoint(baseRect.x + (Number(a.x) / 1000) * baseRect.width, baseRect.y + (Number(a.y) / 1000) * baseRect.height)
-        next.x = p.x; next.y = p.y
-      }
-      return next
-    })
+    const mapped = steps.map((act) => toPixels(act, baseRect))
 
     const wasActive = fgActive
     const glowIsNew = !wasActive || fgDisplay?.id !== centerDisplay.id
     fgActive = true
+    fgRunning = true
+    fgOwner = owner
+    resting = false
     fgDisplay = centerDisplay
     fgText = String(summary || '').trim() || (url ? '開啟網頁…' : describeBatch(asked))
     const glowInst = getGlow()
-    glowInst.hold(centerDisplay)
+    glowInst.hold(centerDisplay, 'cua')
     syncHud()
 
     try {
@@ -464,27 +565,27 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
       // 等的時候使用者可能已經按了停止
       if (!fgActive) throw fail('USER_ABORTED', '使用者已中止 Computer Use')
       if (url) await shell.openExternal(url)
-      const res = mapped.length ? await callProbe('batch', { actions: mapped }) : { done: url ? 1 : 0 }
+      const res = mapped.length ? await callProbe('batch', { actions: mapped }, batchTimeout(mapped)) : { done: url ? 1 : 0 }
       let after = null
       if (observeAfter && fgActive && !lastAbortReason) {
         const follow = Boolean(url) || mapped.some(({ op }) => op === 'focus')
         const settle = url ? AFTER_LOAD : plan.settle
         after = await observeForeground({ preferredDisplayId: centerDisplay.id, glow: false, settle, follow }).catch((error) => {
-          if (error?.code !== 'USER_ABORTED') console.error('[axon] cua look:', error?.message || error)
+          if (error?.code !== 'USER_ABORTED') console.error('[axon] cua look:', error?.userMessage || error)
           return null
         })
         // 新視窗開在別塊螢幕：亮邊跟過去
         if (after?.display && after.display.id !== centerDisplay.id && fgActive && keepArmed) {
           fgDisplay = after.display
-          glowInst.hold(after.display)
+          glowInst.hold(after.display, 'cua')
           syncHud()
         }
       }
       if (!keepArmed) {
         // 先解除中止 hook，讓使用者立刻拿回滑鼠，同時保留亮邊、點擊波紋與 HUD 短暫收尾可見
-        if (child) await callProbe('disarm').catch(() => {})
+        await disarm()
         if (!after) await new Promise((resolve) => setTimeout(resolve, 420))
-        if (fgActive) releaseForeground()
+        if (fgActive) endForeground()
       }
       return {
         ...res,
@@ -493,8 +594,11 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
         ...(after ? { afterShot: after } : {})
       }
     } catch (error) {
-      releaseForeground()
+      // 等到真的停手才回報，不然模型重來時兩串動作會疊在一起
+      await releaseForeground()
       throw error
+    } finally {
+      fgRunning = false
     }
   }
 
@@ -508,6 +612,7 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
   /** 背景觀測指定視窗（截圖轉 JPEG ＋ 互動元素樹，零滑鼠干擾） */
   async function observeWindow(hwnd, { withImage = true } = {}) {
     checkAccess()
+    resting = false
     bgWinCount += 1
     bgWinText = `背景讀取視窗 #${hwnd}`
     syncHud()
@@ -516,11 +621,7 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
         callProbe('win_elements', { hwnd: Number(hwnd) }),
         withImage ? (isDarwin ? shootMacWindow(hwnd) : callProbe('win_shot', { hwnd: Number(hwnd) })).catch(() => null) : Promise.resolve(null)
       ])
-      let jpegBase64 = shot?.jpegBase64 || ''
-      if (shot?.bgraBase64 && shot.width > 0 && shot.height > 0) {
-        const img = nativeImage.createFromBitmap(Buffer.from(shot.bgraBase64, 'base64'), { width: shot.width, height: shot.height })
-        if (!img.isEmpty()) jpegBase64 = img.toJPEG(78).toString('base64')
-      }
+      const jpegBase64 = shot?.jpegBase64 || toJpeg(shot, 78)
       return {
         hwnd: Number(hwnd),
         title: els.title || shot?.title || '',
@@ -552,19 +653,17 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
 
   async function runWindowActs(hwnd, actions) {
     checkAccess()
+    resting = false
     bgWinCount += 1
     bgWinText = `背景操作視窗 #${hwnd}`
     syncHud()
     try {
       const clean = toWindowActs(actions)
       if (isWindows && clean.length > 1) {
-        const res = await callProbe('win_batch', { hwnd: Number(hwnd), actions: clean })
+        const res = await callProbe('win_batch', { hwnd: Number(hwnd), actions: clean }, CALL_TIMEOUT_MS + clean.length * 3000)
         return { hwnd: Number(hwnd), results: res?.results || [] }
       }
-      const results = []
-      for (const act of clean) {
-        results.push(await callProbe('win_action', { ...act, hwnd: Number(hwnd) }))
-      }
+      const results = await runEach(clean, (act) => callProbe('win_action', { ...act, hwnd: Number(hwnd) }))
       return { hwnd: Number(hwnd), results }
     } finally {
       bgWinCount = Math.max(0, bgWinCount - 1)
@@ -584,6 +683,9 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
   /** 在看不見的獨立桌面（Windows CreateDesktop、Linux Xvfb）建立槽、啟動系統軟體、觀察或背景操作（絕不跳到實體螢幕） */
   async function hiddenDesktop({ action, desktop = 'desk1', command = '', args = '', hwnd, actions = [], withImage = true, observeAfter = false } = {}) {
     const observe = (id) => hiddenDesktop({ action: 'desktop_observe', desktop, hwnd: id, withImage })
+    resting = false
+    clearTimeout(deskTimer)
+    deskTimer = null
     if (action === 'desktop_list') return { desktops: await refreshDesktopCount() }
     if (action === 'desktop_create') {
       const res = await callProbe('desktop_create', { desktop })
@@ -618,11 +720,7 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
         callProbe('desktop_elements', { desktop, hwnd: Number(hwnd) }),
         withImage ? callProbe('desktop_shot', { desktop, hwnd: Number(hwnd) }).catch(() => null) : Promise.resolve(null)
       ])
-      let jpegBase64 = ''
-      if (shot?.bgraBase64 && shot.width > 0 && shot.height > 0) {
-        const img = nativeImage.createFromBitmap(Buffer.from(shot.bgraBase64, 'base64'), { width: shot.width, height: shot.height })
-        if (!img.isEmpty()) jpegBase64 = img.toJPEG(78).toString('base64')
-      }
+      const jpegBase64 = toJpeg(shot, 78)
       return {
         desktop,
         hwnd: Number(hwnd),
@@ -635,10 +733,7 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     if (action === 'desktop_act') {
       bgWinText = `隱藏桌面 ${desktop} 操作視窗`
       syncHud()
-      const results = []
-      for (const act of toWindowActs(actions)) {
-        results.push(await callProbe('desktop_action', { ...act, desktop, hwnd: Number(hwnd) }))
-      }
+      const results = await runEach(toWindowActs(actions), (act) => callProbe('desktop_action', { ...act, desktop, hwnd: Number(hwnd) }))
       const after = observeAfter ? await peekAfter(() => observe(hwnd)) : null
       return { desktop, hwnd: Number(hwnd), results, ...(after ? { after } : {}) }
     }
@@ -669,16 +764,16 @@ function createCua({ getGlow, getTheme, getPreferredDisplay, onAbort } = {}) {
     observeForeground,
     runForeground,
     releaseForeground,
+    releaseThread,
     listWindows,
     observeWindow,
     actWindow,
     hiddenDesktop,
     browsers,
     abortAll,
-    setTheme: (theme) => hud.setTheme(theme),
     hideForCapture,
     shutdown,
-    isForegroundActive: () => fgActive
+    isForegroundActive
   }
 }
 

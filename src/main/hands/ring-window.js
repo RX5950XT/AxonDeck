@@ -7,6 +7,8 @@
 
 const { BrowserWindow, screen } = require('electron')
 const path = require('path')
+const { COVER_WINDOW, keepClickThrough, showOnEverySpace } = require('../axon/capture')
+const { isDarwin, isLinux } = require('../platform')
 
 const SIZE = 96
 const PAGE = path.join(__dirname, '../../renderer/pages/hands-ring.html')
@@ -29,15 +31,22 @@ function openRingWindow() {
     focusable: false,
     hasShadow: false,
     alwaysOnTop: true,
+    ...COVER_WINDOW,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false, preload: PRELOAD }
   })
-  win.setMenu(null)
+  // macOS 的選單是整個 App 共用的，不是視窗的
+  if (!isDarwin) win.setMenu(null)
+  showOnEverySpace(win)
   win.setIgnoreMouseEvents(true)
   win.setAlwaysOnTop(true, 'screen-saver')
   const { webContents } = win
   webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   webContents.on('will-navigate', (event) => event.preventDefault())
-  win.once('ready-to-show', () => { if (!win.isDestroyed()) win.showInactive() })
+  win.once('ready-to-show', () => {
+    if (win.isDestroyed()) return
+    win.showInactive()
+    if (isLinux) keepClickThrough(win)
+  })
   win.loadFile(PAGE)
 
   return {
@@ -47,6 +56,7 @@ function openRingWindow() {
       if (win.isDestroyed()) return
       const { x, y } = screen.getCursorScreenPoint()
       win.setBounds({ x: Math.round(x - SIZE / 2), y: Math.round(y - SIZE / 2), width: SIZE, height: SIZE })
+      if (isLinux) keepClickThrough(win)
     },
     close: () => { if (!win.isDestroyed()) win.destroy() }
   }

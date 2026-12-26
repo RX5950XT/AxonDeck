@@ -2,12 +2,12 @@
 <html lang="zh-TW">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; img-src data:" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; img-src data:" />
     <title>Axon</title>
+    <link rel="stylesheet" href="../styles/themes.css" />
     <style>
-      /* 完整對齊 App 六套主題：dark / black / light / christmas / deepseek / nailong；不加截斷陰影 */
-      :root,
-      body[data-theme='dark'] {
+      /* 六套主題的半透明底色自己寫，字體與淡字直接用 themes.css 的；主題名由 theme-preload.js 寫在 <html> 上。不加截斷陰影 */
+      :root {
         color-scheme: dark;
         --bg: rgba(24, 29, 31, 0.96);
         --surface: rgba(244, 241, 232, 0.06);
@@ -17,7 +17,7 @@
         --border-subtle: rgba(244, 241, 232, 0.09);
         --text: #f4f1e8;
         --text-2: #c5c4bd;
-        --text-3: #8e9492;
+        --text-3: var(--text-tertiary);
         --accent: #78a3b5;
         --accent-soft: rgba(120, 163, 181, 0.18);
         --btn-primary-bg: #78a3b5;
@@ -30,7 +30,7 @@
         --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       }
 
-      body[data-theme='black'] {
+      :root[data-theme='black'] {
         color-scheme: dark;
         --bg: rgba(10, 10, 11, 0.98);
         --surface: rgba(255, 255, 255, 0.055);
@@ -40,7 +40,6 @@
         --border-subtle: rgba(255, 255, 255, 0.08);
         --text: #ececec;
         --text-2: #b4b4b4;
-        --text-3: #7f7f7f;
         --accent: #78a3b5;
         --accent-soft: rgba(120, 163, 181, 0.18);
         --btn-primary-bg: #78a3b5;
@@ -48,7 +47,7 @@
         --btn-primary-border: transparent;
       }
 
-      body[data-theme='light'] {
+      :root[data-theme='light'] {
         color-scheme: light;
         --bg: rgba(250, 250, 247, 0.98);
         --surface: rgba(30, 37, 40, 0.055);
@@ -58,7 +57,6 @@
         --border-subtle: rgba(30, 37, 40, 0.09);
         --text: #1e2528;
         --text-2: #4f5b5e;
-        --text-3: #6c787b;
         --accent: #3d6a7d;
         --accent-soft: rgba(61, 106, 125, 0.13);
         --btn-primary-bg: #3d6a7d;
@@ -69,7 +67,7 @@
         --success: #1b7048;
       }
 
-      body[data-theme='christmas'] {
+      :root[data-theme='christmas'] {
         color-scheme: dark;
         --bg: linear-gradient(165deg, rgba(20, 39, 32, 0.97) 0%, rgba(14, 28, 22, 0.98) 100%);
         --surface: rgba(255, 246, 228, 0.065);
@@ -79,7 +77,6 @@
         --border-subtle: rgba(255, 240, 214, 0.11);
         --text: #fbf6ec;
         --text-2: #d6cfbf;
-        --text-3: #9aa898;
         --accent: #e8bb62;
         --accent-soft: rgba(232, 187, 98, 0.18);
         --btn-primary-bg: #e8bb62;
@@ -90,7 +87,7 @@
         --success: #6fd39a;
       }
 
-      body[data-theme='deepseek'] {
+      :root[data-theme='deepseek'] {
         color-scheme: light;
         --bg: linear-gradient(165deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 255, 0.98) 100%);
         --surface: rgba(30, 45, 110, 0.055);
@@ -100,7 +97,6 @@
         --border-subtle: rgba(40, 60, 150, 0.1);
         --text: #17204a;
         --text-2: #424d7c;
-        --text-3: #6a75a8;
         --accent: #3f5ef0;
         --accent-soft: rgba(63, 94, 240, 0.12);
         --btn-primary-bg: linear-gradient(135deg, #2e4bd8 0%, #3f5ef0 55%, #5b86ff 100%);
@@ -111,7 +107,7 @@
         --success: #1b7a4f;
       }
 
-      body[data-theme='nailong'] {
+      :root[data-theme='nailong'] {
         color-scheme: light;
         --bg: linear-gradient(165deg, rgba(255, 253, 246, 0.98) 0%, rgba(255, 245, 214, 0.98) 100%);
         --surface: rgba(150, 100, 10, 0.07);
@@ -121,7 +117,6 @@
         --border-subtle: rgba(150, 100, 20, 0.14);
         --text: #3a2810;
         --text-2: #67502c;
-        --text-3: #8b7247;
         --accent: #2a7438;
         --accent-soft: rgba(249, 200, 50, 0.34);
         --btn-primary-bg: linear-gradient(180deg, #ffdc6b 0%, #f7c33a 100%);
@@ -140,7 +135,7 @@
         margin: 0;
         overflow: hidden;
         background: transparent;
-        font-family: 'Segoe UI', 'Microsoft JhengHei', 'Noto Sans TC', system-ui, sans-serif;
+        font-family: var(--font-sans);
         color: var(--text);
         user-select: none;
       }
@@ -218,6 +213,7 @@
       .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
       .icon-btn:active { transform: scale(0.94); }
       .icon-btn.is-active { background: var(--accent-soft); color: var(--accent); }
+      .icon-btn.is-error { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--warning); }
       .icon-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
       /* 對話區：順暢滑動＋細捲軸＋富文本排版 */
@@ -313,7 +309,7 @@
         padding: 1px 5px;
         border-radius: 5px;
         background: var(--code-bg);
-        font-family: 'Cascadia Code', Consolas, monospace;
+        font-family: var(--font-mono);
         font-size: 12.5px;
       }
       .msg-ai a { color: var(--accent); text-decoration: none; cursor: pointer; }
@@ -348,7 +344,7 @@
         margin: 0;
         padding: 8px 10px;
         overflow-x: auto;
-        font-family: 'Cascadia Code', Consolas, monospace;
+        font-family: var(--font-mono);
         font-size: 12px;
         line-height: 1.55;
         white-space: pre;
@@ -494,11 +490,12 @@
         overflow: auto;
         border-radius: 6px;
         background: var(--surface);
-        font-family: Consolas, monospace;
+        font-family: var(--font-mono);
         font-size: 11.5px;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
       }
+      .ask-more { margin: 8px 0 0; font-size: 12px; color: var(--text-2); }
       .ask-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
       .composer { padding: 9px 11px 10px; display: flex; flex-direction: column; gap: 7px; flex: none; }
@@ -556,10 +553,9 @@
       .bar-notice {
         flex: 1;
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
         font-size: 11.5px;
+        line-height: 1.45;
         color: var(--accent);
         padding-left: 4px;
       }
@@ -623,7 +619,7 @@
       }
     </style>
   </head>
-  <body data-theme="dark">
+  <body>
     <div class="stage">
       <div id="card" class="card">
         <header id="dragHead" class="head" title="多螢幕時可按住此處拖到另一塊螢幕">
@@ -681,7 +677,7 @@
                 <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
               </button>
             </div>
-            <span id="notice" class="bar-notice"></span>
+            <span id="notice" class="bar-notice" role="status"></span>
             <div class="bar-right">
               <button type="button" id="btnVoice" class="btn btn-tool btn-voice" title="開始端到端語音對話" aria-label="語音對話">
                 <svg id="voiceIcon" viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z" /></svg>
@@ -701,7 +697,15 @@
         const DAILY = 'daily'
         const MAX_EDGE = 1600
         const SNIP_PROMPT = '看一下這張截圖，'
-        const THEMES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek', 'nailong'])
+        const NOTICE_MS = 2600
+        /** 出錯的說明比較長，要留時間看完 */
+        const WARN_MS = 7000
+        const GO_MODEL = { label: '前往模型設定', run: () => api.openModelSettings() }
+        const MIC_DENIED = {
+          win32: '沒有麥克風權限，請到 Windows 設定的「隱私權與安全性 › 麥克風」打開，再試一次。',
+          darwin: '沒有麥克風權限，請到「系統設定 › 隱私權與安全性 › 麥克風」打開 AxonDeck，再試一次。',
+          linux: '系統不讓 AxonDeck 用麥克風，請到系統設定的隱私權或音效檢查，再試一次。'
+        }[document.documentElement.dataset.platform]
         const IMAGE_NAME_RE = /^p\d+\.(?:jpg|jpeg|png|webp|gif)$/i
         const LABELS = {
           read: '看檔案', write: '寫檔案', edit: '改檔案', powershell: '執行指令', bash: '執行指令',
@@ -736,7 +740,8 @@
         let voiceUserStopped = false
         let streamingVoiceKey = ''
         let sending = false
-        let currentAsk = null
+        /** 等使用者回答的題目，畫面上只放第一題 */
+        let asks = []
         let attached = []
         let toastTimer = 0
         let gazeState = null
@@ -749,11 +754,15 @@
           btn.hidden = !supported
           if (!supported) return
           const on = Boolean(gazeState?.enabled)
+          const failed = gazeState?.state === 'error'
           const multi = (Number(gazeState?.displayCount) || 0) >= 2
-          btn.classList.toggle('is-active', on)
-          btn.setAttribute('aria-pressed', String(on))
+          btn.classList.toggle('is-active', on && !failed)
+          btn.classList.toggle('is-error', failed)
+          btn.setAttribute('aria-pressed', String(on && !failed))
           if (gazeToggling || gazeState?.state === 'downloading') {
             btn.title = gazeState?.progress ? `下載臉部偵測模型 ${gazeState.progress.percent}%…` : '啟動扭頭跟隨中…'
+          } else if (failed) {
+            btn.title = `${gazeState.error || '扭頭跟隨開不起來。'}（點擊重試）`
           } else if (on) {
             btn.title = multi
               ? (gazeState?.face ? '多螢幕扭頭跟隨：追蹤中（點擊關閉）' : '多螢幕扭頭跟隨：已開啟（點擊關閉）')
@@ -949,7 +958,6 @@
           bar.classList.toggle('is-speaking', voiceStatus === 'speaking')
           bar.classList.toggle('is-working', voiceStatus === 'working' || voiceStatus === 'reconnecting')
           btn.classList.toggle('is-live', active)
-          btn.disabled = voiceStarting
           watchTag.hidden = !active || !voiceWatching
           watchTag.title = voiceWatchMode === 'continuous'
             ? '持續看畫面中（畫面有變動才更新；完全沒對話且畫面靜止 5 分鐘自動關閉）'
@@ -962,7 +970,7 @@
           const cost = voiceCostText()
           if (voiceStatus === 'connecting') {
             statusEl.textContent = '正在連線端到端語音…'
-            hintEl.textContent = '連上後就能直接開口說話'
+            hintEl.textContent = '連上後就能直接開口說話 · 再按一次麥克風可以取消'
           } else if (voiceStatus === 'reconnecting') {
             statusEl.textContent = voiceRotation ? '整理對話記憶，無縫接續中…' : '連線抖動，正在自動重新連線…'
             hintEl.textContent = voiceRotation ? `幫你省流量，馬上接回${cost}` : `不用重按，稍等一下就好${cost}`
@@ -983,7 +991,7 @@
         async function startVoiceSession() {
           if (voiceStarting || voiceStatus !== 'idle') return
           if (!hasVoiceModel) {
-            setNoticeWithAction('尚未在模型設定加入即時語音模型', '前往模型設定', () => api.openModelSettings())
+            setNotice('尚未在模型設定加入即時語音模型', true, GO_MODEL)
             return
           }
           voiceStarting = true
@@ -998,18 +1006,17 @@
           renderVoiceUi()
           try {
             await startMicCapture()
-            if (voiceUserStopped) return
+            if (voiceUserStopped) { stopMicCapture(); return }
             const res = await api.voiceStart()
             if (!res?.ok) throw new Error(res?.error?.message || '無法開啟即時語音')
             if (voiceUserStopped || res.data?.cancelled) {
+              // 取消時主程序可能還沒開始連，接著才連上：那條線要再關一次，不然會一直開著計費
+              if (!res.data?.cancelled) await api.voiceStop().catch(() => {})
               stopMicCapture()
               stopAudioPlayback()
               voiceOwner = ''
               voiceStatus = 'idle'
-              return
             }
-            feedOpen = true
-            syncFeedVisibility()
           } catch (err) {
             stopMicCapture()
             stopAudioPlayback()
@@ -1018,7 +1025,7 @@
             voiceStatus = 'idle'
             if (!voiceUserStopped) {
               const msg = err?.name === 'NotAllowedError'
-                ? '沒有麥克風權限，請在系統設定允許 AxonDeck 使用麥克風'
+                ? MIC_DENIED
                 : err?.name === 'NotFoundError'
                   ? '找不到可用的麥克風裝置'
                   : (err?.message || '無法啟動語音對話')
@@ -1071,7 +1078,6 @@
             return
           }
           if (ev.type === 'transcript') {
-            feedOpen = true
             if (ev.role === 'assistant') {
               const prevKey = streamingVoiceKey
               streamingVoiceKey = ev.done ? '' : (ev.key || '')
@@ -1126,36 +1132,25 @@
           return String(file || '').split(/[\\/]/).filter(Boolean).pop() || ''
         }
 
-        function applyTheme(name) {
-          document.body.dataset.theme = THEMES.has(name) ? name : 'dark'
-        }
-
-        function setNotice(text, warn = false, persist = false) {
+        function setNotice(text, warn = false, action = null) {
           const n = $('notice')
-          n.textContent = text
           n.className = warn ? 'bar-notice is-warn' : 'bar-notice'
-          clearTimeout(toastTimer)
-          if (text && !persist) {
-            toastTimer = setTimeout(() => {
-              n.textContent = hasModel ? '' : '請先在設定新增模型'
-              n.className = hasModel ? 'bar-notice' : 'bar-notice is-warn'
-            }, 2600)
+          n.replaceChildren(text)
+          if (action) {
+            const btn = el('button', 'notice-action', action.label)
+            btn.type = 'button'
+            btn.addEventListener('click', action.run)
+            n.append(btn)
           }
+          clearTimeout(toastTimer)
+          if (text) toastTimer = setTimeout(showIdleNotice, warn ? WARN_MS : NOTICE_MS)
         }
 
-        function setNoticeWithAction(text, label, onClick) {
-          const n = $('notice')
-          n.className = 'bar-notice is-warn'
-          n.replaceChildren(document.createTextNode(text))
-          const btn = el('button', 'notice-action', label)
-          btn.type = 'button'
-          btn.addEventListener('click', onClick)
-          n.append(btn)
+        /** 沒有訊息時這一列是空的；還沒設模型就一直放著提示與按鈕 */
+        function showIdleNotice() {
+          if (hasModel) { setNotice(''); return }
+          setNotice('還沒有可以用的模型', true, GO_MODEL)
           clearTimeout(toastTimer)
-          toastTimer = setTimeout(() => {
-            n.textContent = hasModel ? '' : '請先在設定新增模型'
-            n.className = hasModel ? 'bar-notice' : 'bar-notice is-warn'
-          }, 5500)
         }
 
         /* ── 安全富文本（零 innerHTML） ── */
@@ -1266,7 +1261,7 @@
           let i = 0
           while (i < lines.length) {
             const line = lines[i]
-            const fence = line.match(/^\s*```(\w*)\s*$/)
+            const fence = line.match(/^\s*```\s*([\w#+.-]*)[^`]*$/)
             if (fence) {
               const lang = fence[1].toLowerCase()
               const buf = []
@@ -1323,7 +1318,9 @@
               frag.append(ol)
               continue
             }
-            const para = []
+            // 第一行一定收下：寫到一半的「## 」這類像標題又不是標題的行，不收就會停在原地一直繞
+            const para = [line]
+            i += 1
             while (i < lines.length && lines[i].trim() && !/^\s*(?:```|#{1,4}\s|>\s?|[-*+]\s|\d+\.\s|[-*_]{3,}\s*$)/.test(lines[i])) {
               para.push(lines[i])
               i += 1
@@ -1401,7 +1398,7 @@
           const box = $('feed')
           const old = box.querySelector('.msg-working')
           const list = [...shown.values()].map((r) => r.item)
-          const quiet = busy && !currentAsk && list.at(-1)?.type !== 'text' && !list.some((it) => it.state === 'running')
+          const quiet = busy && !asks.length && list.at(-1)?.type !== 'text' && !list.some((it) => it.state === 'running')
           if (!quiet) { old?.remove(); return }
           box.append(old || el('div', 'msg-working', '思考中…'))
         }
@@ -1461,17 +1458,19 @@
           }
         }
 
+        let interactive = false
+        function setInteractive(on) {
+          if (interactive === on) return
+          interactive = on
+          api.setInteractive(on)
+        }
+
         function syncInteractive() {
           const card = $('card')
-          let inside = false
-          const set = (on) => {
-            if (inside === on) return
-            inside = on
-            api.setInteractive(on)
-          }
-          card.addEventListener('pointerenter', () => set(true))
-          card.addEventListener('pointerleave', () => set(false))
-          window.addEventListener('focus', () => set(true))
+          // 視窗剛打開時整塊都接滑鼠，要看指標實際在哪才知道該不該放開；只等「離開卡片」的話，沒進過卡片就永遠不放
+          document.addEventListener('pointermove', (e) => setInteractive(card.contains(e.target)))
+          card.addEventListener('pointerleave', () => setInteractive(false))
+          window.addEventListener('focus', () => setInteractive(true))
           // Linux 靠這個範圍決定哪裡點得到（其他平台會忽略）
           const report = () => {
             const { x, y, width, height } = card.getBoundingClientRect()
@@ -1484,7 +1483,7 @@
         function renderStatus() {
           const dot = $('statusDot')
           dot.className = 'dot'
-          if (currentAsk) dot.classList.add('is-waiting')
+          if (asks.length) dot.classList.add('is-waiting')
           else if (busy || voiceStatus !== 'idle') dot.classList.add('is-running')
         }
 
@@ -1507,32 +1506,47 @@
           renderSend()
         }
 
-        function renderAsk() {
-          const box = $('askBox')
-          box.hidden = !currentAsk
-          box.replaceChildren()
-          if (!currentAsk) return
-          const approve = currentAsk.kind === 'approve'
-          box.append(el('p', 'ask-title', approve ? `這一步${currentAsk.title}，可以嗎？` : currentAsk.title))
-          if (currentAsk.detail) box.append(el('pre', 'ask-detail', currentAsk.detail))
+        function askNodes(ask) {
+          const approve = ask.kind === 'approve'
           const row = el('div', 'ask-actions')
-          const choices = approve ? [['不要', false], ['允許這一次', true]] : (currentAsk.options || []).map((o) => [o, o])
+          const choices = approve ? [['不要', false], ['允許這一次', true]] : (ask.options || []).map((o) => [o, o])
           choices.forEach(([label, value], i) => {
             const btn = el('button', `btn ${(approve ? value : i === 0) ? 'btn-primary' : ''}`, label)
             btn.type = 'button'
-            btn.addEventListener('click', () => void replyAsk(value))
+            // 連點的第二下不算：下一題的按鈕會出現在同一個位置，不能沒看到就同意
+            btn.addEventListener('click', (e) => { if (e.detail < 2) void replyAsk(value) })
             row.append(btn)
           })
-          box.append(row)
+          return [
+            el('p', 'ask-title', approve ? `這一步${ask.title}，可以嗎？` : ask.title),
+            ...(ask.detail ? [el('pre', 'ask-detail', ask.detail)] : []),
+            row,
+            el('p', 'ask-more')
+          ]
+        }
+
+        function renderAsk() {
+          const box = $('askBox')
+          const [ask] = asks
+          box.hidden = !ask
+          // 同一題不重畫：按到一半換掉按鈕，那一下就沒反應，鍵盤焦點也會跑掉
+          if (box.dataset.askId !== (ask?.id || '')) {
+            box.dataset.askId = ask?.id || ''
+            box.replaceChildren(...(ask ? askNodes(ask) : []))
+          }
+          if (!ask) return
+          const more = box.querySelector('.ask-more')
+          more.hidden = asks.length < 2
+          more.textContent = `後面還有 ${asks.length - 1} 題`
         }
 
         async function replyAsk(value) {
-          if (!currentAsk) return
-          const id = currentAsk.id
-          currentAsk = null
+          const [ask] = asks
+          if (!ask) return
+          asks = asks.slice(1)
           renderAsk()
           renderStatus()
-          const res = await api.answer(id, value)
+          const res = await api.answer(ask.id, value)
           if (!res?.ok) setNotice(res?.error?.message || '回覆失敗', true)
         }
 
@@ -1615,10 +1629,15 @@
         }
 
         async function submit() {
-          if (sending || !hasContent() || !hasModel) return
+          if (sending || !hasContent()) return
+          if (!hasModel) {
+            showIdleNotice()
+            $('notice').querySelector('button').focus()
+            return
+          }
           const text = $('input').value.trim()
           const files = attached
-          if (currentAsk?.kind === 'question' && text && !files.length) {
+          if (asks[0]?.kind === 'question' && text && !files.length) {
             $('input').value = ''
             resizeInput()
             void replyAsk(text)
@@ -1654,7 +1673,6 @@
           const res = await api.init()
           if (!res?.ok) return
           const data = res.data
-          applyTheme(data.theme)
           if (data.wayland) {
             $('dragHead').classList.add('is-system-drag')
             $('dragHead').title = '按住這裡可以拖曳視窗'
@@ -1668,10 +1686,10 @@
           voiceCostDollars = Number(data.voice?.costDollars) || 0
           gazeState = data.gaze || null
           renderGazeBtn()
-          setNotice(hasModel ? '' : '請先在設定新增模型', !hasModel, !hasModel)
+          showIdleNotice()
           busy = Boolean(data.busy)
           before = data.before || 0
-          currentAsk = data.asks?.[0] || null
+          asks = data.asks || []
           shown.clear()
           $('feed').replaceChildren($('btnEarlier'))
           for (const it of data.items || []) upsertItem(it)
@@ -1687,16 +1705,14 @@
           if (!ev || ev.id !== DAILY) return
           if (ev.type === 'items') {
             if (!ev.voice) busy = true
-            feedOpen = true
             for (const it of ev.items || []) upsertItem(it)
           } else if (ev.type === 'ask') {
-            currentAsk = ev.ask
-            feedOpen = true
-          } else if (ev.type === 'answered' && currentAsk?.id === ev.askId) {
-            currentAsk = null
+            asks = [...asks.filter((ask) => ask.id !== ev.ask.id), ev.ask]
+          } else if (ev.type === 'answered') {
+            asks = asks.filter((ask) => ask.id !== ev.askId)
           } else if (ev.type === 'settled') {
             busy = false
-            currentAsk = null
+            asks = []
           }
           syncFeedVisibility()
           renderWorking()
@@ -1753,7 +1769,7 @@
         card.addEventListener('dragenter', (e) => {
           if (![...(e.dataTransfer?.types || [])].includes('Files')) return
           e.preventDefault()
-          api.setInteractive(true)
+          setInteractive(true)
           card.classList.add('is-dragover')
         })
         card.addEventListener('dragover', (e) => {
@@ -1803,6 +1819,7 @@
         })
         $('btnGaze').addEventListener('click', async () => {
           if (gazeToggling) return
+          const retry = gazeState?.state === 'error'
           gazeToggling = true
           renderGazeBtn()
           try {
@@ -1810,7 +1827,7 @@
             if (!res?.ok) throw new Error(res?.error?.message || '切換扭頭跟隨失敗')
             gazeState = res.data
             renderGazeBtn()
-            setNotice(gazeState?.enabled ? '已開啟多螢幕扭頭跟隨' : '已關閉多螢幕扭頭跟隨')
+            if (gazeState?.state !== 'error') setNotice(gazeState?.enabled ? (retry ? '正在重新開啟鏡頭…' : '已開啟多螢幕扭頭跟隨') : '已關閉多螢幕扭頭跟隨')
           } catch (err) {
             setNotice(err.message, true)
           } finally {
@@ -1850,9 +1867,8 @@
           renderGazeBtn()
           if (info?.error && info?.state === 'error') setNotice(info.error, true)
         })
-        api.onTheme(applyTheme)
         api.onShow((payload) => {
-          if (payload?.theme) applyTheme(payload.theme)
+          setInteractive(true)
           void hydrate().then(() => {
             if (payload?.mode === 'voice' && voiceStatus === 'idle') {
               if (payload?.wake) playWakeChime()

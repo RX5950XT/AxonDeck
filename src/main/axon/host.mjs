@@ -45,6 +45,10 @@ const REFUSED = '使用者不同意這個動作。不要換別的方法做同一
 const port = process.parentPort
 /** @type {Map<string, any>} 對話代號 → 開著的 Pi 對話 */
 const threads = new Map()
+/** 對話代號 → 排在最後的動作。開一段對話要一兩秒，這期間再送一句不能又開一份 @type {Map<string, Promise<any>>} */
+const lanes = new Map()
+/** 對話代號 → 按過幾次停止 @type {Map<string, number>} */
+const stops = new Map()
 /** @type {Map<number, { resolve: Function, reject: Function }>} */
 const waiting = new Map()
 let nextRpc = 0
@@ -163,8 +167,22 @@ async function seeImage(thread, { runtime, model, prompt, jpeg, signal }) {
   return reply.content.map((part) => part.text || '').join('')
 }
 
+/** 子代理各用各的瀏覽器分頁：共用的話，一個換頁會把另一個正在讀的頁面蓋掉 */
+function ownBrowser(tool, slot) {
+  const nameOf = (raw) => (!raw || raw === slot || raw.startsWith(`${slot}:`) ? raw || slot : `${slot}:${raw}`)
+  return { ...tool, execute: (callId, args, ...rest) => tool.execute(callId, { ...args, session_id: nameOf(String(args.session_id || '')) }, ...rest) }
+}
+
+/** 要重建對話才會生效的設定；提示詞不算 */
+const configKeyOf = ({ prompt: _prompt, ...rest }) => JSON.stringify(rest)
+
 async function openThread({ threadId, cwd, sessionDir, config }) {
-  const thread = { threadId, sessionDir, configKey: JSON.stringify(config), pending: [], dirty: new Map(), timer: null, found: [], said: '', spent: 0, mcp: new Set(), reopenMcp: async (_names) => {} }
+  const thread = {
+    threadId, sessionDir, configKey: configKeyOf(config), prompt: config.prompt, pending: [], dirty: new Map(), timer: null, found: [], said: '', spent: 0,
+    /** `open`＝總管還在等「做完了」；`sent`＝送過幾次；`runs`＝還沒跑完的有幾個 */
+    open: false, sent: 0, runs: 0,
+    mcp: new Set(), reopenMcp: async (_names) => {}
+  }
   const agentDir = process.argv[2]
   const { runtime, model } = await buildModel(config.model)
   const settingsManager = SettingsManager.inMemory({
@@ -174,6 +192,8 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
   const own = (api) => {
     thread.api = api
     api.on('tool_call', createGate(threadId, api))
+    // 記憶、頻道與螢幕隨時在變：每一輪換上最新的就好，不必為此重開對話
+    api.on('before_agent_start', (event) => { event.systemPromptOptions.customPrompt = thread.prompt })
     api.on('session_before_compact', (event) => writeDigest(event, { runtime, model, cwd }))
     const tools = createTools({
       search, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
@@ -189,7 +209,11 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     const subToolNames = new Set(['web_search', 'web_fetch', 'search_history', 'list_channels', 'read_channel', 'cua_browser'])
     const subagents = createSubagentPool({
       thread, runtime, model, cwd, tmpDir: config.tmpDir, agentDir, config, createGate,
-      createSharedTools: () => [...tools.filter((t) => subToolNames.has(t.name)), ...fileTools.filter((t) => t.name === 'read_document')]
+      createSharedTools: (id) => [
+        ...tools.filter((t) => subToolNames.has(t.name)).map((t) => (t.name === 'cua_browser' ? ownBrowser(t, `${threadId}:${id}`) : t)),
+        ...fileTools.filter((t) => t.name === 'read_document')
+      ],
+      releaseBrowser: (id) => { rpc(threadId, 'releaseBrowser', { id }).catch((error) => console.error('[axon] release browser:', error?.message || error)) }
     })
     thread.subagents = subagents
     for (const tool of [...tools, ...imageTools, locate, ...fileTools, ...subagents.mainTools]) api.registerTool(tool)
@@ -256,17 +280,25 @@ function onEvent(thread, event) {
     const entry = event.result && getLatestCompactionEntry(thread.session.sessionManager.getBranch())
     push(thread, [entry ? { ...digestItem(entry), replaces: DIGESTING } : { key: DIGESTING, type: 'note', text: '這次沒整理成功，先照原樣繼續' }])
   }
-  if (event.type === 'agent_settled') settle(thread)
+  if (event.type === 'agent_settled') void settle(thread, { stopped: event.aborted })
 }
 
 const costOf = (thread) => thread.session.getSessionStats().cost + thread.spent
 
-function settle(thread) {
+/** 主代理停下來了。子代理還在做就先不算做完；按停止或出錯就連子代理一起停 */
+async function settle(thread, { stopped = false, broken = false } = {}) {
   // 停止時排著隊的已經還給使用者；留著的話，之後每一句都會對錯人
   thread.pending = []
   const last = thread.session.messages.findLast((message) => message.role === 'assistant')
-  const failed = last?.stopReason === 'error'
-  if (failed) push(thread, itemsOf(last).filter((item) => item.type === 'error'))
+  const errors = !stopped && last?.stopReason === 'error' ? itemsOf(last).filter((item) => item.type === 'error') : []
+  const failed = broken || errors.length > 0
+  const { sent, subagents } = thread
+  if (stopped || failed) await subagents.abortAll()
+  else if (subagents.hasWork()) { flush(thread); void gather(thread); return }
+  // 等子代理停的時候又送了一句，或已經收過尾：那一輪自己會結束
+  if (!thread.open || thread.sent !== sent) return
+  thread.open = false
+  push(thread, errors)
   if (thread.turn) {
     // 花了多久、多少錢：寫進紀錄檔，重開還看得到
     const turn = { at: Date.now(), ms: Date.now() - thread.turn.at, cost: costOf(thread) - thread.turn.cost }
@@ -277,7 +309,37 @@ function settle(thread) {
   flush(thread)
   dropSpares(thread.sessionDir, thread.found, thread.said, SPARE_PHOTOS).catch((error) => console.error('[axon] drop photos:', error?.code || ''))
   thread.found = []
-  port.postMessage({ event: 'settled', threadId: thread.threadId, failed })
+  port.postMessage({ event: 'settled', threadId: thread.threadId, failed, stopped })
+}
+
+/** 主代理講完了、子代理還在背景做：等它們都停，把成果交給主代理收尾，使用者才看得到 */
+async function gather(thread) {
+  const { sent, subagents, session } = thread
+  await subagents.whenIdle()
+  const current = () => thread.open && thread.sent === sent
+  if (!current()) return
+  // 都被收掉了，沒有成果可交
+  if (!subagents.hasWork()) { await settle(thread); return }
+  const report = await subagents.collect()
+  if (!current()) return
+  const content = `[系統訊息，不是使用者說的] 你開的子代理都停下來了。看看成果，接著做完或直接整理好回答使用者；已經講過的不要重講。\n\n${report}`
+  launch(thread, () => session.sendCustomMessage({ customType: 'axon-subagents', content, display: false }, { triggerTurn: true }))
+}
+
+/** 送出去就不等它跑完：進度與結束都走事件 */
+function launch(thread, run, pendingKey = '') {
+  thread.open = true
+  thread.sent += 1
+  thread.runs += 1
+  thread.turn ||= { at: Date.now(), cost: costOf(thread) }
+  run().catch((error) => {
+    console.error('[axon] prompt failed:', error?.name || 'Error')
+    thread.pending = thread.pending.filter((key) => key !== pendingKey)
+    push(thread, [{ key: `e${Date.now()}`, type: 'error', text: friendlyError(error?.message) }])
+    // 只是插話沒送進去的話，正在跑的那一輪還沒完
+    if (!thread.session.isStreaming) return settle(thread, { broken: true })
+    return undefined
+  }).finally(() => { thread.runs -= 1 })
 }
 
 /* ── 主程序叫得到的動作 ── */
@@ -287,42 +349,68 @@ const images = (list) => list.map((url) => {
   return { type: 'image', mimeType, data }
 })
 
+/** 同一段對話的開關與送話一件一件來 */
+function inLane(threadId, job) {
+  const turn = (lanes.get(threadId) || Promise.resolve()).then(job)
+  lanes.set(threadId, turn.catch(() => {}))
+  return turn
+}
+
+/** 拿到開好的對話；換了模型這類設定才重開，做到一半（含等子代理）的先照舊 */
+async function readyThread(request) {
+  const { threadId, config } = request
+  const old = threads.get(threadId)
+  if (old && (old.open || old.configKey === configKeyOf(config))) {
+    old.prompt = config.prompt
+    return old
+  }
+  if (old) await close(threadId)
+  const thread = await openThread(request)
+  threads.set(threadId, thread)
+  if (old) await thread.reopenMcp(old.mcp)
+  if (old?.subagents.lost()) {
+    await thread.session.sendCustomMessage({ customType: 'axon-subagents', content: '[系統訊息，不是使用者說的] 設定換了，對話重新打開過：之前開的子代理都關了，還要用就重開。', display: false }, { triggerTurn: false })
+  }
+  return thread
+}
+
 const OPS = {
-  async prompt(request) {
+  prompt(request) {
     const { threadId, message, pictures, pendingKey } = request
-    let thread = threads.get(threadId)
-    const old = thread
-    if (thread && !thread.session.isStreaming && thread.configKey !== JSON.stringify(request.config)) thread = await close(threadId)
-    if (!thread) {
-      thread = await openThread(request)
-      threads.set(threadId, thread)
-      if (old) await thread.reopenMcp(old.mcp)
-    }
-    thread.pending.push(pendingKey)
-    thread.turn ||= { at: Date.now(), cost: costOf(thread) }
-    // 不等它跑完：進度與結束都走事件
-    thread.session.prompt(message, { images: images(pictures), expandPromptTemplates: false, ...(thread.session.isStreaming ? { streamingBehavior: 'steer' } : {}) })
-      .catch((error) => {
-        console.error('[axon] prompt failed:', error?.name || 'Error')
-        push(thread, [{ key: `e${Date.now()}`, type: 'error', text: friendlyError(error?.message) }])
-        settle(thread)
-      })
-    return true
+    const stopsBefore = stops.get(threadId)
+    return inLane(threadId, async () => {
+      const thread = await readyThread(request)
+      // 還在開的時候使用者按了停止：不送了，由 stop 收尾
+      if (stops.get(threadId) !== stopsBefore) {
+        thread.open = true
+        return true
+      }
+      thread.pending.push(pendingKey)
+      launch(thread, () => thread.session.prompt(message, { images: images(pictures), expandPromptTemplates: false, streamingBehavior: 'steer' }), pendingKey)
+      return true
+    })
   },
   async stop({ threadId }) {
+    stops.set(threadId, (stops.get(threadId) || 0) + 1)
+    await lanes.get(threadId)
     const thread = threads.get(threadId)
-    const session = thread?.session
-    // 排隊中的插話也不要了，總管會把字還給使用者；一併中止進行中的子代理
-    await thread?.subagents?.abortAll()
-    session?.clearQueue()
-    await session?.abort()
+    if (!thread) return true
+    const { session, subagents } = thread
+    // 排隊中的插話也不要了，總管會把字還給使用者
+    session.clearQueue()
+    // 剛送出的那句還沒真的開跑時停不掉，等它開跑
+    while (thread.runs && !session.isStreaming) await new Promise((resolve) => setTimeout(resolve, 10))
+    await Promise.all([session.abort(), subagents.abortAll()])
+    // 主代理本來就停著（在等子代理，或那句沒送出去）就不會有結束的事件，這裡補上
+    if (thread.open) await settle(thread, { stopped: true })
     return true
   },
   async close({ threadId }) {
-    await close(threadId)
+    await inLane(threadId, () => close(threadId))
     return true
   },
   async record({ threadId, role, text, timestamp, modelId }) {
+    await lanes.get(threadId)
     const thread = threads.get(threadId)
     if (!thread) return false
     const ts = Number(timestamp) || Date.now()
@@ -349,11 +437,11 @@ async function close(threadId) {
   const thread = threads.get(threadId)
   const session = thread?.session
   threads.delete(threadId)
-  await thread?.subagents?.disposeAll()
+  if (thread) thread.open = false
+  await thread?.subagents.disposeAll()
   // dispose 不會通知擴充工具，不說一聲它們的程式會一直開著
   await session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' })
   session?.dispose()
-  return undefined
 }
 
 port.on('message', async ({ data }) => {

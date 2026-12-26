@@ -200,9 +200,13 @@ impl Node {
     }
 
     /// 插在游標的位置；不支援的程式（多半是網頁）改成把按鍵交給它
-    pub fn insert_text(&self, text: &str) -> Result<&'static str, String> {
+    pub fn insert_text(&self, text: &str, has_cursor: bool) -> Result<&'static str, String> {
         if self.can_set("AXSelectedText") && self.set("AXSelectedText", &CFString::from_str(text)) {
             return Ok("ax_insert");
+        }
+        // 按鍵只會進游標所在的那一格
+        if !has_cursor {
+            self.take_cursor()?;
         }
         let mut pid = 0;
         if unsafe { self.0.pid(NonNull::from(&mut pid)) } != AXError::Success {

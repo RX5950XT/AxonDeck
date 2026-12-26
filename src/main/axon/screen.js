@@ -4,6 +4,7 @@ const { screen } = require('electron')
 const { resolveProbeExe, runProbe } = require('../native-probe')
 const { isWindows } = require('../platform')
 const { fail } = require('../user-error')
+const { findDisplay, physicalSize, positionLabels, sortDisplays } = require('./displays')
 const { getSources, isWayland, ownWindowIds, pickSource, toDipRect, toScreenRect } = require('./capture')
 
 /** 看一眼畫面：只在模型叫 look_at_screen 時拍一張，拍了什麼會放進對話給使用者看。 */
@@ -17,9 +18,6 @@ const MAX_ITEMS = 300
 const MAX_NAME = 60
 /** 圖示字型的字，模型看不懂 */
 const ICON_GLYPHS = /[\uE000-\uF8FF]/g
-const SCREEN_RE = /^(?:整個|全部)?(?:螢幕|畫面|桌面|screen)\s*(\d)?$/i
-const REL_SCREEN_RE = /^(?:(?:最)?(左|右|上|下)(?:邊|側|方)?|(主)|(目前|現在|正(?:在)?看(?:的)?|我看(?:的)?))(?:那塊|那個|這塊|這個)?(?:螢幕|畫面|桌面)$/i
-
 const sources = (type, side) => getSources({ types: [type], thumbnailSize: { width: side, height: side } })
 
 /**
@@ -46,61 +44,37 @@ async function pressables(target) {
   return { items, rect: toDipRect({ x: left, y: top, width: right - left, height: bottom - top }) }
 }
 
-function snapPx(dip, scale) {
-  const raw = Math.round((Number(dip) || 0) * scale)
-  if (Math.abs(scale - 1) < 0.01) return raw
-  const near8 = Math.round(raw / 8) * 8
-  return Math.abs(raw - near8) <= 1 ? near8 : raw
-}
-
-/** 依實體位置左到右、上到下排序，讓螢幕編號與多螢幕扭頭跟隨完全一致 */
-function orderedDisplays(displays = screen.getAllDisplays()) {
-  return [...displays].sort((a, b) => {
-    const dx = a.bounds.x - b.bounds.x
-    if (Math.abs(dx) > 60) return dx
-    return a.bounds.y - b.bounds.y
-  })
-}
-
-/** 計算各螢幕的位置標籤（左／中／右、上／下、橫向／直立、主螢幕、實體解析度） */
-function inspectDisplays(displays = screen.getAllDisplays()) {
-  const ordered = orderedDisplays(displays)
+/** 各螢幕的編號、位置、大小，由左到右 */
+function inspectDisplays() {
+  const ordered = sortDisplays(screen.getAllDisplays())
   const primaryId = screen.getPrimaryDisplay().id
-  if (!ordered.length) return []
-  const centers = ordered.map((d) => ({
-    x: d.bounds.x + d.bounds.width / 2,
-    y: d.bounds.y + d.bounds.height / 2
+  const labels = positionLabels(ordered)
+  return ordered.map((d, i) => ({
+    id: d.id,
+    index: i + 1,
+    pos: labels[i],
+    portrait: d.bounds.height > d.bounds.width,
+    primary: d.id === primaryId,
+    ...physicalSize(d)
   }))
-  const xs = centers.map((c) => c.x)
-  const ys = centers.map((c) => c.y)
-  const avgW = ordered.reduce((s, d) => s + d.bounds.width, 0) / ordered.length
-  const avgH = ordered.reduce((s, d) => s + d.bounds.height, 0) / ordered.length
-  const minX = Math.min(...xs)
-  const maxX = Math.max(...xs)
-  const minY = Math.min(...ys)
-  const maxY = Math.max(...ys)
-  const hasX = (maxX - minX) >= avgW * 0.35
-  const hasY = (maxY - minY) >= avgH * 0.35
-  return ordered.map((d, i) => {
-    const c = centers[i]
-    const pos = []
-    if (hasX) pos.push(c.x <= minX + avgW * 0.25 ? '左側' : c.x >= maxX - avgW * 0.25 ? '右側' : '中間')
-    if (hasY) pos.push(c.y <= minY + avgH * 0.25 ? '上方' : c.y >= maxY - avgH * 0.25 ? '下方' : '中層')
-    const portrait = d.bounds.height > d.bounds.width
-    const primary = d.id === primaryId
-    const scale = Number(d.scaleFactor) || 1
-    return {
-      display: d,
-      id: d.id,
-      index: i + 1,
-      pos: pos.join('') || '單一',
-      portrait,
-      primary,
-      width: snapPx(d.bounds.width, scale),
-      height: snapPx(d.bounds.height, scale),
-      scale
-    }
-  })
+}
+
+/** 沒指定要看哪一塊時：使用者正看著的，不知道就用滑鼠所在的 */
+function currentDisplay(preferredDisplayId = null) {
+  return (preferredDisplayId != null && screen.getAllDisplays().find((d) => d.id === preferredDisplayId))
+    || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+}
+
+/**
+ * 「螢幕2」「左邊螢幕」「副螢幕」是哪一塊。
+ * @returns {Electron.Display | null} 不是在講螢幕（多半是視窗標題）回 null；講的那一塊不存在就丟錯，附上有哪些
+ */
+function displayByName(name, preferredDisplayId = null) {
+  const found = findDisplay(name, screen.getAllDisplays(), { primaryId: screen.getPrimaryDisplay().id, current: currentDisplay(preferredDisplayId) })
+  if (!found) return null
+  if (found.display) return found.display
+  const list = inspectDisplays().map(({ index, pos, primary }) => `螢幕${index}${pos || primary ? `（${[pos, primary && '主螢幕'].filter(Boolean).join('、')}）` : ''}`)
+  throw fail('NO_SCREEN', `沒有「${name}」這塊螢幕，現在有：${list.join('、')}`)
 }
 
 /** 列出所有螢幕的編號、排列方向、解析度，以及使用者正看著／懸浮視窗／滑鼠所在螢幕 */
@@ -116,11 +90,11 @@ function describeDisplays(ctx = {}) {
     return `目前只有 1 塊螢幕：螢幕1（${r.portrait ? '直立，' : ''}${r.width}×${r.height}）。`
   }
   const rows = info.map((r) => {
-    const tags = [r.pos]
+    const tags = r.pos ? [r.pos] : []
     if (r.primary) tags.push('主螢幕')
     if (r.portrait) tags.push('直立')
     if (lookingDisp?.id === r.id) tags.push('使用者正看著')
-    return `螢幕${r.index}（${tags.join('、')}，${r.width}×${r.height}）`
+    return `螢幕${r.index}（${[...tags, `${r.width}×${r.height}`].join('、')}）`
   })
   const notes = []
   if (lookingDisp) notes.push(`扭頭／眼神跟隨偵測到使用者目前正看著螢幕${lookingDisp.index}`)
@@ -176,31 +150,11 @@ async function pack(source, text, target, { onCaptured, onRect, maxSide = MAX_SI
   }
 }
 
-function pickRelativeDisplay(match, displays, preferredDisplayId) {
-  const info = inspectDisplays(displays)
-  const [, dir, isPrimary, isCurrent] = match
-  if (isPrimary) return info.find((r) => r.primary)?.display || displays[0]
-  if (isCurrent) {
-    return (preferredDisplayId != null && displays.find((d) => d.id === preferredDisplayId))
-      || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  }
-  if (dir === '左') return [...displays].sort((a, b) => a.bounds.x - b.bounds.x)[0]
-  if (dir === '右') return [...displays].sort((a, b) => (b.bounds.x + b.bounds.width) - (a.bounds.x + a.bounds.width))[0]
-  if (dir === '上') return [...displays].sort((a, b) => a.bounds.y - b.bounds.y)[0]
-  if (dir === '下') return [...displays].sort((a, b) => (b.bounds.y + b.bounds.height) - (a.bounds.y + a.bounds.height))[0]
-  return null
-}
-
-async function lookAtScreen(number, onLook, opts = {}) {
-  const rawDisplays = screen.getAllDisplays()
-  const ordered = orderedDisplays(rawDisplays)
-  const preferred = opts.preferredDisplayId != null ? ordered.find((d) => d.id === opts.preferredDisplayId) : null
-  const display = opts.explicitDisplay
-    || (number ? ordered[number - 1] : (preferred || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())))
-  if (!display) throw fail('NO_SCREEN', `只有 ${ordered.length} 個螢幕`)
+async function lookAtScreen(display, onLook, opts = {}) {
+  const ordered = sortDisplays(screen.getAllDisplays())
   // Mac／Linux 的截圖會拍到亮邊，拍完才亮；Windows 有內容保護，先亮再拍
   if (isWindows) onLook?.(display)
-  const source = pickSource(await sources('screen', opts.maxSide ? Math.min(SCREEN_SIDE, opts.maxSide) : SCREEN_SIDE), display, rawDisplays)
+  const source = pickSource(await sources('screen', opts.maxSide ? Math.min(SCREEN_SIDE, opts.maxSide) : SCREEN_SIDE), display)
   if (!source || source.thumbnail.isEmpty()) throw fail('CAPTURE_FAILED', '拍不到這個螢幕')
   opts.onCaptured?.()
   if (!isWindows) onLook?.(display)
@@ -232,14 +186,8 @@ async function look(wanted, opts = {}) {
   if (isWayland()) return lookByChoice(opts)
   const name = String(wanted || '').trim()
   // 留空或指定「螢幕／螢幕2／左邊螢幕／我看的螢幕」直接看整塊螢幕，不再硬限於單一應用程式
-  if (!name) return lookAtScreen(0, onLook, opts)
-  const asked = name.match(SCREEN_RE)
-  if (asked) return lookAtScreen(Number(asked[1]) || 0, onLook, opts)
-  const rel = name.match(REL_SCREEN_RE)
-  if (rel) {
-    const picked = pickRelativeDisplay(rel, screen.getAllDisplays(), opts.preferredDisplayId)
-    if (picked) return lookAtScreen(0, onLook, { ...opts, explicitDisplay: picked })
-  }
+  const display = name ? displayByName(name, opts.preferredDisplayId) : currentDisplay(opts.preferredDisplayId)
+  if (display) return lookAtScreen(display, onLook, opts)
   const own = ownWindowIds()
   const open = (await sources('window', opts.maxSide || MAX_SIDE)).filter((item) => !own.has(item.id.split(':')[1]) && item.name && !item.thumbnail.isEmpty())
   const hit = open.find((item) => item.name.toLowerCase().includes(name.toLowerCase()))
@@ -254,20 +202,18 @@ async function look(wanted, opts = {}) {
     })
   }
   const fallback = (await byRecent(open))[0]
-  if (!open.length || !fallback) return lookAtScreen(0, onLook, opts)
+  if (!open.length || !fallback) return lookAtScreen(currentDisplay(opts.preferredDisplayId), onLook, opts)
   throw fail('NO_WINDOW', `沒有標題含「${name}」的視窗。開著的有：${open.map((item) => item.name).join('、')}`)
 }
 
 /** 持續看畫面用（例如玩遊戲即時協助）：跳過無障礙掃描、縮到 768px JPEG（單一 tile 省一半 token），回傳圖與低解析像素樣本供差異門檻判斷 */
 async function captureFrame(displayId = null) {
-  const displays = screen.getAllDisplays()
-  const display = (displayId != null && displays.find((d) => d.id === displayId))
-    || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  const display = currentDisplay(displayId)
   if (!display || isWayland()) return null
-  const source = pickSource(await sources('screen', 768), display, displays)
+  const source = pickSource(await sources('screen', 768), display)
   if (!source || source.thumbnail.isEmpty()) return null
   const jpg = source.thumbnail.toJPEG(72)
   return { data: jpg.toString('base64'), display, sample: tinySample(source.thumbnail) }
 }
 
-module.exports = { look, captureFrame, describeDisplays, inspectDisplays, frameChanged }
+module.exports = { look, captureFrame, currentDisplay, describeDisplays, displayByName, pressables, frameChanged }

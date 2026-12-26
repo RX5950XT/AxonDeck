@@ -125,6 +125,14 @@ impl Desk {
         self.x()?.windows()
     }
 
+    /// 正在用的那個；釘在最上層的視窗永遠疊在最前面，不能只看疊放順序
+    pub fn front(&mut self) -> Result<Option<Window>, String> {
+        let active = if on_wayland() { None } else { self.x()?.active() };
+        let shown: Vec<Window> = self.windows()?.into_iter().filter(|window| !window.minimized).collect();
+        let at = shown.iter().position(|window| Some(window.id) == active).unwrap_or(0);
+        Ok(shown.into_iter().nth(at))
+    }
+
     pub fn shot(&mut self, window: &Window) -> Result<Shot, String> {
         if on_wayland() {
             return Err("Wayland 桌面不能在背景拍視窗".into());

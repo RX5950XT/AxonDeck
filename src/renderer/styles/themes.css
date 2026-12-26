@@ -406,6 +406,12 @@
   --radius-card: 20px;
 }
 
+/* macOS 沒有上面那幾種字體。放這裡，只引用這一份的小視窗才吃得到 */
+html[data-platform="darwin"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Hiragino Sans", "Noto Sans TC", sans-serif;
+  --font-mono: "SF Mono", Menlo, Monaco, "PingFang TC", ui-monospace, monospace;
+}
+
 /* 原生下拉選項底色與對比保證（OS 彈窗渲染） */
 option {
   background-color: var(--surface-solid);

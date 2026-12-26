@@ -5,25 +5,26 @@
  * - 顯示 AI 目前正在做什麼（例如「正在點擊『YouTube』」「背景瀏覽器 ×2 運行中」）
  * - 提供一鍵紅色「停止（Esc）」鈕與背景任務「觀看畫面（PiP）」切換鈕
  * - 零常駐開銷：沒開 Computer Use 時不建窗，結束立即關閉釋放記憶體
- * - Windows 開啟 `setContentProtection(true)`，絕不進 AI 截圖
+ * - Windows 開啟 `setContentProtection(true)`，絕不進 AI 截圖（macOS 舊版也有效）；Mac／Linux 拍之前先收起來
  */
 
 const { BrowserWindow, ipcMain, screen } = require('electron')
 const path = require('path')
+const { isDarwin, isWindows } = require('../platform')
+const { COVER_WINDOW, isWayland, showOnEverySpace, tuckAway } = require('./capture')
 
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-cua-hud.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-cua-hud-preload.js')
 const WIDTH = 520
-const HEIGHT = 60
+const HEIGHT = 56
 
-/** @param {{ getTheme?: () => string, onStop: () => void, onTogglePip?: () => void }} deps */
-function createCuaHud({ getTheme, onStop, onTogglePip } = {}) {
+/** @param {{ onStop: () => void, onTogglePip?: () => void }} deps */
+function createCuaHud({ onStop, onTogglePip } = {}) {
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
   let lastState = null
   let currentDisplayId = null
-  let currentTheme = ''
 
   const handleStop = (event) => {
     if (win && !win.isDestroyed() && event.sender === win.webContents) onStop?.()
@@ -64,7 +65,7 @@ function createCuaHud({ getTheme, onStop, onTogglePip } = {}) {
       transparent: true,
       backgroundColor: '#00000000',
       resizable: false,
-      movable: false,
+      movable: isWayland(),
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
@@ -72,7 +73,9 @@ function createCuaHud({ getTheme, onStop, onTogglePip } = {}) {
       focusable: false,
       hasShadow: false,
       alwaysOnTop: true,
-      ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
+      // macOS：不加的話第一下只會叫醒視窗，「停止」要按兩次
+      acceptFirstMouse: true,
+      ...COVER_WINDOW,
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -81,17 +84,18 @@ function createCuaHud({ getTheme, onStop, onTogglePip } = {}) {
         preload: PRELOAD
       }
     })
-    if (process.platform !== 'darwin') win.setMenu(null)
-    if (process.platform === 'win32') win.setContentProtection(true)
+    if (!isDarwin) win.setMenu(null)
+    if (isWindows || isDarwin) win.setContentProtection(true)
+    showOnEverySpace(win)
     win.setAlwaysOnTop(true, 'screen-saver')
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.webContents.once('did-finish-load', () => {
       ready = true
       if (!win || win.isDestroyed()) return
-      const theme = currentTheme || getTheme?.() || 'dark'
-      win.webContents.send('axonCuaHud:theme', theme)
-      if (lastState) win.webContents.send('axonCuaHud:state', { ...lastState, theme })
+      // Wayland 不能指定位置，桌面多半放在正中間，要讓使用者拖得走
+      if (isWayland()) void win.webContents.insertCSS('.hud { -webkit-app-region: drag } .btn { -webkit-app-region: no-drag }')
+      if (lastState) win.webContents.send('axonCuaHud:state', lastState)
     })
     win.on('closed', () => {
       win = null
@@ -103,17 +107,10 @@ function createCuaHud({ getTheme, onStop, onTogglePip } = {}) {
   }
 
   function update(state, display = null) {
-    const theme = currentTheme || getTheme?.() || 'dark'
-    lastState = { ...state, theme }
+    lastState = state
     const w = ensureWindow(display)
     if (!w.isVisible()) w.showInactive()
-    if (ready) w.webContents.send('axonCuaHud:state', lastState)
-  }
-
-  function setTheme(theme) {
-    currentTheme = String(theme || 'dark')
-    if (lastState) lastState = { ...lastState, theme: currentTheme }
-    if (win && !win.isDestroyed() && ready) win.webContents.send('axonCuaHud:theme', currentTheme)
+    if (ready) w.webContents.send('axonCuaHud:state', state)
   }
 
   function hide() {
@@ -132,7 +129,7 @@ function createCuaHud({ getTheme, onStop, onTogglePip } = {}) {
     hide()
   }
 
-  return { update, setTheme, hide, destroy }
+  return { update, hide, hideForCapture: () => tuckAway(win), destroy }
 }
 
 module.exports = { createCuaHud }

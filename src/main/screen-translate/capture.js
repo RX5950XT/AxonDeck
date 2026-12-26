@@ -1,6 +1,7 @@
 'use strict'
 
 const { desktopCapturer, screen } = require('electron')
+const { pickSource } = require('../axon/capture')
 
 const fail = (code, message) => Object.assign(new Error(message), { code, userMessage: message })
 
@@ -23,7 +24,7 @@ async function capture(region) {
   cropRect(region, display.bounds, { width: display.bounds.width, height: display.bounds.height })
   const sources = await desktopCapturer.getSources({ types: ['screen'], fetchWindowIcons: false,
     thumbnailSize: { width: Math.round(display.bounds.width * display.scaleFactor), height: Math.round(display.bounds.height * display.scaleFactor) } })
-  const source = sources.find((item) => item.display_id === String(display.id))
+  const source = pickSource(sources, display)
   if (!source || source.thumbnail.isEmpty()) throw fail('CAPTURE_FAILED', '無法擷取這個螢幕，請確認螢幕仍連接後重試')
   let image = source.thumbnail.crop(cropRect(region, display.bounds, source.thumbnail.getSize()))
   const size = image.getSize()

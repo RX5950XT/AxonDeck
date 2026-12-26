@@ -109,6 +109,10 @@ async function main() {
   errors.push(...native.errors)
   const asar = lib.checkAsar(lib.unpackedDir(opts.dist, opts.arch), opts.version)
   errors.push(...asar.errors)
+  if (!asar.errors.length) {
+    const missing = lib.missingAxonFiles(path.join(lib.unpackedDir(opts.dist, opts.arch), 'resources', 'app.asar'))
+    errors.push(...missing.map((file) => `app.asar 缺少 Axon 的檔案 ${file}`))
+  }
   if (!asar.errors.length) notes.push(`app.asar：package.json＋${asar.files} 個 JSON 檔可解析`)
   for (const note of notes) console.log(`[check-linux] ${note}`)
   for (const warning of native.warnings) console.log(`[check-linux] 警告：${warning}`)

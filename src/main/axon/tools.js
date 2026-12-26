@@ -2,9 +2,20 @@
 
 /** Axon 自己加的工具（讀寫檔案與指令是 Pi 原有的）。要碰畫面、設定的都轉給主程序做（`rpc`）。 */
 
+const { isDarwin, isLinux, isWindows } = require('../platform')
+const { HAS_HIDDEN_DESKTOP, HAS_MIROXEN, HAS_PDF_TRANSLATE, HIDDEN_DESKTOP, HIDDEN_DESKTOP_TIP, NAV_PAGES, SHELL } = require('./scope')
+
 const text = (value, details = {}) => ({ content: [{ type: 'text', text: value }], details })
 const params = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false })
 const string = (description) => ({ type: 'string', description })
+
+const HIDDEN_ACTIONS = HAS_HIDDEN_DESKTOP ? ['desktop_create', 'desktop_launch', 'desktop_windows', 'desktop_observe', 'desktop_act', 'desktop_list', 'desktop_close'] : []
+const CUA_MODES = [
+  ...(HAS_HIDDEN_DESKTOP ? [`${HIDDEN_DESKTOP}多開（${HIDDEN_ACTIONS.join('／')}）：把系統軟體啟動在最多 4 張看不見的隱藏桌面裡並行運作，完全不跳上使用者螢幕、不動實體滑鼠，做完記得 desktop_close 釋放${HIDDEN_DESKTOP_TIP && `；${HIDDEN_DESKTOP_TIP}`}`] : []),
+  '背景視窗直控（list_windows／bg_observe／bg_act）：直接操控已開著的視窗而不搶滑鼠焦點',
+  `前景跨螢幕模式（fg_act／fg_stop${isLinux ? '，Wayland 桌面不能用' : ''}）：支援所有螢幕與多 DPI、批次連招，啟動期間游標發光、螢幕亮邊且頂部顯示即時狀態條，使用者一動真滑鼠或按 Esc 立刻中止`
+]
+const CUA_DESKTOP = `操控${isWindows ? ' Windows ' : ''}桌面系統軟體（只在使用者主動要求操作／玩遊戲，或檔案／${SHELL}／App 橋接工具都做不到時才啟用）。支援${CUA_MODES.length === 3 ? '三' : '兩'}種模式：${CUA_MODES.map((mode, index) => `(${index + 1}) ${mode}`).join('；')}。`
 
 /** 截圖上按得到的東西，編號照順序從 1 開始 */
 function listItems(items) {
@@ -17,7 +28,7 @@ function listItems(items) {
  *   saveShot: (bytes: Buffer, items: Array<{ box: number[] }>, rect?: any) => Promise<string>,
  *   readShot?: (image: string) => Promise<{ about: any }> }} deps */
 function createTools({ search, searchHistory, rpc, saveShot, readShot }) {
-  return [{
+  const tools = [{
     name: 'web_search',
     label: '搜尋網路',
     description: '搜尋網路，回傳標題、網址、日期與摘要。一次查一件事；查不到再換關鍵字或換英文。',
@@ -84,7 +95,7 @@ function createTools({ search, searchHistory, rpc, saveShot, readShot }) {
     async execute(_id, { image, marks, seconds = 8 }, signal) {
       if (!readShot) throw new Error('目前環境不支援螢幕即時框選')
       const { about } = await readShot(image).catch(() => { throw new Error(`找不到截圖 ${image}`) })
-      if (!about?.rect) throw new Error(`${image} 不是螢幕截圖，無法對應到實體螢幕座標，請先呼叫 look_at_screen。`)
+      if (!about?.rect) throw new Error(`${image} 對不到螢幕上的位置（不是截圖，或只拍了單一視窗），請改用 look_at_screen 看整塊螢幕（window 留空）再框。`)
       const items = Array.isArray(about.items) ? about.items : []
       const resolved = marks
         .map((m) => ({ box: items[Number(m.id) - 1]?.box, label: String(m.text || '').trim() }))
@@ -230,12 +241,14 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
   }, {
     name: 'axondeck_translate',
     label: 'App 翻譯',
-    description: '使用 AxonDeck 內建翻譯引擎與詞彙表翻譯文字，或啟動／查詢保留原版面的 PDF 翻譯。',
+    description: `使用 AxonDeck 內建翻譯引擎與詞彙表翻譯文字${HAS_PDF_TRANSLATE ? '，或啟動／查詢保留原版面的 PDF 翻譯' : ''}。`,
     parameters: params({
-      text: string('要翻譯的文字（與 pdf_path 擇一）'),
+      text: string(HAS_PDF_TRANSLATE ? '要翻譯的文字（與 pdf_path 擇一）' : '要翻譯的文字'),
       target_lang: string('目標語言，預設 zh-TW（例：zh-TW、en、ja、ko）'),
-      pdf_path: string('選填：要進行原版面 PDF 翻譯的完整絕對路徑'),
-      action: { type: 'string', enum: ['translate', 'pdf_status'], description: '預設 translate；查 PDF 翻譯進度用 pdf_status' }
+      ...(HAS_PDF_TRANSLATE ? {
+        pdf_path: string('選填：要進行原版面 PDF 翻譯的完整絕對路徑'),
+        action: { type: 'string', enum: ['translate', 'pdf_status'], description: '預設 translate；查 PDF 翻譯進度用 pdf_status' }
+      } : {})
     }, []),
     async execute(_id, args) {
       return text(await rpc('appTranslate', args))
@@ -289,7 +302,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
   }, {
     name: 'axondeck_navigate',
     label: '操作 App 畫面',
-    description: '控制 AxonDeck 視窗：切換到指定功能頁（chat／axon／browser／explorer／stt／translate／speech／imagegen／studio／hands／sysmon／hfmodels／settings）、在內建瀏覽器打開網址，或在內建檔案頁打開資料夾。',
+    description: `控制 AxonDeck 視窗：切換到指定功能頁（${NAV_PAGES.join('／')}）、在內建瀏覽器打開網址，或在內建檔案頁打開資料夾。`,
     parameters: params({
       page: string('選填：要切換到的功能頁代碼'),
       url: string('選填：要在內建瀏覽器開啟的 http(s) 網址'),
@@ -341,15 +354,17 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
     }
   }, {
     name: 'cua_desktop',
-    label: '桌面 Computer Use（隱藏桌面多開／背景視窗／前景跨螢幕）',
-    description: '操控 Windows 桌面系統軟體（只在使用者主動要求操作／玩遊戲，或檔案／PowerShell／App 橋接工具都做不到時才啟用）。支援三種模式：(1) Windows CreateDesktop 隱藏桌面多開（desktop_create／desktop_launch／desktop_windows／desktop_observe／desktop_act／desktop_list／desktop_close）：把系統軟體啟動在最多 4 張看不見的隱藏桌面裡並行運作，完全不跳上使用者螢幕、不動實體滑鼠，做完記得 desktop_close 釋放；(2) 背景視窗直控（list_windows／bg_observe／bg_act）：直接操控已開著的視窗而不搶滑鼠焦點；(3) 前景跨螢幕模式（fg_act／fg_stop）：支援所有螢幕與多 DPI、批次連招，啟動期間游標發光、螢幕亮邊且頂部顯示即時狀態條，使用者一動真滑鼠或按 Esc 立刻中止。',
+    label: `桌面 Computer Use（${HAS_HIDDEN_DESKTOP ? '隱藏桌面多開／' : ''}背景視窗／前景跨螢幕）`,
+    description: CUA_DESKTOP,
     parameters: params({
-      action: { type: 'string', enum: ['desktop_create', 'desktop_launch', 'desktop_windows', 'desktop_observe', 'desktop_act', 'desktop_list', 'desktop_close', 'list_windows', 'bg_observe', 'bg_act', 'fg_act', 'fg_stop'] },
-      desktop: string('隱藏桌面代號（例如 desk1、desk2，多開並行時用不同代號，最多 4 張）'),
-      command: string('desktop_launch 必填：要啟動在隱藏桌面裡的程式名稱或完整路徑（例如 notepad.exe、calc.exe）'),
-      args: string('desktop_launch 選填：啟動參數'),
-      hwnd: { type: 'integer', description: 'bg_observe／bg_act／desktop_observe／desktop_act 必填：視窗代號' },
-      with_image: { type: 'boolean', description: 'observe 是否附帶 PrintWindow 截圖，預設 true' },
+      action: { type: 'string', enum: [...HIDDEN_ACTIONS, 'list_windows', 'bg_observe', 'bg_act', 'fg_act', 'fg_stop'] },
+      ...(HAS_HIDDEN_DESKTOP ? {
+        desktop: string('隱藏桌面代號（例如 desk1、desk2，多開並行時用不同代號，最多 4 張）'),
+        command: string(`desktop_launch 必填：要啟動在隱藏桌面裡的程式名稱或完整路徑（例如 ${isWindows ? 'notepad.exe、calc.exe' : 'gnome-text-editor、gnome-calculator'}）`),
+        args: string('desktop_launch 選填：啟動參數')
+      } : {}),
+      hwnd: { type: 'integer', description: `bg_observe／bg_act${HAS_HIDDEN_DESKTOP ? '／desktop_observe／desktop_act' : ''} 必填：視窗代號` },
+      with_image: { type: 'boolean', description: `observe 是否附帶${isWindows ? ' PrintWindow ' : ''}截圖，預設 true` },
       image: string('fg_act 選填：剛用 look_at_screen 或 find_in_image 取得的截圖圖名（如 p4.jpg），填入後動作可直接用 id 精準點擊按鈕中心並自動對應螢幕座標'),
       screen: string('fg_act 未填 image 時選填：指定螢幕名稱（如 螢幕1、螢幕2）'),
       summary: string('fg_act 強烈建議填寫：簡短說明這一步在做什麼（例如「點擊 YouTube 並搜尋」），會即時顯示在螢幕頂部 HUD 讓使用者一眼看懂'),
@@ -374,7 +389,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
             dy: { type: 'integer', description: '滾輪格數（正值往上、負值往下）' },
             dx: { type: 'integer' },
             text: string('輸入文字（支援中文 Unicode）'),
-            combo: string('按鍵或組合鍵，例如 Enter、Ctrl+C、Alt+Tab、F5'),
+            combo: string(`按鍵或組合鍵，例如 ${isDarwin ? 'Enter、Cmd+C、Cmd+Tab、F5（macOS 的快速鍵多半是 Cmd，不是 Ctrl）' : 'Enter、Ctrl+C、Alt+Tab、F5'}`),
             label: string('動作簡短標籤'),
             ms: { type: 'integer', minimum: 20, maximum: 5000 }
           },
@@ -402,9 +417,10 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
         const lines = (res.items || []).map((it) => `${it.id} ${it.kind} ${it.name || '（無名稱）'}`).join('\n')
         const prefix = args.action === 'desktop_observe' ? `隱藏桌面「${res.desktop}」視窗` : '背景視窗'
         const actHint = args.action === 'desktop_observe' ? 'desktop_act' : 'bg_act'
+        const orForeground = args.action === 'desktop_observe' ? '' : '或改用 fg_act'
         return {
           content: [
-            { type: 'text', text: `${prefix}「${res.title}」(hwnd=${res.hwnd})，圖名 ${name}。\n互動元件（可用 ${actHint} 的 invoke／set_value 填 index 直接操作，不搶滑鼠）：\n${lines || `（沒有 UIA 元件，可用 ${actHint} click 搭配相對座標或改用 fg_act）`}` },
+            { type: 'text', text: `${prefix}「${res.title}」(hwnd=${res.hwnd})，圖名 ${name}。\n互動元件（可用 ${actHint} 的 invoke／set_value 填 index 直接操作，不搶滑鼠）：\n${lines || `（${res.note || `沒有${isWindows ? ' UIA ' : '可編號的'}元件`}，可用 ${actHint} click 搭配相對座標${orForeground}）`}` },
             { type: 'image', data: res.jpegBase64, mimeType: 'image/jpeg' }
           ],
           details: {}
@@ -413,6 +429,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
       return text(typeof res === 'string' ? res : JSON.stringify(res, null, 2))
     }
   }]
+  return HAS_MIROXEN ? tools : tools.filter(({ name }) => name !== 'axondeck_imagegen')
 }
 
 module.exports = { createTools, text, params, string }

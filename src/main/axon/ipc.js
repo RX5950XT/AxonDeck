@@ -76,6 +76,7 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.on('axonOverlay:openMain', (event) => { if (service.overlayOwns(event)) service.openMainFromOverlay() })
   ipcMain.on('axonOverlay:openModelSettings', (event) => { if (service.overlayOwns(event)) service.openModelSettingsFromOverlay() })
   ipcMain.on('axonOverlay:interactive', (event, on) => { if (service.overlayOwns(event)) service.overlayInteractive(Boolean(on)) })
+  ipcMain.on('axonOverlay:card', (event, rect) => { if (service.overlayOwns(event)) service.overlayCard(rect) })
   ipcMain.on('axonOverlay:dragDisplay', (event, on) => { if (service.overlayOwns(event)) service.overlayDragDisplay(Boolean(on)) })
 }
 

@@ -346,12 +346,7 @@ a:hover {
   display: none;
 }
 
-/* ===== macOS 原生標題列與字體微調 ===== */
-html[data-platform="darwin"] {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Hiragino Sans", "Noto Sans TC", sans-serif;
-  --font-mono: "SF Mono", Menlo, Monaco, "PingFang TC", ui-monospace, monospace;
-}
-
+/* ===== macOS 原生標題列微調（字體在 themes.css） ===== */
 html[data-platform="darwin"] .header {
   padding-left: 82px;
 }

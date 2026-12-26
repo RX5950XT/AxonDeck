@@ -5,11 +5,14 @@
  * - 固定在螢幕底部中央（不可自由拖動），單螢幕穩穩不動，多螢幕跟隨滑鼠或扭頭切換到對應螢幕底部中央
  * - 固定尺寸透明視窗（不開 resizable，避開 Windows transparent × resizable 殘影地雷）
  * - 卡片靠底擺放，上方透明區域滑鼠穿透，移進卡片才接管滑鼠
- * - Windows 開啟 setContentProtection(true)，Axon 看螢幕時不會拍到懸浮視窗自己
+ * - Windows 開啟 setContentProtection(true)，Axon 看螢幕時不會拍到懸浮視窗自己；Mac／Linux 拍之前先收起來（hideForCapture）
+ * - Linux 沒有「穿透但仍收得到滑鼠移動」，X11 改用 setShape 只留卡片那塊；Wayland 位置由桌面決定，標題列可自己拖
  */
 
 const { BrowserWindow, screen } = require('electron')
 const path = require('path')
+const { isDarwin, isLinux, isWindows } = require('../platform')
+const { isWayland, showOnEverySpace } = require('./capture')
 
 const SIZE = Object.freeze({ width: 540, height: 620 })
 const MARGIN_BOTTOM = 24
@@ -27,6 +30,8 @@ function createOverlay(opts = {}) {
   let currentDisplayId = null
   let pinnedDisplayId = null
   let dragTimer = null
+  /** 正在為了截圖暫時收起來，不算使用者關掉 */
+  let capturing = false
 
   function resolveDisplay(display) {
     if (display) return display
@@ -73,7 +78,7 @@ function createOverlay(opts = {}) {
   /** 多螢幕拖曳標題列：位置仍固定在螢幕底部中央，滑鼠移進另一塊螢幕立刻磁吸過去並記住 */
   function dragDisplay(active) {
     if (!active) { stopDragTimer(); return }
-    if (!win || win.isDestroyed() || screen.getAllDisplays().length <= 1) return
+    if (isWayland() || !win || win.isDestroyed() || screen.getAllDisplays().length <= 1) return
     stopDragTimer()
     dragTimer = setInterval(() => {
       if (!win || win.isDestroyed() || !win.isVisible()) { stopDragTimer(); return }
@@ -97,7 +102,7 @@ function createOverlay(opts = {}) {
       transparent: true,
       backgroundColor: '#00000000',
       resizable: false,
-      movable: false,
+      movable: isWayland(),
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
@@ -114,17 +119,20 @@ function createOverlay(opts = {}) {
       }
     })
     if (process.platform !== 'darwin') win.setMenu(null)
-    if (process.platform === 'win32') win.setContentProtection(true)
-    if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    }
-    win.setIgnoreMouseEvents(true, { forward: true })
+    if (isWindows || isDarwin) win.setContentProtection(true)
+    showOnEverySpace(win)
+    if (!isLinux) win.setIgnoreMouseEvents(true, { forward: true })
     win.setAlwaysOnTop(true, 'screen-saver')
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
 
-    win.on('hide', () => { stopDragTimer(); opts.onVisibility?.(false); opts.onHide?.() })
-    win.on('show', () => opts.onVisibility?.(true))
+    win.on('hide', () => {
+      stopDragTimer()
+      if (capturing) return
+      opts.onVisibility?.(false)
+      opts.onHide?.()
+    })
+    win.on('show', () => { if (!capturing) opts.onVisibility?.(true) })
     win.on('closed', () => {
       stopDragTimer()
       win = null
@@ -176,8 +184,40 @@ function createOverlay(opts = {}) {
     else show(mode)
   }
 
+  /**
+   * 截圖前先收起來，回傳「恢復」；Windows 有內容保護、Wayland 拍什麼由使用者選，都不用收。
+   * @returns {(() => void) | null}
+   */
+  function hideForCapture() {
+    if (isWindows || isWayland() || !win || win.isDestroyed() || !win.isVisible()) return null
+    const w = win
+    if (isDarwin) {
+      w.setOpacity(0)
+      return () => { if (!w.isDestroyed()) w.setOpacity(1) }
+    }
+    const focused = w.isFocused()
+    const bounds = w.getBounds()
+    capturing = true
+    w.hide()
+    return () => {
+      if (!w.isDestroyed()) {
+        if (focused) w.show()
+        else w.showInactive()
+        w.setBounds(bounds)
+      }
+      capturing = false
+    }
+  }
+
+  /** Linux：只有卡片那塊收得到滑鼠，其他地方點到底下的程式（Wayland 沒有作用） */
+  function setCard(rect) {
+    if (!isLinux || !win || win.isDestroyed()) return
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map((key) => Math.round(Number(rect?.[key]) || 0))
+    if (width > 20 && height > 20) win.setShape([{ x, y, width, height }])
+  }
+
   function setInteractive(on) {
-    if (!win || win.isDestroyed()) return
+    if (isLinux || !win || win.isDestroyed()) return
     win.setIgnoreMouseEvents(!on, { forward: true })
   }
 
@@ -212,7 +252,7 @@ function createOverlay(opts = {}) {
     currentDisplayId = null
   }
 
-  return { show, hide, toggle, moveToDisplay, dragDisplay, setInteractive, setTheme, sendEvent, sendVoice, owns, isVisible, destroy }
+  return { show, hide, toggle, moveToDisplay, dragDisplay, hideForCapture, setCard, setInteractive, setTheme, sendEvent, sendVoice, owns, isVisible, destroy }
 }
 
 module.exports = { createOverlay, SIZE }

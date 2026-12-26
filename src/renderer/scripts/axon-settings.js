@@ -6,6 +6,9 @@ import { el } from './axon-view.js'
 import { syncCustomSelects } from './custom-select.js'
 
 const $ = (id) => document.getElementById(id)
+const IS_MAC = window.electronAPI.platform === 'darwin'
+const IS_LINUX = window.electronAPI.platform === 'linux'
+const MAC_KEYS = { CommandOrControl: '⌘', Command: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧' }
 const KEYS = [['exa', 'axonKeyExa'], ['tavily', 'axonKeyTavily'], ['firecrawl', 'axonKeyFirecrawl']]
 const TAB_KEY = 'axonSettingsTab'
 const MAX_MEMORY_CHARS = 6000
@@ -218,7 +221,24 @@ export function initAxonSettings({ api, call, onSaved }) {
   }
 
   function formatHotkey(acc) {
-    return acc ? acc.replace(/CommandOrControl/g, 'Ctrl').replace(/Control/g, 'Ctrl').replace(/\+/g, ' + ') : '未設定（點此錄製）'
+    if (!acc) return '未設定（點此錄製）'
+    if (IS_MAC) return acc.split('+').map((key) => MAC_KEYS[key] || key).join(' ')
+    return acc.replace(/CommandOrControl/g, 'Ctrl').replace(/Control/g, 'Ctrl').replace(/\+/g, ' + ')
+  }
+
+  /** index.html 寫的是 Windows 的說法，這裡換成 Mac／Linux 實際的樣子 */
+  function showPlatformNotes(wayland) {
+    if (!IS_MAC && !IS_LINUX) return
+    $('axonScheduleNote').textContent = 'AxonDeck 開著就會自動執行（關掉視窗、留在背景也算）；沒開而錯過的，下次打開會補做一次。'
+    if (IS_MAC) $('axonHotkeyNote').textContent = '預設關閉（避免與其他程式相撞）。按一下按鈕後按下組合鍵，例如 ⌃⇧Space 或 ⌘⇧A；若已被其他程式佔用會當場提醒。'
+    $('axonGlowNote').textContent = wayland
+      ? 'Wayland 桌面不允許程式在螢幕上蓋一層不擋滑鼠的畫面，所以沒有亮邊，也不能在螢幕上框出目標。Axon 看畫面時，系統會先跳視窗讓你選要分享哪裡。'
+      : '當 Axon 截圖查看你的螢幕時，那塊螢幕四邊會亮起柔和光邊提醒，也不會擋住滑鼠。'
+    if (!wayland) return
+    $('axonHotkeyNote').textContent = '預設關閉。Wayland 的快捷鍵由桌面決定要不要給：第一次可能會跳出同意視窗；按了沒反應，請到系統設定的鍵盤快速鍵查看。'
+    $('axonOverlayNote').textContent = '叫出 Axon 主對話，支援打字、拖檔、看畫面與一鍵切回主視窗。Wayland 桌面不能固定在最上層，按住標題列可以自己移動。'
+    $('axonTestGlow').disabled = true
+    $('axonScreenGlow').disabled = true
   }
 
   function renderWakeDevices(selectedId = '') {
@@ -263,7 +283,7 @@ export function initAxonSettings({ api, call, onSaved }) {
     installBtn.disabled = !wake?.supported || downloading
     installBtn.textContent = downloading
       ? (wake?.progress ? `${wake.progress.label} ${wake.progress.percent}%` : '下載中…')
-      : '下載模型（約 45 MB）'
+      : `下載模型（約 ${wake?.downloadMb || 45} MB）`
     removeBtn.hidden = !installed || downloading
     removeBtn.disabled = downloading
 
@@ -275,7 +295,7 @@ export function initAxonSettings({ api, call, onSaved }) {
       error: '發生錯誤',
       stopped: installed ? (enabled ? '待命中' : '已關閉') : '尚未下載'
     }
-    stateEl.textContent = wake?.supported === false ? '僅支援 Windows' : (labels[wake?.state] || (installed ? '已就緒' : '尚未下載'))
+    stateEl.textContent = wake?.supported === false ? '這個版本沒有附引擎' : (labels[wake?.state] || (installed ? '已就緒' : '尚未下載'))
     stateEl.classList.toggle('is-filled', wake?.state === 'listening')
 
     const hint = wake?.error
@@ -300,8 +320,13 @@ export function initAxonSettings({ api, call, onSaved }) {
   }
 
   function eventToAccelerator(event) {
+    // Linux 的系統不收 Super，硬設會變成單獨那顆鍵被搶走
+    if (IS_LINUX && event.metaKey) return ''
     const mods = []
-    if (event.ctrlKey || event.metaKey) mods.push('CommandOrControl')
+    if (IS_MAC) {
+      if (event.ctrlKey) mods.push('Control')
+      if (event.metaKey) mods.push('Command')
+    } else if (event.ctrlKey || event.metaKey) mods.push('CommandOrControl')
     if (event.altKey) mods.push('Alt')
     if (event.shiftKey) mods.push('Shift')
     const code = event.code || ''
@@ -337,7 +362,7 @@ export function initAxonSettings({ api, call, onSaved }) {
     if (event.key === 'Escape') { stopHotkeyRecord(); return }
     if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
     const acc = eventToAccelerator(event)
-    if (!acc) { showToast('請搭配 Ctrl、Alt 或 Shift 加上字母／數字／空白鍵（或單按 F1–F12）', 'error'); return }
+    if (!acc) { showToast(`請搭配 ${IS_MAC ? '⌘、⌃、⌥ 或 ⇧' : 'Ctrl、Alt 或 Shift'} 加上字母／數字／空白鍵（或單按 F1–F12）`, 'error'); return }
     stopHotkeyRecord()
     void save({ overlayHotkey: acc }).then((ok) => {
       if (ok) showToast(`已設定懸浮視窗快捷鍵：${formatHotkey(acc)}`)
@@ -448,7 +473,7 @@ export function initAxonSettings({ api, call, onSaved }) {
   return {
     load,
     flush: async () => { stopHotkeyRecord(); stopVoicePreview(); return saveMemory() },
-    syncState: (state) => { showExtraModels(state); showOverlaySettings(state.settings, state.wake) },
+    syncState: (state) => { showPlatformNotes(state.wayland); showExtraModels(state); showOverlaySettings(state.settings, state.wake) },
     onWake: (wake) => showWakeState(wake),
     onMemory
   }

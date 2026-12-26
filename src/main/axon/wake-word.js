@@ -2,7 +2,7 @@
 
 /**
  * Axon 本機喚醒詞引擎（sherpa-onnx Zipformer zh-en 3M）：
- * - 按需下載執行元件（13.1 MB）與中英文 KWS 模型（31.4 MB）到 `<userData>/axon/kws/`，不進安裝包
+ * - 按需下載執行元件（依平台 13～41 MB）與中英文 KWS 模型（33 MB）到 `<userData>/axon/kws/`，不進安裝包
  * - 透過 `axondeck-studio kws` 常駐監聽系統麥克風；只在 Live 語音通話中才暫停釋放麥克風
  * - 支援英文（內建 12.6 萬詞 en.phone＋AXON 高命中發音變體）與常用中文自訂喚醒詞
  */
@@ -12,14 +12,30 @@ const fsp = require('fs/promises')
 const path = require('path')
 const readline = require('readline')
 const { spawn } = require('child_process')
+const { downloadFile } = require('../hfmodels/download')
+const { exeName, isDarwin, isLinux } = require('../platform')
 const { removeTreeSync } = require('../safe-rm')
 const { fail } = require('../user-error')
 
-const SHERPA_TAG = 'v1.12.23'
-const MODEL_ARCHIVE = 'sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2'
-const MODEL_URL = `https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_ARCHIVE}`
-const LIB_ARCHIVE_WIN = `sherpa-onnx-${SHERPA_TAG}-win-x64-shared-MD-MinSizeRel-no-tts.tar.bz2`
-const LIB_URL_WIN = `https://github.com/k2-fsa/sherpa-onnx/releases/download/${SHERPA_TAG}/${LIB_ARCHIVE_WIN}`
+const RELEASES = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+const MODEL = Object.freeze({
+  url: `${RELEASES}/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2`,
+  bytes: 32885699,
+  sha256: '68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6'
+})
+const runtime = (name, bytes, sha256, library) => Object.freeze({ url: `${RELEASES}/v1.12.23/sherpa-onnx-v1.12.23-${name}.tar.bz2`, bytes, sha256, library })
+/** 會被載入執行的程式，大小與雜湊都寫死。macOS 選 onnxruntime 1.17.1 那包：官方預設的 1.23.2 要 macOS 13.4 才能載入 */
+const RUNTIMES = Object.freeze({
+  win32: runtime('win-x64-shared-MD-MinSizeRel-no-tts', 13115138, 'c31d1981b39115f3b3a726a9c2d959afc34205f0c6829dac2f55aefb1b2692ee', 'sherpa-onnx-c-api.dll'),
+  darwin: runtime('onnxruntime-1.17.1-osx-universal2-shared', 41409670, '3fc1f44fe9b5f63120e32b44bbed7d82e0ba9bb5a4c61b1a48908e92c1338add', 'libsherpa-onnx-c-api.dylib'),
+  'linux-x64': runtime('linux-x64-shared-no-tts', 24885333, 'c7e51497ef50149d8f733273d8cbfdd0dfdad31a7f50ec27de899f97187c57ba', 'libsherpa-onnx-c-api.so'),
+  'linux-arm64': runtime('linux-aarch64-shared-cpu', 28496781, '6cfdc6d905cc2a3d972b433c103c937120f6d555c233f9660b71b63941456311', 'libsherpa-onnx-c-api.so')
+})
+const RUNTIME = RUNTIMES[process.platform] || RUNTIMES[`${process.platform}-${process.arch}`]
+const NO_MIC = isLinux
+  ? '找不到可用的麥克風。確認它有接好，系統音訊（PipeWire 或 PulseAudio）有在執行，而且有裝 pactl（pulseaudio-utils）'
+  : '找不到可用麥克風或麥克風被獨佔'
+const MIC_DENIED = '沒有麥克風權限，請到「系統設定 › 隱私權與安全性 › 麥克風」打開 AxonDeck，再重新開啟喚醒詞'
 
 const DEFAULT_KEYWORD = 'Hey Axon'
 const DEFAULT_THRESHOLD = 0.15
@@ -184,7 +200,7 @@ function buildKeywordsText(rawInput, modelDir) {
   return { text: outLines.join('\n') + (outLines.length ? '\n' : ''), phrases, unsupported }
 }
 
-/** 執行系統 tar.exe 解壓 .tar.bz2（Windows 10/11 內建 bsdtar 含 libbz2） */
+/** 用系統的 tar 解壓 .tar.bz2（Windows 10/11 與 macOS 內建 bsdtar 含 libbz2；Linux 的 GNU tar 另外要有 bzip2 指令） */
 function extractTarBz2(archivePath, destDir, stripComponents = 0) {
   fs.mkdirSync(destDir, { recursive: true })
   const tarBin = process.platform === 'win32'
@@ -199,35 +215,18 @@ function extractTarBz2(archivePath, destDir, stripComponents = 0) {
     child.once('error', reject)
     child.once('close', (code) => {
       if (code === 0) resolve()
+      else if (isLinux && /bzip2/.test(errText)) reject(fail('KWS_NO_BZIP2', '系統少了 bzip2，裝好再試一次（例如 sudo apt install bzip2）'))
       else reject(new Error(errText.trim() || `tar 解壓失敗（exit ${code}）`))
     })
   })
 }
 
-async function downloadFile(url, destPath, signal, onProgress) {
-  const res = await fetch(url, { redirect: 'follow', signal })
-  if (!res.ok) throw fail('KWS_DOWNLOAD', `下載失敗（HTTP ${res.status}）`)
-  const total = Number(res.headers.get('content-length')) || 0
-  let received = 0
-  await fsp.mkdir(path.dirname(destPath), { recursive: true })
-  const out = fs.createWriteStream(destPath)
-  try {
-    for await (const chunk of res.body) {
-      if (signal?.aborted) throw fail('ABORTED', '已取消下載')
-      received += chunk.length
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r))
-      onProgress?.(received, total)
-    }
-    await new Promise((resolve, reject) => { out.end(resolve); out.once('error', reject) })
-  } catch (error) {
-    out.destroy()
-    await fsp.unlink(destPath).catch(() => {})
-    throw error
-  }
-}
+const download = ({ url, bytes, sha256 }, dest, signal, onPart) => downloadFile({
+  url, dest, expectedBytes: bytes, sha256, signal, onProgress: ({ received }) => onPart(Math.min(1, received / bytes))
+})
 
 function findStudioExe() {
-  const exe = process.platform === 'win32' ? 'axondeck-studio.exe' : 'axondeck-studio'
+  const exe = exeName('axondeck-studio')
   const candidates = [
     process.resourcesPath ? path.join(process.resourcesPath, 'studio', exe) : '',
     path.join(__dirname, '..', '..', '..', 'resources', 'studio', exe)
@@ -236,8 +235,9 @@ function findStudioExe() {
 }
 
 function findDllDir(libRoot) {
+  if (!RUNTIME) return ''
   for (const sub of [libRoot, path.join(libRoot, 'bin'), path.join(libRoot, 'lib')]) {
-    if (fs.existsSync(path.join(sub, 'sherpa-onnx-c-api.dll'))) return sub
+    if (fs.existsSync(path.join(sub, RUNTIME.library))) return sub
   }
   return ''
 }
@@ -269,13 +269,14 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
   let downloadProgress = null
   let restartTimer = null
 
-  const isSupported = () => process.platform === 'win32' && Boolean(findStudioExe())
+  const isSupported = () => Boolean(RUNTIME && findStudioExe())
   const isInstalled = () => Boolean(findDllDir(libRoot)) && fs.existsSync(path.join(modelDir, 'tokens.txt'))
 
   function snapshot() {
     return {
       supported: isSupported(),
       installed: isInstalled(),
+      downloadMb: RUNTIME ? Math.round((RUNTIME.bytes + MODEL.bytes) / 1e6) : 0,
       enabled,
       paused,
       state,
@@ -305,6 +306,21 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
     }
   }
 
+  /** macOS 沒給麥克風權限時收音不會報錯、只有一片安靜，所以先問過再開；問完會自己接著開 */
+  function micReady() {
+    if (!isDarwin) return true
+    const { systemPreferences } = require('electron')
+    if (systemPreferences.getMediaAccessStatus('microphone') === 'granted') return true
+    systemPreferences.askForMediaAccess('microphone').catch((error) => { console.error('[axon-kws] mic access:', error?.message || error); return false }).then((allowed) => {
+      if (!enabled || child) return
+      if (allowed) { spawnSpotter(); return }
+      lastError = MIC_DENIED
+      state = 'error'
+      pushStatus()
+    })
+    return false
+  }
+
   function spawnSpotter() {
     stopProcess()
     if (!enabled || !isInstalled() || !isSupported()) {
@@ -329,6 +345,8 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
     state = paused ? 'paused' : 'starting'
     pushStatus()
 
+    if (!micReady()) return
+
     const args = [
       'kws',
       '--lib', dllDir,
@@ -340,6 +358,16 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
     if (wantedDeviceId) args.push('--device', wantedDeviceId)
     const proc = spawn(studioExe, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     child = proc
+    // 開不起來時 close 也會來，重開與畫面都在那裡處理；這兩個沒人接的話整個 App 會跟著當掉
+    proc.once('error', (error) => console.error('[axon-kws] start:', error.message))
+    proc.stdin.on('error', (error) => console.error('[axon-kws] stdin:', error.message))
+    // 要一直讀，不然管線滿了它會卡住；同一句錯誤會一直重複，只記第一次
+    let lastStderr = ''
+    proc.stderr.on('data', (chunk) => {
+      const text = String(chunk).trim().slice(0, 500)
+      if (text && text !== lastStderr) console.error('[axon-kws]', text)
+      lastStderr = text
+    })
 
     const rl = readline.createInterface({ input: proc.stdout })
     rl.on('line', (line) => {
@@ -376,7 +404,7 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
           onWake?.(kw)
         }
       } else if (msg.type === 'error') {
-        lastError = msg.code === 'KWS_MIC' ? '找不到可用麥克風或麥克風被獨佔' : `喚醒詞引擎發生錯誤（${msg.code || 'ERR'}）`
+        lastError = msg.code === 'KWS_MIC' ? NO_MIC : `喚醒詞引擎發生錯誤（${msg.code || 'ERR'}）`
         state = 'error'
         pushStatus()
       }
@@ -398,7 +426,7 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
 
   async function install() {
     if (downloadCtrl) return snapshot()
-    if (!isSupported()) throw fail('KWS_UNSUPPORTED', '目前僅 Windows 支援本機喚醒詞引擎')
+    if (!isSupported()) throw fail('KWS_UNSUPPORTED', '這個版本沒有附本機喚醒詞引擎')
     if (isInstalled()) return snapshot()
     downloadCtrl = new AbortController()
     const { signal } = downloadCtrl
@@ -409,18 +437,20 @@ function createWakeWord({ kwsDir, onWake, onStatus }) {
     const tmpLib = path.join(kwsDir, 'lib.tar.bz2.tmp')
     const tmpModel = path.join(kwsDir, 'model.tar.bz2.tmp')
     try {
-      await downloadFile(LIB_URL_WIN, tmpLib, signal, (rec, tot) => {
-        downloadProgress = { stage: 'runtime', percent: tot ? Math.round((rec / tot) * 40) : 15, label: '下載喚醒詞執行元件…' }
+      await download(RUNTIME, tmpLib, signal, (part) => {
+        downloadProgress = { stage: 'runtime', percent: Math.round(part * 40), label: '下載喚醒詞執行元件…' }
         pushStatus()
       })
       downloadProgress = { stage: 'extract_runtime', percent: 45, label: '解壓執行元件…' }
       pushStatus()
       removeTreeSync(libRoot)
       await extractTarBz2(tmpLib, libRoot, 1)
+      // Mac／Linux 的包裡附了幾十支用不到的範例程式（60～110 MB）
+      if (isDarwin || isLinux) removeTreeSync(path.join(libRoot, 'bin'))
       await fsp.unlink(tmpLib).catch(() => {})
 
-      await downloadFile(MODEL_URL, tmpModel, signal, (rec, tot) => {
-        downloadProgress = { stage: 'model', percent: 50 + (tot ? Math.round((rec / tot) * 42) : 20), label: '下載中英文喚醒詞模型…' }
+      await download(MODEL, tmpModel, signal, (part) => {
+        downloadProgress = { stage: 'model', percent: 50 + Math.round(part * 42), label: '下載中英文喚醒詞模型…' }
         pushStatus()
       })
       downloadProgress = { stage: 'extract_model', percent: 95, label: '解壓喚醒詞模型…' }

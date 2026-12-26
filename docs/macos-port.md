@@ -14,19 +14,21 @@
 | 本機 AI (Local SI) | llama.cpp Vulkan / CUDA | **llama.cpp macOS Metal**（Apple Silicon 統一記憶體自動配置 ~75% 作為 Metal GPU 顯存）、原生 `axondeck-probe` Rust 加速（用量掃描、全文搜尋、目錄大小、磁碟樹、狀態列、Claude Hook） |
 | 帳號與反代 | Windows Credential Manager | **macOS Keychain** (`/usr/bin/security`) 讀取 Antigravity 與 Claude Code 憑證、macOS Chrome/Edge/Brave Grok Cloudflare 通行證、`sec-ch-ua-platform: "macOS"` |
 | 語音輸入與翻譯 | 右 Alt + `Ctrl+V` | Right Option (`⌥`) 全域熱鍵 + `⌘V` 貼上（含 AppleScript 退路）；文字翻譯照常，螢幕翻譯與 PDF 翻譯不開放（見下方平台差異） |
+| Axon 看畫面與操控 | PrintWindow＋UIA＋SendInput、CreateDesktop 隱藏桌面 | `desktopCapturer`＋輔助使用（AX）＋CGEvent（`native/axondeck-probe/src/desktop/macos/`）；沒有隱藏桌面，改用背景視窗與背景瀏覽器 |
+| Axon 喚醒詞 | sherpa-onnx＋WASAPI | sherpa-onnx universal2＋AudioQueue（`axondeck-studio`，Mac 版只附這支引擎的喚醒詞） |
 | 軟體安裝管理 | WinGet + 登錄檔盤點 | **Homebrew** (`brew` Cask/Formula) + `/Applications/*.app` `Info.plist` 盤點與一鍵安裝／更新／移除 |
 | 自動更新 | NSIS + `latest.yml` + 鏡像 | Squirrel.Mac `.zip` + `.dmg` + `latest-mac.yml` + 鏡像加速 |
 
 ## 系統權限（首次使用時授權）
 
-1. **輔助使用 (Accessibility)**：語音輸入全域熱鍵（Right Option `⌥`）與跨 App 自動貼上。
-2. **麥克風 (Microphone)**：語音輸入、錄音轉錄、即時字幕。
-3. **螢幕錄製 (Screen Recording)**：系統音訊即時字幕。
+1. **輔助使用 (Accessibility)**：語音輸入全域熱鍵（Right Option `⌥`）、跨 App 自動貼上、Axon 操控別的程式。
+2. **麥克風 (Microphone)**：語音輸入、錄音轉錄、即時字幕、Axon 即時語音與喚醒詞。
+3. **螢幕錄製 (Screen Recording)**：系統音訊即時字幕、Axon 看畫面。
 4. **自動化 (Automation)**：Finder 取得資訊、編輯器抬窗與語音貼上退路。
 
 ## 驗證（沒有實體 Mac 時）
 
-推 `master` 會觸發 `ci-macos.yml`：在 macos-15（arm64）與 macos-15-intel（x64）上 lint、單元測試、打包＋ad-hoc 簽章、`smoke-macos.js`、`e2e-macos.js --local-ai`（逐頁截圖、終端機、本機聽寫、Breeze 生成）。截圖用 `gh run download <run-id>` 取回。介面操作（拖放、權限提示、熱鍵手感）仍未在真 Mac 手動走過。
+推 `master`（或 `feat/macos*` 分支）會觸發 `ci-macos.yml`：在 macos-15（arm64）與 macos-15-intel（x64）上 lint、單元測試、打包＋ad-hoc 簽章、`smoke-macos.js`（含 Axon 真的在「文字編輯」打字存檔、下載喚醒詞並辨識一段錄音）、`e2e-macos.js --local-ai`（逐頁截圖、終端機、本機聽寫、Breeze 生成）。截圖用 `gh run download <run-id>` 取回。介面操作（拖放、權限提示、熱鍵手感）仍未在真 Mac 手動走過。
 
 ## 在 macOS 本機建置
 

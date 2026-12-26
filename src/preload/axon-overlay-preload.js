@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('axonOverlay', {
   openMain: () => ipcRenderer.send('axonOverlay:openMain'),
   openModelSettings: () => ipcRenderer.send('axonOverlay:openModelSettings'),
   setInteractive: (on) => ipcRenderer.send('axonOverlay:interactive', Boolean(on)),
+  setCard: (rect) => ipcRenderer.send('axonOverlay:card', rect),
   dragDisplay: (on) => ipcRenderer.send('axonOverlay:dragDisplay', Boolean(on)),
   getPathForFile: (file) => {
     try { return webUtils.getPathForFile(file) || '' } catch { return '' }

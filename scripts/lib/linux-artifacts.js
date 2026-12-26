@@ -197,6 +197,16 @@ function checkAsar(dir, version) {
   return { errors, files }
 }
 
+/**
+ * Axon 的代理核心是逐檔挑進 asar 的，漏了要送出第一句話才會發現（macOS 的檢查也用這支）。
+ * @param {string} archive app.asar @returns {string[]} 缺的檔案
+ */
+function missingAxonFiles(archive) {
+  const packed = new Set(require('@electron/asar').listPackage(archive).map((entry) => entry.replace(/\\/g, '/')))
+  return ['node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js', 'node_modules/@silvia-odwyer/photon-node/photon_rs_bg.wasm']
+    .filter((file) => !packed.has(`/${file}`))
+}
+
 /** latest-linux*.yml 裡某個檔的 sha512／size；沒列回 null */
 function manifestEntry(text, file) {
   const lines = String(text).split('\n')
@@ -229,4 +239,4 @@ function patchManifest(text, file, sha512, size) {
   return out
 }
 
-module.exports = { ARCHES, ELF_MACHINE, packageNames, packageArch, unpackedDir, signatureNames, uploadList, elfMachine, labeledForOther, checkNativeArch, checkAsar, manifestEntry, patchManifest }
+module.exports = { ARCHES, ELF_MACHINE, packageNames, packageArch, unpackedDir, signatureNames, uploadList, elfMachine, labeledForOther, checkNativeArch, checkAsar, missingAxonFiles, manifestEntry, patchManifest }

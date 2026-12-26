@@ -3,19 +3,35 @@
 /**
  * AI 看畫面時的螢幕四邊亮光：
  * - 透明、置頂、滑鼠全程穿透、永不搶焦點
- * - Windows 開啟 `setContentProtection(true)`，絕不進入 AI 截圖
+ * - Windows 開啟 `setContentProtection(true)`，絕不進入 AI 截圖；Mac／Linux 做不到，改成拍完才亮
+ * - Wayland 不開：那裡的視窗不能穿透也不能指定位置，蓋上去整個螢幕都點不到
  * - 支援「看一眼閃一下（flash）」與未來 Computer Use 用的「全程亮著（hold）」
  */
 
 const { BrowserWindow, screen } = require('electron')
 const path = require('path')
+const { isDarwin, isLinux, isWindows } = require('../platform')
+const { COVER_WINDOW, isWayland, showOnEverySpace, tuckAway } = require('./capture')
 
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-glow.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-glow-preload.js')
 const FLASH_MS = 2200
 const MARK_MS = 8000
 
+/** Linux：亮邊剛出現時還會擋滑鼠，過這麼久才確定穿透（前景操控要等它） */
+const SETTLE_MS = 250
+
+/** X11 顯示或移動視窗後，會晚幾十毫秒把滑鼠穿透悄悄重設（沒有事件可聽）；不補設，整個桌面都點不到 */
+function keepClickThrough(w) {
+  const apply = () => { if (!w.isDestroyed()) w.setIgnoreMouseEvents(true) }
+  for (const ms of [0, 60, 200, 600]) setTimeout(apply, ms)
+}
+
+const none = () => {}
+const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, hideForCapture: () => null, stop: none, destroy: none })
+
 function createScreenGlow() {
+  if (isWayland()) return NO_GLOW
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
@@ -78,7 +94,7 @@ function createScreenGlow() {
       focusable: false,
       hasShadow: false,
       alwaysOnTop: true,
-      ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
+      ...COVER_WINDOW,
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
@@ -88,10 +104,8 @@ function createScreenGlow() {
       }
     })
     if (process.platform !== 'darwin') win.setMenu(null)
-    if (process.platform === 'win32') win.setContentProtection(true)
-    if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
-      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    }
+    if (isWindows || isDarwin) win.setContentProtection(true)
+    showOnEverySpace(win)
     win.setIgnoreMouseEvents(true)
     win.setAlwaysOnTop(true, 'screen-saver')
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -99,6 +113,8 @@ function createScreenGlow() {
     win.webContents.once('did-finish-load', () => {
       ready = true
       if (!win || win.isDestroyed()) return
+      // 會被自己的截圖拍到的平台，一直亮著時不要呼吸，免得被當成畫面有變而一直送圖
+      if (!isWindows) void win.webContents.insertCSS('body[data-mode="hold"] .glow { animation: none !important }')
       if (pendingMode !== 'off') win.webContents.send('axonGlow:mode', pendingMode)
       if (pendingMarks.length) win.webContents.send('axonGlow:marks', pendingMarks)
       if (pendingCursor) win.webContents.send('axonGlow:cursor', pendingCursor)
@@ -112,6 +128,15 @@ function createScreenGlow() {
     })
     win.loadFile(PAGE).catch(() => {})
     return win
+  }
+
+  /** 顯示後要再設一次位置：剛開的視窗會被系統壓進工作區（少掉頂欄那一截） */
+  function reveal(w, bounds) {
+    const shown = w.isVisible()
+    if (!shown) w.showInactive()
+    if (isLinux && shown) return
+    w.setBounds(bounds)
+    if (isLinux) keepClickThrough(w)
   }
 
   function resolveBounds(target) {
@@ -145,8 +170,7 @@ function createScreenGlow() {
     const bounds = resolveBounds(target)
     const w = ensureWindow(bounds)
     pendingMode = mode
-    if (!w.isVisible()) w.showInactive()
-    w.setBounds(bounds)
+    reveal(w, bounds)
     if (ready) {
       w.webContents.send('axonGlow:mode', 'off')
       setTimeout(() => { if (win && !win.isDestroyed() && pendingMode === mode) win.webContents.send('axonGlow:mode', mode) }, 24)
@@ -183,18 +207,19 @@ function createScreenGlow() {
     const display = screen.getDisplayNearestPoint(center)
     const bounds = resolveBounds(display)
     const pad = 4
+    const w = ensureWindow(bounds)
+    reveal(w, bounds)
+    // macOS 可能把視窗往選單列下面推，要用實際的位置換算
+    const at = isDarwin ? w.getBounds() : bounds
     const localMarks = abs.map((m) => ({
-      left: Math.max(0, Math.round(m.left - bounds.x - pad)),
-      top: Math.max(0, Math.round(m.top - bounds.y - pad)),
+      left: Math.max(0, Math.round(m.left - at.x - pad)),
+      top: Math.max(0, Math.round(m.top - at.y - pad)),
       width: Math.min(bounds.width, Math.round(m.width + pad * 2)),
       height: Math.min(bounds.height, Math.round(m.height + pad * 2)),
       label: m.label
     }))
     clearMarksTimer()
     pendingMarks = localMarks
-    const w = ensureWindow(bounds)
-    if (!w.isVisible()) w.showInactive()
-    w.setBounds(bounds)
     if (ready) w.webContents.send('axonGlow:marks', localMarks)
     marksTimer = setTimeout(() => clearMarks(), Math.max(2000, Math.min(25000, Number(ms) || MARK_MS)))
     return true
@@ -207,10 +232,13 @@ function createScreenGlow() {
       : { x: Math.round(physX), y: Math.round(physY) }
     const display = screen.getDisplayNearestPoint(dip)
     const bounds = resolveBounds(display)
+    // Linux 換螢幕要重開亮邊視窗，剛開的那一瞬間會吃掉 AI 自己的點擊
+    if (isLinux && pendingMode === 'hold' && currentKey !== boundsKey(bounds)) return
     const local = { visible: true, x: Math.round(dip.x - bounds.x), y: Math.round(dip.y - bounds.y), action }
     pendingCursor = local
     const w = ensureWindow(bounds)
-    if (!w.isVisible()) w.showInactive()
+    if (isLinux) reveal(w, bounds)
+    else if (!w.isVisible()) w.showInactive()
     if (ready) w.webContents.send('axonGlow:cursor', local)
   }
 
@@ -234,6 +262,16 @@ function createScreenGlow() {
     hideIfIdle()
   }
 
+  /** 操控到一半再看畫面時，亮邊與游標光環會蓋在目標上 */
+  function hideForCapture() {
+    const show = tuckAway(win)
+    return show && (() => {
+      show()
+      if (isLinux && win) keepClickThrough(win)
+      hideIfIdle()
+    })
+  }
+
   function destroy() {
     clearTimer()
     clearMarksTimer()
@@ -246,7 +284,7 @@ function createScreenGlow() {
     ready = false
   }
 
-  return { flash, hold, mark, clearMarks, showCursor, clearCursor, stop, destroy }
+  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, hideForCapture, stop, destroy }
 }
 
-module.exports = { createScreenGlow }
+module.exports = { createScreenGlow, SETTLE_MS }

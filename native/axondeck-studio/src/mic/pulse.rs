@@ -1,7 +1,7 @@
 //! Linux 收音與送音：`parec` 收真麥克風、`pacat` 送進虛擬麥克風的 null sink。
 //!
 //! 兩支都是 pulseaudio-utils 的工具，PulseAudio 與 PipeWire（pipewire-pulse）都能用，
-//! 引擎不必連結任何音訊函式庫。格式固定 48 kHz 單聲道 float，重新取樣交給伺服器。
+//! 引擎不必連結任何音訊函式庫。格式固定單聲道 float，重新取樣交給伺服器。
 
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
@@ -9,13 +9,13 @@ use std::process::{Child, Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
-use super::denoise::HOP;
+use super::denoise::{HOP, SAMPLE_RATE};
 use super::stream::{Drift, Processor, Queue, Shared};
 
 const WAIT_MS: i32 = 1000;
 /// 送音管線只留 4 KB（約 21 ms）：預設 64 KB 會多出三分之一秒延遲
 const PIPE_BYTES: i32 = 4096;
-const FORMAT: [&str; 4] = ["--format=float32le", "--rate=48000", "--channels=1", "--raw"];
+const FORMAT: [&str; 3] = ["--format=float32le", "--channels=1", "--raw"];
 
 // poll／fcntl 直接宣告，不為了兩個函式多一個依賴（std 本來就連結 libc）
 #[repr(C)]
@@ -24,7 +24,7 @@ struct PollFd {
     events: i16,
     revents: i16,
 }
-const POLLIN: i16 = 0x1;
+pub const POLLIN: i16 = 0x1;
 const POLLOUT: i16 = 0x4;
 const F_SETPIPE_SZ: i32 = 1031;
 unsafe extern "C" {
@@ -33,7 +33,7 @@ unsafe extern "C" {
 }
 
 /// 等 fd 可讀／可寫；逾時回 false
-fn ready(fd: RawFd, events: i16) -> Result<bool> {
+pub fn ready(fd: RawFd, events: i16) -> Result<bool> {
     let mut entry = PollFd { fd, events, revents: 0 };
     match unsafe { poll(&mut entry, 1, WAIT_MS) } {
         n if n < 0 => {
@@ -58,7 +58,7 @@ pub fn realtime<T>(body: impl FnOnce() -> T) -> T {
 }
 
 /// 子程序跟著執行緒走：不論怎麼離開都收掉
-struct Reap(Child);
+pub struct Reap(pub Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
@@ -67,9 +67,9 @@ impl Drop for Reap {
     }
 }
 
-fn tool(name: &str, args: &[String]) -> Result<Reap> {
+pub fn tool(name: &str, rate: u32, args: &[String]) -> Result<Reap> {
     let mut command = Command::new(name);
-    command.env("LC_ALL", "C").args(args).args(FORMAT).stderr(Stdio::null());
+    command.env("LC_ALL", "C").args(args).arg(format!("--rate={rate}")).args(FORMAT).stderr(Stdio::null());
     if name == "parec" {
         command.stdin(Stdio::null()).stdout(Stdio::piped());
     } else {
@@ -79,7 +79,7 @@ fn tool(name: &str, args: &[String]) -> Result<Reap> {
 }
 
 pub fn capture(id: &str, processor: &mut Processor, shared: &Shared) -> Result<()> {
-    let mut child = tool("parec", &[format!("--device={id}"), "--latency-msec=10".into()])?;
+    let mut child = tool("parec", SAMPLE_RATE, &[format!("--device={id}"), "--latency-msec=10".into()])?;
     let mut out = child.0.stdout.take().context("parec stdout")?;
     let (mut bytes, mut carry) = (vec![0u8; HOP * 4], Vec::<u8>::with_capacity(HOP * 8));
     let mut silent_waits = 0;
@@ -105,7 +105,7 @@ pub fn capture(id: &str, processor: &mut Processor, shared: &Shared) -> Result<(
 }
 
 pub fn render(id: &str, queue: &Queue, shared: &Shared) -> Result<()> {
-    let mut child = tool("pacat", &["--playback".into(), format!("--device={id}"), "--latency-msec=20".into()])?;
+    let mut child = tool("pacat", SAMPLE_RATE, &["--playback".into(), format!("--device={id}"), "--latency-msec=20".into()])?;
     let mut input = child.0.stdin.take().context("pacat stdin")?;
     unsafe { fcntl(input.as_raw_fd(), F_SETPIPE_SZ, PIPE_BYTES) };
     let mut drift = Drift::default();

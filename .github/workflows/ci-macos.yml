@@ -55,6 +55,11 @@ jobs:
           npm run build:probe:mac
           cargo test --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe
 
+      - name: 編譯喚醒詞引擎並執行 Rust 測試
+        run: |
+          npm run build:studio:mac
+          cargo test --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml
+
       - name: 靜態檢查與單元測試
         run: |
           npm run lint

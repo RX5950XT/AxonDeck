@@ -13,13 +13,17 @@
  *  7. 終端機：macOS shell 清單（zsh 預設）與真實 `@lydell/node-pty` 啟動 `/bin/zsh` 讀回輸出
  *  8. 工作區 `ports.list()`（真實 `lsof`）與 `app-installer/darwin`（真實 `/Applications` 掃描）
  *  9. 打包後的 `AxonDeck.app`：`codesign --verify --deep --strict` + 真實啟動 6 秒無崩潰
+ * 10. Axon Computer Use：列視窗、真的在「文字編輯」裡點一下、打中英文、存檔（要「輔助使用」權限，沒有就只驗到錯誤訊息）
+ * 11. Axon 喚醒詞：真的下載引擎與模型，用模型附的錄音辨識一次
  */
 
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const readline = require('node:readline')
 const { execFileSync, spawn } = require('node:child_process')
+const { setTimeout: sleep } = require('node:timers/promises')
 const { tempDir, removeTree } = require('./lib/test-temp')
 
 const ROOT = path.join(__dirname, '..')
@@ -28,6 +32,84 @@ function parseArch(argv) {
   const idx = argv.indexOf('--arch')
   if (idx >= 0 && argv[idx + 1]) return argv[idx + 1]
   return process.arch === 'arm64' ? 'arm64' : 'x64'
+}
+
+/** 跟 `axondeck-probe cua` 一問一答；`call` 失敗會丟出它回的錯誤訊息 */
+function openCua(probe) {
+  const child = spawn(probe, ['cua'], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const waiting = new Map()
+  let nextId = 0
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    const message = JSON.parse(line)
+    if (message.type) { if (message.type !== 'cursor') console.log('  [cua]', line); return }
+    waiting.get(message.id)?.(message)
+  })
+  const call = (op, payload = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId
+    const timer = setTimeout(() => reject(new Error(`cua ${op} 逾時`)), 20000)
+    waiting.set(id, ({ ok, data, error }) => { clearTimeout(timer); if (ok) resolve(data); else reject(new Error(String(error))) })
+    child.stdin.write(`${JSON.stringify({ id, op, ...payload })}\n`)
+  })
+  return { call, close: () => child.stdin.end() }
+}
+
+async function checkCua(probe, tmp) {
+  const file = path.join(tmp, 'axon-cua.txt')
+  // 先放中文進去：空白檔案的編碼要靠「文字編輯」猜，猜成 ASCII 就存不了中文
+  fs.writeFileSync(file, '先放一行中文')
+  execFileSync('/usr/bin/open', ['-a', 'TextEdit', file])
+  const cua = openCua(probe)
+  try {
+    // 沒有螢幕錄製權限時 macOS 只給程式名稱；CI 上沒有別的「文字編輯」視窗，用名稱認也不會認錯
+    const wanted = process.env.CI ? /axon-cua|TextEdit/ : /axon-cua/
+    const find = async () => (await cua.call('list_windows')).windows.find((w) => wanted.test(w.title))
+    let target
+    for (let i = 0; i < 20 && !(target = await find()); i++) await sleep(500)
+    const { windows } = await cua.call('list_windows')
+    console.log('  [cua] 視窗', JSON.stringify(windows).slice(0, 600))
+    const at = await cua.call('cursor')
+    assert.ok(Number.isFinite(at.x) && Number.isFinite(at.y), 'cursor 應有座標')
+    assert.deepEqual((await cua.call('desktop_list')).desktops, [])
+    if (!target) { console.log('  [cua] 找不到「文字編輯」的視窗（多半是沒有螢幕錄製權限），操作部分未驗'); return }
+    const seen = await cua.call('win_elements', { hwnd: target.hwnd })
+    if (seen.note) {
+      assert.match(seen.note, /輔助使用/, `win_elements 失敗：${seen.note}`)
+      console.log('  [cua] 這台沒有「輔助使用」權限，操作部分未驗')
+      return
+    }
+    console.log('  [cua] 元件', JSON.stringify(seen).slice(0, 600))
+    await cua.call('arm')
+    const done = await cua.call('batch', { actions: [
+      { op: 'click', x: Math.round(target.x + target.width / 2), y: Math.round(target.y + target.height / 2) },
+      { op: 'key', combo: 'Cmd+A' },
+      { op: 'type', text: 'Axon 你好 123' },
+      { op: 'key', combo: 'Cmd+S' },
+      { op: 'wait', ms: 800 },
+      { op: 'key', combo: 'Cmd+W' }
+    ] })
+    await cua.call('disarm')
+    await sleep(1000)
+    assert.equal(fs.readFileSync(file, 'utf8').trim(), 'Axon 你好 123', `打字沒有寫進檔案：${JSON.stringify(done)}`)
+  } finally {
+    cua.close()
+  }
+}
+
+async function checkWakeWord(tmp) {
+  const studio = path.join(ROOT, 'resources', 'studio', 'axondeck-studio')
+  JSON.parse(execFileSync(studio, ['devices'], { encoding: 'utf8' }).trim().split('\n').pop())
+  const kwsDir = path.join(tmp, 'kws')
+  const wake = require('../src/main/axon/wake-word').createWakeWord({ kwsDir, onWake: () => {}, onStatus: () => {} })
+  const status = await wake.install()
+  wake.shutdown()
+  assert.ok(status.installed, `喚醒詞沒裝好：${JSON.stringify(status)}`)
+  const model = path.join(kwsDir, 'model')
+  const lib = fs.readdirSync(path.join(kwsDir, 'lib'), { recursive: true }).find((f) => String(f).endsWith('libsherpa-onnx-c-api.dylib'))
+  const heard = execFileSync(studio, [
+    'kws', '--lib', path.join(kwsDir, 'lib', path.dirname(String(lib))), '--model-dir', model,
+    '--keywords-file', path.join(model, 'test_wavs', 'keywords.txt'), '--wav', path.join(model, 'test_wavs', 'en_0.wav')
+  ], { encoding: 'utf8' })
+  assert.match(heard, /LIGHT_UP/i, `沒聽出 LIGHT UP：${heard}`)
 }
 
 async function run() {
@@ -276,6 +358,9 @@ async function run() {
       }
       console.log('  [app-boot] AxonDeck.app 真實啟動 6 秒無崩潰、無主程序 JS 例外：\n' + stdout.trim().split('\n').map((l) => '    ' + l).join('\n'))
     })
+
+    await step('10. Axon Computer Use（列視窗與真實操作）', () => checkCua(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'), tmp))
+    await step('11. Axon 喚醒詞（下載、載入、辨識）', () => checkWakeWord(tmp))
 
     console.log(`\n[smoke-macos] 結果：${passed} passed, ${failed} failed`)
     if (failed > 0) process.exit(1)

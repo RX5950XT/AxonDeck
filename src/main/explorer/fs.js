@@ -783,10 +783,12 @@ async function readText(filePath) {
   const stat = await fsp.stat(full).catch(() => { throw paths.fail('READ_FAILED', '讀不到這個檔案') })
   if (!stat.isFile()) throw paths.fail('NOT_A_FILE', '這不是一個檔案')
   const cut = stat.size > MAX_PREVIEW_TEXT_BYTES
-  const bytes = Buffer.alloc(cut ? MAX_PREVIEW_TEXT_BYTES : stat.size)
+  const room = Buffer.alloc(cut ? MAX_PREVIEW_TEXT_BYTES : stat.size)
+  let bytes = room
   const handle = await fsp.open(full, 'r')
   try {
-    await handle.read(bytes, 0, bytes.length, 0)
+    // 只取真的讀到的（/sys、/proc 的檔案報的大小不準，後面會留一串 0）
+    bytes = room.subarray(0, (await handle.read(room, 0, room.length, 0)).bytesRead)
   } finally {
     await handle.close()
   }

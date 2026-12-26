@@ -5,10 +5,10 @@
  */
 
 const fs = require('fs/promises')
-const path = require('path')
 const { generate } = require('../chat-imagegen')
 const { NAME_RE, imagePath, saveImage, sizeOf } = require('./gallery')
 const { decode } = require('./pixels')
+const { resolvePath } = require('./scope')
 const { params, string } = require('./tools')
 
 /** 給模型看的縮圖：看得出是不是那個東西就好，省 token */
@@ -55,7 +55,7 @@ async function keepPhotos(dir, photos) {
 
 /** 圖庫裡的圖名，或電腦裡的檔案 */
 async function readPicture(dir, cwd, from) {
-  const file = NAME_RE.test(from) ? imagePath(dir, from) : path.resolve(cwd, from)
+  const file = NAME_RE.test(from) ? imagePath(dir, from) : resolvePath(cwd, from)
   const bytes = await fs.readFile(file).catch(() => { throw new Error(`讀不到「${from}」`) })
   if (bytes.length > MAX_FILE_BYTES) throw new Error(`「${from}」太大了`)
   return bytes

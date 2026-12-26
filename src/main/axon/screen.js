@@ -1,8 +1,10 @@
 'use strict'
 
-const { desktopCapturer, screen } = require('electron')
+const { screen } = require('electron')
 const { resolveProbeExe, runProbe } = require('../native-probe')
+const { isWindows } = require('../platform')
 const { fail } = require('../user-error')
+const { getSources, isWayland, ownWindowIds, pickSource, toDipRect, toScreenRect } = require('./capture')
 
 /** 看一眼畫面：只在模型叫 look_at_screen 時拍一張，拍了什麼會放進對話給使用者看。 */
 
@@ -17,16 +19,17 @@ const MAX_NAME = 60
 const ICON_GLYPHS = /[\uE000-\uF8FF]/g
 const SCREEN_RE = /^(?:整個|全部)?(?:螢幕|畫面|桌面|screen)\s*(\d)?$/i
 
-const sources = (type, side) => desktopCapturer.getSources({ types: [type], fetchWindowIcons: false, thumbnailSize: { width: side, height: side } })
+const sources = (type, side) => getSources({ types: [type], thumbnailSize: { width: side, height: side } })
 
 /**
- * 畫面上按得到的東西與位置（只有 Windows 列得出來）。模型挑編號，框由這裡給，才圈得準。
+ * 畫面上按得到的東西與位置（Windows UIA、macOS 輔助使用、X11 AT-SPI）。模型挑編號，框由這裡給，才圈得準。
+ * macOS 沒給「輔助使用」權限時清單是空的，只有外框。
  * 同時回傳目標本身的實體像素矩形 rect（第一行），讓亮邊框能精準框在 AI 實際看的地方。
  * @param {string[]} target `axondeck-probe ui-elements` 的參數
  * @returns {Promise<{ items: Array<{ kind: string, name: string, box: number[] }>, rect: { x: number, y: number, width: number, height: number } | null }>}
  */
 async function pressables(target) {
-  const exe = process.platform === 'win32' && resolveProbeExe()
+  const exe = resolveProbeExe()
   if (!exe) return { items: [], rect: null }
   const out = await runProbe(exe, ['ui-elements', ...target], { timeoutMs: PROBE_MS }).catch((error) => { console.error('[axon] ui-elements:', error.message); return '' })
   const rows = out.toString().split(/\r?\n/).filter(Boolean).map((line) => {
@@ -39,9 +42,7 @@ async function pressables(target) {
   const items = rows.slice(0, MAX_ITEMS).map(({ kind, name, sides: [x1, y1, x2, y2] }) => ({
     kind, name, box: [part(x1, left, right), part(y1, top, bottom), part(x2, left, right), part(y2, top, bottom)]
   }))
-  const rawRect = { x: left, y: top, width: right - left, height: bottom - top }
-  const rect = typeof screen.screenToDipRect === 'function' ? screen.screenToDipRect(null, rawRect) : rawRect
-  return { items, rect }
+  return { items, rect: toDipRect({ x: left, y: top, width: right - left, height: bottom - top }) }
 }
 
 /** 列出所有螢幕的編號與左右相對位置，讓語音模型聽得懂「看右邊螢幕／換另一個螢幕」 */
@@ -86,7 +87,8 @@ function frameChanged(prev, next) {
   return (totalDiff / pixels) >= DIFF_MEAN_MIN || (changedPixels / pixels) >= DIFF_RATIO_MIN
 }
 
-async function pack(source, text, target, { onRect, maxSide = MAX_SIDE, quality = JPEG_QUALITY, skipProbe = false, display = null } = {}) {
+async function pack(source, text, target, { onCaptured, onRect, maxSide = MAX_SIDE, quality = JPEG_QUALITY, skipProbe = false, display = null } = {}) {
+  onCaptured?.()
   const { width } = source.thumbnail.getSize()
   const seen = width > maxSide ? source.thumbnail.resize({ width: maxSide, quality: 'best' }) : source.thumbnail
   const { items, rect } = skipProbe ? { items: [], rect: null } : await pressables(target)
@@ -109,42 +111,52 @@ async function lookAtScreen(number, onLook, opts = {}) {
   const displays = screen.getAllDisplays()
   const display = number ? displays[number - 1] : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   if (!display) throw fail('NO_SCREEN', `只有 ${displays.length} 個螢幕`)
-  onLook?.(display)
-  const source = (await sources('screen', opts.maxSide ? Math.min(SCREEN_SIDE, opts.maxSide) : SCREEN_SIDE)).find((item) => item.display_id === String(display.id))
+  // Mac／Linux 的截圖會拍到亮邊，拍完才亮；Windows 有內容保護，先亮再拍
+  if (isWindows) onLook?.(display)
+  const source = pickSource(await sources('screen', opts.maxSide ? Math.min(SCREEN_SIDE, opts.maxSide) : SCREEN_SIDE), display, displays)
   if (!source || source.thumbnail.isEmpty()) throw fail('CAPTURE_FAILED', '拍不到這個螢幕')
+  opts.onCaptured?.()
+  if (!isWindows) onLook?.(display)
   const more = displays.length > 1 ? `共 ${displays.length} 個螢幕，要看別的用「螢幕1」到「螢幕${displays.length}」。` : ''
-  const { x, y, width, height } = screen.dipToScreenRect ? screen.dipToScreenRect(null, display.bounds) : display.bounds
+  const { x, y, width, height } = toScreenRect(display.bounds)
   return pack(source, `這是第 ${displays.indexOf(display) + 1} 個螢幕。${more}`, ['screen', x, y, x + width, y + height].map(String), { ...opts, skipProbe: Boolean(opts.skipProbe || opts.skipScreenProbe), display })
+}
+
+/** Wayland：拍哪裡由使用者在系統跳出的視窗決定，也不知道它在螢幕的哪裡 */
+async function lookByChoice(opts) {
+  const [source] = await getSources({ types: ['screen', 'window'], thumbnailSize: { width: opts.maxSide || SCREEN_SIDE, height: opts.maxSide || SCREEN_SIDE } })
+  if (!source || source.thumbnail.isEmpty()) throw fail('CAPTURE_FAILED', '沒有拿到畫面：要在系統跳出的分享視窗選一個螢幕或視窗')
+  return pack(source, '這是使用者在系統視窗選的畫面（Wayland 桌面不能指定要看哪個螢幕或視窗，也不能在螢幕上畫框；要指出位置就圈在對話的截圖上）。', [], { ...opts, onRect: undefined, skipProbe: true })
 }
 
 /** 最近用過的視窗排前面；只有 Windows 有這份清單，其他平台照擷取給的順序 */
 async function byRecent(open) {
-  const exe = process.platform === 'win32' && resolveProbeExe()
+  const exe = isWindows && resolveProbeExe()
   if (!exe) return open
   const order = (await runProbe(exe, ['front-windows'], { timeoutMs: 3000 }).catch(() => '')).toString().split(/\r?\n/).filter(Boolean)
   const ranked = order.map((hwnd) => open.find((item) => item.id.split(':')[1] === hwnd)).filter(Boolean)
   return ranked.length ? ranked : open
 }
 
-/** @param {string} wanted 留空或「螢幕」「螢幕2」＝看整塊螢幕；給視窗標題關鍵字＝只看那個視窗 @param {{ onLook?: (target: any) => void, maxSide?: number, quality?: number, skipProbe?: boolean }} [opts] */
+/** @param {string} wanted 留空或「螢幕」「螢幕2」＝看整塊螢幕；給視窗標題關鍵字＝只看那個視窗 @param {{ onLook?: (target: any) => void, maxSide?: number, quality?: number, skipProbe?: boolean, onCaptured?: () => void }} [opts] `onCaptured`＝拍到了，掃描按鈕之前就叫 */
 async function look(wanted, opts = {}) {
   const { onLook } = opts
+  if (isWayland()) return lookByChoice(opts)
   const name = String(wanted || '').trim()
   // 留空或指定「螢幕／螢幕2」直接看整塊螢幕，不再硬限於單一應用程式
   if (!name) return lookAtScreen(0, onLook, opts)
   const asked = name.match(SCREEN_RE)
   if (asked) return lookAtScreen(Number(asked[1]) || 0, onLook, opts)
-  // id 結尾 `:1` 是 AxonDeck 自己的視窗
-  const open = (await sources('window', opts.maxSide || MAX_SIDE)).filter((item) => !item.id.endsWith(':1') && item.name && !item.thumbnail.isEmpty())
+  const own = ownWindowIds()
+  const open = (await sources('window', opts.maxSide || MAX_SIDE)).filter((item) => !own.has(item.id.split(':')[1]) && item.name && !item.thumbnail.isEmpty())
   const hit = open.find((item) => item.name.toLowerCase().includes(name.toLowerCase()))
   if (hit) {
     return pack(hit, `這是「${hit.name}」視窗。`, [hit.id.split(':')[1]], {
       ...opts,
       onRect: (glowTarget) => {
-        const display = glowTarget?.bounds
-          ? screen.getDisplayNearestPoint({ x: Math.round(glowTarget.bounds.x + glowTarget.bounds.width / 2), y: Math.round(glowTarget.bounds.y + glowTarget.bounds.height / 2) })
-          : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-        onLook?.(glowTarget || display)
+        // 不知道視窗在哪就不亮，亮錯螢幕更誤導人
+        if (glowTarget) onLook?.(glowTarget)
+        else if (isWindows) onLook?.(screen.getDisplayNearestPoint(screen.getCursorScreenPoint()))
       }
     })
   }
@@ -158,8 +170,8 @@ async function captureFrame(displayId = null) {
   const displays = screen.getAllDisplays()
   const display = (displayId != null && displays.find((d) => d.id === displayId))
     || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-  if (!display) return null
-  const source = (await sources('screen', 768)).find((item) => item.display_id === String(display.id))
+  if (!display || isWayland()) return null
+  const source = pickSource(await sources('screen', 768), display, displays)
   if (!source || source.thumbnail.isEmpty()) return null
   const jpg = source.thumbnail.toJPEG(72)
   return { data: jpg.toString('base64'), display, sample: tinySample(source.thumbnail) }

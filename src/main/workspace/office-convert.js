@@ -189,7 +189,7 @@ async function convert(full, target) {
     if (!tools.office.has(kind) && !tools.soffice) {
       throw fail('NO_CONVERTER', process.platform === 'win32'
         ? '需要 Microsoft Office 或 LibreOffice 才能顯示原始版面'
-        : '需要 LibreOffice 才能顯示原始版面（例如 sudo apt install libreoffice），目前先用簡易預覽')
+        : `需要 LibreOffice 才能顯示原始版面（例如 ${process.platform === 'darwin' ? 'brew install --cask libreoffice' : 'sudo apt install libreoffice'}），目前先用簡易預覽`)
     }
     await fsp.mkdir(cacheDir(), { recursive: true })
     void prune()

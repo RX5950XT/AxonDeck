@@ -6,11 +6,13 @@
  * 並以安全白名單遮罩所有 API 金鑰與 Token，絕不外洩憑證。
  */
 
+const crypto = require('crypto')
 const fs = require('fs')
 const fsp = require('fs/promises')
 const path = require('path')
 const edgeTts = require('../edge-tts')
 const { fail } = require('../user-error')
+const { NAV_PAGES, resolvePath } = require('./scope')
 
 const SAFE_APP_SETTINGS = Object.freeze([
   'theme',
@@ -66,11 +68,6 @@ const SAFE_AXON_SETTINGS = Object.freeze([
 ])
 
 const SAFE_AXON_SET = new Set(SAFE_AXON_SETTINGS)
-
-const NAV_PAGES = Object.freeze([
-  'chat', 'axon', 'browser', 'explorer', 'stt', 'translate',
-  'speech', 'imagegen', 'studio', 'hands', 'sysmon', 'hfmodels', 'settings'
-])
 
 const NAV_SET = new Set(NAV_PAGES)
 
@@ -128,7 +125,12 @@ function createAppBridge(deps) {
       if (scope === 'axon') {
         if (!SAFE_AXON_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可修改 Axon 設定「${k}」，允許項目：${SAFE_AXON_SETTINGS.join('、')}`)
         const updated = await deps.setAxonSettings({ [k]: value })
-        return fmtJson({ ok: true, scope: 'axon', key: k, value: updated?.settings?.[k] })
+        const wake = /^wakeWord/.test(k) ? updated?.wake : null
+        if (wake && k === 'wakeWordEnabled' && value === true && !(wake.supported && wake.installed)) {
+          await deps.setAxonSettings({ [k]: false })
+          throw fail('KWS_NOT_READY', wake.supported ? '喚醒詞模型還沒下載，請使用者到 Axon 設定的「懸浮與喚醒」按下載' : '這個版本沒有附本機喚醒詞引擎')
+        }
+        return fmtJson({ ok: true, scope: 'axon', key: k, value: updated?.settings?.[k], ...(wake ? { wake: { state: wake.state, error: wake.error || '' } } : {}) })
       }
       if (!SAFE_APP_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可修改設定「${k}」（金鑰類欄位受保護），允許項目：${SAFE_APP_SETTINGS.join('、')}`)
       const saved = await deps.setAppSetting(k, value)
@@ -191,7 +193,7 @@ function createAppBridge(deps) {
   }
 
   async function handleTranscribe({ file_path: filePath = '', lang = 'zh-TW' } = {}) {
-    const abs = path.resolve(String(filePath || '').trim())
+    const abs = resolvePath('', filePath)
     if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到音訊檔：${filePath}`)
     const res = await deps.transcribeFile({ filePath: abs, lang: String(lang || 'zh-TW') })
     return fmtJson({
@@ -209,28 +211,29 @@ function createAppBridge(deps) {
     if (engine === 'breeze') {
       const breeze = deps.breezeTts()
       if (!breeze) throw fail('UNAVAILABLE', 'Breeze TTS 目前無法使用')
-      const res = await breeze.generate({ text: clean, voice: voice || undefined })
+      const how = voice ? { mode: 'clone', voiceId: voice } : { mode: 'design', instruction: '自然、清楚、口語的繁體中文語氣' }
+      const res = await breeze.generate({ reqId: crypto.randomUUID(), text: clean, ...how })
       const b64 = res?.audioBase64 || (res?.data ? Buffer.from(res.data).toString('base64') : '')
       if (!b64) throw fail('TTS_FAILED', 'Breeze TTS 沒有回傳音訊資料')
       if (savePath) {
-        const out = path.resolve(String(savePath))
+        const out = resolvePath('', savePath)
         await fsp.mkdir(path.dirname(out), { recursive: true })
         await fsp.writeFile(out, Buffer.from(b64, 'base64'))
       }
-      if (speak) deps.playAudio({ mime: res?.mime || 'audio/wav', data: b64, text: clean })
-      return fmtJson({ ok: true, engine: 'breeze', spoken: Boolean(speak), savedTo: savePath ? path.resolve(savePath) : '' })
+      if (speak) deps.playAudio({ mime: res?.mimeType || 'audio/wav', data: b64, text: clean })
+      return fmtJson({ ok: true, engine: 'breeze', spoken: Boolean(speak), savedTo: savePath ? resolvePath('', savePath) : '' })
     }
     const langKey = /[\u3040-\u30ff]/.test(clean) ? 'ja' : /[\uac00-\ud7af]/.test(clean) ? 'ko' : /[\u4e00-\u9fff]/.test(clean) ? 'zh-TW' : 'en'
     const chosenVoice = voice || edgeTts.resolveVoice(null, langKey)
     const res = await edgeTts.synthesize({ text: clean, voice: chosenVoice, rate: 'default' })
     const buf = Buffer.from(res.data)
     if (savePath) {
-      const out = path.resolve(String(savePath))
+      const out = resolvePath('', savePath)
       await fsp.mkdir(path.dirname(out), { recursive: true })
       await fsp.writeFile(out, buf)
     }
     if (speak) deps.playAudio({ mime: res.mime || 'audio/mpeg', data: buf.toString('base64'), text: clean })
-    return fmtJson({ ok: true, engine: 'edge', voice: chosenVoice, spoken: Boolean(speak), savedTo: savePath ? path.resolve(savePath) : '' })
+    return fmtJson({ ok: true, engine: 'edge', voice: chosenVoice, spoken: Boolean(speak), savedTo: savePath ? resolvePath('', savePath) : '' })
   }
 
   async function handleTranslate({ text = '', target_lang: targetLang = 'zh-TW', pdf_path: pdfPath = '', action = 'translate' } = {}) {
@@ -238,11 +241,11 @@ function createAppBridge(deps) {
       const pdf = await deps.pdfTranslate()
       if (!pdf) throw fail('UNAVAILABLE', 'PDF 翻譯模組目前無法使用')
       if (action === 'pdf_status') return fmtJson(pdf.status())
-      const abs = path.resolve(String(pdfPath || '').trim())
+      const abs = resolvePath('', pdfPath)
       if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到 PDF：${pdfPath}`)
       const info = await pdf.inspect(abs)
-      const job = await pdf.start({ filePath: abs, targetLang: String(targetLang || 'zh-TW') })
-      return fmtJson({ ok: true, action: 'pdf_started', file: abs, pages: info?.pages || 0, status: job })
+      const job = await pdf.start({ fileId: info.fileId, targetLang: String(targetLang || 'zh-TW') })
+      return fmtJson({ ok: true, action: 'pdf_started', file: abs, status: job })
     }
     const clean = String(text || '').trim()
     if (!clean) throw fail('EMPTY_TEXT', '請提供要翻譯的文字或 pdf_path')
@@ -255,7 +258,9 @@ function createAppBridge(deps) {
       const st = deps.screentime()
       if (!st) throw fail('UNAVAILABLE', '使用時長模組目前無法使用')
       const res = st.stats({ kind: 'app', range: ['day', 'week', 'month'].includes(range) ? range : 'day', ...(date ? { date } : {}) })
+      const { supported, note } = st.status()
       return fmtJson({
+        ...(supported === false ? { supported, note } : {}),
         range,
         cards: res?.cards || null,
         topApps: (res?.list || []).slice(0, 15)
@@ -263,21 +268,20 @@ function createAppBridge(deps) {
     }
     const sm = deps.sysmon()
     if (!sm) throw fail('UNAVAILABLE', '系統監控模組目前無法使用')
-    const [inv, det] = await Promise.all([
-      Promise.resolve(sm.inventory?.()).catch(() => null),
-      Promise.resolve(sm.detail?.()).catch(() => null)
-    ])
+    const inv = sm.inventory()
+    const det = sm.latest()
     if (scope === 'processes') {
-      const procs = det?.processes || inv?.processes || []
+      const procs = det?.processes || []
       const top = [...procs]
-        .sort((a, b) => (Number(b.cpu || b.cpuPercent || 0) - Number(a.cpu || a.cpuPercent || 0)) || (Number(b.memBytes || b.memoryBytes || 0) - Number(a.memBytes || a.memoryBytes || 0)))
+        .sort((a, b) => (Number(b.cpu || 0) - Number(a.cpu || 0)) || (Number(b.memory || 0) - Number(a.memory || 0)))
         .slice(0, 20)
+        .map(({ icon: _icon, ...row }) => row)
       return fmtJson({ count: procs.length, top })
     }
     return fmtJson({
       sensors: sm.sensorStatus?.() || null,
       inventory: inv || null,
-      live: det ? { cpu: det.cpu, memory: det.memory, gpu: det.gpu, disks: det.disks, network: det.network, temperatures: det.temperatures } : null
+      live: det ? { cpu: det.cpu, memory: det.memory, gpu: det.gpu, disks: det.disks, network: det.network, temperatures: det.sensors?.groups } : null
     })
   }
 
@@ -302,7 +306,7 @@ function createAppBridge(deps) {
       throw fail('BAD_URL', '網址必須以 http:// 或 https:// 開頭')
     }
     if (folder) {
-      const abs = path.resolve(String(folder).trim())
+      const abs = resolvePath('', folder)
       if (!fs.existsSync(abs)) throw fail('NO_FOLDER', `找不到資料夾：${folder}`)
       return await deps.navigate({ folder: abs })
     }
@@ -331,7 +335,7 @@ function createAppBridge(deps) {
   }
 
   async function fileToDataUrl(rawPath) {
-    const abs = path.resolve(String(rawPath || '').trim())
+    const abs = resolvePath('', rawPath)
     if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到參考圖：${rawPath}`)
     const stat = await fsp.stat(abs)
     if (stat.size > 20 * 1024 * 1024) throw fail('TOO_LARGE', `參考檔超過 20 MB：${path.basename(abs)}`)
@@ -392,7 +396,7 @@ function createAppBridge(deps) {
     const rawUrl = String(job.result?.url || '')
     const urlBase = path.basename(rawUrl.split('?')[0] || '')
     const targetPath = savePath
-      ? path.resolve(String(savePath))
+      ? resolvePath('', savePath)
       : path.join(outDir, urlBase && /\.[a-z0-9]{2,5}$/i.test(urlBase) ? urlBase : `${job.id}${ext}`)
     if (!fs.existsSync(targetPath) && rawUrl.startsWith('/')) {
       const bytes = await miroxenApi(mx, rawUrl, { raw: true, timeoutMs: 60_000 })

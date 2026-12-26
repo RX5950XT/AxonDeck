@@ -14,6 +14,7 @@ const { execFileSync } = require('node:child_process')
 
 const ROOT = path.join(__dirname, '..')
 const DIST = path.join(ROOT, 'dist')
+const { missingAxonFiles } = require('./lib/linux-artifacts')
 
 function parseArgs(argv) {
   const pkg = require('../package.json')
@@ -73,6 +74,11 @@ function verifyArtifacts(opts, distDir = DIST) {
     if (!fs.existsSync(asar)) throw new Error('AxonDeck.app 缺少 app.asar')
     const probe = path.join(appDir, 'Contents', 'Resources', 'probe', 'axondeck-probe')
     if (fs.existsSync(probe)) checkMachOArch(probe, opts.arch)
+    const studio = path.join(appDir, 'Contents', 'Resources', 'studio', 'axondeck-studio')
+    if (fs.existsSync(studio)) checkMachOArch(studio, opts.arch)
+    else console.warn('[check-macos] 沒有喚醒詞引擎 studio/axondeck-studio（沒跑 build:studio:mac），這一包喊名字不會有反應')
+    const missing = missingAxonFiles(asar)
+    if (missing.length) throw new Error(`app.asar 缺少 Axon 的檔案：${missing.join('、')}`)
   }
   return files
 }

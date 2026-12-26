@@ -5,6 +5,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { fail } = require('../user-error')
+const { isDarwin, isWindows } = require('../platform')
 const { removeTreeSync } = require('../safe-rm')
 const { listModels, pickModel, pickImageModel, pickVoiceModel, listMcp } = require('./config')
 const { createAppBridge } = require('./app-bridge')
@@ -101,7 +102,6 @@ function createAxonService(deps) {
   const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow())
   const getCua = () => (cua ||= require('./cua').createCua({
     getGlow,
-    getTheme: deps.getTheme,
     onAbort: (reason) => {
       if (voice.isActive()) voice.notifyAgentDone(`使用者已手動中止 Computer Use（${reason === 'mouse' ? '移動了真滑鼠' : reason === 'esc' ? '按了 Esc' : '按了停止鈕'}）。`, true)
     }
@@ -111,6 +111,34 @@ function createAxonService(deps) {
     onVisibility: (visible) => { overlayVisible = visible },
     onHide: () => { if (!snipping && voiceOwner === 'overlay' && voice.isActive()) voice.stop('overlay_hidden') }
   }))
+  /** Mac／Linux 的截圖會拍到自己的標記與懸浮視窗，拍之前先收起來；回傳「放回來」（叫幾次都只放一次） */
+  async function tuckOwnWindows() {
+    if (isWindows) return () => {}
+    const shows = [overlay?.hideForCapture(), glow?.hideForCapture(), cua?.hideForCapture()].filter(Boolean)
+    glow?.clearMarks()
+    if (shows.length) await new Promise((resolve) => setTimeout(resolve, 80))
+    return () => shows.splice(0).forEach((show) => show())
+  }
+  async function lookOnce(target, opts) {
+    const restore = await tuckOwnWindows()
+    try {
+      return await deps.look(target, { ...opts, onCaptured: restore })
+    } catch (error) {
+      // 失敗時不要留著亮邊，除非別的事還在用它
+      if (!screenWatch.isWatching() && !cua?.isForegroundActive()) glow?.stop()
+      throw error
+    } finally {
+      restore()
+    }
+  }
+  let lookQueue = Promise.resolve()
+  /** Mac／Linux 一次拍一張：同時拍的話，後一張會拍到前一張剛放回來的視窗。Wayland 要等使用者選畫面，排隊會卡住後面的 */
+  function takeLook(target, opts) {
+    if (isWindows || require('./capture').isWayland()) return lookOnce(target, opts)
+    const turn = lookQueue.then(() => lookOnce(target, opts))
+    lookQueue = turn.catch(() => {})
+    return turn
+  }
   const emit = (payload) => {
     pageEmit(payload)
     overlay?.sendEvent(payload)
@@ -147,10 +175,10 @@ function createAxonService(deps) {
     let hideOverlayAfter = false
     if (payload.type === 'status' && payload.status === 'idle') {
       const wasOverlay = voiceOwner === 'overlay'
+      hideOverlayAfter = wasOverlay && payload.reason === 'user_voice'
       voiceOwner = ''
       screenWatch.stop({ silent: true })
       wakeWord.setPaused(false)
-      if (wasOverlay && payload.reason === 'user_voice') hideOverlayAfter = true
     }
     pageVoiceEmit(withMeta)
     overlay?.sendVoice(withMeta)
@@ -261,10 +289,11 @@ function createAxonService(deps) {
     look: async ({ args }) => {
       const { settings } = await library.read()
       const onLook = settings.screenGlow === false ? undefined : (display) => getGlow().flash(display)
-      return deps.look(args.window, { onLook })
+      return takeLook(args.window, { onLook })
     },
     highlightScreen: async ({ args }) => {
       const ms = Math.max(3000, Math.min(20000, (Number(args?.seconds) || 8) * 1000))
+      if (getGlow().available === false) throw fail('NO_GLOW', 'Wayland 桌面不能在螢幕上畫框，請改在對話的截圖上圈給使用者看')
       return getGlow().mark(args?.rect, args?.marks, ms)
     },
     convert: ({ args }) => deps.convert(args.path),
@@ -437,7 +466,8 @@ function createAxonService(deps) {
       const targetId = voiceThreadId || DAILY
       const { settings } = await library.read()
       const glowOn = settings.screenGlow !== false
-      const watchSecs = screenWatch.resolveDuration(rawDur)
+      const wayland = require('./capture').isWayland()
+      const watchSecs = wayland ? 0 : screenWatch.resolveDuration(rawDur)
       const onLook = !glowOn
         ? undefined
         : (box) => {
@@ -445,7 +475,7 @@ function createAxonService(deps) {
             else getGlow().flash(box)
           }
       // 語音通道限制在 1280px JPEG 78，畫面清晰又不會撐爆 WebSocket 幀導致 1011
-      const shot = await deps.look(target, { onLook, maxSide: 1280, quality: 78, skipScreenProbe: true })
+      const shot = await takeLook(target, { onLook, maxSide: 1280, quality: 78, skipScreenProbe: true })
       if (watchSecs !== 0) {
         screenWatch.start(shot.display, watchSecs, { glowTarget: shot.glowTarget, glow: glowOn, initialSample: shot.sample || null })
       }
@@ -456,7 +486,11 @@ function createAxonService(deps) {
         savedName = await saveImage(sessionDir, Buffer.from(shot.data, 'base64'), { kind: 'screen', items: shot.items, ...(shot.rect ? { rect: shot.rect } : {}) })
       } catch { /* 截圖留存失敗不擋語音看圖 */ }
       lastVoiceLook = { threadId: targetId, screenText: shot.text, image: savedName, at: Date.now() }
-      return { text: shot.text, data: shot.data, watchingSeconds: watchSecs }
+      const notes = [
+        wayland && rawDur ? 'Wayland 桌面每看一次都要使用者在系統視窗同意，所以不能持續看，只看了這一次。' : '',
+        !isWindows && watchSecs !== 0 && overlayVisible ? '接下來畫面底部中央那張卡是 Axon 自己的視窗，不用理它。' : ''
+      ].join('')
+      return { text: shot.text + notes, data: shot.data, watchingSeconds: watchSecs }
     },
     stopWatchingScreen: () => {
       const was = screenWatch.stop({ reason: 'voice' })
@@ -635,6 +669,8 @@ function createAxonService(deps) {
       voiceModels,
       voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
       wake: wakeWord.status(),
+      wayland: require('./capture').isWayland(),
+      home: os.homedir(),
       mainDir,
       channelsDir,
       schedules,
@@ -703,7 +739,9 @@ function createAxonService(deps) {
       if (prev) {
         if (deps.registerHotkey(prev, () => getOverlay().toggle('type'))) activeHotkey = prev
       }
-      throw fail('HOTKEY_CONFLICT', `快捷鍵「${clean}」已被其他程式佔用，請換一組`)
+      // macOS 15 起，只用 Option／Shift 的組合系統可能不給
+      if (isDarwin && !/Command|Control/.test(clean)) throw fail('HOTKEY_CONFLICT', '這組快捷鍵設不起來：macOS 可能不允許只用 Option 或 Shift，請加上 Command 或 Control')
+      throw fail('HOTKEY_CONFLICT', `快捷鍵「${isDarwin ? clean.replace('CommandOrControl', 'Command').replace('Alt', 'Option') : clean}」已被其他程式佔用，請換一組`)
     }
     activeHotkey = clean
   }
@@ -725,6 +763,7 @@ function createAxonService(deps) {
     const voicePicked = pickVoiceModel(providers, settings.voiceModel)
     return {
       theme: deps.getTheme?.() || 'dark',
+      wayland: require('./capture').isWayland(),
       hasModel: Boolean(picked),
       hasVoiceModel: Boolean(voicePicked),
       voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
@@ -766,12 +805,14 @@ function createAxonService(deps) {
     const wasOpen = Boolean(overlay?.isVisible())
     snipping = true
     if (wasOpen) overlay.hide()
+    const restore = await tuckOwnWindows()
     await new Promise((resolve) => setTimeout(resolve, 70))
     let result = null
     try {
       result = await require('./region-snip').snipScreen()
     } finally {
       snipping = false
+      restore()
       if (wasOpen) getOverlay().show('type')
     }
     return result
@@ -833,8 +874,12 @@ function createAxonService(deps) {
     removeBookmark: async (id) => library.removeBookmark(id),
     openOverlay: (mode = 'type') => { getOverlay().show(mode); return true },
     closeOverlay: () => { overlay?.hide(); return true },
-    setTheme: (theme) => { overlay?.setTheme(theme); cua?.setTheme(theme) },
-    testGlow: () => { getGlow().flash(null); return true },
+    setTheme: (theme) => { overlay?.setTheme(theme) },
+    testGlow: () => {
+      if (!getGlow().available) throw fail('NO_GLOW', 'Wayland 桌面不能在螢幕上畫亮邊')
+      getGlow().flash(null)
+      return true
+    },
     overlayState,
     overlaySnip,
     openExternalUrl,
@@ -849,6 +894,7 @@ function createAxonService(deps) {
     },
     overlayOwns: (event) => Boolean(overlay?.owns(event)),
     overlayInteractive: (on) => { overlay?.setInteractive(on) },
+    overlayCard: (rect) => { overlay?.setCard(rect) },
     overlayDragDisplay: (on) => { overlay?.dragDisplay(Boolean(on)) },
     openMainFromOverlay: () => {
       overlay?.hide()
@@ -878,7 +924,7 @@ function createAxonService(deps) {
     setEmitter: (fn) => { pageEmit = fn },
     setVoiceEmitter: (fn) => { pageVoiceEmit = fn },
     reveal: (id) => { wanted = id; pageEmit({ type: 'reveal', id }) },
-    shutdown: () => {
+    shutdown: async () => {
       if (activeHotkey && deps.unregisterHotkey) deps.unregisterHotkey(activeHotkey)
       activeHotkey = ''
       wakeWord.shutdown()
@@ -888,6 +934,11 @@ function createAxonService(deps) {
       glow?.destroy()
       overlay?.destroy()
       schedule.stop()
+      // Mac／Linux 的 bash 自成一組程序，代理程序關了它還會在背景跑，要先請它停；Windows 會一起收掉
+      if (!isWindows && live.size && host.running()) {
+        const stops = [...live.keys()].map((id) => host.request('stop', { threadId: id }))
+        await Promise.race([Promise.allSettled(stops), new Promise((resolve) => setTimeout(resolve, 2000))])
+      }
       host.stop()
     }
   }

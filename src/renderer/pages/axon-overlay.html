@@ -176,6 +176,8 @@
         cursor: grab;
       }
       .head.is-dragging { cursor: grabbing; }
+      .head.is-system-drag { -webkit-app-region: drag; }
+      .head.is-system-drag button { -webkit-app-region: no-drag; }
       .brand {
         display: flex;
         align-items: center;
@@ -1446,6 +1448,13 @@
           card.addEventListener('pointerenter', () => set(true))
           card.addEventListener('pointerleave', () => set(false))
           window.addEventListener('focus', () => set(true))
+          // Linux 靠這個範圍決定哪裡點得到（其他平台會忽略）
+          const report = () => {
+            const { x, y, width, height } = card.getBoundingClientRect()
+            api.setCard({ x, y, width, height })
+          }
+          new ResizeObserver(report).observe(card)
+          report()
         }
 
         function renderStatus() {
@@ -1570,7 +1579,8 @@
 
         async function snipAndAttach() {
           const res = await api.snip()
-          if (!res?.ok || !res.data?.url) return
+          if (!res?.ok) { setNotice(res?.error?.message || '框選失敗，再試一次', true); return }
+          if (!res.data?.url) return
           attached = [...attached, { path: '', url: res.data.url, name: `截圖 (${res.data.width}×${res.data.height})` }]
           renderChips()
           const input = $('input')
@@ -1621,6 +1631,10 @@
           if (!res?.ok) return
           const data = res.data
           applyTheme(data.theme)
+          if (data.wayland) {
+            $('dragHead').classList.add('is-system-drag')
+            $('dragHead').title = '按住這裡可以拖曳視窗'
+          }
           hasModel = Boolean(data.hasModel)
           hasVoiceModel = Boolean(data.hasVoiceModel)
           voiceStatus = data.voice?.active ? (data.voice.status || 'listening') : 'idle'
@@ -1690,8 +1704,10 @@
 
         $('input').addEventListener('input', resizeInput)
         $('input').addEventListener('keydown', (e) => {
+          // 選字中按 Esc／Enter 是給輸入法的（macOS 的 key 仍會是 Escape）
+          if (e.isComposing || e.keyCode === 229) return
           if (e.key === 'Escape') { e.preventDefault(); api.hide(); return }
-          if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return
+          if (e.key !== 'Enter' || e.shiftKey) return
           e.preventDefault()
           void submit()
         })
@@ -1762,7 +1778,7 @@
         $('btnGaze').addEventListener('click', () => setNotice('多螢幕扭頭跟隨（階段 D）即將開放'))
         $('btnOpenMain').addEventListener('click', () => api.openMain())
         $('btnHide').addEventListener('click', () => api.hide())
-        window.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.hide() })
+        window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) api.hide() })
 
         function playWakeChime() {
           try {

@@ -7,12 +7,14 @@ use crate::mic::devices;
 
 pub fn run() -> Result<()> {
     let microphones: Vec<Value> = devices::list_inputs()?.iter().map(|e| json!({ "id": e.id, "name": e.name })).collect();
+    let cable = devices::find_cable()?;
     crate::engine_io::emit(json!({
         "type": "devices",
         "microphones": microphones,
         "cameras": [],
         "gpus": [],
-        "cable": devices::find_cable()?.map(|c| c.capture.name),
+        "cable": cable.as_ref().map(|c| c.capture.name.clone()),
+        "cableId": cable.as_ref().map(|c| c.capture.id.clone()),
         "vcam": null,
         "vcamName": null,
     }));

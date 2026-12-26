@@ -1,6 +1,7 @@
 const api = window.browserExtensionsAPI
 const params = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = params.get('theme') || 'dark'
+if (/^Mac/.test(navigator.platform)) document.documentElement.dataset.platform = 'darwin'
 api.onTheme((theme) => { document.documentElement.dataset.theme = theme })
 let selected = params.get('extension') || '', rows = [], busy = false, removing = ''
 let view = params.get('view') === 'shortcuts' ? 'shortcuts' : 'list', recording = null

@@ -954,7 +954,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // 出現在哪一面螢幕。指示器那一側只收畫面資料，送得出去的只有 ✕／✓ 與翻譯語言。
     /** @param {{ state: string, level?: number, message?: string }} payload */
     hudState: (payload) => ipcRenderer.invoke('dictation:hudState', payload),
-    /** `translate:<語言>`＝改翻譯語言，空的＝不翻譯 @param {'cancel'|'stop'|'pointerIn'|'pointerOut'|`translate:${string}`} action */
+    /** `translate:<語言>`＝改翻譯語言，空的＝不翻譯 @param {'cancel'|'stop'|'pointerIn'|'pointerOut'|`translate:${string}`|`area:${string}`} action */
     hudAction: (action) => ipcRenderer.invoke('dictation:hudAction', action),
     /** @param {(payload: { state: string, level: number, message: string, translate?: object }) => void} callback */
     onHud: (callback) => {

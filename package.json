@@ -17,6 +17,7 @@
     "build:shell": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-shell && node scripts/copy-probe.js --only axondeck-shell.exe",
     "build:studio": "cargo build --release --workspace --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
     "build:studio:linux": "cargo build --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
+    "build:studio:mac": "cargo build --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml && node scripts/copy-studio.js",
     "build:probe": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml && node scripts/copy-probe.js",
     "build:probe:mac": "cargo build --release --manifest-path native/axondeck-probe/Cargo.toml --bin axondeck-probe && node scripts/copy-probe.js",
     "electron:pack:mac": "node scripts/pack-macos.js --dir",
@@ -220,12 +221,22 @@
           "filter": [
             "axondeck-probe"
           ]
+        },
+        {
+          "from": "resources/studio",
+          "to": "studio",
+          "filter": [
+            "axondeck-studio"
+          ]
         }
       ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "AxonDeck 需要存取麥克風以提供語音輸入、即時字幕與錄音轉錄功能。",
+        "NSMicrophoneUsageDescription": "AxonDeck 需要存取麥克風以提供語音輸入、Axon 即時語音與喚醒詞、即時字幕與錄音轉錄功能。",
         "NSCameraUsageDescription": "AxonDeck 內嵌網頁版 AI 與瀏覽器可能需要存取相機。",
-        "NSScreenCaptureUsageDescription": "AxonDeck 需要螢幕錄製權限以支援螢幕翻譯與系統音訊即時字幕。",
+        "NSScreenCaptureUsageDescription": "AxonDeck 需要螢幕錄製權限，Axon 才看得到你的畫面，系統音訊即時字幕也要用到。",
+        "NSDocumentsFolderUsageDescription": "AxonDeck 把 Axon 的對話、頻道資料夾與記憶放在「文件」資料夾。",
+        "NSDesktopFolderUsageDescription": "你請 Axon 或檔案總管開啟桌面上的檔案時需要這個權限。",
+        "NSDownloadsFolderUsageDescription": "你請 Axon 或檔案總管開啟「下載項目」裡的檔案時需要這個權限。",
         "NSAppleEventsUsageDescription": "AxonDeck 需要自動化權限以支援語音輸入貼上、Finder 顯示與編輯器視窗切換。",
         "NSLocalNetworkUsageDescription": "AxonDeck 需要本機網路權限以連線本機模型服務與反向代理。",
         "LSApplicationCategoryType": "public.app-category.developer-tools",
@@ -348,7 +359,10 @@
         "gnome-keyring | kwalletmanager",
         "pkexec | policykit-1",
         "x11-utils",
-        "pulseaudio-utils"
+        "pulseaudio-utils",
+        "at-spi2-core",
+        "xvfb",
+        "bzip2"
       ],
       "afterInstall": "scripts/linux/after-install.sh",
       "afterRemove": "scripts/linux/after-remove.sh"
@@ -378,7 +392,11 @@
         "--rpm-tag",
         "Recommends: xprop",
         "--rpm-tag",
-        "Recommends: pulseaudio-utils"
+        "Recommends: pulseaudio-utils",
+        "--rpm-tag",
+        "Recommends: xorg-x11-server-Xvfb",
+        "--rpm-tag",
+        "Recommends: bzip2"
       ],
       "afterInstall": "scripts/linux/after-install.sh",
       "afterRemove": "scripts/linux/after-remove.sh"

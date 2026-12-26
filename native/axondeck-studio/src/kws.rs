@@ -1,7 +1,13 @@
-//! 本機喚醒詞偵測引擎（Windows）：動態載入按需下載的 `sherpa-onnx-c-api.dll`，
-//! 透過 WASAPI 16kHz 單聲道即時收音並執行 Zipformer KWS，零安裝包膨脹。
+//! 本機喚醒詞偵測引擎：動態載入按需下載的 sherpa-onnx，
+//! 16kHz 單聲道即時收音並執行 Zipformer KWS，零安裝包膨脹。
+//! 收音三個平台各一份：Windows 走 WASAPI、Linux 走 PulseAudio／PipeWire、macOS 走 AudioQueue。
 //! 支援 stdin 指令：`pause`（Live 通話中立刻釋放麥克風）、`resume`、`quit`，
 //! 並支援 `--wav <file.wav>` 離線驗證模式。
+
+#[cfg_attr(windows, path = "kws/wasapi.rs")]
+#[cfg_attr(target_os = "linux", path = "kws/pulse.rs")]
+#[cfg_attr(target_os = "macos", path = "kws/audio_queue.rs")]
+mod backend;
 
 use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
 use std::fs;
@@ -13,21 +19,22 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
+use libloading::Library;
 use serde_json::json;
-use windows::Win32::Foundation::{CloseHandle, FreeLibrary, HANDLE, HMODULE, WAIT_OBJECT_0};
-use windows::Win32::Media::Audio::*;
-use windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT;
-use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW, SetDllDirectoryW};
-use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
-use windows::core::{HSTRING, PCSTR};
 
 use crate::engine_io::{commands, emit, emit_error};
-use crate::mic::devices;
+use backend::{Com, Mic};
 
 const SAMPLE_RATE: u32 = 16_000;
-const BUFFER_100NS: i64 = 400_000;
-const WAIT_MS: u32 = 250;
+/// Linux／macOS 一次交出 10 毫秒，跟 WASAPI 一包一樣長：自動增益的反應速度是照這個長度調的
+#[cfg(unix)]
+const PACKET: usize = SAMPLE_RATE as usize / 100;
+#[cfg(windows)]
+const LIBRARY: &str = "sherpa-onnx-c-api.dll";
+#[cfg(target_os = "linux")]
+const LIBRARY: &str = "libsherpa-onnx-c-api.so";
+#[cfg(target_os = "macos")]
+const LIBRARY: &str = "libsherpa-onnx-c-api.dylib";
 const COOLDOWN: Duration = Duration::from_millis(1800);
 const LEVEL_EVERY: Duration = Duration::from_millis(180);
 const IDLE_RESET: Duration = Duration::from_millis(2500);
@@ -179,7 +186,6 @@ type GetResultFn = unsafe extern "C" fn(*const c_void, *const c_void) -> *const 
 type DestroyResultFn = unsafe extern "C" fn(*const KeywordResult);
 
 struct SherpaApi {
-    module: HMODULE,
     create_kws: CreateKwsFn,
     destroy_kws: DestroyKwsFn,
     create_stream: CreateStreamFn,
@@ -190,43 +196,38 @@ struct SherpaApi {
     reset: ResetFn,
     get_result: GetResultFn,
     destroy_result: DestroyResultFn,
+    /// 上面的函式都住在這裡面，最後才放掉
+    _library: Library,
 }
 
-impl Drop for SherpaApi {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = FreeLibrary(self.module);
-        }
-    }
-}
-
-unsafe fn load_sym<T>(module: HMODULE, name: &[u8]) -> Result<T> {
-    let raw = unsafe { GetProcAddress(module, PCSTR(name.as_ptr())) }
-        .with_context(|| format!("missing symbol {}", String::from_utf8_lossy(name)))?;
-    Ok(unsafe { std::mem::transmute_copy(&raw) })
+unsafe fn load_sym<T: Copy>(library: &Library, name: &[u8]) -> Result<T> {
+    let symbol = unsafe { library.get::<T>(name) };
+    Ok(*symbol.with_context(|| format!("missing symbol {}", String::from_utf8_lossy(name)))?)
 }
 
 impl SherpaApi {
     fn load(lib_dir: &Path) -> Result<Self> {
-        let dll = lib_dir.join("sherpa-onnx-c-api.dll");
-        if !dll.is_file() {
-            bail!("missing {}", dll.display());
+        let file = lib_dir.join(LIBRARY);
+        if !file.is_file() {
+            bail!("missing {}", file.display());
         }
         unsafe {
-            let _ = SetDllDirectoryW(&HSTRING::from(lib_dir.as_os_str()));
-            let module = LoadLibraryW(&HSTRING::from(dll.as_os_str())).context("LoadLibraryW sherpa-onnx-c-api.dll")?;
+            // 旁邊的 onnxruntime：Windows 要先講去哪裡找，Linux／macOS 的檔案自己寫了「找同資料夾」
+            #[cfg(windows)]
+            let _ = windows::Win32::System::LibraryLoader::SetDllDirectoryW(&windows::core::HSTRING::from(lib_dir.as_os_str()));
+            let module = Library::new(&file).with_context(|| format!("loading {LIBRARY}"))?;
             Ok(Self {
-                module,
-                create_kws: load_sym(module, b"SherpaOnnxCreateKeywordSpotter\0")?,
-                destroy_kws: load_sym(module, b"SherpaOnnxDestroyKeywordSpotter\0")?,
-                create_stream: load_sym(module, b"SherpaOnnxCreateKeywordStream\0")?,
-                destroy_stream: load_sym(module, b"SherpaOnnxDestroyOnlineStream\0")?,
-                accept_wave: load_sym(module, b"SherpaOnnxOnlineStreamAcceptWaveform\0")?,
-                is_ready: load_sym(module, b"SherpaOnnxIsKeywordStreamReady\0")?,
-                decode: load_sym(module, b"SherpaOnnxDecodeKeywordStream\0")?,
-                reset: load_sym(module, b"SherpaOnnxResetKeywordStream\0")?,
-                get_result: load_sym(module, b"SherpaOnnxGetKeywordResult\0")?,
-                destroy_result: load_sym(module, b"SherpaOnnxDestroyKeywordResult\0")?,
+                create_kws: load_sym(&module, b"SherpaOnnxCreateKeywordSpotter\0")?,
+                destroy_kws: load_sym(&module, b"SherpaOnnxDestroyKeywordSpotter\0")?,
+                create_stream: load_sym(&module, b"SherpaOnnxCreateKeywordStream\0")?,
+                destroy_stream: load_sym(&module, b"SherpaOnnxDestroyOnlineStream\0")?,
+                accept_wave: load_sym(&module, b"SherpaOnnxOnlineStreamAcceptWaveform\0")?,
+                is_ready: load_sym(&module, b"SherpaOnnxIsKeywordStreamReady\0")?,
+                decode: load_sym(&module, b"SherpaOnnxDecodeKeywordStream\0")?,
+                reset: load_sym(&module, b"SherpaOnnxResetKeywordStream\0")?,
+                get_result: load_sym(&module, b"SherpaOnnxGetKeywordResult\0")?,
+                destroy_result: load_sym(&module, b"SherpaOnnxDestroyKeywordResult\0")?,
+                _library: module,
             })
         }
     }
@@ -370,57 +371,6 @@ impl Spotter {
     }
 }
 
-struct Com;
-impl Com {
-    fn start() -> Result<Self> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().context("CoInitializeEx")?;
-        Ok(Self)
-    }
-}
-impl Drop for Com {
-    fn drop(&mut self) {
-        unsafe { CoUninitialize() };
-    }
-}
-
-struct WinEvent(HANDLE);
-impl Drop for WinEvent {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
-
-/// 若使用者指定 `--device <id>` 就開指定麥克風（含 AxonDeck 降噪麥克風），拔除時自動退回實體麥克風；未指定則略過虛擬裝置開實體麥克風
-fn open_mic(wanted_id: &str) -> Result<(IAudioClient, WinEvent, String)> {
-    let (device, name) = if let Some(dev) = (!wanted_id.is_empty()).then(|| devices::open(wanted_id).ok()).flatten() {
-        let ep = devices::describe(&dev).unwrap_or(devices::Endpoint { id: wanted_id.to_owned(), name: wanted_id.to_owned() });
-        (dev, ep.name)
-    } else {
-        let ep = devices::pick_input("").context("pick physical microphone")?;
-        let dev = devices::open(&ep.id).context("open physical microphone")?;
-        (dev, ep.name)
-    };
-    let format = WAVEFORMATEX {
-        wFormatTag: WAVE_FORMAT_IEEE_FLOAT as u16,
-        nChannels: 1,
-        nSamplesPerSec: SAMPLE_RATE,
-        nAvgBytesPerSec: SAMPLE_RATE * 4,
-        nBlockAlign: 4,
-        wBitsPerSample: 32,
-        cbSize: 0,
-    };
-    unsafe {
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-        let flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, BUFFER_100NS, 0, &format, None).context("IAudioClient::Initialize")?;
-        let event = WinEvent(CreateEventW(None, false, false, None)?);
-        client.SetEventHandle(event.0)?;
-        Ok((client, event, name))
-    }
-}
-
 fn read_wav_16bit(path: &Path) -> Result<(i32, Vec<f32>)> {
     let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
     if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
@@ -505,84 +455,60 @@ pub fn run(lib_dir: &Path, model_dir: &Path, keywords_file: &Path) -> Result<()>
             }
         };
         let mut last_wake: Option<Instant> = None;
-        let mut buf: Vec<f32> = Vec::with_capacity(3200);
         let mut prep = AudioPrep::new();
         while !stop_w.load(Ordering::Relaxed) {
             if paused_w.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(80));
                 continue;
             }
-            let (client, event, device_name) = match open_mic(&wanted_device) {
-                Ok(triple) => triple,
+            let mut mic = match Mic::open(&wanted_device) {
+                Ok(mic) => mic,
                 Err(error) => {
                     emit_error("KWS_MIC", &error);
                     std::thread::sleep(Duration::from_secs(2));
                     continue;
                 }
             };
-            let reader: IAudioCaptureClient = match unsafe { client.GetService() } {
-                Ok(r) => r,
-                Err(e) => {
-                    emit_error("KWS_MIC", &anyhow!(e));
-                    std::thread::sleep(Duration::from_secs(2));
-                    continue;
-                }
-            };
-            if let Err(e) = unsafe { client.Start() } {
-                emit_error("KWS_MIC", &anyhow!(e));
-                std::thread::sleep(Duration::from_secs(2));
-                continue;
-            }
             spotter.reset();
             prep.reset();
             let mut last_level = Instant::now();
             let mut last_speech = Instant::now();
             let mut needs_idle_reset = false;
             let mut peak_rms = 0.0f32;
-            emit(json!({ "type": "listening", "device": device_name }));
+            emit(json!({ "type": "listening", "device": mic.name }));
 
             while !stop_w.load(Ordering::Relaxed) && !paused_w.load(Ordering::Relaxed) {
-                if unsafe { WaitForSingleObject(event.0, WAIT_MS) } != WAIT_OBJECT_0 {
-                    continue;
-                }
-                let ok = unsafe {
-                    (|| -> Result<()> {
-                        while reader.GetNextPacketSize()? > 0 {
-                            let (mut data, mut frames, mut flags) = (ptr::null_mut(), 0, 0);
-                            reader.GetBuffer(&mut data, &mut frames, &mut flags, None, None)?;
-                            buf.clear();
-                            if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
-                                buf.resize(frames as usize, 0.0);
-                            } else {
-                                buf.extend_from_slice(std::slice::from_raw_parts(data.cast::<f32>(), frames as usize));
-                            }
-                            reader.ReleaseBuffer(frames)?;
-                            let (rms, active) = prep.process(&mut buf);
-                            if rms > peak_rms {
-                                peak_rms = rms;
-                            }
-                            if active {
-                                last_speech = Instant::now();
-                                needs_idle_reset = true;
-                            } else if needs_idle_reset && last_speech.elapsed() >= IDLE_RESET {
-                                // 靜音滿 2.5 秒自動清空流式狀態，避免背景雜訊累積導致下次第一聲漏認
-                                spotter.reset();
-                                needs_idle_reset = false;
-                            }
-                            if let Some(kw) = spotter.feed(SAMPLE_RATE as i32, &buf) {
-                                if last_wake.is_none_or(|t| t.elapsed() >= COOLDOWN) {
-                                    last_wake = Some(Instant::now());
-                                    needs_idle_reset = false;
-                                    emit(json!({ "type": "wake", "keyword": kw }));
-                                }
-                            }
+                let heard = mic.read(&mut |buf| {
+                    let (rms, active) = prep.process(buf);
+                    if rms > peak_rms {
+                        peak_rms = rms;
+                    }
+                    if active {
+                        last_speech = Instant::now();
+                        needs_idle_reset = true;
+                    } else if needs_idle_reset && last_speech.elapsed() >= IDLE_RESET {
+                        // 靜音滿 2.5 秒自動清空流式狀態，避免背景雜訊累積導致下次第一聲漏認
+                        spotter.reset();
+                        needs_idle_reset = false;
+                    }
+                    if let Some(kw) = spotter.feed(SAMPLE_RATE as i32, buf) {
+                        if last_wake.is_none_or(|t| t.elapsed() >= COOLDOWN) {
+                            last_wake = Some(Instant::now());
+                            needs_idle_reset = false;
+                            emit(json!({ "type": "wake", "keyword": kw }));
                         }
-                        Ok(())
-                    })()
-                };
-                if let Err(error) = ok {
-                    emit_error("KWS_READ", &error);
-                    break;
+                    }
+                });
+                match heard {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(error) => {
+                        emit_error("KWS_READ", &error);
+                        // 工具開得起來卻馬上結束時，不要一直重開
+                        #[cfg(unix)]
+                        std::thread::sleep(Duration::from_secs(1));
+                        break;
+                    }
                 }
                 if last_level.elapsed() >= LEVEL_EVERY {
                     last_level = Instant::now();
@@ -590,9 +516,8 @@ pub fn run(lib_dir: &Path, model_dir: &Path, keywords_file: &Path) -> Result<()>
                     peak_rms = 0.0;
                 }
             }
-            unsafe {
-                let _ = client.Stop();
-            }
+            // 先放開麥克風再說「暫停了」：接著開的即時語音要用同一支
+            drop(mic);
             if paused_w.load(Ordering::Relaxed) && !stop_w.load(Ordering::Relaxed) {
                 emit(json!({ "type": "paused" }));
             }

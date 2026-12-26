@@ -17,6 +17,7 @@ const langLabel = document.getElementById('hudLangLabel')
 const menu = document.getElementById('hudLangMenu')
 /** 游標離開多久就收起選單（這扇拿不到焦點，收不到「點到別處」） */
 const MENU_CLOSE_MS = 700
+const IS_LINUX = window.electronAPI?.platform === 'linux'
 /** @type {number | undefined} */
 let menuTimer
 let translateKey = ''
@@ -123,7 +124,7 @@ function render(payload) {
   }
 }
 
-/** @param {'cancel'|'stop'|`translate:${string}`} action */
+/** @param {'cancel'|'stop'|`translate:${string}`|`area:${string}`} action */
 function fire(action) {
   window.electronAPI?.dictation?.hudAction(action)
 }
@@ -143,6 +144,19 @@ for (const el of [pill, menu]) {
   })
 }
 langBtn.addEventListener('click', () => toggleMenu(menu.hidden))
+
+// Linux 沒有「穿透但仍收得到滑鼠移動」，改由 main 把視窗剪成只剩藥丸與選單這塊
+const AREA_PAD = 8
+const areaWatcher = new ResizeObserver(() => {
+  const boxes = [pill, menu].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0)
+  if (!boxes.length) return
+  const left = Math.min(...boxes.map((box) => box.left)) - AREA_PAD
+  const top = Math.min(...boxes.map((box) => box.top)) - AREA_PAD
+  const right = Math.max(...boxes.map((box) => box.right)) + AREA_PAD
+  const bottom = Math.max(...boxes.map((box) => box.bottom)) + AREA_PAD
+  fire(`area:${[left, top, right - left, bottom - top].map(Math.round).join(',')}`)
+})
+if (IS_LINUX) for (const el of [pill, menu]) areaWatcher.observe(el)
 
 window.electronAPI?.dictation?.onHud(render)
 reset()

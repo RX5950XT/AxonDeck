@@ -2,10 +2,22 @@
 
 const path = require('path')
 const { utilityProcess } = require('electron')
+const { withPathLinux } = require('../ccswitch/cli-install-linux')
+const { isLinux, isWindows } = require('../platform')
 const { fail } = require('../user-error')
 
 /** 閒這麼久就收掉代理程序，還 112 MB；對話都在檔案裡，下次再開 */
 const IDLE_MS = 5 * 60 * 1000
+
+/**
+ * 從桌面圖示開的 App 環境比終端機少：Linux 補 nvm／volta／~/.local/bin（macOS 在 main.js 開頭補過了），
+ * 沒有語系時中文會變亂碼（例如 macOS 的 pbcopy），跟內建終端機用同一個預設。
+ */
+function hostEnv() {
+  if (isWindows) return process.env
+  const env = isLinux ? withPathLinux(process.env) : process.env
+  return env.LANG ? env : { ...env, LANG: 'en_US.UTF-8' }
+}
 
 /**
  * 代理程序（host.mjs）的連線：要用才開、閒置收掉、當掉通知。
@@ -40,7 +52,7 @@ function createHostLink({ agentDir, onEvent, onRpc, onCrash, isBusy }) {
   }
 
   function start() {
-    const next = utilityProcess.fork(path.join(__dirname, 'host.mjs'), [agentDir], { serviceName: 'Axon', stdio: ['ignore', 'ignore', 'pipe'] })
+    const next = utilityProcess.fork(path.join(__dirname, 'host.mjs'), [agentDir], { serviceName: 'Axon', env: hostEnv(), stdio: ['ignore', 'ignore', 'pipe'] })
     next.stderr?.on('data', (chunk) => console.error(String(chunk).trimEnd().slice(0, 2000)))
     next.on('message', (data) => { void onMessage(next, data) })
     next.once('exit', () => {

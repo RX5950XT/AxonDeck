@@ -46,7 +46,7 @@ button.primary:hover { filter: brightness(1.06); }
  * @param {string} theme
  */
 function pageHtml(body, theme) {
-  return `<!doctype html><html lang="zh-TW" data-theme="${theme}"><head><meta charset="utf-8">
+  return `<!doctype html><html lang="zh-TW" data-theme="${theme}" data-platform="${process.platform}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>AxonDeck</title><style>${fs.readFileSync(THEMES_CSS, 'utf8')}${CSS}</style></head><body>${body}<script>
 const go = (msg) => { document.title = ${JSON.stringify(TITLE_PREFIX)} + JSON.stringify(msg) }

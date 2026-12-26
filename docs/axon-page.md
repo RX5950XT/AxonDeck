@@ -312,7 +312,7 @@
 | 找照片（`image-search.js`）：主力 Firecrawl 圖片搜尋（免金鑰，每天約 47 次），作者與授權用 Wikimedia Commons 補；用完改找維基條目主圖＋網頁的分享圖 | 24 題都有圖，主力中位數 3.7 秒；備援約 76% 對題，所以模型要先看縮圖才放 |
 | 生圖直接對齊設定 → 模型設定裡標成生圖的模型（沒設就不啟用） | 測試過 9 顆：若自行在模型設定加 `meta/muse-image-2` 一張 US$0.01、平均 7 秒，四張繁中圖逐字看都沒錯字，改圖版面不跑掉。備選 `flux-3-1-image` US$0.0225；要最準的示意圖選 `gemini-nano-banana-3`（約 US$0.05、19 秒）。Seedream 會混簡體 |
 | 圈按鈕：Windows 列出畫面上按得到的東西（`axondeck-probe ui-elements`），模型只挑編號 | 照真實流程 44/46（95.7%）；讓模型自己說座標只有 56–78% |
-| 沒有清單時（貼的圖、Mac／Linux）：看整張找一次、放大那塊再找一次 | 題目清楚時 92%，口語問法 80%，所以畫面註明「位置是看圖估的」 |
+| 沒有清單時（貼的圖、沒有無障礙資料的程式）：看整張找一次、放大那塊再找一次 | 題目清楚時 92%，口語問法 80%，所以畫面註明「位置是看圖估的」 |
 | 框、箭頭、編號、自動放大由 `marks.js` 畫 | 整個螢幕縮到對話寬，字會小到看不見 |
 | 算式用 KaTeX（`$…$`、`$$…$$`、`\(…\)`、`\[…\]`） | 價錢 `$5、$10` 不會被當成算式 |
 
@@ -340,7 +340,17 @@
 - [x] 3 Computer Use（自家 Rust `axondeck-probe cua` 原生引擎：前景跨螢幕多 DPI 批次連招＋發光滑鼠游標光環／點擊波紋／螢幕亮邊／頂部即時動作 HUD＋動真滑鼠／Esc／停止鈕毫秒級中止；背景非侵入多開並行：`cua_browser` 最多 4 條隱藏瀏覽器槽附 PiP 觀看＋`cua_desktop` 背景視窗 `PrintWindow` 截圖與 UIA `Invoke`/`SetValue`/`PostMessage`；零常駐開銷）（2026-12-26）
 - [ ] 4 手勢正式版＋練習頁
 
-先做 Windows；兩顆手模型、Pi、Cua、sherpa-onnx 都有 Mac／Linux 版，讀鏡頭與送滑鼠那兩支要另寫。
+手勢（4）先做 Windows，讀鏡頭那支 Mac／Linux 要另寫；1～3 已移植到三平台（2026-12-26），差別如下：
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| 操控滑鼠鍵盤 | SendInput | CGEvent（要「輔助使用」權限） | X11 XTest；Wayland 不行，改背景視窗 |
+| 視窗裡的元件 | UIA | 輔助使用 AX | AT-SPI（Chrome／Electron 系要加 `--force-renderer-accessibility`） |
+| 背景視窗截圖 | PrintWindow | desktopCapturer（要「螢幕錄製」權限） | X11 Composite |
+| 看不見的桌面 | CreateDesktop | 沒有，改用背景視窗 | Xvfb（要裝 `xvfb`） |
+| 提示不被自己拍到 | 內容保護 | 拍之前先變透明 | 拍之前先收起來 |
+| 喚醒詞收音 | WASAPI | AudioQueue | `parec`（PipeWire／PulseAudio） |
+| 指令 | PowerShell | bash | bash |
 
 ## 還沒驗證
 

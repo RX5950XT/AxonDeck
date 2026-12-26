@@ -16,6 +16,8 @@
 //! - `axondeck-probe list-dir <path>` ＝ 檔案頁列一層資料夾，一趟拿大小／時間／隱藏（`explorer/fs.js`）。
 //! - `axondeck-probe hook [--key 0xA5]` ＝ 語音輸入的全域熱鍵（見 hook.rs）。
 //! - `axondeck-probe pointer` ＝ 手勢滑鼠：把手勢變成真的滑鼠訊號（`hands/pointer.js`，見 pointer.rs）。
+//! - `axondeck-probe ui-elements <視窗>|screen …` ＝ Axon 看畫面時列出按得到的東西（`axon/screen.js`；Windows 見 ui_elements.rs，macOS／Linux 見 desktop/）。
+//! - `axondeck-probe cua` ＝ Axon 的 Computer Use（`axon/cua.js`；Windows 見 cua.rs，macOS／Linux 見 desktop/）。
 //! - `axondeck-probe claude-hook` ＝ Claude Code 的 hook。stdin 收事件、寫到 exe 旁邊的 events/，**stdout 保持空白**。
 //! - `axondeck-probe statusline` ＝ Claude Code／Antigravity／Grok 的狀態列（statusline.rs）。
 //! - `axondeck-probe vad` ＝ 語音輸入的說話偵測（Silero VAD，`dictation/vad.js` 呼叫），權重與樣本走 stdin。
@@ -34,6 +36,8 @@ mod apps;
 mod cua;
 #[cfg(windows)]
 mod cua_desktop;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod desktop;
 #[cfg(windows)]
 mod drives;
 mod claude_hook;
@@ -177,11 +181,15 @@ fn main() {
         Some("pointer") => std::process::exit(pointer::run()),
         #[cfg(windows)]
         Some("cua") => std::process::exit(cua::run()),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Some("ui-elements") => std::process::exit(desktop::run_elements(&args[2..])),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        Some("cua") => std::process::exit(desktop::run_cua(&args[2..])),
         Some("claude-hook") => std::process::exit(claude_hook::run()),
         Some("statusline") => std::process::exit(statusline::run()),
         Some("vad") => std::process::exit(vad::run()),
         _ => {
-            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|agy-usage|drives|dir-size|disk-tree|search|walk|procs-json|who-locks|raise-window|list-dir|hook|pointer|claude-hook|statusline|vad");
+            eprintln!("usage: axondeck-probe sysmon|observer|usage-scan|agy-usage|drives|dir-size|disk-tree|search|walk|procs-json|who-locks|raise-window|list-dir|hook|pointer|ui-elements|cua|claude-hook|statusline|vad");
             std::process::exit(2);
         }
     }

@@ -9,7 +9,10 @@
  */
 
 const { BrowserWindow, screen } = require('electron')
+const { isDarwin, isWindows } = require('../platform')
+const appTheme = require('../app-theme')
 const { fail } = require('../user-error')
+const { tuckAway } = require('./capture')
 
 const MAX_SESSIONS = 4
 const IDLE_MS = 5 * 60_000
@@ -136,8 +139,9 @@ function createCuaBrowserPool({ onChange } = {}) {
         backgroundThrottling: false
       }
     })
-    win.setMenu(null)
-    if (process.platform === 'win32') win.setContentProtection(true)
+    if (!isDarwin) win.setMenu(null)
+    appTheme.follow(win)
+    if (isWindows || isDarwin) win.setContentProtection(true)
     win.webContents.setAudioMuted(true)
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (ALLOWED_URL.test(url)) win.loadURL(url).catch(() => {})
@@ -310,6 +314,11 @@ function createCuaBrowserPool({ onChange } = {}) {
     return pipOpen
   }
 
+  /** 子母畫面開著時，拍畫面前先收起來 */
+  function hideForCapture() {
+    return [...pool.values()].map((s) => tuckAway(s.win)).filter(Boolean)
+  }
+
   function list() {
     return [...pool.values()].map((s) => ({
       id: s.id,
@@ -319,7 +328,7 @@ function createCuaBrowserPool({ onChange } = {}) {
     }))
   }
 
-  return { open, observe, extract, act, close, closeAll, togglePip, isPipOpen: () => pipOpen, list, count: () => pool.size }
+  return { open, observe, extract, act, close, closeAll, togglePip, hideForCapture, isPipOpen: () => pipOpen, list, count: () => pool.size }
 }
 
 module.exports = { createCuaBrowserPool, MAX_SESSIONS }

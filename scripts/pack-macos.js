@@ -1,14 +1,14 @@
 'use strict'
 
 /**
- * macOS 打包腳本：lint → 建置 Rust axondeck-probe（若裝有 cargo）→ electron-builder 打 dmg／zip → 驗證產物。
+ * macOS 打包腳本：lint → 建置 Rust axondeck-probe 與 axondeck-studio（若裝有 cargo）→ electron-builder 打 dmg／zip → 驗證產物。
  *
  * 用法：
  *   node scripts/pack-macos.js                 # 依本機架構（arm64／x64）打包 dmg + zip
  *   node scripts/pack-macos.js --arch arm64    # 指定 arm64
  *   node scripts/pack-macos.js --arch x64      # 指定 x64
  *   node scripts/pack-macos.js --dir           # 只打 .app 目錄（快速預覽）
- *   node scripts/pack-macos.js --skip-probe    # 略過 Rust probe 編譯
+ *   node scripts/pack-macos.js --skip-probe    # 略過 Rust 編譯（probe、studio 都已編好）
  */
 
 const fs = require('node:fs')
@@ -58,6 +58,7 @@ function main() {
   run('npx', ['vite', 'build'], '建置前端（Vite）')
   if (!opts.skipProbe && hasCargo()) {
     run('npm', ['run', 'build:probe:mac'], '編譯 macOS 原生 Rust probe')
+    run('npm', ['run', 'build:studio:mac'], '編譯 macOS 喚醒詞引擎')
   } else if (!fs.existsSync(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'))) {
     console.warn('[pack-macos] 未找到 resources/probe/axondeck-probe；將使用純 Node 退路。')
   }

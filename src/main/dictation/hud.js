@@ -20,6 +20,7 @@
 
 const { BrowserWindow, screen } = require('electron')
 const { DEV_URL } = require('../dev-url')
+const { isLinux } = require('../platform')
 const path = require('path')
 
 /**
@@ -126,11 +127,13 @@ function create() {
   })
   if (process.platform !== 'darwin') win.setMenu(null)
   if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    // 不加 skipTransformProcessType 的話，整個 App 的 Dock 圖示會消失
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   }
   // 整扇預設讓滑鼠穿透：CSS 的 `pointer-events: none` 擋不住 OS 層的點擊（實測透明的
   // 角落點下去還是落在這扇），錄音中就點不到底下的輸入框。游標進到藥丸才收回來（`setPointerOver`）。
-  win.setIgnoreMouseEvents(true, { forward: true })
+  // Linux 收不到穿透時的滑鼠移動，改用 `setArea` 把視窗剪成只剩藥丸。
+  if (!isLinux) win.setIgnoreMouseEvents(true, { forward: true })
   // 'screen-saver' 這一層才蓋得過全螢幕的程式；指示器沒蓋住東西就沒有用
   win.setAlwaysOnTop(true, 'screen-saver')
   // 這扇視窗沒有任何連結或導覽，一律擋掉
@@ -236,8 +239,21 @@ function isSender(event) {
  * @returns {boolean}
  */
 function setPointerOver(over) {
-  if (!win || win.isDestroyed()) return false
+  if (isLinux || !win || win.isDestroyed()) return false
   win.setIgnoreMouseEvents(!over, { forward: true })
+  return true
+}
+
+/**
+ * Linux：視窗只留藥丸與選單那塊，其他地方點得到底下的程式（Wayland 沒有作用）。
+ * @param {string} text `x,y,寬,高`
+ * @returns {boolean}
+ */
+function setArea(text) {
+  const [x, y, width, height] = String(text).split(',').map(Number)
+  const valid = [x, y, width, height].every(Number.isInteger) && width > 0 && height > 0 && width <= SIZE.width && height <= SIZE.height
+  if (!isLinux || !valid || !win || win.isDestroyed()) return false
+  win.setShape([{ x, y, width, height }])
   return true
 }
 
@@ -249,6 +265,6 @@ function close() {
 }
 
 module.exports = {
-  configure, warm, update, refreshTranslate, isSender, setPointerOver, close, hudBounds,
+  configure, warm, update, refreshTranslate, isSender, setPointerOver, setArea, close, hudBounds,
   SIZE, MARGIN_BOTTOM, MAX_ERROR_CHARS
 }

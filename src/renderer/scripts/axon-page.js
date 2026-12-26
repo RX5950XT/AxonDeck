@@ -105,6 +105,7 @@ const context = {
 /** 模型常用相對路徑，要接上這段對話的資料夾 */
 function fullPath(file) {
   if (/^(?:[a-z]:[\\/]|[\\/])/i.test(file)) return file
+  if (/^~[\\/]/.test(file)) return state.home + file.slice(1)
   const dir = currentDir()
   return `${dir}${dir.includes('\\') ? '\\' : '/'}${file}`
 }

@@ -356,6 +356,9 @@ function createSysmonService(deps = {}) {
 
     rawProcesses: () => lastRaw,
 
+    /** 最近一次取樣（跟監控頁收到的同一份）；還沒取樣回 null */
+    latest: () => lastFeed,
+
     status() {
       return {
         running: sampler.isRunning(),

@@ -20,7 +20,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 ## 頁面一覽
 
-導覽列共十三頁，可拖曳換順序。每頁是獨立程序，一頁當掉不會拖垮整個 App。
+導覽列在 Windows 有十三頁（macOS 沒有收音與鏡頭、手勢滑鼠，Linux 沒有手勢滑鼠），可拖曳換順序。每頁是獨立程序，一頁當掉不會拖垮整個 App。
 
 | 頁面 | 做什麼 |
 |---|---|
@@ -48,6 +48,9 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | 管理員終端機 | ✓ | ✓（`sudo -s`，可用 Touch ID） | ✓（sudo／run0／pkexec） |
 | 整機搜尋 | UFFS（Everything 等級） | Spotlight | 本機索引 |
 | 語音輸入熱鍵 | 右 Alt | 右 Option（要給「輔助使用」權限） | 右 Alt |
+| Axon 看畫面、圈出按鈕、操控別的程式 | ✓ | ✓（要給「螢幕錄製」與「輔助使用」權限） | ✓（Wayland 只能看你選的畫面、操控背景視窗，不能圈按鈕或接管滑鼠） |
+| Axon 在看不見的桌面開程式 | ✓ | — | ✓（要有 `xvfb`） |
+| Axon 喚醒詞 | ✓ | ✓（要給「麥克風」權限） | ✓（要有 `pactl`） |
 | 螢幕翻譯、PDF 翻譯 | ✓ | — | 要自己編 OCR 版 llama.cpp（`scripts/build-unlimited-ocr2-linux.sh`） |
 | 生成圖片影像（Miroxen） | ✓（NVIDIA RTX 30+） | — | 要自己編 Linux 引擎 |
 | 本機模型加速 | CUDA／Vulkan | Metal | CUDA／Vulkan |
@@ -99,7 +102,7 @@ npm run electron:build:mac  # macOS DMG＋ZIP（要在 Mac 上）
 npm run electron:build:linux  # Linux AppImage＋deb＋rpm（要在 Linux 上）
 ```
 
-原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac／Linux 用 `build:probe:mac`）、`build:studio`（Rust；收音與鏡頭，Linux 用 `build:studio:linux`，只有麥克風）、`build:media`（Rust、7-Zip、VS C++）、`build:sensors`（.NET，僅 Windows）。
+原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac／Linux 用 `build:probe:mac`）、`build:studio`（Rust；收音與鏡頭，Linux 用 `build:studio:linux`，只有麥克風；macOS 用 `build:studio:mac`，只有喚醒詞）、`build:media`（Rust、7-Zip、VS C++）、`build:sensors`（.NET，僅 Windows）。
 
 技術棧：Electron 43.7.5、Vite＋Vanilla JS（無框架）、Rust 與 .NET 原生元件、llama.cpp、Breeze-TTS-2.cpp、xterm.js、Monaco、pdf.js、node-pty。
 

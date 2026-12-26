@@ -81,6 +81,8 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 終端機三條路：Windows 走 named pipe 獨立宿主（Rust 優先）、macOS 走 Unix socket 的 Electron 宿主（兩者 App 重開終端機都還在）、Linux 直接在主程序跑 node-pty（`terminal/service.js` 的 `IN_PROCESS`）。`host-runtime.js` 的 `HOST_FILES` 會被複製進宿主執行環境：這幾支**載入時不准 require 清單外的模組**（含 `../platform`），要用就懶載入或寫在地常數（Mac CI 的終端機測試會擋）。
 - Renderer 判斷路徑用 `explorer-dnd.js` 的 `IS_POSIX`／`PATH_SEP`，main 用 `platform.looksAbsolute`；新寫的路徑檢查別只認 `C:\`。
 - 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻、收音與鏡頭（虛擬鏡頭要付費簽章的系統延伸、虛擬麥克風要音訊驅動）；Linux 的超頻、虛擬鏡頭（v4l2loopback 要 root 裝核心模組，Secure Boot 還要簽）。
+- 蓋在畫面上的提示視窗（亮邊、膠囊、懸浮視窗、框選）三平台不同，共用做法在 `axon/capture.js`：只有 Windows 的內容保護擋得住截圖，Mac／Linux 拍之前要 `hideForCapture`；X11 顯示或移動視窗後會晚幾十毫秒把 `setIgnoreMouseEvents(true)` 悄悄重設（沒有事件），全螢幕那種要補設（`screen-glow.js` 的 `keepClickThrough`），有按鈕的改用 `setShape` 剪成只剩那塊；Wayland 不能穿透、不能定位、不能送滑鼠鍵盤。
+- `axondeck-probe` 的 `cua`／`ui-elements`：Windows 在 `src/cua*.rs`，Mac／Linux 在 `src/desktop/{macos,linux}/`，一行一個 JSON 的格式三邊要一樣；改動作或欄位要三邊一起改。macOS 沒有隱藏桌面（`axon/scope.js` 的 `HAS_HIDDEN_DESKTOP`），工具說明也要跟著平台走。
 - 更新：Windows NSIS 自動；Linux AppImage 與有 pkexec 的 deb／rpm 自動，其餘手動；macOS 沒有 Apple Developer ID 簽章（目前 ad-hoc）一律手動下載 DMG（`updater.js` 的 `isMacManualUpdate`，Squirrel.Mac 換不了 ad-hoc 版）。
 - 檔名含 `linux` 的單元測試只在 Linux 跑得過，`run-tests.js` 在別的平台自動跳過：要在這台驗就用 WSL（`wsl.exe -e bash -lc "cd /mnt/d/... && node scripts/test-x.js"`）或 `ci-linux` 驗；Mac 打包版只能靠 `ci-macos`（這台沒有 Mac）。
 
@@ -240,7 +242,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 ### 主題一致（App 的每一扇視窗、彈窗、懸浮視窗都要跟主題）
 **做新視窗／彈窗**
 - 顏色只用 `themes.css` 的代幣（`pages/*.html` 直接 `<link>` 它，CSP 的 `style-src` 要有 `'self'`），不寫死色碼、不自己分深淺。主要按鈕用 `--select-option-selected`＋`--select-option-selected-text`；實色 danger／accent 上的字用 `--surface-solid`。
-- `data-theme` 由 `theme-preload.js` 自動給（含即時換），不用自己傳主題。不透明的 `BrowserWindow` 建好後呼叫 `appTheme.follow(win)`（底色＋標題列）；透明懸浮視窗不要呼叫，底會變實心。
+- `data-theme` 由 `theme-preload.js` 自動給（含即時換），不用自己傳主題；`data-platform` 也是它給的，Mac 的字體在 `themes.css` 靠這個換，小視窗的字體一律用 `var(--font-sans)`。不透明的 `BrowserWindow` 建好後呼叫 `appTheme.follow(win)`（底色＋標題列）；透明懸浮視窗不要呼叫，底會變實心。
 - 不用 `dialog.showMessageBox`（Windows 上永遠是系統白底），改 `themed-prompt.js` 的 `showMessage`／`openPrompt`。右鍵選單、檔案對話框由 `nativeTheme.themeSource` 跟深淺，只能改 `app-theme.js` 那一處；視窗 `closed` 當下改它 Electron 會崩潰，要晚一拍。
 - 刻意不跟主題的只有：看圖燈箱、框選的螢幕畫面、影片黑底、品牌色、Windows 關閉鈕的紅。
 

@@ -6,6 +6,7 @@ const fs = require('fs/promises')
 const path = require('path')
 const { READERS } = require('./office-text')
 const { readPdf } = require('./pdf-text')
+const { resolvePath } = require('./scope')
 const { params, string, text } = require('./tools')
 
 /** 一次給模型看這麼多字，其餘存成文字檔讓它自己翻 */
@@ -45,7 +46,7 @@ function createFileTools({ cwd, tmpDir, convert }) {
     description: '讀 PDF、Word、Excel、簡報、LibreOffice 文件裡的字與表格，掃描的 PDF 會直接給你看那幾頁。這些檔案都用它讀，不要自己寫程式讀。圖片、文字檔、程式碼用 read。',
     parameters: params({ path: string('檔案路徑'), pages: string('只有 PDF 能用：要看哪幾頁，像「3-5」。不給就是全部') }, ['path']),
     async execute(_id, { path: shown, pages = '' }, signal) {
-      const file = path.resolve(cwd, shown)
+      const file = resolvePath(cwd, shown)
       if (!isDocument(file)) throw new Error('這種檔案不是文件，用 read 讀。')
       const { size } = await statOf(file, shown)
       if (size > MAX_BYTES) throw new Error('這份檔案太大了（超過 200 MB）。')
@@ -68,7 +69,7 @@ function createFileTools({ cwd, tmpDir, convert }) {
     parameters: params({ paths: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_FILES, description: '檔案路徑，最重要的放前面' } }),
     async execute(_id, { paths }) {
       const files = await Promise.all([paths].flat().slice(0, MAX_FILES).map(async (shown) => {
-        const file = path.resolve(cwd, shown)
+        const file = resolvePath(cwd, shown)
         const info = await statOf(file, shown)
         return { path: file, name: path.basename(file), size: info.isDirectory() ? 0 : info.size, dir: info.isDirectory() }
       }))

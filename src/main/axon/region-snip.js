@@ -6,8 +6,10 @@
  * 拖曳放開後依實體像素比例精準裁切並回傳 JPEG data URL。
  */
 
-const { BrowserWindow, desktopCapturer, ipcMain, screen } = require('electron')
+const { BrowserWindow, ipcMain, screen } = require('electron')
 const path = require('path')
+const { isLinux } = require('../platform')
+const { COVER_WINDOW, getSources, isWayland, pickSource, showOnEverySpace } = require('./capture')
 
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-snip.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-snip-preload.js')
@@ -16,20 +18,28 @@ const JPEG_QUALITY = 86
 
 let active = null
 
+/** Wayland：要拍哪裡已經由使用者在系統視窗選好，直接帶進來 */
+async function snipByChoice() {
+  const [source] = await getSources({ types: ['screen', 'window'], thumbnailSize: { width: MAX_EDGE, height: MAX_EDGE } })
+  if (!source || source.thumbnail.isEmpty()) return null
+  const { width, height } = source.thumbnail.getSize()
+  return { url: `data:image/jpeg;base64,${source.thumbnail.toJPEG(JPEG_QUALITY).toString('base64')}`, width, height }
+}
+
 async function snipScreen() {
   if (active) active.finish(null)
+  if (isWayland()) return snipByChoice()
   const displays = screen.getAllDisplays()
   const maxW = Math.max(...displays.map((d) => Math.round(d.bounds.width * (d.scaleFactor || 1))))
   const maxH = Math.max(...displays.map((d) => Math.round(d.bounds.height * (d.scaleFactor || 1))))
-  const sources = await desktopCapturer.getSources({
+  const sources = await getSources({
     types: ['screen'],
-    fetchWindowIcons: false,
     thumbnailSize: { width: Math.min(3840, maxW), height: Math.min(2160, maxH) }
   })
 
   const shots = new Map()
   for (const display of displays) {
-    const src = sources.find((item) => item.display_id === String(display.id))
+    const src = pickSource(sources, display, displays)
     if (src && !src.thumbnail.isEmpty()) shots.set(String(display.id), { display, image: src.thumbnail })
   }
   if (!shots.size) return null
@@ -105,10 +115,15 @@ async function snipScreen() {
         movable: false,
         minimizable: false,
         maximizable: false,
-        fullscreenable: false,
+        fullscreenable: isLinux,
         skipTaskbar: true,
         hasShadow: false,
         alwaysOnTop: true,
+        // macOS：不加的話，在別塊螢幕開始拖的第一下會被吃掉
+        acceptFirstMouse: true,
+        ...COVER_WINDOW,
+        // 桌面有頂欄時一般視窗會被擠開，只有全螢幕蓋得滿；不透明的無框視窗又會多出幾點隱形邊框
+        ...(isLinux ? { fullscreen: true, transparent: true } : {}),
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
@@ -117,6 +132,7 @@ async function snipScreen() {
         }
       })
       if (process.platform !== 'darwin') win.setMenu(null)
+      showOnEverySpace(win)
       win.setAlwaysOnTop(true, 'screen-saver')
       win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       win.webContents.on('will-navigate', (event) => event.preventDefault())

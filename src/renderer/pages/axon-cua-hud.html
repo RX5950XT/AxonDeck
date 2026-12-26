@@ -2,148 +2,53 @@
 <html lang="zh-TW">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'" />
     <title>Axon Computer Use 狀態條</title>
+    <link rel="stylesheet" href="../styles/themes.css" />
     <style>
-      /* 完整對齊 App 六套主題：dark / black / light / christmas / deepseek / nailong */
-      :root,
-      body[data-theme='dark'] {
-        color-scheme: dark;
-        --bg: rgba(24, 29, 31, 0.96);
-        --surface: rgba(244, 241, 232, 0.1);
-        --surface-hover: rgba(244, 241, 232, 0.16);
-        --border: rgba(120, 163, 181, 0.55);
-        --text: #f4f1e8;
-        --accent: #78a3b5;
-        --accent-soft: rgba(120, 163, 181, 0.2);
-        --success: #59c889;
-        --success-soft: rgba(89, 200, 137, 0.18);
-        --danger: #e86960;
-        --danger-text: #ffffff;
-        --shadow: rgba(0, 0, 0, 0.34);
-      }
-      body[data-theme='black'] {
-        color-scheme: dark;
-        --bg: rgba(10, 10, 11, 0.98);
-        --surface: rgba(255, 255, 255, 0.09);
-        --surface-hover: rgba(255, 255, 255, 0.15);
-        --border: rgba(120, 163, 181, 0.52);
-        --text: #ececec;
-        --accent: #78a3b5;
-        --accent-soft: rgba(120, 163, 181, 0.2);
-        --success: #59c889;
-        --success-soft: rgba(89, 200, 137, 0.18);
-        --danger: #e86960;
-        --danger-text: #ffffff;
-        --shadow: rgba(0, 0, 0, 0.48);
-      }
-      body[data-theme='light'] {
-        color-scheme: light;
-        --bg: rgba(250, 250, 247, 0.98);
-        --surface: rgba(30, 37, 40, 0.08);
-        --surface-hover: rgba(30, 37, 40, 0.14);
-        --border: rgba(61, 106, 125, 0.42);
-        --text: #1e2528;
-        --accent: #3d6a7d;
-        --accent-soft: rgba(61, 106, 125, 0.14);
-        --success: #1b7048;
-        --success-soft: rgba(27, 112, 72, 0.14);
-        --danger: #c0423c;
-        --danger-text: #ffffff;
-        --shadow: rgba(15, 23, 42, 0.16);
-      }
-      body[data-theme='christmas'] {
-        color-scheme: dark;
-        --bg: linear-gradient(165deg, rgba(20, 39, 32, 0.97) 0%, rgba(14, 28, 22, 0.98) 100%);
-        --surface: rgba(255, 246, 228, 0.1);
-        --surface-hover: rgba(255, 246, 228, 0.16);
-        --border: rgba(232, 187, 98, 0.55);
-        --text: #fbf6ec;
-        --accent: #e8bb62;
-        --accent-soft: rgba(232, 187, 98, 0.2);
-        --success: #6fd39a;
-        --success-soft: rgba(111, 211, 154, 0.2);
-        --danger: #e45d58;
-        --danger-text: #ffffff;
-        --shadow: rgba(0, 0, 0, 0.4);
-      }
-      body[data-theme='deepseek'] {
-        color-scheme: light;
-        --bg: linear-gradient(165deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 255, 0.98) 100%);
-        --surface: rgba(40, 60, 150, 0.09);
-        --surface-hover: rgba(40, 60, 150, 0.15);
-        --border: rgba(63, 94, 240, 0.42);
-        --text: #17204a;
-        --accent: #3f5ef0;
-        --accent-soft: rgba(63, 94, 240, 0.14);
-        --success: #1b7a4f;
-        --success-soft: rgba(27, 122, 79, 0.14);
-        --danger: #c63f52;
-        --danger-text: #ffffff;
-        --shadow: rgba(23, 32, 74, 0.16);
-      }
-      body[data-theme='nailong'] {
-        color-scheme: light;
-        --bg: linear-gradient(165deg, rgba(255, 253, 246, 0.98) 0%, rgba(255, 245, 214, 0.98) 100%);
-        --surface: rgba(150, 100, 10, 0.11);
-        --surface-hover: rgba(180, 126, 20, 0.2);
-        --border: rgba(180, 126, 20, 0.48);
-        --text: #3a2810;
-        --accent: #2a7438;
-        --accent-soft: rgba(249, 200, 50, 0.36);
-        --success: #24703a;
-        --success-soft: rgba(36, 112, 58, 0.16);
-        --danger: #c44336;
-        --danger-text: #ffffff;
-        --shadow: rgba(90, 60, 10, 0.16);
-      }
-
       html, body {
         width: 100%;
         height: 100%;
         margin: 0;
         overflow: hidden;
         background: transparent;
-        font-family: "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+        font-family: var(--font-sans);
         user-select: none;
       }
       .hud {
         box-sizing: border-box;
         height: 44px;
-        margin: 6px 10px;
+        margin: 4px 8px;
         padding: 0 10px 0 14px;
         border-radius: 999px;
         display: flex;
         align-items: center;
         gap: 10px;
-        background: var(--bg);
-        border: 1.5px solid var(--border);
-        box-shadow: 0 4px 12px var(--shadow);
-        color: var(--text);
+        --tone: var(--accent-primary);
+        background: var(--surface-glass-strong);
+        border: 1.5px solid color-mix(in srgb, var(--tone) 65%, transparent);
+        box-shadow: 0 0 12px color-mix(in srgb, var(--tone) 28%, transparent);
+        color: var(--text-primary);
       }
-      .hud.is-bg {
-        border-color: color-mix(in srgb, var(--success) 55%, transparent);
-      }
+      .hud.is-bg { --tone: var(--success); }
       .dot {
         width: 9px;
         height: 9px;
         border-radius: 999px;
-        background: var(--accent);
-        box-shadow: 0 0 8px var(--accent);
+        background: var(--tone);
+        box-shadow: 0 0 10px var(--tone);
         flex: none;
         animation: pulse 1.2s ease-in-out infinite;
       }
-      .hud.is-bg .dot { background: var(--success); box-shadow: 0 0 8px var(--success); }
       .badge {
         font-size: 11px;
         font-weight: 700;
-        padding: 3px 8px;
+        padding: 2px 8px;
         border-radius: 999px;
-        background: var(--accent-soft);
-        color: var(--accent);
+        background: color-mix(in srgb, var(--tone) 16%, transparent);
+        color: var(--tone);
         flex: none;
       }
-      .hud.is-bg .badge { background: var(--success-soft); color: var(--success); }
       .text {
         flex: 1;
         min-width: 0;
@@ -158,21 +63,20 @@
         border-radius: 999px;
         height: 28px;
         padding: 0 12px;
-        font: 600 12px/1 "Segoe UI", "Microsoft JhengHei UI", system-ui, sans-serif;
+        font: 600 12px/1 var(--font-sans);
         cursor: pointer;
         flex: none;
-        transition: background-color 120ms ease, opacity 120ms ease, transform 100ms ease;
+        transition: opacity 120ms ease, transform 100ms ease;
       }
-      .btn:hover { opacity: 0.92; }
+      .btn:hover { opacity: 0.9; }
       .btn:active { transform: scale(0.96); }
       .btn-pip {
-        background: var(--surface);
-        color: var(--text);
+        background: var(--surface-hover);
+        color: var(--text-primary);
       }
-      .btn-pip:hover { background: var(--surface-hover); }
       .btn-stop {
         background: var(--danger);
-        color: var(--danger-text);
+        color: var(--surface-solid);
       }
       @keyframes pulse {
         0%, 100% { opacity: 1; transform: scale(1); }
@@ -180,7 +84,7 @@
       }
     </style>
   </head>
-  <body data-theme="dark">
+  <body>
     <div id="hud" class="hud" role="status" aria-live="polite">
       <span class="dot" aria-hidden="true"></span>
       <span id="hudBadge" class="badge">AI 操控中</span>

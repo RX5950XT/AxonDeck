@@ -724,6 +724,18 @@ function loadHands() {
   return handsMod
 }
 
+/** 語音輸入的全域鍵盤 hook 就看這個開關，改完立刻套用 @param {boolean} on */
+function applyDictation(on) {
+  loadDictation().then(async (d) => {
+    await d.refresh()
+    // 開著就順手把指示器視窗建起來（隱藏著），省掉第一次按下時的載入空窗
+    if (on) loadDictationHud().warm()
+    else dictationHudMod?.close()
+  }).catch((err) => {
+    console.error('[dictation] refresh failed:', err?.message || err)
+  })
+}
+
 /** 存主題並通知所有視窗（設定頁與 Axon 都走這裡） */
 function saveTheme(value) {
   const theme = normalizeTheme(value)
@@ -763,6 +775,8 @@ async function applySafeAppSetting(key, value) {
     store.set(key, ['system', 'both'].includes(value) ? value : 'mic')
   } else if (['closeToTray', 'autoUpdate', 'translateGlossaryBuiltin', 'dictationEnabled', 'dictationRawMic', 'hfAutoStart', 'sysmonSensors'].includes(key)) {
     store.set(key, value === true)
+    if (key === 'dictationEnabled') applyDictation(value === true)
+    if (key === 'autoUpdate') loadUpdater().configure({ autoUpdate: value === true })
   } else if (key === 'hfModelsMax') {
     store.set(key, Math.max(1, Math.min(8, Math.round(Number(value) || 2))))
   } else if (key === 'subtitleFontScale') {
@@ -775,6 +789,9 @@ async function applySafeAppSetting(key, value) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('axon:settingsSync', { key })
   return store.get(key)
 }
+
+/** Axon 懸浮視窗的快捷鍵 @type {Map<string, () => void>} */
+const axonHotkeys = new Map()
 
 /** Axon（AI 助手）：第一次進那一頁才載；做事的程序要送出第一句話才開 */
 function loadAxon() {
@@ -803,9 +820,8 @@ function loadAxon() {
         if (!store) await initStore()
         const ft = require('./file-transcribe')
         const picked = modelScope.readAsr(store, 'file')
-        if (picked?.mode === 'cloud') {
-          const cfg = modelScope.resolveCloudAsr(store, picked)
-          if (cfg) return ft.transcribeFileCloud({ filePath, lang, config: cfg })
+        if (picked?.engine === 'cloud') {
+          if (modelScope.resolveCloudAsr(store, picked)) return ft.transcribeFileCloud({ filePath, lang, store })
         }
         return ft.transcribeFile({ filePath, lang })
       },
@@ -813,7 +829,7 @@ function loadAxon() {
         if (!store) await initStore()
         return require('./local-llm').translate(store, text, targetLang)
       },
-      pdfTranslate: () => loadPdfTranslate(),
+      pdfTranslate: () => loadPdfTranslateChecked(),
       breezeTts: () => loadBreeze(),
       sysmon: () => loadSysmon(),
       screentime: () => loadScreentime(),
@@ -847,10 +863,13 @@ function loadAxon() {
     mcp: { homes: () => loadCcSwitch().mcpHomesList(), list: (home) => loadCcSwitch().listMcp(home) },
     skills: () => loadCcSwitch().listSkills('agents'),
     look: (wanted, opts) => require('./axon/screen').look(wanted, opts),
+    // Wayland 的 unregister 沒有作用（Electron 43），所以回呼要自己查現在還算不算數
     registerHotkey: (accelerator, fn) => {
-      try { return globalShortcut.register(accelerator, fn) } catch { return false }
+      axonHotkeys.set(accelerator, fn)
+      try { return globalShortcut.register(accelerator, () => axonHotkeys.get(accelerator)?.()) } catch { return false }
     },
     unregisterHotkey: (accelerator) => {
+      axonHotkeys.delete(accelerator)
       try { globalShortcut.unregister(accelerator) } catch { /* ignore */ }
     },
     getTheme: appTheme.current,
@@ -879,7 +898,11 @@ function loadAxon() {
     // 舊格式的 doc／ppt／xls：用電腦裡的 Office 或 LibreOffice 轉成讀得到字的
     convert: async (file) => {
       const office = require('./workspace/office-convert')
-      return office.cachedPath(await office.convert(file, /\.xls$/i.test(file) ? 'xlsx' : 'pdf'))
+      const name = await office.convert(file, /\.xls$/i.test(file) ? 'xlsx' : 'pdf').catch((error) => {
+        if (error?.code !== 'NO_CONVERTER') throw error
+        throw require('./user-error').fail('NO_CONVERTER', `讀這種舊格式要先裝 ${process.platform === 'win32' ? 'Microsoft Office 或 LibreOffice' : 'LibreOffice'}`)
+      })
+      return office.cachedPath(name)
     },
     // stay＝提醒：留在畫面上等使用者按掉
     notify: (title, body, threadId, stay = false) => {
@@ -1956,15 +1979,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
   }
   if (key === 'dictationEnabled') {
     store.set(key, value === true)
-    // 全域鍵盤 hook 的開關就是這個 key，寫完立刻套用（不必再按儲存）
-    loadDictation().then(async (d) => {
-      await d.refresh()
-      // 開著就順手把指示器視窗建起來（隱藏著），省掉第一次按下時的載入空窗
-      if (value === true) loadDictationHud().warm()
-      else dictationHudMod?.close()
-    }).catch((err) => {
-      console.error('[dictation] refresh failed:', err?.message || err)
-    })
+    applyDictation(value === true)
     return true
   }
   if (key === 'dictationRawMic') {
@@ -2200,6 +2215,7 @@ ipcMain.handle('dictation:hudState', (event, payload) => {
 ipcMain.handle('dictation:hudAction', (event, action) => {
   if (!dictationHudMod || !dictationHudMod.isSender(event)) return false
   if (action === 'pointerIn' || action === 'pointerOut') return dictationHudMod.setPointerOver(action === 'pointerIn')
+  if (typeof action === 'string' && action.startsWith('area:')) return dictationHudMod.setArea(action.slice('area:'.length))
   if (typeof action === 'string' && action.startsWith('translate:')) {
     const lang = action.slice('translate:'.length)
     if (!dictationMod?.translateMenu().options.some((o) => o.value === lang)) return false
@@ -3117,6 +3133,7 @@ registerAxonIpc({
     openModelSettingsFromOverlay: (...args) => loadAxon().openModelSettingsFromOverlay(...args),
     overlayOwns: (...args) => loadAxon().overlayOwns(...args),
     overlayInteractive: (...args) => loadAxon().overlayInteractive(...args),
+    overlayCard: (...args) => loadAxon().overlayCard(...args),
     overlayDragDisplay: (...args) => loadAxon().overlayDragDisplay(...args),
     openMainFromOverlay: (...args) => loadAxon().openMainFromOverlay(...args),
     openFolder: (...args) => loadAxon().openFolder(...args),

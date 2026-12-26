@@ -3,7 +3,7 @@
 
 #[cfg_attr(windows, path = "wasapi.rs")]
 #[cfg_attr(target_os = "linux", path = "pulse.rs")]
-mod backend;
+pub mod backend;
 #[cfg(windows)]
 mod defaults;
 pub mod denoise;

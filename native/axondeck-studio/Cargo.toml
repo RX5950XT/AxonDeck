@@ -7,14 +7,25 @@ version = "0.1.0"
 edition = "2024"
 
 # 麥克風降噪與虛擬鏡頭引擎：兩個子命令各一個程序（mic／camera），由 main 的 studio/ 監督。
-# Windows 兩樣都有；Linux 只有麥克風（`cargo build -p axondeck-studio`，鏡頭與 vcam 不編）。
+# Windows 全都有；Linux 只有麥克風與喚醒詞；macOS 只有喚醒詞
+# （兩者都是 `cargo build -p axondeck-studio`，鏡頭與 vcam 不編）。
 [dependencies]
 anyhow = "1.0.104"
+# 喚醒詞引擎（sherpa-onnx）也是下載來才載入
+libloading = "0.9.1"
+serde_json = "1.0.151"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 # load-dynamic：onnxruntime 由 main 下載到使用者資料夾，不打進安裝檔
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "half", "api-24"] }
 realfft = "3.5.0"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-audio-toolbox = { version = "0.3.2", default-features = false, features = ["std", "AudioQueue", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "objc2-core-audio-types"] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFRunLoop", "CFCGTypes"] }
 
 [target.'cfg(windows)'.dependencies]
 axondeck-vcam-shared = { path = "shared" }

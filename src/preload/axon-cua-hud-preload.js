@@ -1,5 +1,5 @@
 /**
- * Computer Use 頂部即時狀態膠囊 preload：同步主題與文字狀態，回傳「停止」與「觀看背景」點擊事件。
+ * Computer Use 頂部即時狀態膠囊 preload：只收文字狀態、回傳「停止」與「觀看背景」點擊事件。
  */
 /* global document */
 const { ipcRenderer } = require('electron')
@@ -14,12 +14,7 @@ function bind() {
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true })
 else bind()
 
-ipcRenderer.on('axonCuaHud:theme', (_event, theme) => {
-  if (theme) document.body.dataset.theme = String(theme)
-})
-
 ipcRenderer.on('axonCuaHud:state', (_event, payload) => {
-  if (payload?.theme) document.body.dataset.theme = String(payload.theme)
   const hud = document.getElementById('hud')
   const badge = document.getElementById('hudBadge')
   const text = document.getElementById('hudText')

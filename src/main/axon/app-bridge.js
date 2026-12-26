@@ -1,0 +1,505 @@
+'use strict'
+
+/**
+ * Axon ↔ 整個 AxonDeck 應用程式的能力橋接：
+ * 讓 Axon 背景助手直接操作 App 既有的全部工具（設定讀寫、Local SI、轉錄、TTS、翻譯、系統監控、額度用量、導覽），
+ * 並以安全白名單遮罩所有 API 金鑰與 Token，絕不外洩憑證。
+ */
+
+const fs = require('fs')
+const fsp = require('fs/promises')
+const path = require('path')
+const edgeTts = require('../edge-tts')
+const { fail } = require('../user-error')
+
+const SAFE_APP_SETTINGS = Object.freeze([
+  'theme',
+  'closeToTray',
+  'autoUpdate',
+  'translator',
+  'translateGlossaryBuiltin',
+  'localTranslateModel',
+  'translateProviderId',
+  'translateModelId',
+  'chatProviderId',
+  'chatModelId',
+  'chatThinking',
+  'asrEngine',
+  'asrModelKey',
+  'fileAsr',
+  'fileLlm',
+  'liveAsr',
+  'liveLlm',
+  'dictationEnabled',
+  'dictationRawMic',
+  'dictationAsr',
+  'dictationLlm',
+  'sttLanguage',
+  'liveAudioSource',
+  'recAudioSource',
+  'ttsVoices',
+  'ttsRate',
+  'subtitleFontScale',
+  'subtitleOpacity',
+  'termTheme',
+  'termBgOpacity',
+  'termFontSize',
+  'hfModelsMax',
+  'hfAutoStart',
+  'sysmonSensors'
+])
+
+const SAFE_APP_SET = new Set(SAFE_APP_SETTINGS)
+
+const SAFE_AXON_SETTINGS = Object.freeze([
+  'model',
+  'imageModel',
+  'voiceModel',
+  'voiceName',
+  'thinking',
+  'overlayHotkey',
+  'screenGlow',
+  'wakeWordEnabled',
+  'wakeWordPhrase',
+  'wakeWordDevice',
+  'remindVoice'
+])
+
+const SAFE_AXON_SET = new Set(SAFE_AXON_SETTINGS)
+
+const NAV_PAGES = Object.freeze([
+  'chat', 'axon', 'browser', 'explorer', 'stt', 'translate',
+  'speech', 'imagegen', 'studio', 'hands', 'sysmon', 'hfmodels', 'settings'
+])
+
+const NAV_SET = new Set(NAV_PAGES)
+
+const fmtJson = (obj, max = 5500) => {
+  const s = JSON.stringify(obj, null, 2)
+  return s.length <= max ? s : `${s.slice(0, max)}\n…（已截斷）`
+}
+
+/**
+ * @param {{
+ *   getAppSetting: (key: string) => Promise<any>,
+ *   setAppSetting: (key: string, value: any) => Promise<any>,
+ *   listProvidersSafe: () => Promise<Array<{ id: string, name: string, apiUrl: string, models: any[] }>>,
+ *   getAxonSettings: () => Promise<any>,
+ *   setAxonSettings: (patch: Record<string, any>) => Promise<any>,
+ *   hfModels: () => any,
+ *   transcribeFile: (req: { filePath: string, lang: string }) => Promise<any>,
+ *   translateText: (text: string, targetLang: string) => Promise<string>,
+ *   pdfTranslate: () => any,
+ *   breezeTts: () => any,
+ *   playAudio: (payload: { mime: string, data: string, text: string }) => void,
+ *   sysmon: () => any,
+ *   screentime: () => any,
+ *   usage: () => any,
+ *   codeusage: () => any,
+ *   miroxen?: () => any,
+ *   navigate: (req: { page?: string, url?: string, folder?: string }) => Promise<string>
+ * }} deps
+ */
+function createAppBridge(deps) {
+  async function handleSettings({ action = 'list', scope = 'app', key = '', value } = {}) {
+    if (action === 'list') {
+      const appObj = {}
+      for (const k of SAFE_APP_SETTINGS) appObj[k] = await deps.getAppSetting(k).catch(() => undefined)
+      const axonObj = await deps.getAxonSettings()
+      const providers = await deps.listProvidersSafe().catch(() => [])
+      return fmtJson({
+        app: appObj,
+        axon: Object.fromEntries(SAFE_AXON_SETTINGS.map((k) => [k, axonObj[k]])),
+        providers
+      })
+    }
+    if (action === 'get') {
+      const k = String(key || '').trim()
+      if (scope === 'axon') {
+        if (!SAFE_AXON_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可讀取 Axon 設定「${k}」，允許項目：${SAFE_AXON_SETTINGS.join('、')}`)
+        const axonObj = await deps.getAxonSettings()
+        return fmtJson({ scope: 'axon', key: k, value: axonObj[k] })
+      }
+      if (!SAFE_APP_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可讀取設定「${k}」（金鑰類欄位受保護），允許項目：${SAFE_APP_SETTINGS.join('、')}`)
+      return fmtJson({ scope: 'app', key: k, value: await deps.getAppSetting(k) })
+    }
+    if (action === 'set') {
+      const k = String(key || '').trim()
+      if (scope === 'axon') {
+        if (!SAFE_AXON_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可修改 Axon 設定「${k}」，允許項目：${SAFE_AXON_SETTINGS.join('、')}`)
+        const updated = await deps.setAxonSettings({ [k]: value })
+        return fmtJson({ ok: true, scope: 'axon', key: k, value: updated?.settings?.[k] })
+      }
+      if (!SAFE_APP_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可修改設定「${k}」（金鑰類欄位受保護），允許項目：${SAFE_APP_SETTINGS.join('、')}`)
+      const saved = await deps.setAppSetting(k, value)
+      return fmtJson({ ok: true, scope: 'app', key: k, value: saved })
+    }
+    throw fail('BAD_ACTION', `不支援的 action：${action}（請用 list、get 或 set）`)
+  }
+
+  async function handleLocalSi({ action = 'status', model_id: modelId = '' } = {}) {
+    const hf = deps.hfModels()
+    if (!hf) throw fail('UNAVAILABLE', 'Local SI 模組目前無法使用')
+    if (action === 'status') {
+      const [ready, dash] = await Promise.all([
+        Promise.resolve(hf.runtimeReady()),
+        hf.dashboard().catch(() => null)
+      ])
+      return fmtJson({
+        runtime: ready,
+        running: Boolean(dash?.running),
+        port: dash?.port || 0,
+        openaiBaseUrl: dash?.openaiBaseUrl || '',
+        models: dash?.models || [],
+        gpuModels: dash?.gpuModels || [],
+        devices: (dash?.devices || []).map((d) => ({ id: d.id, name: d.name, totalMiB: d.totalMiB, freeMiB: d.freeMiB, util: d.util })),
+        occupancy: dash?.occupancy || null
+      })
+    }
+    if (action === 'list') {
+      const rows = await hf.listLocal()
+      return fmtJson((rows || []).map((m) => ({
+        id: m.id,
+        label: m.label || m.name || m.id,
+        sizeBytes: m.sizeBytes || m.totalBytes || 0,
+        arch: m.arch || '',
+        quant: m.quant || ''
+      })))
+    }
+    if (action === 'start') {
+      const res = await hf.startRuntime()
+      return fmtJson({ ok: true, action: 'start', result: res })
+    }
+    if (action === 'stop') {
+      await hf.stopRuntime()
+      return fmtJson({ ok: true, action: 'stop', message: '已停止 Local SI router 並釋放顯存' })
+    }
+    if (action === 'load') {
+      const id = String(modelId || '').trim()
+      if (!id) throw fail('MISSING_MODEL', '請指定要載入的 model_id（可先用 action=list 或 status 查）')
+      await hf.ensureRuntime()
+      const res = await hf.loadModel(id)
+      return fmtJson({ ok: true, action: 'load', modelId: id, result: res })
+    }
+    if (action === 'unload') {
+      const id = String(modelId || '').trim()
+      if (!id) throw fail('MISSING_MODEL', '請指定要卸載的 model_id')
+      const res = await hf.unloadModel(id)
+      return fmtJson({ ok: true, action: 'unload', modelId: id, result: res })
+    }
+    throw fail('BAD_ACTION', `不支援的 Local SI 操作：${action}（支援 status、list、start、stop、load、unload）`)
+  }
+
+  async function handleTranscribe({ file_path: filePath = '', lang = 'zh-TW' } = {}) {
+    const abs = path.resolve(String(filePath || '').trim())
+    if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到音訊檔：${filePath}`)
+    const res = await deps.transcribeFile({ filePath: abs, lang: String(lang || 'zh-TW') })
+    return fmtJson({
+      file: abs,
+      durationSec: res?.durationSec ?? null,
+      chunks: res?.chunks ?? 0,
+      warning: res?.warning || '',
+      text: String(res?.text || '')
+    }, 6000)
+  }
+
+  async function handleTts({ text = '', engine = 'edge', voice = '', speak = true, save_path: savePath = '' } = {}) {
+    const clean = String(text || '').trim()
+    if (!clean) throw fail('EMPTY_TEXT', '請提供要朗讀或合成的文字')
+    if (engine === 'breeze') {
+      const breeze = deps.breezeTts()
+      if (!breeze) throw fail('UNAVAILABLE', 'Breeze TTS 目前無法使用')
+      const res = await breeze.generate({ text: clean, voice: voice || undefined })
+      const b64 = res?.audioBase64 || (res?.data ? Buffer.from(res.data).toString('base64') : '')
+      if (!b64) throw fail('TTS_FAILED', 'Breeze TTS 沒有回傳音訊資料')
+      if (savePath) {
+        const out = path.resolve(String(savePath))
+        await fsp.mkdir(path.dirname(out), { recursive: true })
+        await fsp.writeFile(out, Buffer.from(b64, 'base64'))
+      }
+      if (speak) deps.playAudio({ mime: res?.mime || 'audio/wav', data: b64, text: clean })
+      return fmtJson({ ok: true, engine: 'breeze', spoken: Boolean(speak), savedTo: savePath ? path.resolve(savePath) : '' })
+    }
+    const langKey = /[\u3040-\u30ff]/.test(clean) ? 'ja' : /[\uac00-\ud7af]/.test(clean) ? 'ko' : /[\u4e00-\u9fff]/.test(clean) ? 'zh-TW' : 'en'
+    const chosenVoice = voice || edgeTts.resolveVoice(null, langKey)
+    const res = await edgeTts.synthesize({ text: clean, voice: chosenVoice, rate: 'default' })
+    const buf = Buffer.from(res.data)
+    if (savePath) {
+      const out = path.resolve(String(savePath))
+      await fsp.mkdir(path.dirname(out), { recursive: true })
+      await fsp.writeFile(out, buf)
+    }
+    if (speak) deps.playAudio({ mime: res.mime || 'audio/mpeg', data: buf.toString('base64'), text: clean })
+    return fmtJson({ ok: true, engine: 'edge', voice: chosenVoice, spoken: Boolean(speak), savedTo: savePath ? path.resolve(savePath) : '' })
+  }
+
+  async function handleTranslate({ text = '', target_lang: targetLang = 'zh-TW', pdf_path: pdfPath = '', action = 'translate' } = {}) {
+    if (pdfPath || action === 'pdf_status') {
+      const pdf = await deps.pdfTranslate()
+      if (!pdf) throw fail('UNAVAILABLE', 'PDF 翻譯模組目前無法使用')
+      if (action === 'pdf_status') return fmtJson(pdf.status())
+      const abs = path.resolve(String(pdfPath || '').trim())
+      if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到 PDF：${pdfPath}`)
+      const info = await pdf.inspect(abs)
+      const job = await pdf.start({ filePath: abs, targetLang: String(targetLang || 'zh-TW') })
+      return fmtJson({ ok: true, action: 'pdf_started', file: abs, pages: info?.pages || 0, status: job })
+    }
+    const clean = String(text || '').trim()
+    if (!clean) throw fail('EMPTY_TEXT', '請提供要翻譯的文字或 pdf_path')
+    const out = await deps.translateText(clean, String(targetLang || 'zh-TW'))
+    return String(out || '')
+  }
+
+  async function handleSystem({ scope = 'overview', range = 'day', date = '' } = {}) {
+    if (scope === 'screentime') {
+      const st = deps.screentime()
+      if (!st) throw fail('UNAVAILABLE', '使用時長模組目前無法使用')
+      const res = st.stats({ kind: 'app', range: ['day', 'week', 'month'].includes(range) ? range : 'day', ...(date ? { date } : {}) })
+      return fmtJson({
+        range,
+        cards: res?.cards || null,
+        topApps: (res?.list || []).slice(0, 15)
+      })
+    }
+    const sm = deps.sysmon()
+    if (!sm) throw fail('UNAVAILABLE', '系統監控模組目前無法使用')
+    const [inv, det] = await Promise.all([
+      Promise.resolve(sm.inventory?.()).catch(() => null),
+      Promise.resolve(sm.detail?.()).catch(() => null)
+    ])
+    if (scope === 'processes') {
+      const procs = det?.processes || inv?.processes || []
+      const top = [...procs]
+        .sort((a, b) => (Number(b.cpu || b.cpuPercent || 0) - Number(a.cpu || a.cpuPercent || 0)) || (Number(b.memBytes || b.memoryBytes || 0) - Number(a.memBytes || a.memoryBytes || 0)))
+        .slice(0, 20)
+      return fmtJson({ count: procs.length, top })
+    }
+    return fmtJson({
+      sensors: sm.sensorStatus?.() || null,
+      inventory: inv || null,
+      live: det ? { cpu: det.cpu, memory: det.memory, gpu: det.gpu, disks: det.disks, network: det.network, temperatures: det.temperatures } : null
+    })
+  }
+
+  async function handleUsage({ scope = 'quota', range = 'week' } = {}) {
+    if (scope === 'spend') {
+      const cu = deps.codeusage()
+      if (!cu) throw fail('UNAVAILABLE', '用量統計模組目前無法使用')
+      const res = await cu.stats({ range: ['day', 'week', 'month', 'all'].includes(range) ? range : 'week' })
+      return fmtJson(res)
+    }
+    const u = deps.usage()
+    if (!u) throw fail('UNAVAILABLE', '額度模組目前無法使用')
+    const data = await u.load()
+    return fmtJson(data)
+  }
+
+  async function handleNavigate({ page = '', url = '', folder = '' } = {}) {
+    if (page && !NAV_SET.has(page)) {
+      throw fail('BAD_PAGE', `找不到頁面「${page}」，可用頁面：${NAV_PAGES.join('、')}`)
+    }
+    if (url && !/^https?:\/\//i.test(String(url).trim())) {
+      throw fail('BAD_URL', '網址必須以 http:// 或 https:// 開頭')
+    }
+    if (folder) {
+      const abs = path.resolve(String(folder).trim())
+      if (!fs.existsSync(abs)) throw fail('NO_FOLDER', `找不到資料夾：${folder}`)
+      return await deps.navigate({ folder: abs })
+    }
+    return await deps.navigate({ page: String(page || ''), url: String(url || '').trim() })
+  }
+
+  async function miroxenApi(mx, endpoint, opts = {}) {
+    const info = mx.api()
+    if (!info?.running || !info.port) throw fail('NOT_RUNNING', 'Miroxen 引擎尚未啟動')
+    const headers = { ...(opts.headers || {}), Authorization: `Bearer ${info.key}` }
+    const res = await fetch(`http://127.0.0.1:${info.port}${endpoint}`, {
+      ...opts,
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(opts.timeoutMs || 15_000)
+    })
+    if (!res.ok) {
+      let msg = `Miroxen 回應失敗（HTTP ${res.status}）`
+      try {
+        const j = await res.json()
+        if (j?.error?.message) msg = String(j.error.message).slice(0, 200)
+      } catch { /* ignore */ }
+      throw fail('MIROXEN_HTTP', msg)
+    }
+    return opts.raw ? Buffer.from(await res.arrayBuffer()) : res.json()
+  }
+
+  async function fileToDataUrl(rawPath) {
+    const abs = path.resolve(String(rawPath || '').trim())
+    if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到參考圖：${rawPath}`)
+    const stat = await fsp.stat(abs)
+    if (stat.size > 20 * 1024 * 1024) throw fail('TOO_LARGE', `參考檔超過 20 MB：${path.basename(abs)}`)
+    const ext = path.extname(abs).toLowerCase()
+    const mime = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' }[ext] || 'image/png'
+    return `data:${mime};base64,${(await fsp.readFile(abs)).toString('base64')}`
+  }
+
+  function pickMiroxenModel(modelsList, kind, wanted) {
+    const rows = Array.isArray(modelsList) ? modelsList : []
+    if (wanted) {
+      const hit = rows.find((m) => m.id === wanted)
+      if (hit) return hit.id
+    }
+    if (kind === 'video') {
+      return rows.find((m) => m.id === 'minimax-h3' || m.type === 'video')?.id || 'minimax-h3'
+    }
+    return rows.find((m) => m.id === 'qwen-image-2.1-turbo')?.id
+      || rows.find((m) => m.id === 'qwen-image-2.1')?.id
+      || rows.find((m) => m.type === 'image')?.id
+      || 'qwen-image-2.1-turbo'
+  }
+
+  async function buildMiroxenJobBody(mx, opts) {
+    const kind = opts.type === 'video' ? 'video' : 'image'
+    let prompt = String(opts.prompt || '').trim()
+    if (!prompt) throw fail('EMPTY_PROMPT', '請提供生成提示詞（prompt）')
+    if (kind === 'image' && opts.transparent) {
+      prompt = `This is an RGBA image with transparency. ${prompt} The background is transparent.`
+    }
+    const mRes = await miroxenApi(mx, '/v1/models')
+    const model = pickMiroxenModel(mRes?.data, kind, String(opts.model || '').trim())
+    const sizeRaw = String(opts.size || '').trim()
+    const size = sizeRaw && (/^auto$/i.test(sizeRaw) || /^\d{3,4}x\d{3,4}$/i.test(sizeRaw))
+      ? sizeRaw.toLowerCase()
+      : (kind === 'video' ? '864x480' : '1024x1024')
+    const defaultSteps = kind === 'video' ? 30 : (model === 'qwen-image-2.1-turbo' ? 8 : 40)
+    const steps = Number.isInteger(Number(opts.steps)) && Number(opts.steps) > 0 ? Number(opts.steps) : defaultSteps
+    const seed = Number.isSafeInteger(Number(opts.seed)) && Number(opts.seed) >= -1 ? Number(opts.seed) : -1
+    const body = { type: kind, model, prompt: prompt.slice(0, 8000), size, steps, seed }
+    const refs = Array.isArray(opts.reference_images) ? opts.reference_images.slice(0, 4) : []
+    if (kind === 'image') {
+      body.cfg_scale = Number.isFinite(Number(opts.cfg_scale)) ? Number(opts.cfg_scale) : 4
+      if (opts.negative_prompt) body.negative_prompt = String(opts.negative_prompt).slice(0, 1000)
+      if (refs.length) body.images = await Promise.all(refs.map(fileToDataUrl))
+    } else {
+      const f = Number(opts.num_frames) || 73
+      body.num_frames = Math.ceil((Math.max(22, f) - 5) / 17) * 17 + 5
+      if (refs[0]) body.first_frame = await fileToDataUrl(refs[0])
+      if (refs[1]) body.last_frame = await fileToDataUrl(refs[1])
+    }
+    return body
+  }
+
+  async function resolveMiroxenOutput(mx, job, savePath) {
+    const ext = job.type === 'video' ? '.mp4' : '.png'
+    const outDir = await mx.openOutput()
+    const rawUrl = String(job.result?.url || '')
+    const urlBase = path.basename(rawUrl.split('?')[0] || '')
+    const targetPath = savePath
+      ? path.resolve(String(savePath))
+      : path.join(outDir, urlBase && /\.[a-z0-9]{2,5}$/i.test(urlBase) ? urlBase : `${job.id}${ext}`)
+    if (!fs.existsSync(targetPath) && rawUrl.startsWith('/')) {
+      const bytes = await miroxenApi(mx, rawUrl, { raw: true, timeoutMs: 60_000 })
+      await fsp.mkdir(path.dirname(targetPath), { recursive: true })
+      await fsp.writeFile(targetPath, bytes)
+    }
+    return targetPath
+  }
+
+  async function handleImagegen(args = {}) {
+    const mx = deps.miroxen?.()
+    if (!mx) throw fail('UNAVAILABLE', '此平台或環境未啟用本機「生成圖片影像」（Miroxen）引擎')
+    const action = String(args.action || 'status')
+    if (action === 'status') {
+      const st = await mx.status({ checkUpdate: false })
+      const summary = {
+        gpuReady: st.gpuReady,
+        installed: st.installed,
+        version: st.version,
+        running: st.running,
+        downloadedModels: (st.models || []).filter((m) => m.downloaded).map((m) => ({ key: m.key, label: m.label }))
+      }
+      if (st.running) {
+        const [modelsRes, sysRes, jobsRes] = await Promise.all([
+          miroxenApi(mx, '/v1/models').catch(() => null),
+          miroxenApi(mx, '/v1/system').catch(() => null),
+          miroxenApi(mx, '/v1/jobs').catch(() => null)
+        ])
+        summary.loadedModels = (modelsRes?.data || []).map((m) => ({ id: m.id, type: m.type, loaded: Boolean(m.loaded) }))
+        summary.queueLength = sysRes?.queue_length ?? 0
+        summary.recentJobs = (jobsRes?.data || []).slice(0, 5).map((j) => ({ id: j.id, type: j.type, status: j.status, prompt: String(j.prompt || '').slice(0, 80) }))
+      }
+      return fmtJson(summary)
+    }
+    if (action === 'start') {
+      await mx.start()
+      const mRes = await miroxenApi(mx, '/v1/models').catch(() => ({ data: [] }))
+      return fmtJson({ ok: true, action: 'started', models: (mRes?.data || []).map((m) => ({ id: m.id, type: m.type, loaded: Boolean(m.loaded) })) })
+    }
+    if (action === 'stop') {
+      await mx.stop()
+      return fmtJson({ ok: true, action: 'stopped' })
+    }
+    if (action === 'jobs') {
+      if (!mx.isRunning()) return fmtJson({ running: false, jobs: [] })
+      if (args.job_id) {
+        const job = await miroxenApi(mx, `/v1/jobs/${encodeURIComponent(String(args.job_id))}`)
+        return fmtJson(job)
+      }
+      const list = await miroxenApi(mx, '/v1/jobs')
+      return fmtJson({ jobs: (list?.data || []).slice(0, 10) })
+    }
+    if (action === 'cancel') {
+      if (!args.job_id) throw fail('MISSING_ID', '請提供要取消的 job_id')
+      const job = await miroxenApi(mx, `/v1/jobs/${encodeURIComponent(String(args.job_id))}`, { method: 'DELETE' })
+      return fmtJson({ ok: true, job })
+    }
+    if (action === 'generate') {
+      if (!mx.isRunning()) await mx.start()
+      const body = await buildMiroxenJobBody(mx, args)
+      const created = await miroxenApi(mx, '/v1/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        timeoutMs: 120_000
+      })
+      if (args.wait === false) {
+        return fmtJson({ ok: true, queued: true, jobId: created.id, type: created.type, model: body.model, status: created.status })
+      }
+      const deadline = Date.now() + (body.type === 'video' ? 15 : 8) * 60_000
+      let job = created
+      while (Date.now() < deadline && !['succeeded', 'failed', 'cancelled'].includes(job.status)) {
+        await new Promise((r) => setTimeout(r, 1200))
+        job = await miroxenApi(mx, `/v1/jobs/${encodeURIComponent(job.id)}`)
+      }
+      if (job.status !== 'succeeded') {
+        throw fail('MIROXEN_FAILED', job?.error?.message || `生成未完成（狀態：${job.status}）`)
+      }
+      const outputPath = await resolveMiroxenOutput(mx, job, args.save_path)
+      return fmtJson({
+        ok: true,
+        jobId: job.id,
+        type: job.type,
+        model: body.model,
+        size: body.size,
+        seconds: job.result?.seconds,
+        seed: job.result?.seed ?? body.seed,
+        outputPath,
+        hint: job.type === 'video'
+          ? '請呼叫 show_file 附上這支影片卡片給使用者預覽。'
+          : '請呼叫 show_image 把這張本機生成的圖片放進回答給使用者看。'
+      })
+    }
+    throw fail('BAD_ACTION', `不支援的 imagegen 動作：${action}`)
+  }
+
+  return {
+    settings: handleSettings,
+    localSi: handleLocalSi,
+    transcribe: handleTranscribe,
+    tts: handleTts,
+    translate: handleTranslate,
+    system: handleSystem,
+    usage: handleUsage,
+    imagegen: handleImagegen,
+    navigate: handleNavigate
+  }
+}
+
+module.exports = { createAppBridge, SAFE_APP_SETTINGS, SAFE_AXON_SETTINGS, NAV_PAGES }

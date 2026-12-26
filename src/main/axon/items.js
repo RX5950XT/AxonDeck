@@ -17,9 +17,11 @@ const FROM_RE = /\n*<來源>([^<]*)<\/來源>\s*$/
 const TIME_RE = /\n*<現在時間>[^<]*<\/現在時間>\s*$/
 /** 排程自動送出的：使用者不一定在電腦前 */
 const SCHEDULE_RE = /\n*<排程>([^<]*)<\/排程>\s*$/
+/** 語音前端轉交的補充脈絡（讓背景助手知道正在通話與語音剛看的螢幕，畫面上隱藏） */
+const VOICE_CTX_RE = /\n*<語音交辦>([^<]*)<\/語音交辦>\s*$/
 
 /** 使用者打的字後面接上引用追問、附加檔案的路徑、來源、哪個排程與現在時間，模型才知道；畫面上再拆回來 */
-function packUserText({ text, quotes = [], files = [], images = [], from, schedule, now }) {
+function packUserText({ text, quotes = [], files = [], images = [], from, schedule, voiceContext, now }) {
   const quoteBlock = quotes.length
     ? `\n\n${QUOTES_OPEN}\n${quotes.map((quote, index) => `【引用 ${index + 1}】\n${quote}`).join('\n\n')}\n${QUOTES_CLOSE}`
     : ''
@@ -27,7 +29,8 @@ function packUserText({ text, quotes = [], files = [], images = [], from, schedu
   const names = images.length ? `\n\n<附加圖片>${images.join('、')}</附加圖片>` : ''
   const source = from ? `\n\n<來源>${from}</來源>` : ''
   const auto = schedule ? `\n\n<排程>${schedule}</排程>` : ''
-  return `${text}${quoteBlock}${list}${names}${source}${auto}\n\n<現在時間>${now}</現在時間>`
+  const voice = voiceContext ? `\n\n<語音交辦>${voiceContext}</語音交辦>` : ''
+  return `${text}${quoteBlock}${list}${names}${source}${auto}${voice}\n\n<現在時間>${now}</現在時間>`
 }
 
 function stripBlock(source, open, close) {
@@ -49,7 +52,7 @@ function parseQuotes(body) {
 }
 
 function unpackUserText(raw) {
-  const timed = String(raw || '').replace(TIME_RE, '')
+  const timed = String(raw || '').replace(TIME_RE, '').replace(VOICE_CTX_RE, '')
   const schedule = timed.match(SCHEDULE_RE)?.[1] || ''
   const withoutSchedule = timed.replace(SCHEDULE_RE, '')
   const from = withoutSchedule.match(FROM_RE)?.[1] || ''

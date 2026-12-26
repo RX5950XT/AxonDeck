@@ -91,6 +91,7 @@ async function pack(source, text, target, { onRect, maxSide = MAX_SIDE, quality 
   const seen = width > maxSide ? source.thumbnail.resize({ width: maxSide, quality: 'best' }) : source.thumbnail
   const { items, rect } = skipProbe ? { items: [], rect: null } : await pressables(target)
   const glowTarget = rect ? { bounds: rect } : display
+  const captureRect = (display ? display.bounds : rect) || glowTarget?.bounds || null
   if (onRect) onRect(glowTarget)
   return {
     text,
@@ -98,6 +99,7 @@ async function pack(source, text, target, { onRect, maxSide = MAX_SIDE, quality 
     sample: tinySample(seen),
     ...(seen === source.thumbnail || skipProbe ? {} : { full: source.thumbnail.toJPEG(JPEG_QUALITY).toString('base64') }),
     items,
+    rect: captureRect ? { x: Math.round(captureRect.x), y: Math.round(captureRect.y), width: Math.round(captureRect.width), height: Math.round(captureRect.height) } : null,
     display,
     glowTarget
   }

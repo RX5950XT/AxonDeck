@@ -13,19 +13,33 @@ const path = require('path')
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-glow.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-glow-preload.js')
 const FLASH_MS = 2200
+const MARK_MS = 8000
 
 function createScreenGlow() {
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
-  let pendingMode = ''
+  let pendingMode = 'off'
+  let pendingMarks = []
   let currentKey = ''
   let hideTimer = null
+  let marksTimer = null
 
   function clearTimer() {
     if (!hideTimer) return
     clearTimeout(hideTimer)
     hideTimer = null
+  }
+
+  function clearMarksTimer() {
+    if (!marksTimer) return
+    clearTimeout(marksTimer)
+    marksTimer = null
+  }
+
+  function hideIfIdle() {
+    if (pendingMode !== 'off' || pendingMarks.length) return
+    if (win && !win.isDestroyed()) win.hide()
   }
 
   function boundsKey(b) {
@@ -83,15 +97,16 @@ function createScreenGlow() {
     win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.webContents.once('did-finish-load', () => {
       ready = true
-      if (pendingMode && win && !win.isDestroyed()) {
-        win.webContents.send('axonGlow:mode', pendingMode)
-      }
+      if (!win || win.isDestroyed()) return
+      if (pendingMode !== 'off') win.webContents.send('axonGlow:mode', pendingMode)
+      if (pendingMarks.length) win.webContents.send('axonGlow:marks', pendingMarks)
     })
     win.on('closed', () => {
       win = null
       ready = false
       currentKey = ''
       clearTimer()
+      clearMarksTimer()
     })
     win.loadFile(PAGE).catch(() => {})
     return win
@@ -137,6 +152,7 @@ function createScreenGlow() {
   }
 
   function flash(display, ms = FLASH_MS) {
+    if (pendingMode === 'hold' && currentKey === boundsKey(resolveBounds(display))) return
     clearTimer()
     showMode(display, 'flash')
     hideTimer = setTimeout(() => stop(), ms)
@@ -147,24 +163,67 @@ function createScreenGlow() {
     showMode(display, 'hold')
   }
 
+  /** 直接在使用者實體螢幕上畫出發光框與標籤（滑鼠穿透、不干擾點擊、時間到自動淡出） */
+  function mark(rect, items, ms = MARK_MS) {
+    if (!rect || !(rect.width > 10) || !(rect.height > 10) || !Array.isArray(items) || !items.length) return false
+    const abs = items
+      .filter((it) => Array.isArray(it?.box) && it.box.length === 4)
+      .map((it) => {
+        const [x1, y1, x2, y2] = it.box.map((v) => Math.max(0, Math.min(1000, Number(v) || 0)))
+        const left = rect.x + (x1 / 1000) * rect.width
+        const top = rect.y + (y1 / 1000) * rect.height
+        const right = rect.x + (x2 / 1000) * rect.width
+        const bottom = rect.y + (y2 / 1000) * rect.height
+        return { left, top, width: Math.max(18, right - left), height: Math.max(18, bottom - top), label: String(it.label || '').slice(0, 40) }
+      })
+    if (!abs.length) return false
+    const center = { x: Math.round(abs[0].left + abs[0].width / 2), y: Math.round(abs[0].top + abs[0].height / 2) }
+    const display = screen.getDisplayNearestPoint(center)
+    const bounds = resolveBounds(display)
+    const pad = 4
+    const localMarks = abs.map((m) => ({
+      left: Math.max(0, Math.round(m.left - bounds.x - pad)),
+      top: Math.max(0, Math.round(m.top - bounds.y - pad)),
+      width: Math.min(bounds.width, Math.round(m.width + pad * 2)),
+      height: Math.min(bounds.height, Math.round(m.height + pad * 2)),
+      label: m.label
+    }))
+    clearMarksTimer()
+    pendingMarks = localMarks
+    const w = ensureWindow(bounds)
+    if (!w.isVisible()) w.showInactive()
+    w.setBounds(bounds)
+    if (ready) w.webContents.send('axonGlow:marks', localMarks)
+    marksTimer = setTimeout(() => clearMarks(), Math.max(2000, Math.min(25000, Number(ms) || MARK_MS)))
+    return true
+  }
+
+  function clearMarks() {
+    clearMarksTimer()
+    pendingMarks = []
+    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:marks', [])
+    hideIfIdle()
+  }
+
   function stop() {
     clearTimer()
-    pendingMode = ''
-    if (!win || win.isDestroyed()) return
-    if (ready) win.webContents.send('axonGlow:mode', 'off')
-    win.hide()
+    pendingMode = 'off'
+    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:mode', 'off')
+    hideIfIdle()
   }
 
   function destroy() {
     clearTimer()
-    pendingMode = ''
+    clearMarksTimer()
+    pendingMode = 'off'
+    pendingMarks = []
     currentKey = ''
     if (win && !win.isDestroyed()) win.destroy()
     win = null
     ready = false
   }
 
-  return { flash, hold, stop, destroy }
+  return { flash, hold, mark, clearMarks, stop, destroy }
 }
 
 module.exports = { createScreenGlow }

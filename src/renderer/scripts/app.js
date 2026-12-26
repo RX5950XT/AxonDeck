@@ -586,6 +586,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
   if (!isPageHost) initNavHistory()
+  if (isPageHost || !pageOwner) {
+    /** 常駐外殼負責播放排程 Edge TTS 提醒與 Axon 語音朗讀，避免多頁重複播 */
+    let activeSpeakAudio = null
+    let activeSpeakUrl = ''
+    electronAPI.axon?.onSpeakAudio?.(({ mime, data }) => {
+      if (!data) return
+      try {
+        if (activeSpeakAudio) { activeSpeakAudio.pause(); activeSpeakAudio = null }
+        if (activeSpeakUrl) { URL.revokeObjectURL(activeSpeakUrl); activeSpeakUrl = '' }
+        const raw = atob(data)
+        const bytes = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i)
+        activeSpeakUrl = URL.createObjectURL(new Blob([bytes], { type: mime || 'audio/mpeg' }))
+        const audio = new Audio(activeSpeakUrl)
+        activeSpeakAudio = audio
+        const cleanup = () => {
+          if (activeSpeakUrl) { URL.revokeObjectURL(activeSpeakUrl); activeSpeakUrl = '' }
+          if (activeSpeakAudio === audio) activeSpeakAudio = null
+        }
+        audio.addEventListener('ended', cleanup)
+        audio.addEventListener('error', cleanup)
+        void audio.play().catch(cleanup)
+      } catch { /* 略過播放錯誤 */ }
+    })
+    electronAPI.axon?.onSettingsSync?.(() => {
+      void initTheme()
+      notifyPageSettings()
+    })
+  }
   // 終端機跟聊天共用這一頁：側欄的終端機清單啟動時就要接上（動態 import，不卡啟動）
   // 語音輸入的熱鍵是全域的，停在哪一頁都要收得到 → 啟動就掛，不等使用者切過去
   import('./dictation.js')

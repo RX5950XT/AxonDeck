@@ -1519,7 +1519,7 @@
                     </header>
                     <nav class="axon-set-tabs" role="tablist" aria-label="設定分類">
                       <button type="button" class="axon-set-tab is-active" role="tab" data-tab="general" aria-selected="true">記憶與模型</button>
-                      <button type="button" class="axon-set-tab" role="tab" data-tab="overlay" aria-selected="false">懸浮視窗</button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="overlay" aria-selected="false">懸浮與喚醒</button>
                       <button type="button" class="axon-set-tab" role="tab" data-tab="mcp" aria-selected="false">擴充工具<span id="axonMcpTabCount" class="axon-tab-count"></span></button>
                       <button type="button" class="axon-set-tab" role="tab" data-tab="skills" aria-selected="false">Skills<span id="axonSkillsTabCount" class="axon-tab-count"></span></button>
                       <button type="button" class="axon-set-tab" role="tab" data-tab="search" aria-selected="false">網路搜尋</button>
@@ -1594,6 +1594,41 @@
                         <div class="axon-hotkey-row">
                           <button type="button" id="axonHotkeyBtn" class="btn btn-secondary axon-hotkey-btn">未設定（點此錄製）</button>
                           <button type="button" id="axonHotkeyClear" class="btn btn-secondary btn-sm" hidden>清除</button>
+                        </div>
+                      </section>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>本機喚醒詞</h2>
+                            <p>喊出喚醒詞立刻彈出懸浮視窗並進入即時語音（全程本機辨識、聲音不上雲端）。只在 Live 語音通話時暫停，其餘時間保持聆聽。</p>
+                          </div>
+                          <div class="axon-set-tools">
+                            <span id="axonWakeState" class="axon-subpage-badge">尚未下載</span>
+                            <input type="checkbox" id="axonWakeEnabled" class="switch" aria-label="開啟本機喚醒詞" />
+                          </div>
+                        </div>
+                        <div class="axon-set-row">
+                          <input type="text" id="axonWakePhrase" class="input" placeholder="Hey Axon（可用逗號隔開多個，支援英文與常用中文）" aria-label="自訂喚醒詞" />
+                          <button type="button" id="axonWakeInstall" class="btn btn-primary btn-sm">下載模型（約 45 MB）</button>
+                          <button type="button" id="axonWakeRemove" class="btn btn-secondary btn-sm" hidden>移除模型</button>
+                        </div>
+                        <div class="axon-set-subrow">
+                          <label for="axonWakeDevice" class="axon-set-sublabel">收音麥克風</label>
+                          <select id="axonWakeDevice" class="select" aria-label="喚醒詞收音麥克風"></select>
+                        </div>
+                        <div id="axonWakeMeterRow" class="axon-wake-meter-row" hidden>
+                          <span id="axonWakeActiveDevice" class="axon-wake-device">收音中…</span>
+                          <div class="axon-wake-meter" aria-hidden="true"><div id="axonWakeMeterFill" class="axon-wake-meter-fill"></div></div>
+                        </div>
+                        <p id="axonWakeHint" class="axon-wake-hint" hidden></p>
+                      </section>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2>排程提醒語音唸出</h2>
+                            <p>排程提醒到時間時，除了跳出系統通知，同時透過 Edge TTS 把提醒內容唸給你聽（若正在語音通話則改由 Live 口頭插播）。</p>
+                          </div>
+                          <input type="checkbox" id="axonRemindVoice" class="switch" aria-label="開啟排程提醒語音唸出" />
                         </div>
                       </section>
                       <section class="axon-set-card">

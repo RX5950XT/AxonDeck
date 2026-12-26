@@ -306,6 +306,13 @@ button.axon-chip:hover { background: var(--surface-hover); }
 .axon-set-subrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--border-light); }
 .axon-set-sublabel { font-size: 13px; font-weight: 500; color: var(--text-secondary); min-width: 72px; }
 .axon-set-subrow .select, .axon-set-subrow .custom-select { flex: 1 1 240px; min-width: 0; }
+.axon-wake-meter-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-secondary); }
+.axon-wake-device { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.axon-wake-meter { width: 120px; height: 6px; border-radius: 999px; background: var(--surface-hover); overflow: hidden; flex: none; }
+.axon-wake-meter-fill { height: 100%; width: 4%; border-radius: 999px; background: var(--success); transition: width 120ms linear; }
+.axon-wake-hint { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.axon-wake-hint.is-error { color: var(--danger); }
+.axon-subpage-badge.is-filled { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 
 /* 主頁端到端語音控制條與麥克風按鈕 */
 .axon-voice-bar { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, var(--glass-border)); border-radius: var(--radius-control); background: var(--accent-soft); }

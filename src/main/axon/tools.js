@@ -14,8 +14,9 @@ function listItems(items) {
 }
 
 /** @param {{ search: any, searchHistory: (query: string) => Promise<any[]>, rpc: (method: string, args: object, signal?: AbortSignal) => Promise<any>,
- *   saveShot: (bytes: Buffer, items: Array<{ box: number[] }>) => Promise<string> }} deps */
-function createTools({ search, searchHistory, rpc, saveShot }) {
+ *   saveShot: (bytes: Buffer, items: Array<{ box: number[] }>, rect?: any) => Promise<string>,
+ *   readShot?: (image: string) => Promise<{ about: any }> }} deps */
+function createTools({ search, searchHistory, rpc, saveShot, readShot }) {
   return [{
     name: 'web_search',
     label: '搜尋網路',
@@ -55,8 +56,43 @@ function createTools({ search, searchHistory, rpc, saveShot }) {
     parameters: params({ window: string('留空或「螢幕」「螢幕2」看整塊螢幕；或填視窗標題的一部分看單一視窗') }, []),
     async execute(_id, { window = '' }, signal) {
       const shot = await rpc('look', { window }, signal)
-      const name = await saveShot(Buffer.from(shot.full || shot.data, 'base64'), shot.items.map(({ box }) => ({ box })))
+      const name = await saveShot(Buffer.from(shot.full || shot.data, 'base64'), shot.items.map(({ box }) => ({ box })), shot.rect || null)
       return { content: [{ type: 'text', text: `${shot.text}圖名 ${name}。${listItems(shot.items)}` }, { type: 'image', data: shot.data, mimeType: 'image/jpeg' }], details: {} }
+    }
+  }, {
+    name: 'highlight_screen',
+    label: '在螢幕上框出來',
+    description: '直接在使用者的實體螢幕上畫出發光框與標籤（滑鼠可穿透點擊、數秒後自動淡出）。請先用 look_at_screen 截圖；如果目標已在按鈕清單內直接填編號，清單裡沒有就先用 find_in_image 定位拿到新圖名與編號，再呼叫這個工具把它框在使用者眼前。',
+    parameters: params({
+      image: string('截圖圖名（來自 look_at_screen 或 find_in_image），例如 p4.jpg'),
+      marks: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 6,
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'integer', minimum: 1, description: '清單或 find_in_image 回傳的編號（從 1 開始）' },
+            text: string('框旁邊要顯示的簡短標籤，例如「YouTube」「點這裡」')
+          },
+          required: ['id'],
+          additionalProperties: false
+        }
+      },
+      seconds: { type: 'integer', minimum: 3, maximum: 20, description: '選填：發光框停留秒數，預設 8 秒' }
+    }, ['image', 'marks']),
+    async execute(_id, { image, marks, seconds = 8 }, signal) {
+      if (!readShot) throw new Error('目前環境不支援螢幕即時框選')
+      const { about } = await readShot(image).catch(() => { throw new Error(`找不到截圖 ${image}`) })
+      if (!about?.rect) throw new Error(`${image} 不是螢幕截圖，無法對應到實體螢幕座標，請先呼叫 look_at_screen。`)
+      const items = Array.isArray(about.items) ? about.items : []
+      const resolved = marks
+        .map((m) => ({ box: items[Number(m.id) - 1]?.box, label: String(m.text || '').trim() }))
+        .filter((m) => Array.isArray(m.box) && m.box.length === 4)
+      if (!resolved.length) throw new Error('指定的編號超出截圖位置清單範圍，請確認編號後再試。')
+      const sec = Math.max(3, Math.min(20, Number(seconds) || 8))
+      await rpc('highlightScreen', { rect: about.rect, marks: resolved, seconds: sec }, signal)
+      return text(`已直接在使用者螢幕上框出 ${resolved.length} 個目標，會發光停留 ${sec} 秒（不擋滑鼠點擊）。`)
     }
   }, {
     name: 'remember',
@@ -141,6 +177,126 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
     }),
     async execute(_id, { channel, message }) {
       return text(await rpc('sendToChannel', { channel, message }))
+    }
+  }, {
+    name: 'axondeck_settings',
+    label: '讀寫 App 設定',
+    description: '讀取或修改 AxonDeck 整個應用程式與 Axon 自己的設定（如外觀主題 theme、終端機配色／字級、語音輸入開關、字幕樣式、各功能選用模型、Axon 聲線／快捷鍵／喚醒詞／排程語音提醒等）。金鑰類欄位受保護不可讀寫。',
+    parameters: params({
+      action: { type: 'string', enum: ['list', 'get', 'set'], description: 'list 列全部安全設定與供應商型錄；get 讀單一鍵；set 改單一鍵' },
+      scope: { type: 'string', enum: ['app', 'axon'], description: 'app＝全站設定（預設）；axon＝Axon 專屬設定' },
+      key: string('get／set 時必填的設定鍵名，例如 theme、dictationEnabled、wakeWordEnabled、remindVoice'),
+      value: { description: 'set 時要寫入的新值（字串／布林／數字／物件）' }
+    }, ['action']),
+    async execute(_id, args) {
+      return text(await rpc('appSettings', args))
+    }
+  }, {
+    name: 'axondeck_local_si',
+    label: '控制 Local SI',
+    description: '查詢與控制 Local SI（本機 llama.cpp router 與本機 GGUF 模型）：查狀態與顯卡佔用（status）、列已下載模型（list）、啟動／停止 router（start／stop）、載入／卸載指定模型（load／unload）。',
+    parameters: params({
+      action: { type: 'string', enum: ['status', 'list', 'start', 'stop', 'load', 'unload'] },
+      model_id: string('load／unload 時填入模型 id')
+    }, ['action']),
+    async execute(_id, args) {
+      return text(await rpc('appLocalSi', args))
+    }
+  }, {
+    name: 'axondeck_transcribe',
+    label: '音訊轉文字',
+    description: '使用 AxonDeck 內建語音轉文字引擎，把電腦裡的音訊檔（mp3／wav／m4a／flac／ogg／webm 等）轉成逐字稿文字。',
+    parameters: params({
+      file_path: string('音訊檔的完整絕對路徑'),
+      lang: string('選填：語言代碼，預設 zh-TW')
+    }, ['file_path']),
+    async execute(_id, args) {
+      return text(await rpc('appTranscribe', args))
+    }
+  }, {
+    name: 'axondeck_tts',
+    label: '文字轉語音',
+    description: '使用 AxonDeck 內建語音合成（預設免費 Edge TTS，也可選本機 breeze），直接朗讀給使用者聽或存成音檔。',
+    parameters: params({
+      text: string('要朗讀或合成的文字'),
+      engine: { type: 'string', enum: ['edge', 'breeze'], description: '預設 edge（免費即時），或 breeze（本機模型）' },
+      voice: string('選填：聲音名稱，留空自動依語言選擇'),
+      speak: { type: 'boolean', description: '是否立刻唸出給使用者聽，預設 true' },
+      save_path: string('選填：若要存成音檔，填完整輸出路徑（例如 .mp3 或 .wav）')
+    }, ['text']),
+    async execute(_id, args) {
+      return text(await rpc('appTts', args))
+    }
+  }, {
+    name: 'axondeck_translate',
+    label: 'App 翻譯',
+    description: '使用 AxonDeck 內建翻譯引擎與詞彙表翻譯文字，或啟動／查詢保留原版面的 PDF 翻譯。',
+    parameters: params({
+      text: string('要翻譯的文字（與 pdf_path 擇一）'),
+      target_lang: string('目標語言，預設 zh-TW（例：zh-TW、en、ja、ko）'),
+      pdf_path: string('選填：要進行原版面 PDF 翻譯的完整絕對路徑'),
+      action: { type: 'string', enum: ['translate', 'pdf_status'], description: '預設 translate；查 PDF 翻譯進度用 pdf_status' }
+    }, []),
+    async execute(_id, args) {
+      return text(await rpc('appTranslate', args))
+    }
+  }, {
+    name: 'axondeck_system',
+    label: '系統監控與使用時長',
+    description: '查詢這台電腦的即時硬體狀態（CPU／GPU 溫度與使用率、記憶體、磁碟）、吃資源前 20 名處理程序，或各軟體的螢幕使用時長統計。',
+    parameters: params({
+      scope: { type: 'string', enum: ['overview', 'processes', 'screentime'], description: 'overview＝硬體與溫度；processes＝處理程序排行；screentime＝軟體使用時長' },
+      range: { type: 'string', enum: ['day', 'week', 'month'], description: 'screentime 才用，預設 day' },
+      date: string('screentime 才用，選填 YYYY-MM-DD')
+    }, ['scope']),
+    async execute(_id, args) {
+      return text(await rpc('appSystem', args))
+    }
+  }, {
+    name: 'axondeck_usage',
+    label: '查額度與花費',
+    description: '查詢 AxonDeck 追蹤的各家 AI 額度餘額與重置時間（quota），或各工具／模型的歷史花費統計（spend）。',
+    parameters: params({
+      scope: { type: 'string', enum: ['quota', 'spend'] },
+      range: { type: 'string', enum: ['day', 'week', 'month', 'all'], description: 'spend 才用，預設 week' }
+    }, ['scope']),
+    async execute(_id, args) {
+      return text(await rpc('appUsage', args))
+    }
+  }, {
+    name: 'axondeck_imagegen',
+    label: '本機生圖／生影片（Miroxen）',
+    description: '操控 AxonDeck 內建的本機「生成圖片影像」（Miroxen）GPU 引擎：查狀態與已下載模型（status）、啟停引擎（start／stop）、直接用本機顯卡免費生成圖片或影片（generate，支援透明去背 PNG、參考圖改圖、首尾幀生影片）、查進度或歷史（jobs）、取消工作（cancel）。使用者明確要求用本機生圖／生影片或做影片時優先使用。',
+    parameters: params({
+      action: { type: 'string', enum: ['status', 'start', 'stop', 'generate', 'jobs', 'cancel'] },
+      type: { type: 'string', enum: ['image', 'video'], description: 'generate 時指定 image（預設）或 video' },
+      prompt: string('generate 時必填：畫面描述提示詞（中英文皆可）'),
+      model: string('選填：指定模型 id，例如 qwen-image-2.1-turbo、qwen-image-2.1、minimax-h3；留空自動挑選'),
+      size: string('選填：寬x高（須為 32 倍數），圖片預設 1024x1024、影片預設 864x480 或 1344x768，也可填 auto'),
+      steps: { type: 'integer', minimum: 1, maximum: 200, description: '選填：步數（turbo 預設 8、標準圖 40、影片 30）' },
+      num_frames: { type: 'integer', minimum: 22, maximum: 245, description: '影片專用：幀數（24 fps，預設 73 約 3 秒）' },
+      transparent: { type: 'boolean', description: '圖片專用：是否生成透明背景 PNG' },
+      negative_prompt: string('圖片專用：不想出現的內容'),
+      reference_images: { type: 'array', items: { type: 'string' }, maxItems: 4, description: '選填：本機參考圖絕對路徑（圖片用來編輯／參考；影片依序作為首幀／尾幀）' },
+      seed: { type: 'integer', minimum: -1, description: '選填：固定種子，-1 為隨機' },
+      save_path: string('選填：另存輸出檔的完整路徑；留空存到 Miroxen 預設輸出資料夾'),
+      wait: { type: 'boolean', description: '預設 true 等生成完成回傳成品路徑；填 false 立刻回 jobId' },
+      job_id: string('jobs／cancel 時指定工作編號')
+    }, ['action']),
+    async execute(_id, args, signal) {
+      return text(await rpc('appImagegen', args, signal))
+    }
+  }, {
+    name: 'axondeck_navigate',
+    label: '操作 App 畫面',
+    description: '控制 AxonDeck 視窗：切換到指定功能頁（chat／axon／browser／explorer／stt／translate／speech／imagegen／studio／hands／sysmon／hfmodels／settings）、在內建瀏覽器打開網址，或在內建檔案頁打開資料夾。',
+    parameters: params({
+      page: string('選填：要切換到的功能頁代碼'),
+      url: string('選填：要在內建瀏覽器開啟的 http(s) 網址'),
+      folder: string('選填：要在內建檔案頁打開的本機資料夾完整路徑')
+    }, []),
+    async execute(_id, args) {
+      return text(await rpc('appNavigate', args))
     }
   }]
 }

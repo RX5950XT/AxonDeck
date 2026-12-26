@@ -7,6 +7,7 @@ const path = require('path')
 const { fail } = require('../user-error')
 const { removeTreeSync } = require('../safe-rm')
 const { listModels, pickModel, pickImageModel, pickVoiceModel, listMcp } = require('./config')
+const { createAppBridge } = require('./app-bridge')
 const { createBridge } = require('./bridge')
 const { readImage, saveImage } = require('./gallery')
 const { createHostLink } = require('./host-link')
@@ -14,10 +15,12 @@ const { mergeItem, packUserText } = require('./items')
 const { DAILY, MAIN_TITLE, createLibrary } = require('./library')
 const { createMemory } = require('./memory')
 const { buildPrompt } = require('./persona')
+const { createRemindVoice } = require('./remind-voice')
 const { clock, createSchedule, describe } = require('./schedule')
 const { createScreenWatch } = require('./screen-watch')
 const { readPage, appendMessage } = require('./transcript')
 const { createVoiceLive } = require('./voice-live')
+const { createWakeWord } = require('./wake-word')
 
 /** Axon 的總管：主對話與頻道在哪、誰在忙、要問使用者什麼。真正做事的在代理程序（host.mjs）。 */
 
@@ -83,6 +86,8 @@ function createAxonService(deps) {
   let pageVoiceEmit = () => {}
   let voiceOwner = '' // 'main' | 'overlay'
   let voiceThreadId = DAILY
+  /** 語音端最近一次看螢幕的脈絡，交辦給背景助手時自動帶上，避免跨螢幕找錯地方 */
+  let lastVoiceLook = null
   let viewing = ''
   let overlayVisible = false
   let snipping = false
@@ -101,6 +106,14 @@ function createAxonService(deps) {
     pageEmit(payload)
     overlay?.sendEvent(payload)
   }
+  const wakeWord = createWakeWord({
+    kwsDir: path.join(root, 'kws'),
+    onWake: () => {
+      if (voice.isActive()) return
+      getOverlay().show('voice', null, { wake: true })
+    },
+    onStatus: (wake) => pageEmit({ type: 'wake', wake })
+  })
   const screenWatch = createScreenWatch({
     isVoiceActive: () => voice.isActive(),
     sendFrame: (b64) => voice.sendFrame(b64),
@@ -125,6 +138,7 @@ function createAxonService(deps) {
     if (payload.type === 'status' && payload.status === 'idle') {
       voiceOwner = ''
       screenWatch.stop({ silent: true })
+      wakeWord.setPaused(false)
     }
     pageVoiceEmit(withMeta)
     overlay?.sendVoice(withMeta)
@@ -199,9 +213,16 @@ function createAxonService(deps) {
     live.delete(id)
     emit({ type: 'settled', id, unsent })
     if (id === voiceThreadId && voice.isActive()) {
-      const lastText = doneItems.filter((item) => item.type === 'text' && item.text).map((item) => item.text).join('\n\n')
+      const rawText = doneItems.filter((item) => item.type === 'text' && item.text).map((item) => item.text).join('\n\n')
+      const spokenText = rawText
+        .replace(/```(?:visual|mermaid)[\s\S]*?```/g, '（已把圖表放進對話紀錄）')
+        .replace(/<x-marks\b[^>]*>[\s\S]*?<\/x-marks>/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+      const ranHighlight = doneItems.some((item) => item.type === 'tool' && item.name === 'highlight_screen' && item.state === 'done' && !item.error)
+      const note = spokenText || (ranHighlight ? '已直接在螢幕上畫出發光框標示給使用者看。' : '')
       const lastErr = doneItems.findLast((item) => item.type === 'error')?.text || ''
-      voice.notifyAgentDone(failed ? (lastErr || lastText) : lastText, failed)
+      voice.notifyAgentDone(failed ? (lastErr || note) : note, failed)
     }
     tell(id, failed ? 'Axon 沒做完' : 'Axon 做完了')
     void runHeld(id)
@@ -218,12 +239,19 @@ function createAxonService(deps) {
       const ask = { id: crypto.randomUUID(), threadId, rpc, resolve, kind: args.kind, title: String(args.title), detail: args.detail || '', options: args.options || [] }
       asks.set(ask.id, ask)
       emit({ type: 'ask', id: threadId, ask: publicAsk(ask) })
+      if (threadId === voiceThreadId && voice.isActive()) {
+        voice.notifyAgentAsk({ kind: ask.kind, title: ask.title, options: ask.options })
+      }
       tell(threadId, ask.kind === 'approve' ? `Axon 要你同意：${ask.title}` : 'Axon 要問你')
     }),
     look: async ({ args }) => {
       const { settings } = await library.read()
       const onLook = settings.screenGlow === false ? undefined : (display) => getGlow().flash(display)
       return deps.look(args.window, { onLook })
+    },
+    highlightScreen: ({ args }) => {
+      const ms = Math.max(3000, Math.min(20000, (Number(args?.seconds) || 8) * 1000))
+      return getGlow().mark(args?.rect, args?.marks, ms)
     },
     convert: ({ args }) => deps.convert(args.path),
     schedule: ({ threadId, args }) => schedule.apply(threadId, args),
@@ -237,7 +265,16 @@ function createAxonService(deps) {
     listChannels: ({ threadId }) => bridge.listChannels(threadId),
     readChannel: ({ threadId, args }) => bridge.readChannel(threadId, args),
     readMain: ({ threadId, args }) => bridge.readMain(threadId, args),
-    sendToChannel: ({ threadId, args }) => bridge.sendToChannel(threadId, args)
+    sendToChannel: ({ threadId, args }) => bridge.sendToChannel(threadId, args),
+    appSettings: ({ args }) => appBridge.settings(args),
+    appLocalSi: ({ args }) => appBridge.localSi(args),
+    appTranscribe: ({ args }) => appBridge.transcribe(args),
+    appTts: ({ args }) => appBridge.tts(args),
+    appTranslate: ({ args }) => appBridge.translate(args),
+    appSystem: ({ args }) => appBridge.system(args),
+    appUsage: ({ args }) => appBridge.usage(args),
+    appImagegen: ({ args }) => appBridge.imagegen(args),
+    appNavigate: ({ args }) => appBridge.navigate(args)
   }
 
   const publicAsk = ({ id, kind, title, detail, options }) => ({ id, kind, title, detail, options })
@@ -294,7 +331,11 @@ function createAxonService(deps) {
     askAgent: async (task) => {
       if (!task) return '缺少任務內容'
       const targetId = voiceThreadId || DAILY
-      await start(targetId, { text: task, files: [], pictures: [], quotes: [] })
+      const recentLook = lastVoiceLook && lastVoiceLook.threadId === targetId && (Date.now() - lastVoiceLook.at) < 180_000
+        ? `語音端剛剛在看：${lastVoiceLook.screenText}${lastVoiceLook.image ? `（最新截圖 ${lastVoiceLook.image}，已含螢幕座標）` : ''}。`
+        : ''
+      const voiceContext = `由即時語音前端交辦，完成後回覆會唸給使用者聽請精簡口語。${recentLook}`
+      await start(targetId, { text: task, files: [], pictures: [], quotes: [], voiceContext })
       if (targetId !== DAILY) await library.touch(targetId)
       return '已交給助手在背景開始處理，完成後系統會把結果回傳給你。'
     },
@@ -304,14 +345,27 @@ function createAxonService(deps) {
       const items = [...live.get(targetId).values()]
       const running = items.filter((it) => it.type === 'tool' && it.state === 'running').map((it) => it.name)
       const waitAsk = [...asks.values()].find((a) => a.threadId === targetId)
-      if (waitAsk) return `助手正在等待使用者確認：${waitAsk.title}`
+      if (waitAsk) return `助手正在等待使用者確認：${waitAsk.title}${waitAsk.options?.length ? `（選項：${waitAsk.options.join('、')}）` : ''}`
       return running.length ? `助手正在執行：${running.join('、')}` : '助手正在思考與整理結果中。'
     },
     steerAgent: async (instruction) => {
       if (!instruction) return '缺少指示內容'
       const targetId = voiceThreadId || DAILY
-      await start(targetId, { text: instruction, files: [], pictures: [], quotes: [] })
+      await start(targetId, { text: instruction, files: [], pictures: [], quotes: [], voiceContext: '由即時語音前端插話補充，回覆請精簡口語。' })
       return live.has(targetId) ? '已把補充指示插話送給背景助手。' : '已送出新指令給背景助手。'
+    },
+    answerAgent: async (reply) => {
+      const targetId = voiceThreadId || DAILY
+      const pending = [...asks.values()].find((a) => a.threadId === targetId)
+      if (!pending) return '目前背景助手沒有在等回答。'
+      const clean = String(reply || '').trim()
+      const value = pending.kind === 'approve'
+        ? /^(?:好|可以|確定|同意|行|要|是|對|繼續|執行|ok|yes|allow|sure)/i.test(clean)
+        : (clean || pending.options?.[0] || '')
+      answer(pending.id, value)
+      return pending.kind === 'approve'
+        ? (value ? '已轉達同意，背景助手繼續執行。' : '已轉達取消，背景助手會略過該動作。')
+        : `已把使用者的決定「${value}」轉達給背景助手繼續執行。`
     },
     stopAgent: async () => {
       const targetId = voiceThreadId || DAILY
@@ -337,11 +391,13 @@ function createAxonService(deps) {
       if (watchSecs !== 0) {
         screenWatch.start(shot.display, watchSecs, { glowTarget: shot.glowTarget, glow: glowOn, initialSample: shot.sample || null })
       }
+      let savedName = ''
       try {
         const sessionDir = library.sessionDir(targetId)
         fs.mkdirSync(sessionDir, { recursive: true })
-        await saveImage(sessionDir, Buffer.from(shot.data, 'base64'), { kind: 'screen', items: shot.items })
+        savedName = await saveImage(sessionDir, Buffer.from(shot.data, 'base64'), { kind: 'screen', items: shot.items, ...(shot.rect ? { rect: shot.rect } : {}) })
       } catch { /* 截圖留存失敗不擋語音看圖 */ }
+      lastVoiceLook = { threadId: targetId, screenText: shot.text, image: savedName, at: Date.now() }
       return { text: shot.text, data: shot.data, watchingSeconds: watchSecs }
     },
     stopWatchingScreen: () => {
@@ -350,6 +406,20 @@ function createAxonService(deps) {
     },
     onActivity: () => screenWatch.touchActivity(),
     onSessionRotated: () => screenWatch.syncAfterReconnect()
+  })
+
+  const remindVoice = createRemindVoice({
+    getStore: () => (deps.getStore ? deps.getStore() : Promise.resolve(null)),
+    isVoiceActive: () => voice.isActive(),
+    speakInLive: (text) => voice.injectReminder(text),
+    playAudio: (payload) => deps.playAudio?.(payload)
+  })
+
+  const appBridge = createAppBridge({
+    ...(deps.appBridge || {}),
+    getAxonSettings: async () => (await library.read()).settings,
+    setAxonSettings: (patch) => configure(patch),
+    playAudio: (payload) => deps.playAudio?.(payload)
   })
 
   /* ── 排程 ── */
@@ -365,7 +435,13 @@ function createAxonService(deps) {
     onChange: () => { schedule.list().then((rows) => emit({ type: 'schedules', rows })).catch(() => {}) },
     fire: (row, late) => {
       const when = `${describe(row)}${late ? `（原定 ${clock(late)}，那時 AxonDeck 沒開）` : ''}`
-      if (row.kind === 'remind') { deps.notify(row.text, `提醒 · ${when}`, row.threadId, true); return }
+      if (row.kind === 'remind') {
+        deps.notify(row.text, `提醒 · ${when}`, row.threadId, true)
+        void library.read()
+          .then(({ settings }) => (settings.remindVoice !== false ? remindVoice.speak(row.text) : false))
+          .catch((err) => console.warn('[axon] remind voice:', err?.code || err?.message || 'ERR'))
+        return
+      }
       held.set(row.id, { row, when })
       void runHeld(row.threadId)
     }
@@ -465,7 +541,7 @@ function createAxonService(deps) {
         config,
         pendingKey,
         pictures: message.pictures,
-        message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: names, schedule: message.schedule, now: nowText() })
+        message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: names, schedule: message.schedule, voiceContext: message.voiceContext || '', now: nowText() })
       })
     } catch (error) {
       if (fresh) live.delete(threadId)
@@ -500,6 +576,7 @@ function createAxonService(deps) {
       imageModels,
       voiceModels,
       voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
+      wake: wakeWord.status(),
       mainDir,
       channelsDir,
       schedules,
@@ -543,10 +620,11 @@ function createAxonService(deps) {
   }
 
   async function resources() {
-    const [{ settings }, mcp] = await Promise.all([library.read(), listMcp(deps.mcp)])
+    const [{ settings }, mcp, wakeDevices] = await Promise.all([library.read(), listMcp(deps.mcp), wakeWord.listDevices()])
     return {
       memory: await memory.read(),
       memoryFile: memory.file,
+      wakeDevices,
       mcp: mcp.map(({ name }) => ({ name, on: !settings.offMcp.includes(name) })),
       skills: deps.skills().skills.filter((row) => row.enabled)
         .map(({ name, description }) => ({ name, description, on: !settings.offSkills.includes(name) }))
@@ -572,10 +650,14 @@ function createAxonService(deps) {
     activeHotkey = clean
   }
 
-  async function initOverlayHotkey() {
+  async function initBackground() {
     const { settings } = await library.read()
-    if (!settings.overlayHotkey) return
-    try { applyHotkey(settings.overlayHotkey) } catch (error) { console.warn('[axon] overlay hotkey:', error?.userMessage || error?.message || error) }
+    if (settings.overlayHotkey) {
+      try { applyHotkey(settings.overlayHotkey) } catch (error) { console.warn('[axon] overlay hotkey:', error?.userMessage || error?.message || error) }
+    }
+    if (settings.wakeWordEnabled && wakeWord.isInstalled()) {
+      wakeWord.applyConfig({ on: true, keyword: settings.wakeWordPhrase, device: settings.wakeWordDevice })
+    }
   }
 
   async function overlayState() {
@@ -606,11 +688,13 @@ function createAxonService(deps) {
     if (voice.isActive() && (voiceOwner !== owner || voiceThreadId !== targetId)) voice.stop('switch_owner')
     voiceOwner = owner
     voiceThreadId = targetId
+    wakeWord.setPaused(true)
     try {
       const res = await voice.start(model, { voice: settings.voiceName || '' })
       return { ...res, owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() }
     } catch (error) {
       voiceOwner = ''
+      wakeWord.setPaused(false)
       throw error
     }
   }
@@ -640,6 +724,16 @@ function createAxonService(deps) {
     if (!/^https?:\/\//i.test(url)) return false
     deps.openExternal?.(url)
     return true
+  }
+
+  async function configure(patch) {
+    if (patch && Object.hasOwn(patch, 'overlayHotkey')) applyHotkey(patch.overlayHotkey)
+    await library.configure(patch)
+    if (patch && (Object.hasOwn(patch, 'wakeWordEnabled') || Object.hasOwn(patch, 'wakeWordPhrase') || Object.hasOwn(patch, 'wakeWordDevice'))) {
+      const { settings } = await library.read()
+      wakeWord.applyConfig({ on: settings.wakeWordEnabled, keyword: settings.wakeWordPhrase, device: settings.wakeWordDevice })
+    }
+    return state()
   }
 
   return {
@@ -684,8 +778,10 @@ function createAxonService(deps) {
     overlaySnip,
     openExternalUrl,
     voiceStart: (owner = 'overlay', threadId = DAILY) => startVoice(owner, threadId),
-    voiceStop: () => { screenWatch.stop({ silent: true }); voiceOwner = ''; return voice.stop('user') },
+    voiceStop: () => { screenWatch.stop({ silent: true }); voiceOwner = ''; wakeWord.setPaused(false); return voice.stop('user') },
     voiceAudio: (owner, b64) => sendVoiceAudio(owner, b64),
+    wakeInstall: async () => { await wakeWord.install(); return state() },
+    wakeRemove: async () => { wakeWord.remove(); await library.configure({ wakeWordEnabled: false }); return state() },
     openModelSettingsFromOverlay: () => {
       overlay?.hide()
       deps.focusModelSettings?.()
@@ -699,7 +795,8 @@ function createAxonService(deps) {
       pageEmit({ type: 'reveal', id: DAILY })
       deps.focusMainApp?.()
     },
-    initOverlayHotkey,
+    initOverlayHotkey: initBackground,
+    initBackground,
     openFolder: async (id) => {
       const target = await library.find(id || DAILY)
       return target.cwd
@@ -713,11 +810,7 @@ function createAxonService(deps) {
     image: async (id, name) => { await checkThread(id); return readImage(library.sessionDir(id), String(name)) },
     cancelSchedule: async (id) => { dropHeld((row) => row.id === id); await schedule.cancel(id); return state() },
     checkSchedules: () => schedule.check(),
-    configure: async (patch) => {
-      if (patch && Object.hasOwn(patch, 'overlayHotkey')) applyHotkey(patch.overlayHotkey)
-      await library.configure(patch)
-      return state()
-    },
+    configure,
     resources,
     saveMemory: (text, base) => memory.save(text, base),
     setViewing: (id) => { viewing = typeof id === 'string' ? id : '' },
@@ -727,6 +820,7 @@ function createAxonService(deps) {
     shutdown: () => {
       if (activeHotkey && deps.unregisterHotkey) deps.unregisterHotkey(activeHotkey)
       activeHotkey = ''
+      wakeWord.shutdown()
       screenWatch.stop({ silent: true })
       voice.stop('shutdown')
       glow?.destroy()

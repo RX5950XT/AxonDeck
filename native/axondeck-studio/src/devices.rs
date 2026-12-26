@@ -31,12 +31,14 @@ pub fn run() -> Result<()> {
     let microphones: Vec<Value> =
         devices::list(eCapture)?.iter().filter(|e| !e.is_virtual()).map(|e| json!({ "id": e.id, "name": e.name })).collect();
     let cameras: Vec<Value> = source::list().unwrap_or_default().iter().map(|d| json!({ "id": d.id, "name": d.name })).collect();
+    let cable = devices::find_cable()?;
     crate::engine_io::emit(json!({
         "type": "devices",
         "microphones": microphones,
         "cameras": cameras,
         "gpus": gpus().unwrap_or_default(),
-        "cable": devices::find_cable()?.map(|c| c.capture.name),
+        "cable": cable.as_ref().map(|c| c.capture.name.clone()),
+        "cableId": cable.as_ref().map(|c| c.capture.id.clone()),
         "vcam": vcam::status(),
         "vcamName": source::listed_name(axondeck_vcam_shared::FRIENDLY_NAME),
     }));

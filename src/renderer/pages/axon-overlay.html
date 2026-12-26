@@ -1759,13 +1759,37 @@
         $('btnHide').addEventListener('click', () => api.hide())
         window.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.hide() })
 
+        function playWakeChime() {
+          try {
+            const ctx = new AudioContext()
+            const now = ctx.currentTime
+            ;[659.25, 880].forEach((freq, i) => {
+              const osc = ctx.createOscillator()
+              const gain = ctx.createGain()
+              osc.type = 'sine'
+              osc.frequency.setValueAtTime(freq, now + i * 0.085)
+              gain.gain.setValueAtTime(0.0001, now + i * 0.085)
+              gain.gain.exponentialRampToValueAtTime(0.11, now + i * 0.085 + 0.015)
+              gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.085 + 0.16)
+              osc.connect(gain)
+              gain.connect(ctx.destination)
+              osc.start(now + i * 0.085)
+              osc.stop(now + i * 0.085 + 0.18)
+            })
+            setTimeout(() => { void ctx.close().catch(() => {}) }, 500)
+          } catch { /* 略過提示音錯誤 */ }
+        }
+
         api.onEvent(onEvent)
         api.onVoice(onVoiceEvent)
         api.onTheme(applyTheme)
         api.onShow((payload) => {
           if (payload?.theme) applyTheme(payload.theme)
           void hydrate().then(() => {
-            if (payload?.mode === 'voice' && voiceStatus === 'idle') void startVoiceSession()
+            if (payload?.mode === 'voice' && voiceStatus === 'idle') {
+              if (payload?.wake) playWakeChime()
+              void startVoiceSession()
+            }
           })
           setTimeout(() => $('input').focus(), 20)
         })

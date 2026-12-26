@@ -145,10 +145,10 @@ function createOverlay(opts = {}) {
     return win
   }
 
-  function show(mode = 'type', display = null) {
+  function show(mode = 'type', display = null, extra = {}) {
     const w = ensureWindow()
     placeOn(display)
-    const payload = { mode, theme: opts.getTheme?.() || 'dark' }
+    const payload = { mode, theme: opts.getTheme?.() || 'dark', wake: Boolean(extra?.wake) }
     if (!w.isVisible()) {
       w.setIgnoreMouseEvents(false)
       w.show()

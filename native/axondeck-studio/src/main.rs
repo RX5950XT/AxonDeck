@@ -10,6 +10,8 @@ mod devices;
 mod engine_io;
 #[cfg(windows)]
 mod hands;
+#[cfg(windows)]
+mod kws;
 mod mic;
 mod runtime;
 
@@ -29,6 +31,8 @@ fn run() -> Result<()> {
         Some("camera") => camera::run(&option("--runtime")?, &option("--models")?),
         #[cfg(windows)]
         Some("hands") => hands::run(&option("--runtime")?, &option("--models")?),
+        #[cfg(windows)]
+        Some("kws") => kws::run(&option("--lib")?, &option("--model-dir")?, &option("--keywords-file")?),
         Some("devices") => devices::run(),
         #[cfg(windows)]
         Some("guard-defaults") => mic::guard_defaults(),

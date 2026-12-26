@@ -1,5 +1,5 @@
 /**
- * 螢幕亮邊專用 preload：只收顯示狀態，不暴露任何其他 API。
+ * 螢幕亮邊與即時框選標記專用 preload：只收顯示狀態，不暴露任何其他 API。
  */
 /* global document */
 const { ipcRenderer } = require('electron')
@@ -10,4 +10,28 @@ ipcRenderer.on('axonGlow:mode', (_event, mode) => {
   // 強制 reflow，確保連續兩次 flash 都能完整重播亮光動畫
   void document.body.offsetWidth
   if (next !== 'off') document.body.dataset.mode = next
+})
+
+ipcRenderer.on('axonGlow:marks', (_event, marks) => {
+  const layer = document.getElementById('marksLayer')
+  if (!layer) return
+  layer.replaceChildren()
+  if (!Array.isArray(marks) || !marks.length) return
+  const many = marks.length > 1
+  marks.forEach((m, index) => {
+    const box = document.createElement('div')
+    box.className = 'mark-box'
+    box.style.left = `${Math.round(Number(m.left) || 0)}px`
+    box.style.top = `${Math.round(Number(m.top) || 0)}px`
+    box.style.width = `${Math.max(16, Math.round(Number(m.width) || 0))}px`
+    box.style.height = `${Math.max(16, Math.round(Number(m.height) || 0))}px`
+    const label = String(m.label || '').trim()
+    if (label || many) {
+      const tag = document.createElement('div')
+      tag.className = Number(m.top) < 42 ? 'mark-tag is-below' : 'mark-tag'
+      tag.textContent = many ? (label ? `${index + 1}. ${label}` : `${index + 1}`) : label
+      box.append(tag)
+    }
+    layer.append(box)
+  })
 })

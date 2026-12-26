@@ -16,7 +16,7 @@ require('../http-dispatcher')
 const { LABELS, checkShell, checkMcp } = require('./guard')
 const { createFileTools, isDocument } = require('./file-tools')
 const { DIGEST_TOKENS, digestPrompt, compactionFor } = require('./digest')
-const { dropSpares, saveImage } = require('./gallery')
+const { dropSpares, readImage, saveImage } = require('./gallery')
 const { searchHistory } = require('./history')
 const { createImageSearch } = require('./image-search')
 const { createImageTools } = require('./image-tools')
@@ -176,7 +176,8 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     api.on('session_before_compact', (event) => writeDigest(event, { runtime, model, cwd }))
     const tools = createTools({
       search, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
-      saveShot: (bytes, items) => saveImage(sessionDir, bytes, { kind: 'screen', items })
+      saveShot: (bytes, items, rect) => saveImage(sessionDir, bytes, { kind: 'screen', items, ...(rect ? { rect } : {}) }),
+      readShot: (image) => readImage(sessionDir, image)
     })
     const imageTools = createImageTools({
       dir: sessionDir, cwd, finder: createImageSearch({ webSearch: search }), maker: config.imageModel,

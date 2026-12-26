@@ -58,6 +58,14 @@ const LABELS = {
   read_document: ({ path, pages }) => ['讀文件', `${baseName(path)}${pages ? `，第 ${pages} 頁` : ''}`],
   show_file: ({ paths }) => ['交付檔案', [paths].flat().filter(Boolean).map(baseName).join('、')],
   search_history: ({ query }) => ['找以前的對話', query],
+  axondeck_settings: ({ action, key }) => [action === 'set' ? '修改 App 設定' : '讀取 App 設定', key || '全部'],
+  axondeck_local_si: ({ action, model_id: modelId }) => [`Local SI：${action || 'status'}`, modelId || ''],
+  axondeck_transcribe: ({ file_path: filePath }) => ['音訊轉文字', baseName(filePath)],
+  axondeck_tts: ({ text }) => ['語音朗讀', firstLine(text)],
+  axondeck_translate: ({ pdf_path: pdfPath, text }) => [pdfPath ? 'PDF 翻譯' : '翻譯', pdfPath ? baseName(pdfPath) : firstLine(text)],
+  axondeck_system: ({ scope }) => ['查看系統狀態', scope || 'overview'],
+  axondeck_usage: ({ scope }) => ['查看額度與花費', scope || 'quota'],
+  axondeck_navigate: ({ page, url, folder }) => ['操作 App 畫面', page || url || baseName(folder)],
   use_mcp: ({ server }) => ['打開擴充工具', server],
   tool_search: () => ['找工具', '']
 }

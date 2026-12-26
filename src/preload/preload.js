@@ -798,6 +798,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
     voiceStart: (threadId) => ipcRenderer.invoke('axon:voiceStart', threadId || 'daily'),
     voiceStop: () => ipcRenderer.invoke('axon:voiceStop'),
     voiceAudio: (b64) => ipcRenderer.send('axon:voiceAudio', b64),
+    wakeInstall: () => ipcRenderer.invoke('axon:wakeInstall'),
+    wakeRemove: () => ipcRenderer.invoke('axon:wakeRemove'),
+    onSpeakAudio: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('axon:speakAudio', handler)
+      return () => ipcRenderer.removeListener('axon:speakAudio', handler)
+    },
+    onSettingsSync: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('axon:settingsSync', handler)
+      return () => ipcRenderer.removeListener('axon:settingsSync', handler)
+    },
     /** @param {(payload: any) => void} callback */
     onEvent: (callback) => {
       const handler = (_event, payload) => callback(payload)

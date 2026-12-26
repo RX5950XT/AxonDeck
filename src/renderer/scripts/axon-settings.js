@@ -52,9 +52,11 @@ export function initAxonSettings({ api, call, onSaved }) {
   let memory = ''
   let mcpRows = []
   let skillRows = []
+  let wakeDevices = []
   let saveTimer = 0
   let recordingHotkey = false
   let currentHotkey = ''
+  let wakeBusy = false
   /** @type {HTMLAudioElement | null} */
   let previewAudio = null
 
@@ -219,13 +221,82 @@ export function initAxonSettings({ api, call, onSaved }) {
     return acc ? acc.replace(/CommandOrControl/g, 'Ctrl').replace(/Control/g, 'Ctrl').replace(/\+/g, ' + ') : '未設定（點此錄製）'
   }
 
-  function showOverlaySettings(settings) {
+  function renderWakeDevices(selectedId = '') {
+    const box = $('axonWakeDevice')
+    if (!box) return
+    box.replaceChildren(
+      new Option('自動（實體麥克風）', ''),
+      ...wakeDevices.map((d) => new Option(d.name, d.id))
+    )
+    box.value = wakeDevices.some((d) => d.id === selectedId) ? selectedId : ''
+    syncCustomSelects()
+  }
+
+  function showOverlaySettings(settings, wake = null) {
     currentHotkey = settings.overlayHotkey || ''
     const btn = $('axonHotkeyBtn')
     btn.classList.remove('is-recording')
     btn.textContent = formatHotkey(currentHotkey)
     $('axonHotkeyClear').hidden = !currentHotkey
     $('axonScreenGlow').checked = settings.screenGlow !== false
+    const remindBox = $('axonRemindVoice')
+    if (remindBox) remindBox.checked = settings.remindVoice !== false
+    const phraseEl = $('axonWakePhrase')
+    if (phraseEl && document.activeElement !== phraseEl) phraseEl.value = settings.wakeWordPhrase || 'Hey Axon'
+    renderWakeDevices(settings.wakeWordDevice || '')
+    if (wake) showWakeState(wake, settings.wakeWordEnabled)
+  }
+
+  function showWakeState(wake, enabledOverride) {
+    const enabled = enabledOverride !== undefined ? Boolean(enabledOverride) : Boolean(wake?.enabled)
+    const toggle = $('axonWakeEnabled')
+    const stateEl = $('axonWakeState')
+    const installBtn = $('axonWakeInstall')
+    const removeBtn = $('axonWakeRemove')
+    const hintEl = $('axonWakeHint')
+    if (!toggle || !stateEl) return
+    const installed = Boolean(wake?.installed)
+    const downloading = wake?.state === 'downloading' || wakeBusy
+    toggle.checked = enabled
+    toggle.disabled = !wake?.supported || downloading
+    installBtn.hidden = installed
+    installBtn.disabled = !wake?.supported || downloading
+    installBtn.textContent = downloading
+      ? (wake?.progress ? `${wake.progress.label} ${wake.progress.percent}%` : '下載中…')
+      : '下載模型（約 45 MB）'
+    removeBtn.hidden = !installed || downloading
+    removeBtn.disabled = downloading
+
+    const labels = {
+      listening: '聆聽中',
+      paused: '通話中暫停',
+      starting: '啟動中…',
+      downloading: '下載中…',
+      error: '發生錯誤',
+      stopped: installed ? (enabled ? '待命中' : '已關閉') : '尚未下載'
+    }
+    stateEl.textContent = wake?.supported === false ? '僅支援 Windows' : (labels[wake?.state] || (installed ? '已就緒' : '尚未下載'))
+    stateEl.classList.toggle('is-filled', wake?.state === 'listening')
+
+    const hint = wake?.error
+      || (wake?.progress ? `${wake.progress.label}（${wake.progress.percent}%）` : '')
+      || (wake?.lastWake ? `最近已觸發：「${wake.lastWake.keyword}」` : '')
+    hintEl.textContent = hint
+    hintEl.hidden = !hint
+    hintEl.classList.toggle('is-error', Boolean(wake?.error))
+
+    const meterRow = $('axonWakeMeterRow')
+    const devEl = $('axonWakeActiveDevice')
+    const fillEl = $('axonWakeMeterFill')
+    if (meterRow && devEl && fillEl) {
+      const showMeter = wake?.state === 'listening'
+      meterRow.hidden = !showMeter
+      if (showMeter) {
+        devEl.textContent = wake.device ? `收音裝置：${wake.device}` : '收音中…'
+        const pct = Math.max(4, Math.min(100, Math.round((Number(wake.level) || 0) * 100)))
+        fillEl.style.width = `${pct}%`
+      }
+    }
   }
 
   function eventToAccelerator(event) {
@@ -277,6 +348,38 @@ export function initAxonSettings({ api, call, onSaved }) {
   $('axonOpenOverlay').addEventListener('click', () => void attempt(api.openOverlay('type')))
   $('axonTestGlow').addEventListener('click', () => void attempt(api.testGlow()))
   $('axonScreenGlow').addEventListener('change', () => void save({ screenGlow: $('axonScreenGlow').checked }))
+  $('axonRemindVoice')?.addEventListener('change', () => void save({ remindVoice: $('axonRemindVoice').checked }))
+  $('axonWakeEnabled')?.addEventListener('change', async () => {
+    const on = $('axonWakeEnabled').checked
+    if (on && !$('axonWakeInstall').hidden) {
+      wakeBusy = true
+      showWakeState({ supported: true, installed: false, state: 'downloading', enabled: true })
+      const installedState = await attempt(api.wakeInstall())
+      wakeBusy = false
+      if (!installedState) { $('axonWakeEnabled').checked = false; return }
+      onSaved(installedState)
+    }
+    await save({ wakeWordEnabled: on })
+  })
+  $('axonWakeInstall')?.addEventListener('click', async () => {
+    wakeBusy = true
+    showWakeState({ supported: true, installed: false, state: 'downloading', enabled: $('axonWakeEnabled').checked })
+    const next = await attempt(api.wakeInstall())
+    wakeBusy = false
+    if (next) { onSaved(next); showToast('本機喚醒詞模型已就緒') }
+  })
+  $('axonWakeRemove')?.addEventListener('click', async () => {
+    const next = await attempt(api.wakeRemove())
+    if (next) { onSaved(next); showToast('已移除本機喚醒詞模型') }
+  })
+  $('axonWakePhrase')?.addEventListener('change', () => {
+    const val = $('axonWakePhrase').value.trim() || 'Hey Axon'
+    $('axonWakePhrase').value = val
+    void save({ wakeWordPhrase: val })
+  })
+  $('axonWakeDevice')?.addEventListener('change', () => {
+    void save({ wakeWordDevice: $('axonWakeDevice').value || '' })
+  })
   $('axonHotkeyBtn').addEventListener('click', () => {
     if (recordingHotkey) { stopHotkeyRecord(); return }
     recordingHotkey = true
@@ -327,8 +430,9 @@ export function initAxonSettings({ api, call, onSaved }) {
     if (!data) return false
     showMemory(data.memory)
     $('axonMemoryFile').textContent = data.memoryFile
+    wakeDevices = Array.isArray(data.wakeDevices) ? data.wakeDevices : []
     showExtraModels(state)
-    showOverlaySettings(state.settings)
+    showOverlaySettings(state.settings, state.wake)
     mcpRows = data.mcp
     skillRows = data.skills
     updateTabCounts()
@@ -344,7 +448,8 @@ export function initAxonSettings({ api, call, onSaved }) {
   return {
     load,
     flush: async () => { stopHotkeyRecord(); stopVoicePreview(); return saveMemory() },
-    syncState: (state) => { showExtraModels(state); showOverlaySettings(state.settings) },
+    syncState: (state) => { showExtraModels(state); showOverlaySettings(state.settings, state.wake) },
+    onWake: (wake) => showWakeState(wake),
     onMemory
   }
 }

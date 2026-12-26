@@ -41,6 +41,10 @@ if (adminHostArg) {
 if (!app.commandLine.hasSwitch('force-gpu-mem-discardable-limit-mb')) {
   app.commandLine.appendSwitch('force-gpu-mem-discardable-limit-mb', '64')
 }
+// 讓常駐外殼視窗在背景也能直接播放排程提醒的 Edge TTS 語音
+if (!app.commandLine.hasSwitch('autoplay-policy')) {
+  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+}
 
 const models = require('./models')
 const chat = require('./chat')
@@ -721,14 +725,118 @@ function loadHands() {
   return handsMod
 }
 
+/** Axon 透過安全白名單修改 App 全站設定，並同步通知所有頁面即時生效 */
+async function applySafeAppSetting(key, value) {
+  if (!store) await initStore()
+  if (key === 'theme') {
+    const t = THEME_VALUES.has(value) ? value : 'dark'
+    store.set(key, t)
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(THEME_BACKGROUNDS[t])
+    axonMod?.setTheme(t)
+  } else if (key === 'termTheme') {
+    store.set(key, TERM_THEME_VALUES.has(value) ? value : 'black')
+  } else if (key === 'termBgOpacity') {
+    store.set(key, sanitizeBgOpacity(value))
+  } else if (key === 'termFontSize') {
+    store.set(key, sanitizeFontSize(value))
+  } else if (key === 'ttsVoices') {
+    store.set(key, sanitizeTtsVoices(value))
+  } else if (key === 'ttsRate') {
+    store.set(key, sanitizeTtsRate(value))
+  } else if (key === 'translator') {
+    store.set(key, TRANSLATOR_VALUES.has(value) ? value : 'local')
+  } else if (key === 'asrEngine') {
+    store.set(key, ASR_ENGINE_VALUES.has(value) ? value : 'local')
+  } else if (key === 'chatThinking') {
+    store.set(key, chatParams.sanitizeThinking(value))
+  } else if (key === 'sttLanguage') {
+    store.set(key, STT_LANGS.has(value) ? value : 'zh-TW')
+  } else if (key === 'liveAudioSource') {
+    store.set(key, ['mic', 'both'].includes(value) ? value : 'system')
+  } else if (key === 'recAudioSource') {
+    store.set(key, ['system', 'both'].includes(value) ? value : 'mic')
+  } else if (['closeToTray', 'autoUpdate', 'translateGlossaryBuiltin', 'dictationEnabled', 'dictationRawMic', 'hfAutoStart', 'sysmonSensors'].includes(key)) {
+    store.set(key, value === true)
+  } else if (key === 'hfModelsMax') {
+    store.set(key, Math.max(1, Math.min(8, Math.round(Number(value) || 2))))
+  } else if (key === 'subtitleFontScale') {
+    store.set(key, Math.max(0.6, Math.min(2.4, Number(value) || 1)))
+  } else if (key === 'subtitleOpacity') {
+    store.set(key, Math.max(0.2, Math.min(1, Number(value) || 0.85)))
+  } else {
+    store.set(key, value)
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('axon:settingsSync', { key })
+  return store.get(key)
+}
+
 /** Axon（AI 助手）：第一次進那一頁才載；做事的程序要送出第一句話才開 */
 function loadAxon() {
   axonMod ||= require('./axon/service').createAxonService({
     userDataPath: app.getPath('userData'),
     documentsPath: app.getPath('documents'),
+    getStore: async () => { if (!store) await initStore(); return store },
+    playAudio: (payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('axon:speakAudio', payload)
+    },
     providers: async () => {
       if (!store) await initStore()
       return require('./cloud-providers').read(store)
+    },
+    appBridge: {
+      getAppSetting: async (key) => { if (!store) await initStore(); return store.get(key) },
+      setAppSetting: (key, value) => applySafeAppSetting(key, value),
+      listProvidersSafe: async () => {
+        if (!store) await initStore()
+        return require('./cloud-providers').read(store).map(({ id, name, apiUrl, models: list }) => ({
+          id, name, apiUrl, models: (list || []).map((m) => (typeof m === 'string' ? m : { id: m.id, type: m.type }))
+        }))
+      },
+      hfModels: () => loadHfModels(),
+      transcribeFile: async ({ filePath, lang }) => {
+        if (!store) await initStore()
+        const ft = require('./file-transcribe')
+        const picked = modelScope.readAsr(store, 'file')
+        if (picked?.mode === 'cloud') {
+          const cfg = modelScope.resolveCloudAsr(store, picked)
+          if (cfg) return ft.transcribeFileCloud({ filePath, lang, config: cfg })
+        }
+        return ft.transcribeFile({ filePath, lang })
+      },
+      translateText: async (text, targetLang) => {
+        if (!store) await initStore()
+        return require('./local-llm').translate(store, text, targetLang)
+      },
+      pdfTranslate: () => loadPdfTranslate(),
+      breezeTts: () => loadBreeze(),
+      sysmon: () => loadSysmon(),
+      screentime: () => loadScreentime(),
+      usage: () => loadUsage(),
+      codeusage: () => loadCodeUsage(),
+      miroxen: () => (MIROXEN_SUPPORTED ? loadMiroxen() : null),
+      navigate: async ({ page, url, folder }) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          if (mainWindow.isMinimized()) mainWindow.restore()
+          mainWindow.show()
+          mainWindow.focus()
+        }
+        if (folder) {
+          await pageWindows.navigate({ page: 'explorer', action: 'files', full: folder, kind: 'dir' })
+          showPageWindow('explorer')
+          return `已在檔案頁開啟資料夾：${folder}`
+        }
+        if (url) {
+          await pageWindows.navigate({ page: 'browser', action: 'browser', full: url })
+          showPageWindow('browser')
+          return `已在內建瀏覽器開啟：${url}`
+        }
+        if (page) {
+          await pageWindows.navigate({ page })
+          showPageWindow(page)
+          return `已切換至「${page}」頁`
+        }
+        return '未指定操作目標'
+      }
     },
     mcp: { homes: () => loadCcSwitch().mcpHomesList(), list: (home) => loadCcSwitch().listMcp(home) },
     skills: () => loadCcSwitch().listSkills('agents'),
@@ -795,8 +903,8 @@ function startAxonSchedules() {
   const readSaved = () => fs.promises.readFile(path.join(app.getPath('userData'), 'axon.json'), 'utf8').then(JSON.parse).catch(() => null)
   setTimeout(async () => {
     const saved = await readSaved()
-    if (!saved?.settings?.overlayHotkey) return
-    await loadAxon().initOverlayHotkey()
+    if (!saved?.settings?.overlayHotkey && !saved?.settings?.wakeWordEnabled) return
+    await loadAxon().initBackground()
   }, 2000)
   setTimeout(async () => {
     const saved = await readSaved()
@@ -3005,6 +3113,8 @@ registerAxonIpc({
     voiceStart: (...args) => loadAxon().voiceStart(...args),
     voiceStop: (...args) => loadAxon().voiceStop(...args),
     voiceAudio: (...args) => loadAxon().voiceAudio(...args),
+    wakeInstall: (...args) => loadAxon().wakeInstall(...args),
+    wakeRemove: (...args) => loadAxon().wakeRemove(...args),
     openModelSettingsFromOverlay: (...args) => loadAxon().openModelSettingsFromOverlay(...args),
     overlayOwns: (...args) => loadAxon().overlayOwns(...args),
     overlayInteractive: (...args) => loadAxon().overlayInteractive(...args),

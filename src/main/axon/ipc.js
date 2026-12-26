@@ -57,6 +57,8 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axon:voiceStart', (event, threadId) => invoke(event, () => service.voiceStart('main', threadId ? String(threadId) : 'daily')))
   ipcMain.handle('axon:voiceStop', (event) => invoke(event, () => service.voiceStop()))
   ipcMain.on('axon:voiceAudio', (event, b64) => { if (isMainSender(event)) service.voiceAudio('main', b64) })
+  ipcMain.handle('axon:wakeInstall', (event) => invoke(event, () => service.wakeInstall()))
+  ipcMain.handle('axon:wakeRemove', (event) => invoke(event, () => service.wakeRemove()))
 
   /* ── 懸浮視窗專用（固定綁定主對話 daily） ── */
   ipcMain.handle('axonOverlay:init', (event) => overlayInvoke(event, () => service.overlayState()))

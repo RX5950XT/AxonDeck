@@ -16,7 +16,7 @@ const { removeTreeSync } = require('../safe-rm')
 const DAILY = 'daily'
 const MAIN_TITLE = '主對話'
 const THINKING = ['off', 'low', 'high']
-const DEFAULTS = Object.freeze({ model: '', imageModel: '', voiceModel: '', voiceName: '', thinking: 'low', overlayHotkey: '', screenGlow: true, offMcp: [], offSkills: [], searchKeys: {} })
+const DEFAULTS = Object.freeze({ model: '', imageModel: '', voiceModel: '', voiceName: '', thinking: 'low', overlayHotkey: '', screenGlow: true, wakeWordEnabled: false, wakeWordPhrase: 'Hey Axon', wakeWordDevice: '', remindVoice: true, offMcp: [], offSkills: [], searchKeys: {} })
 const HOTKEY_RE = /^[A-Za-z0-9+_`[\];',./=-]{0,60}$/
 const MAX_TITLE = 60
 const MAX_DIR_SLUG = 48
@@ -61,6 +61,10 @@ function cleanPatch(patch, current) {
   if (THINKING.includes(patch.thinking)) next.thinking = patch.thinking
   if (typeof patch.overlayHotkey === 'string' && HOTKEY_RE.test(patch.overlayHotkey.trim())) next.overlayHotkey = patch.overlayHotkey.trim()
   if (typeof patch.screenGlow === 'boolean') next.screenGlow = patch.screenGlow
+  if (typeof patch.wakeWordEnabled === 'boolean') next.wakeWordEnabled = patch.wakeWordEnabled
+  if (typeof patch.wakeWordPhrase === 'string') next.wakeWordPhrase = patch.wakeWordPhrase.trim().slice(0, 120) || 'Hey Axon'
+  if (typeof patch.wakeWordDevice === 'string' && patch.wakeWordDevice.length <= 200) next.wakeWordDevice = patch.wakeWordDevice.trim()
+  if (typeof patch.remindVoice === 'boolean') next.remindVoice = patch.remindVoice
   if (patch.offMcp) next.offMcp = names(patch.offMcp)
   if (patch.offSkills) next.offSkills = names(patch.offSkills)
   for (const name of ['exa', 'tavily', 'firecrawl']) {

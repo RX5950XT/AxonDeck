@@ -18,13 +18,20 @@ const PRELOAD = path.join(__dirname, '../../preload/axon-cua-hud-preload.js')
 const WIDTH = 520
 const HEIGHT = 56
 
-/** @param {{ onStop: () => void, onTogglePip?: () => void }} deps */
-function createCuaHud({ onStop, onTogglePip } = {}) {
+/** @param {{ onStop: () => void, onTogglePip?: () => void, getTheme?: () => string }} deps */
+function createCuaHud({ onStop, onTogglePip, getTheme } = {}) {
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
+  let readyWaiters = []
+  let currentTheme = getTheme?.() || 'dark'
   let lastState = null
   let currentDisplayId = null
+
+  function flushReadyWaiters() {
+    const list = readyWaiters.splice(0)
+    for (const fn of list) fn()
+  }
 
   const handleStop = (event) => {
     if (win && !win.isDestroyed() && event.sender === win.webContents) onStop?.()
@@ -49,12 +56,14 @@ function createCuaHud({ onStop, onTogglePip } = {}) {
   function ensureWindow(display) {
     const d = display || screen.getPrimaryDisplay()
     const b = boundsFor(d)
+    // Windows 透明無框固定視窗跨螢幕／混合 DPI 時直接重建最穩，避免位移或縮放偏移
     if (win && !win.isDestroyed()) {
-      if (currentDisplayId !== d.id) {
-        currentDisplayId = d.id
-        win.setBounds(b)
-      }
-      return win
+      if (currentDisplayId === d.id) return win
+      const old = win
+      win = null
+      ready = false
+      currentDisplayId = null
+      try { old.destroy() } catch { /* ignore */ }
     }
     ready = false
     currentDisplayId = d.id
@@ -84,33 +93,64 @@ function createCuaHud({ onStop, onTogglePip } = {}) {
         preload: PRELOAD
       }
     })
-    if (!isDarwin) win.setMenu(null)
-    if (isWindows || isDarwin) win.setContentProtection(true)
-    showOnEverySpace(win)
-    win.setAlwaysOnTop(true, 'screen-saver')
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    win.webContents.on('will-navigate', (event) => event.preventDefault())
-    win.webContents.once('did-finish-load', () => {
+    const created = win
+    if (!isDarwin) created.setMenu(null)
+    if (isWindows || isDarwin) created.setContentProtection(true)
+    showOnEverySpace(created)
+    created.setAlwaysOnTop(true, 'screen-saver')
+    created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    created.webContents.on('will-navigate', (event) => event.preventDefault())
+    created.webContents.once('did-finish-load', () => {
+      if (win !== created || created.isDestroyed()) return
       ready = true
-      if (!win || win.isDestroyed()) return
       // Wayland 不能指定位置，桌面多半放在正中間，要讓使用者拖得走
-      if (isWayland()) void win.webContents.insertCSS('.hud { -webkit-app-region: drag } .btn { -webkit-app-region: no-drag }')
-      if (lastState) win.webContents.send('axonCuaHud:state', lastState)
+      if (isWayland()) void created.webContents.insertCSS('.hud { -webkit-app-region: drag } .btn { -webkit-app-region: no-drag }')
+      if (lastState) {
+        created.webContents.send('axonCuaHud:state', { ...lastState, theme: getTheme?.() || currentTheme })
+        if (!created.isVisible()) created.showInactive()
+      }
+      flushReadyWaiters()
     })
-    win.on('closed', () => {
+    created.on('closed', () => {
+      if (win !== created) return
       win = null
       ready = false
       currentDisplayId = null
+      flushReadyWaiters()
     })
-    win.loadFile(PAGE).catch(() => {})
-    return win
+    created.loadFile(PAGE).catch(() => {})
+    return created
   }
 
   function update(state, display = null) {
     lastState = state
     const w = ensureWindow(display)
-    if (!w.isVisible()) w.showInactive()
-    if (ready) w.webContents.send('axonCuaHud:state', state)
+    if (ready) {
+      w.webContents.send('axonCuaHud:state', { ...state, theme: getTheme?.() || currentTheme })
+      if (!w.isVisible()) w.showInactive()
+    }
+  }
+
+  function setTheme(theme) {
+    currentTheme = String(theme || 'dark')
+    if (win && !win.isDestroyed() && ready && lastState) {
+      win.webContents.send('axonCuaHud:state', { ...lastState, theme: currentTheme })
+    }
+  }
+
+  function whenReady(timeoutMs = 700) {
+    if (ready || !win || win.isDestroyed()) return Promise.resolve()
+    return new Promise((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, timeoutMs)
+      readyWaiters.push(finish)
+    })
   }
 
   function hide() {
@@ -121,6 +161,7 @@ function createCuaHud({ onStop, onTogglePip } = {}) {
     win = null
     ready = false
     currentDisplayId = null
+    flushReadyWaiters()
   }
 
   function destroy() {
@@ -129,7 +170,7 @@ function createCuaHud({ onStop, onTogglePip } = {}) {
     hide()
   }
 
-  return { update, hide, hideForCapture: () => tuckAway(win), destroy }
+  return { update, setTheme, whenReady, hide, hideForCapture: () => tuckAway(win), destroy }
 }
 
 module.exports = { createCuaHud }

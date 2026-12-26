@@ -15,6 +15,7 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 else bind()
 
 ipcRenderer.on('axonCuaHud:state', (_event, payload) => {
+  if (payload?.theme) document.documentElement.dataset.theme = String(payload.theme)
   const hud = document.getElementById('hud')
   const badge = document.getElementById('hudBadge')
   const text = document.getElementById('hudText')

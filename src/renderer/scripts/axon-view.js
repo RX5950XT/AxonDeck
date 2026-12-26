@@ -69,12 +69,18 @@ const LABELS = {
   axondeck_imagegen: ({ action, type, prompt }) => [action === 'generate' ? (type === 'video' ? '本機生成影片' : '本機生成圖片') : `本機生圖：${action || 'status'}`, firstLine(prompt)],
   axondeck_navigate: ({ page, url, folder }) => ['操作 App 畫面', page || url || baseName(folder)],
   cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${action || 'observe'}`, url ? hostOf(url) : (sid || '')],
-  cua_desktop: ({ action, summary, command, desktop }) => {
+  cua_desktop: ({ action, summary, command, desktop, screen }) => {
+    if (action === 'fg_observe') return ['前景擷取畫面', screen || '目前螢幕']
     if (action === 'fg_act') return ['前景操控電腦', summary || '執行桌面操作']
     if (action === 'fg_stop') return ['結束前景操控', '']
     if (String(action || '').startsWith('desktop_')) return [`隱藏桌面：${action.replace(/^desktop_/, '')}`, command || desktop || '']
     return [`背景操控視窗：${action || ''}`, summary || '']
   },
+  spawn_subagent: ({ name, role }) => ['開啟子代理', [name, role].filter(Boolean).join(' · ')],
+  message_subagent: ({ to, message }) => [`傳訊息給子代理 ${to || ''}`, firstLine(message)],
+  wait_subagent: ({ targets }) => ['等待子代理完成', Array.isArray(targets) && targets.length ? targets.join('、') : '全部子代理'],
+  list_subagents: () => ['查看子代理狀態', ''],
+  stop_subagent: ({ target }) => ['停止子代理', target || '全部'],
   use_mcp: ({ server }) => ['打開擴充工具', server],
   tool_search: () => ['找工具', '']
 }

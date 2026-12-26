@@ -23,6 +23,8 @@ const PIP_H = 340
 const MAX_ELEMENTS = 160
 const MAX_EXTRACT = 8000
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
 const ALLOWED_URL = /^https?:\/\//i
 
 /** 在背景頁面裡安全掃描可見互動元件，給每個元件編上連續 id（不修改頁面內容） */
@@ -60,6 +62,16 @@ const SCAN_SCRIPT = `(() => {
     maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
     elements: out
   };
+})()`
+
+/** 網頁靜下來了沒：字數、元件數不再變，也沒有轉圈圈 */
+const PULSE_SCRIPT = `(() => {
+  const spinning = [...document.querySelectorAll('[role="progressbar"]')].some((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width >= 4 && r.height >= 4 && Math.max(r.width, r.height) <= 120 && Math.max(r.width, r.height) <= 2 * Math.min(r.width, r.height) && r.bottom > 0 && r.top < innerHeight;
+  });
+  const text = (document.body?.innerText || '').length;
+  return { busy: document.readyState === 'loading' || spinning, empty: !document.querySelector('a[href],button,input') && text < 200, mark: [location.href, document.getElementsByTagName('*').length, text].join('|') };
 })()`
 
 const EXTRACT_SCRIPT = `(() => ({
@@ -166,15 +178,38 @@ function createCuaBrowserPool({ onChange } = {}) {
     const url = String(rawUrl || '').trim()
     if (!ALLOWED_URL.test(url)) throw fail('BAD_URL', '網址必須以 http:// 或 https:// 開頭')
     touch(session, `前往 ${url.replace(/^https?:\/\//i, '').slice(0, 40)}`)
-    const done = new Promise((resolve) => {
-      const finish = () => { clearTimeout(t); resolve() }
-      const t = setTimeout(finish, 12_000)
-      session.win.webContents.once('did-stop-loading', finish)
-      session.win.webContents.once('did-fail-load', finish)
+    // 不等圖片、廣告全部載完（那要好幾秒），內容出來、不再變就能用；連不上時 loadURL 會先失敗
+    const wc = session.win.webContents
+    let onNavigate
+    const shown = new Promise((resolve) => {
+      // 上一頁晚到的 dom-ready 不算，換過去之後的才算
+      onNavigate = () => wc.once('dom-ready', () => resolve(null))
+      wc.once('did-navigate', onNavigate)
     })
-    await session.win.loadURL(url).catch(() => {})
-    await done
-    await new Promise((r) => setTimeout(r, 250))
+    // -3 是被後來的轉址或下載取代，不是連不上
+    const loaded = session.win.loadURL(url).then(() => null, (error) => (error?.errno === -3 ? null : error))
+    const error = await Promise.race([loaded, shown, pause(12_000)])
+    if (!session.win.isDestroyed()) wc.removeListener('did-navigate', onNavigate)
+    if (error) throw fail('LOAD_FAILED', `打不開這個網頁（${error.code || '連線失敗'}）`)
+    await waitCalm(session, { minMs: 250, maxMs: 5000 })
+  }
+
+  /** 等網頁靜下來，最多 `maxMs`；換頁途中問不到就當作還在忙 */
+  async function waitCalm(session, { minMs, maxMs }) {
+    const started = Date.now()
+    let mark = ''
+    let since = started
+    while (Date.now() - started < maxMs) {
+      if (session.win.isDestroyed()) return
+      const wc = session.win.webContents
+      const pulse = wc.isWaitingForResponse() ? null : await Promise.race([wc.executeJavaScript(PULSE_SCRIPT).catch(() => null), pause(500)])
+      const now = Date.now()
+      if (!pulse || pulse.busy || pulse.mark !== mark) {
+        mark = pulse?.mark || ''
+        since = now
+      } else if (now - started >= minMs && now - since >= (pulse.empty ? 2000 : 250)) return
+      await pause(70)
+    }
   }
 
   async function locateId(session, id) {
@@ -206,14 +241,14 @@ function createCuaBrowserPool({ onChange } = {}) {
       const pt = act.id ? await locateId(session, act.id) : { cx: Math.round(Number(act.x) || 0), cy: Math.round(Number(act.y) || 0) }
       touch(session, act.id ? `點擊元件 #${act.id}` : `點擊 (${pt.cx}, ${pt.cy})`)
       await sendClick(wc, pt.cx, pt.cy)
-      await new Promise((r) => setTimeout(r, 200))
+      await new Promise((r) => setTimeout(r, 70))
       return
     }
     if (op === 'type') {
       if (act.id) {
         const pt = await locateId(session, act.id)
         await sendClick(wc, pt.cx, pt.cy)
-        await new Promise((r) => setTimeout(r, 60))
+        await new Promise((r) => setTimeout(r, 20))
       }
       if (act.clear) {
         wc.selectAll()
@@ -226,7 +261,7 @@ function createCuaBrowserPool({ onChange } = {}) {
       if (act.submit) {
         wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
         wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
-        await new Promise((r) => setTimeout(r, 300))
+        await new Promise((r) => setTimeout(r, 120))
       }
       return
     }
@@ -234,21 +269,21 @@ function createCuaBrowserPool({ onChange } = {}) {
       const keyCode = String(act.key || 'Return')
       touch(session, `按下 ${keyCode}`)
       wc.sendInputEvent({ type: 'keyDown', keyCode })
-      await new Promise((r) => setTimeout(r, 25))
+      await new Promise((r) => setTimeout(r, 15))
       wc.sendInputEvent({ type: 'keyUp', keyCode })
-      await new Promise((r) => setTimeout(r, 120))
+      await new Promise((r) => setTimeout(r, 45))
       return
     }
     if (op === 'scroll') {
       const dy = Math.round(Number(act.dy) || 500)
       touch(session, dy > 0 ? '向下捲動頁面' : '向上捲動頁面')
       await wc.executeJavaScript(`window.scrollBy(0, ${dy})`)
-      await new Promise((r) => setTimeout(r, 180))
+      await new Promise((r) => setTimeout(r, 60))
       return
     }
     if (op === 'back') {
       if (wc.navigationHistory?.canGoBack?.()) wc.navigationHistory.goBack()
-      await new Promise((r) => setTimeout(r, 250))
+      await new Promise((r) => setTimeout(r, 100))
       return
     }
     if (op === 'wait') {
@@ -287,6 +322,8 @@ function createCuaBrowserPool({ onChange } = {}) {
       if (session.win.isDestroyed()) throw fail('CLOSED', '背景瀏覽器已被關閉')
       await runOne(session, step)
     }
+    // 按下去可能換頁或載入新內容；開網址那步自己等過了
+    if (list.length && !['goto', 'wait'].includes(list.at(-1).op)) await waitCalm(session, { minMs: 200, maxMs: 3000 })
     return observe(session.id, { withImage })
   }
 

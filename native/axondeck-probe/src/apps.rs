@@ -76,9 +76,14 @@ pub fn front_windows() -> i32 {
 }
 
 pub fn windows_by_recent() -> Vec<isize> {
+    all_windows().into_iter().filter(|hwnd| !unsafe { IsIconic(HWND(*hwnd as *mut _)) }.as_bool()).collect()
+}
+
+/// 連縮小到工作列的也算
+pub fn all_windows() -> Vec<isize> {
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let list = unsafe { &mut *(lparam.0 as *mut Vec<(bool, isize)>) };
-        if is_app_window(hwnd) && !unsafe { IsIconic(hwnd) }.as_bool() && !class_is(hwnd, "Windows.UI.Core.CoreWindow") {
+        if is_app_window(hwnd) && !class_is(hwnd, "Windows.UI.Core.CoreWindow") {
             let topmost = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0 != 0;
             list.push((topmost, hwnd.0 as isize));
         }

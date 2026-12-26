@@ -137,6 +137,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 回答裡的圖：`axon-visual.js` 切碼塊、`visual.js` 給沙箱框（協定 `axon-visual`，CSP 只在這裡）、`src/renderer/visual/` 是框裡的程式。`frame.js`／`chart.js` 會塞進行內 script，不能出現 HTML 註解開頭或 script 收尾標籤；iframe 放進頁面後不可搬動或重建（會整個重載）；iframe 不要設 `color-scheme`（深色主題會墊黑底）。CSP 管不到 WebRTC，靠 `frame.js` 開頭拿掉入口，加新的 DOM 能力時要重試外洩；mermaid 的 srcdoc 也要帶 CSP（圖片節點會連外）；連結與 `data-ask` 只認使用者真的點在框裡。樣式、`<x-chart>`、`<x-marks>` 改了要同步 `persona.js`。
 - 圖庫（`gallery.js`）：每段對話的圖在 `threads/<id>/images/pN.*`＋`pN.json`，模型只寫圖名；**不准載入模型寫的外部圖片網址**（會被惡意網頁拿來把資料帶出去），出處與「AI 生成」由程式標。網路來的圖解碼前先用 `sizeOf` 擋超大尺寸；下載只走 `image-search.js`（每次轉址都重查位址、擋內網），搜尋服務回的錯誤文字不可轉給模型（實測夾帶叫 AI 停下的字）。
 - 圈螢幕：位置一律來自 `axondeck-probe ui-elements`（系統無障礙資料）或 `find_in_image`，存在 `pN.json` 的 `items`，模型只給編號；不要改回讓模型直接寫座標（命中 95.7% → 56%）。`ui-elements` 只能非同步呼叫：看自己的視窗時同步等會卡到逾時。
+- Computer Use 慢在「來回次數」，不在滑鼠：每多問一次模型要 2～5 秒。操作完一律順手帶回畫面＋按鈕編號（`cua.js` 的 `observeAfter` 預設開），載入由 `cua_look.rs`（前景）／`waitCalm`（背景瀏覽器）邊等邊看，不要改回固定秒數，也不要讓模型自己送 `wait`。前景的 `look`、`focus` 目前只有 Windows，其他平台走 `observeByElectron`。
 - 記憶是 `文件\Axon\記憶.md`，使用者會自己改：讀取失敗要報錯，不可以當成空的再寫回去。測試一律給假的 `documentsPath`。
 - 排程（`schedule.js`）先存「下一次」再動手，不要倒過來（中途被關會重做）；`axon.json` 有排程時開機 15 秒後才載 Axon。
 - 讀文件的 pdf.js 跑在 `utilityProcess`（`pdf-text.js`），缺的瀏覽器物件用空殼補、檔案自己讀；升 pdfjs-dist 後要在打包版裡讀一次文字 PDF 與掃描 PDF。

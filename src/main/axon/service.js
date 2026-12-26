@@ -100,9 +100,23 @@ function createAxonService(deps) {
   let cua = null
   /** @type {ReturnType<typeof import('./overlay').createOverlay> | null} */
   let overlay = null
-  const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow())
+  const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow({ getTheme: deps.getTheme }))
+  const getPreferredDisplay = () => {
+    try {
+      const { screen } = require('electron')
+      const displays = screen.getAllDisplays()
+      const wantId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
+      if (wantId != null) {
+        const hit = displays.find((d) => d.id === wantId)
+        if (hit) return hit
+      }
+      return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    } catch { return null }
+  }
   const getCua = () => (cua ||= require('./cua').createCua({
     getGlow,
+    getTheme: deps.getTheme,
+    getPreferredDisplay,
     onAbort: (reason) => {
       if (voice.isActive()) voice.notifyAgentDone(`使用者已手動中止 Computer Use（${reason === 'mouse' ? '移動了真滑鼠' : reason === 'esc' ? '按了 Esc' : '按了停止鈕'}）。`, true)
     }
@@ -415,20 +429,37 @@ function createAxonService(deps) {
           args: String(args?.args || ''),
           hwnd: args?.hwnd,
           actions: args?.actions || [],
-          withImage: args?.with_image !== false
+          withImage: args?.with_image !== false,
+          observeAfter: args?.observe_after !== false
         })
       }
       if (action === 'list_windows') return { windows: await eng.listWindows() }
       if (action === 'bg_observe') return eng.observeWindow(args?.hwnd, { withImage: args?.with_image !== false })
-      if (action === 'bg_act') return eng.actWindow(args?.hwnd, args?.actions || [])
+      if (action === 'bg_act') {
+        return eng.actWindow(args?.hwnd, args?.actions || [], { withImage: args?.with_image !== false, observeAfter: args?.observe_after !== false })
+      }
       if (action === 'fg_stop') { eng.releaseForeground(); return { ok: true, stopped: true } }
+      if (action === 'fg_observe') {
+        const [{ settings }] = await Promise.all([library.read()])
+        const preferredDisplayId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
+        return eng.observeForeground({
+          displayName: args?.screen || '',
+          preferredDisplayId,
+          withElements: args?.with_elements !== false,
+          glow: settings.screenGlow !== false
+        })
+      }
       if (action === 'fg_act') {
+        const preferredDisplayId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
         return eng.runForeground({
           actions: args?.actions || [],
           rect: args?.rect || null,
           displayName: args?.screen || '',
+          preferredDisplayId,
           summary: args?.summary || '',
-          keepArmed: Boolean(args?.keep_open)
+          keepArmed: Boolean(args?.keep_open),
+          url: String(args?.url || '').trim(),
+          observeAfter: args?.observe_after !== false
         })
       }
       throw fail('BAD_ACTION', `不支援的 cua_desktop 動作：${action}`)
@@ -975,7 +1006,7 @@ function createAxonService(deps) {
     removeBookmark: async (id) => library.removeBookmark(id),
     openOverlay: (mode = 'type') => { getOverlay().show(mode); return true },
     closeOverlay: () => { overlay?.hide(); return true },
-    setTheme: (theme) => { overlay?.setTheme(theme) },
+    setTheme: (theme) => { overlay?.setTheme(theme); glow?.setTheme(theme); cua?.setTheme(theme) },
     testGlow: () => {
       if (!getGlow().available) throw fail('NO_GLOW', 'Wayland 桌面不能在螢幕上畫亮邊')
       getGlow().flash(null)

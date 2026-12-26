@@ -28,13 +28,15 @@ function keepClickThrough(w) {
 }
 
 const none = () => {}
-const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, setBanner: none, clearBanner: none, hideForCapture: () => null, stop: none, destroy: none })
+const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, setBanner: none, clearBanner: none, setTheme: none, whenReady: () => Promise.resolve(), hideForCapture: () => null, stop: none, destroy: none })
 
-function createScreenGlow() {
+function createScreenGlow({ getTheme } = {}) {
   if (isWayland()) return NO_GLOW
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
+  let readyWaiters = []
+  let currentTheme = getTheme?.() || 'dark'
   let pendingMode = 'off'
   let pendingMarks = []
   let pendingCursor = null
@@ -42,6 +44,11 @@ function createScreenGlow() {
   let currentKey = ''
   let hideTimer = null
   let marksTimer = null
+
+  function flushReadyWaiters() {
+    const list = readyWaiters.splice(0)
+    for (const fn of list) fn()
+  }
 
   function clearTimer() {
     if (!hideTimer) return
@@ -104,32 +111,37 @@ function createScreenGlow() {
         preload: PRELOAD
       }
     })
-    if (process.platform !== 'darwin') win.setMenu(null)
-    if (isWindows || isDarwin) win.setContentProtection(true)
-    showOnEverySpace(win)
-    win.setIgnoreMouseEvents(true)
-    win.setAlwaysOnTop(true, 'screen-saver')
-    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    win.webContents.on('will-navigate', (event) => event.preventDefault())
-    win.webContents.once('did-finish-load', () => {
+    const created = win
+    if (process.platform !== 'darwin') created.setMenu(null)
+    if (isWindows || isDarwin) created.setContentProtection(true)
+    showOnEverySpace(created)
+    created.setIgnoreMouseEvents(true)
+    created.setAlwaysOnTop(true, 'screen-saver')
+    created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    created.webContents.on('will-navigate', (event) => event.preventDefault())
+    created.webContents.once('did-finish-load', () => {
+      if (win !== created || created.isDestroyed()) return
       ready = true
-      if (!win || win.isDestroyed()) return
       // 會被自己的截圖拍到的平台，一直亮著時不要呼吸，免得被當成畫面有變而一直送圖
-      if (!isWindows) void win.webContents.insertCSS('body[data-mode="hold"] .glow { animation: none !important }')
-      if (pendingMode !== 'off') win.webContents.send('axonGlow:mode', pendingMode)
-      if (pendingMarks.length) win.webContents.send('axonGlow:marks', pendingMarks)
-      if (pendingCursor) win.webContents.send('axonGlow:cursor', pendingCursor)
-      if (pendingBanner) win.webContents.send('axonGlow:banner', pendingBanner)
+      if (!isWindows) void created.webContents.insertCSS('body[data-mode="hold"] .glow { animation: none !important }')
+      created.webContents.send('axonGlow:theme', getTheme?.() || currentTheme)
+      if (pendingMode !== 'off') created.webContents.send('axonGlow:mode', pendingMode)
+      if (pendingMarks.length) created.webContents.send('axonGlow:marks', pendingMarks)
+      if (pendingCursor) created.webContents.send('axonGlow:cursor', pendingCursor)
+      if (pendingBanner) created.webContents.send('axonGlow:banner', pendingBanner)
+      flushReadyWaiters()
     })
-    win.on('closed', () => {
+    created.on('closed', () => {
+      if (win !== created) return
       win = null
       ready = false
       currentKey = ''
+      flushReadyWaiters()
       clearTimer()
       clearMarksTimer()
     })
-    win.loadFile(PAGE).catch(() => {})
-    return win
+    created.loadFile(PAGE).catch(() => {})
+    return created
   }
 
   /** 顯示後要再設一次位置：剛開的視窗會被系統壓進工作區（少掉頂欄那一截） */
@@ -170,13 +182,36 @@ function createScreenGlow() {
 
   function showMode(target, mode) {
     const bounds = resolveBounds(target)
+    const wasMode = pendingMode
+    const sameKey = win && !win.isDestroyed() && currentKey === boundsKey(bounds)
     const w = ensureWindow(bounds)
     pendingMode = mode
     reveal(w, bounds)
     if (ready) {
+      if (mode === 'hold' && wasMode === 'hold' && sameKey) return
       w.webContents.send('axonGlow:mode', 'off')
       setTimeout(() => { if (win && !win.isDestroyed() && pendingMode === mode) win.webContents.send('axonGlow:mode', mode) }, 24)
     }
+  }
+
+  function whenReady(timeoutMs = 700) {
+    if (ready || !win || win.isDestroyed()) return Promise.resolve()
+    return new Promise((resolve) => {
+      let done = false
+      const finish = () => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(finish, timeoutMs)
+      readyWaiters.push(finish)
+    })
+  }
+
+  function setTheme(theme) {
+    currentTheme = String(theme || 'dark')
+    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:theme', currentTheme)
   }
 
   function flash(display, ms = FLASH_MS) {
@@ -301,7 +336,7 @@ function createScreenGlow() {
     ready = false
   }
 
-  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, setBanner, clearBanner, hideForCapture, stop, destroy }
+  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, setBanner, clearBanner, setTheme, whenReady, hideForCapture, stop, destroy }
 }
 
 module.exports = { createScreenGlow, SETTLE_MS }

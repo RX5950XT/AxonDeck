@@ -317,8 +317,9 @@ fn compute_gaze(frame: &Image, face: &FaceLandmarks) -> serde_json::Value {
         (0.0, 0.0, 0.0)
     };
 
-    let yaw = head_yaw + 0.30 * eye_conf * eye_yaw;
-    let pitch = head_pitch + 0.20 * eye_conf * eye_pitch;
+    // 640px 鏡頭的暗質心虹膜估計在橫向掃視寬螢幕或眨眼時易有雜訊；壓低權重只作微調，避免看寬螢幕邊緣時把數值推過鄰近螢幕邊界
+    let yaw = head_yaw + 0.08 * eye_conf * eye_yaw;
+    let pitch = head_pitch + 0.08 * eye_conf * eye_pitch;
     let round4 = |v: f32| (v * 10000.0).round() / 10000.0;
 
     json!({

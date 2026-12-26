@@ -36,6 +36,8 @@ mod apps;
 mod cua;
 #[cfg(windows)]
 mod cua_desktop;
+#[cfg(windows)]
+mod cua_look;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod desktop;
 #[cfg(windows)]

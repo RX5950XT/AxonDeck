@@ -24,6 +24,7 @@ const { TURN_ENTRY, itemsOf, resultItem, turnItem, digestItem, friendlyError } =
 const { createLocateTool } = require('./locate')
 const { createTools, text, params, string } = require('./tools')
 const { createWebSearch } = require('./web-search')
+import { createSubagentPool } from './subagents.mjs'
 
 const FLUSH_MS = 60
 const MCP_WAIT_MS = 45 * 1000
@@ -185,7 +186,13 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     })
     const locate = createLocateTool({ dir: sessionDir, see: (prompt, jpeg, signal) => seeImage(thread, { runtime, model, prompt, jpeg, signal }) })
     const fileTools = createFileTools({ cwd, tmpDir: config.tmpDir, convert: (file, signal) => rpc(threadId, 'convert', { path: file }, signal) })
-    for (const tool of [...tools, ...imageTools, locate, ...fileTools]) api.registerTool(tool)
+    const subToolNames = new Set(['web_search', 'web_fetch', 'search_history', 'list_channels', 'read_channel', 'cua_browser'])
+    const subagents = createSubagentPool({
+      thread, runtime, model, cwd, tmpDir: config.tmpDir, agentDir, config, createGate,
+      createSharedTools: () => [...tools.filter((t) => subToolNames.has(t.name)), ...fileTools.filter((t) => t.name === 'read_document')]
+    })
+    thread.subagents = subagents
+    for (const tool of [...tools, ...imageTools, locate, ...fileTools, ...subagents.mainTools]) api.registerTool(tool)
     if (!config.mcp.length) return
     const useMcp = mcpTool(api, config.mcp, thread.mcp)
     api.registerTool(useMcp)
@@ -303,8 +310,10 @@ const OPS = {
     return true
   },
   async stop({ threadId }) {
-    const session = threads.get(threadId)?.session
-    // 排隊中的插話也不要了，總管會把字還給使用者
+    const thread = threads.get(threadId)
+    const session = thread?.session
+    // 排隊中的插話也不要了，總管會把字還給使用者；一併中止進行中的子代理
+    await thread?.subagents?.abortAll()
     session?.clearQueue()
     await session?.abort()
     return true
@@ -337,8 +346,10 @@ const OPS = {
 }
 
 async function close(threadId) {
-  const session = threads.get(threadId)?.session
+  const thread = threads.get(threadId)
+  const session = thread?.session
   threads.delete(threadId)
+  await thread?.subagents?.disposeAll()
   // dispose 不會通知擴充工具，不說一聲它們的程式會一直開著
   await session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' })
   session?.dispose()

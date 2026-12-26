@@ -8,6 +8,7 @@
 //!   讀 UIA 互動元件樹，並用 UIA `Invoke`/`Value`/`Toggle`/`Select` 與 `PostMessageW` 在背景操作，
 //!   完全不移動實體滑鼠、不搶前景焦點，可同時操作多個視窗。
 
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -25,6 +26,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -37,14 +39,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, CallNextHookEx, ChildWindowFromPointEx, GetCursorPos, GetMessageW,
-    GetSystemMetrics, GetWindowRect, GetWindowTextW, IsIconic, IsWindow, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
+    GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, SW_RESTORE,
+    SetForegroundWindow, ShowWindow, IsIconic, IsWindow, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
     LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN,
     WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
 };
 use windows::core::{BOOL, BSTR, Interface};
 
-use crate::{apps, cua_desktop};
+use crate::{apps, cua_desktop, cua_look};
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -55,8 +58,12 @@ const PW_RENDERFULLCONTENT: u32 = 2;
 const VK_ESCAPE: u32 = 0x1B;
 const REAL_MOVE_PX: i32 = 14;
 const REAL_MOVE_GAP_MS: u64 = 350;
-const MAX_SHOT_SIDE: usize = 1280;
+const MAX_SHOT_SIDE: usize = 1024;
 const MAX_UIA_ITEMS: usize = 240;
+
+thread_local! {
+    static CACHED_UIA: RefCell<Option<IUIAutomation>> = const { RefCell::new(None) };
+}
 
 static OUT: Mutex<()> = Mutex::new(());
 static WATCHING: AtomicBool = AtomicBool::new(false);
@@ -66,10 +73,11 @@ static REAL_DIST: AtomicI32 = AtomicI32::new(0);
 static LAST_REAL_X: AtomicI32 = AtomicI32::new(0);
 static LAST_REAL_Y: AtomicI32 = AtomicI32::new(0);
 
-const KINDS: [(UIA_CONTROLTYPE_ID, &str); 14] = [
+const KINDS: [(UIA_CONTROLTYPE_ID, &str); 15] = [
     (UIA_ButtonControlTypeId, "button"),
     (UIA_CheckBoxControlTypeId, "checkbox"),
     (UIA_ComboBoxControlTypeId, "combo"),
+    (UIA_DocumentControlTypeId, "document"),
     (UIA_EditControlTypeId, "edit"),
     (UIA_HyperlinkControlTypeId, "link"),
     (UIA_ListItemControlTypeId, "listitem"),
@@ -88,6 +96,14 @@ fn emit(v: &Value) {
     let _guard = OUT.lock();
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(line.as_bytes()).and_then(|_| out.write_all(b"\n")).and_then(|_| out.flush());
+}
+
+pub(crate) fn watching() -> bool {
+    WATCHING.load(Ordering::SeqCst)
+}
+
+pub(crate) fn aborted() -> bool {
+    ABORTED.load(Ordering::SeqCst)
 }
 
 fn trigger_abort(reason: &str) {
@@ -159,7 +175,7 @@ unsafe extern "system" fn on_monitor(_: HMONITOR, _: HDC, area: *mut RECT, list:
     true.into()
 }
 
-fn all_screens() -> Vec<RECT> {
+pub(crate) fn all_screens() -> Vec<RECT> {
     let mut list: Vec<RECT> = Vec::new();
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(on_monitor), LPARAM(&raw mut list as isize)) };
     list
@@ -216,7 +232,12 @@ fn glide_to(tx: i32, ty: i32, ms: u64) -> Result<(i32, i32), &'static str> {
     let screens = all_screens();
     let (tx, ty) = clamp_to_screens(tx, ty, &screens);
     let (sx, sy) = cursor_pos();
-    let steps = (ms.clamp(20, 420) / 14).max(2);
+    if (tx - sx).abs() + (ty - sy).abs() <= 4 {
+        move_abs(tx, ty, &screens);
+        emit(&json!({ "type": "cursor", "x": tx, "y": ty, "action": "move" }));
+        return Ok((tx, ty));
+    }
+    let steps = (ms.clamp(16, 360) / 14).max(2);
     for step in 1..=steps {
         if ABORTED.load(Ordering::Relaxed) {
             return Err("ABORTED");
@@ -228,7 +249,7 @@ fn glide_to(tx: i32, ty: i32, ms: u64) -> Result<(i32, i32), &'static str> {
         let cy = (sy as f64 + (ty - sy) as f64 * eased).round() as i32;
         move_abs(cx, cy, &screens);
         emit(&json!({ "type": "cursor", "x": cx, "y": cy, "action": "move" }));
-        thread::sleep(Duration::from_millis(12));
+        thread::sleep(Duration::from_millis(10));
     }
     Ok((tx, ty))
 }
@@ -328,35 +349,46 @@ fn send_combo(combo: &str) -> Result<(), String> {
     }
     for &vk in &vks {
         send_vk(vk, false);
-        thread::sleep(Duration::from_millis(12));
+        thread::sleep(Duration::from_millis(4));
     }
-    thread::sleep(Duration::from_millis(20));
+    thread::sleep(Duration::from_millis(8));
     for &vk in vks.iter().rev() {
         send_vk(vk, true);
-        thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(4));
     }
     Ok(())
 }
 
 fn type_unicode(text: &str) -> Result<(), &'static str> {
+    let mut batch: Vec<INPUT> = Vec::with_capacity(64);
+    let flush = |buf: &mut Vec<INPUT>| {
+        if buf.is_empty() {
+            return;
+        }
+        unsafe { SendInput(buf, size_of::<INPUT>() as i32) };
+        buf.clear();
+    };
     for unit in text.encode_utf16() {
         if ABORTED.load(Ordering::Relaxed) {
+            flush(&mut batch);
             return Err("ABORTED");
         }
         if unit == 0x000A {
+            flush(&mut batch);
             send_vk(0x0D, false);
             send_vk(0x0D, true);
         } else if unit == 0x0009 {
+            flush(&mut batch);
             send_vk(0x09, false);
             send_vk(0x09, true);
         } else {
-            let down = INPUT {
+            batch.push(INPUT {
                 r#type: INPUT_KEYBOARD,
                 Anonymous: INPUT_0 {
                     ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE, ..Default::default() },
                 },
-            };
-            let up = INPUT {
+            });
+            batch.push(INPUT {
                 r#type: INPUT_KEYBOARD,
                 Anonymous: INPUT_0 {
                     ki: KEYBDINPUT {
@@ -366,12 +398,49 @@ fn type_unicode(text: &str) -> Result<(), &'static str> {
                         ..Default::default()
                     },
                 },
-            };
-            unsafe { SendInput(&[down, up], size_of::<INPUT>() as i32) };
+            });
+            if batch.len() >= 64 {
+                flush(&mut batch);
+                thread::sleep(Duration::from_millis(2));
+            }
         }
-        thread::sleep(Duration::from_millis(4));
     }
+    flush(&mut batch);
     Ok(())
+}
+
+/// 把標題含有這段字的視窗叫到最前面（縮小的會還原），不用去工作列找圖示點
+fn focus_window(title: &str) -> Result<(), String> {
+    // Edge 的標題中間夾了看不見的零寬空格
+    let plain = |raw: &str| raw.replace('\u{200b}', "").to_lowercase();
+    let wanted = plain(title.trim());
+    if wanted.is_empty() {
+        return Err("focus 要給 title（視窗標題的一部分）".into());
+    }
+    let target = apps::all_windows()
+        .into_iter()
+        .map(|raw| HWND(raw as *mut _))
+        .find(|hwnd| plain(&window_title(*hwnd)).contains(&wanted))
+        .ok_or_else(|| format!("沒有標題含「{title}」的視窗"))?;
+    unsafe {
+        let front = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let mine = GetCurrentThreadId();
+        // 不接上前景執行緒的輸入佇列的話，SetForegroundWindow 會被系統靜靜地忽略
+        let _ = AttachThreadInput(mine, front, true);
+        if IsIconic(target).as_bool() {
+            let _ = ShowWindow(target, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(target);
+        let _ = AttachThreadInput(mine, front, false);
+    }
+    for _ in 0..12 {
+        if unsafe { GetForegroundWindow() } == target {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    // 沒成功就不能往下打字，會打進別的視窗
+    Err(format!("系統不讓「{title}」跳到前面，請改點工作列圖示"))
 }
 
 fn run_fg_action(act: &Value) -> Result<(), String> {
@@ -383,12 +452,12 @@ fn run_fg_action(act: &Value) -> Result<(), String> {
     match op {
         "move" => {
             let (x, y) = opt_xy().ok_or("move requires x, y")?;
-            let ms = act["ms"].as_u64().unwrap_or(140);
+            let ms = act["ms"].as_u64().unwrap_or(45);
             glide_to(x, y, ms).map_err(String::from)?;
         }
         "click" | "double_click" | "right_click" | "middle_click" => {
             let (cx, cy) = if let Some((x, y)) = opt_xy() {
-                glide_to(x, y, act["ms"].as_u64().unwrap_or(130)).map_err(String::from)?
+                glide_to(x, y, act["ms"].as_u64().unwrap_or(45)).map_err(String::from)?
             } else {
                 cursor_pos()
             };
@@ -404,10 +473,10 @@ fn run_fg_action(act: &Value) -> Result<(), String> {
             };
             for i in 0..times {
                 send_mouse(down, 0, 0, 0);
-                thread::sleep(Duration::from_millis(22));
+                thread::sleep(Duration::from_millis(10));
                 send_mouse(up, 0, 0, 0);
                 if i + 1 < times {
-                    thread::sleep(Duration::from_millis(55));
+                    thread::sleep(Duration::from_millis(28));
                 }
             }
         }
@@ -416,17 +485,17 @@ fn run_fg_action(act: &Value) -> Result<(), String> {
             let y1 = act["y1"].as_i64().ok_or("drag requires y1")? as i32;
             let x2 = act["x2"].as_i64().ok_or("drag requires x2")? as i32;
             let y2 = act["y2"].as_i64().ok_or("drag requires y2")? as i32;
-            glide_to(x1, y1, 120).map_err(String::from)?;
+            glide_to(x1, y1, 45).map_err(String::from)?;
             emit(&json!({ "type": "cursor", "x": x1, "y": y1, "action": "drag" }));
             send_mouse(MOUSEEVENTF_LEFTDOWN, 0, 0, 0);
-            thread::sleep(Duration::from_millis(45));
-            let res = glide_to(x2, y2, act["ms"].as_u64().unwrap_or(240));
+            thread::sleep(Duration::from_millis(20));
+            let res = glide_to(x2, y2, act["ms"].as_u64().unwrap_or(120));
             send_mouse(MOUSEEVENTF_LEFTUP, 0, 0, 0);
             res.map_err(String::from)?;
         }
         "scroll" => {
             if let Some((x, y)) = opt_xy() {
-                glide_to(x, y, 100).map_err(String::from)?;
+                glide_to(x, y, 35).map_err(String::from)?;
             }
             let dy = act["dy"].as_i64().unwrap_or(0).clamp(-30, 30) as i32;
             let dx = act["dx"].as_i64().unwrap_or(0).clamp(-30, 30) as i32;
@@ -445,6 +514,7 @@ fn run_fg_action(act: &Value) -> Result<(), String> {
             let combo = act["combo"].as_str().unwrap_or("");
             send_combo(combo)?;
         }
+        "focus" => focus_window(act["title"].as_str().unwrap_or(""))?,
         "wait" => {
             let mut left = act["ms"].as_u64().unwrap_or(200).min(5000);
             while left > 0 {
@@ -501,7 +571,7 @@ fn list_windows() -> Value {
     json!({ "windows": rows })
 }
 
-fn b64_encode(data: &[u8]) -> String {
+pub(crate) fn b64_encode(data: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
@@ -597,15 +667,22 @@ pub(crate) fn win_shot(raw_hwnd: isize) -> Result<Value, String> {
 }
 
 fn connect_uia() -> Result<IUIAutomation, String> {
-    unsafe {
-        let auto: IUIAutomation =
-            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
-        if let Ok(limits) = auto.cast::<IUIAutomation2>() {
-            let _ = limits.SetConnectionTimeout(1500);
-            let _ = limits.SetTransactionTimeout(2500);
+    CACHED_UIA.with(|slot| {
+        if let Some(existing) = slot.borrow().as_ref() {
+            return Ok(existing.clone());
         }
+        let auto: IUIAutomation = unsafe {
+            let a: IUIAutomation =
+                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(|e| e.to_string())?;
+            if let Ok(limits) = a.cast::<IUIAutomation2>() {
+                let _ = limits.SetConnectionTimeout(1500);
+                let _ = limits.SetTransactionTimeout(2500);
+            }
+            a
+        };
+        *slot.borrow_mut() = Some(auto.clone());
         Ok(auto)
-    }
+    })
 }
 
 fn collect_uia_elements(auto: &IUIAutomation, hwnd: HWND) -> Result<(RECT, Vec<(IUIAutomationElement, &'static str, RECT, String)>), String> {
@@ -617,7 +694,12 @@ fn collect_uia_elements(auto: &IUIAutomation, hwnd: HWND) -> Result<(RECT, Vec<(
         let shown = auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false)).map_err(|e| e.to_string())?;
         let wanted = auto.CreateAndCondition(&auto.ControlViewCondition().map_err(|e| e.to_string())?, &shown).map_err(|e| e.to_string())?;
         let root = auto.ElementFromHandle(hwnd).map_err(|e| e.to_string())?;
-        let found = root.FindAll(TreeScope_Descendants, &wanted).map_err(|e| e.to_string())?;
+        // 要讀的欄位一次帶回來；一個一個跨程式問，按鈕多的視窗會慢好幾倍
+        let cache = auto.CreateCacheRequest().map_err(|e| e.to_string())?;
+        for property in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId] {
+            cache.AddProperty(property).map_err(|e| e.to_string())?;
+        }
+        let found = root.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache).map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         let len = found.Length().unwrap_or(0);
         for i in 0..len {
@@ -625,13 +707,13 @@ fn collect_uia_elements(auto: &IUIAutomation, hwnd: HWND) -> Result<(RECT, Vec<(
                 break;
             }
             let Ok(el) = found.GetElement(i) else { continue };
-            let Ok(ct) = el.CurrentControlType() else { continue };
+            let Ok(ct) = el.CachedControlType() else { continue };
             let Some((_, kind)) = KINDS.iter().find(|(id, _)| *id == ct) else { continue };
-            let Ok(r) = el.CurrentBoundingRectangle() else { continue };
+            let Ok(r) = el.CachedBoundingRectangle() else { continue };
             if r.right - r.left < 4 || r.bottom - r.top < 4 {
                 continue;
             }
-            let name = el.CurrentName().map(|s| s.to_string()).unwrap_or_default();
+            let name = el.CachedName().map(|s| s.to_string()).unwrap_or_default();
             let clean = name.split_whitespace().collect::<Vec<_>>().join(" ");
             out.push((el, *kind, r, clean));
         }
@@ -696,18 +778,36 @@ fn post_click(hwnd: HWND, screen_x: i32, screen_y: i32, right: bool) -> Result<(
     Ok(())
 }
 
-pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
-    let raw_hwnd = req["hwnd"].as_i64().ok_or("missing hwnd")? as isize;
-    let hwnd = HWND(raw_hwnd as *mut _);
-    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-        return Err("invalid hwnd".into());
-    }
+/// 會跳出選單或對話框的按鈕，對方要等它關掉才回話（卡滿 2 秒）；按下去就好，不等
+fn invoke_soon(button: IUIAutomationInvokePattern) -> Result<(), String> {
+    struct Carry(IUIAutomationInvokePattern);
+    // UIA 物件在多執行緒公寓（MTA）裡本來就能跨執行緒用
+    unsafe impl Send for Carry {}
+    let carry = Carry(button);
+    let (tell, told) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let Carry(button) = { carry };
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _ = tell.send(unsafe { button.Invoke() }.map_err(|e| e.to_string()));
+    });
+    told.recv_timeout(Duration::from_millis(350)).unwrap_or(Ok(()))
+}
+
+fn run_win_action_with_list(
+    hwnd: HWND,
+    req: &Value,
+    cached_list: &mut Option<Vec<(IUIAutomationElement, &'static str, RECT, String)>>,
+) -> Result<Value, String> {
     let action = req["action"].as_str().unwrap_or("");
     match action {
         "invoke" | "set_value" => {
             let idx = req["index"].as_u64().ok_or("missing element index")? as usize;
-            let auto = connect_uia()?;
-            let (_frame, list) = collect_uia_elements(&auto, hwnd)?;
+            if cached_list.is_none() {
+                let auto = connect_uia()?;
+                let (_frame, list) = collect_uia_elements(&auto, hwnd)?;
+                *cached_list = Some(list);
+            }
+            let list = cached_list.as_ref().unwrap();
             let (el, _kind, r, name) = list.get(idx.saturating_sub(1)).ok_or("element index out of range")?;
             unsafe {
                 if action == "set_value" {
@@ -724,7 +824,7 @@ pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
                     return Ok(json!({ "ok": true, "method": "post_char", "name": name }));
                 }
                 if let Ok(inv) = el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
-                    inv.Invoke().map_err(|e| e.to_string())?;
+                    invoke_soon(inv)?;
                     return Ok(json!({ "ok": true, "method": "uia_invoke", "name": name }));
                 }
                 if let Ok(tog) = el.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
@@ -750,6 +850,40 @@ pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
         }
         "type" => {
             let text = req["text"].as_str().unwrap_or("");
+            if cached_list.is_none() {
+                if let Ok(auto) = connect_uia() {
+                    if let Ok((_frame, list)) = collect_uia_elements(&auto, hwnd) {
+                        *cached_list = Some(list);
+                    }
+                }
+            }
+            if let Some(list) = cached_list.as_ref() {
+                let target_idx = req["index"].as_u64().map(|n| n as usize);
+                let picked = if let Some(idx) = target_idx {
+                    list.get(idx.saturating_sub(1))
+                } else {
+                    list.iter().find(|(_, kind, _, _)| *kind == "document" || *kind == "edit")
+                };
+                if let Some((el, _kind, _r, name)) = picked {
+                    unsafe {
+                        if let Ok(vp) = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
+                            let ro = vp.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(false);
+                            if !ro {
+                                let cur = vp.CurrentValue().map(|b| b.to_string()).unwrap_or_default();
+                                let next = format!("{cur}{text}");
+                                if vp.SetValue(&BSTR::from(next.as_str())).is_ok() {
+                                    return Ok(json!({
+                                        "ok": true,
+                                        "method": "uia_value_append",
+                                        "name": name,
+                                        "chars": text.chars().count()
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             for u in text.encode_utf16() {
                 unsafe {
                     let _ = PostMessageW(Some(hwnd), WM_CHAR, WPARAM(u as usize), LPARAM(0));
@@ -759,16 +893,41 @@ pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
         }
         "key" => {
             let combo = req["combo"].as_str().unwrap_or("");
-            let vk = key_name_to_vk(combo).ok_or_else(|| format!("unsupported background key: {combo}"))?;
+            let vk = key_name_to_vk(combo).ok_or_else(|| format!("背景視窗只收單一按鍵，不收組合鍵「{combo}」：請改 invoke 選單或按鈕、用 set_value 填字，或由前景 fg_act 按"))?;
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_KEYDOWN, WPARAM(vk as usize), LPARAM(0));
-                thread::sleep(Duration::from_millis(15));
+                thread::sleep(Duration::from_millis(10));
                 let _ = PostMessageW(Some(hwnd), WM_KEYUP, WPARAM(vk as usize), LPARAM(0));
             }
             Ok(json!({ "ok": true, "method": "post_key", "key": combo }))
         }
         _ => Err(format!("unknown win_action: {action}")),
     }
+}
+
+pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
+    let raw_hwnd = req["hwnd"].as_i64().ok_or("missing hwnd")? as isize;
+    let hwnd = HWND(raw_hwnd as *mut _);
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return Err("invalid hwnd".into());
+    }
+    let mut cached = None;
+    run_win_action_with_list(hwnd, req, &mut cached)
+}
+
+fn win_batch(req: &Value) -> Result<Value, String> {
+    let raw_hwnd = req["hwnd"].as_i64().ok_or("missing hwnd")? as isize;
+    let hwnd = HWND(raw_hwnd as *mut _);
+    if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+        return Err("invalid hwnd".into());
+    }
+    let list = req["actions"].as_array().ok_or("win_batch requires actions array")?;
+    let mut cached = None;
+    let mut results = Vec::with_capacity(list.len());
+    for act in list {
+        results.push(run_win_action_with_list(hwnd, act, &mut cached)?);
+    }
+    Ok(json!({ "hwnd": raw_hwnd, "results": results }))
 }
 
 fn handle(req: &Value) -> Result<Value, String> {
@@ -798,10 +957,12 @@ fn handle(req: &Value) -> Result<Value, String> {
             let (cx, cy) = cursor_pos();
             Ok(json!({ "done": done, "cursor": { "x": cx, "y": cy } }))
         }
+        "look" => cua_look::look(req),
         "list_windows" => Ok(list_windows()),
         "win_shot" => win_shot(req["hwnd"].as_i64().ok_or("missing hwnd")? as isize),
         "win_elements" => win_elements(req["hwnd"].as_i64().ok_or("missing hwnd")? as isize),
         "win_action" => win_action(req),
+        "win_batch" => win_batch(req),
         "desktop_create" => cua_desktop::create(req["desktop"].as_str().unwrap_or("desk1")),
         "desktop_launch" => cua_desktop::launch(
             req["desktop"].as_str().unwrap_or("desk1"),

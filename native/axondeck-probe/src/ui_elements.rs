@@ -41,13 +41,25 @@ const KINDS: [(UIA_CONTROLTYPE_ID, &str); 14] = [
 const CHROMIUM_WAIT: Duration = Duration::from_millis(300);
 const MIN_SIDE: i32 = 4;
 
-struct Item {
-    kind: &'static str,
-    rect: RECT,
-    name: String,
+/// 轉圈圈的大小（實際像素）：小小一顆、差不多方；影片進度條是長的，不算
+const SPINNER_SIDE: i32 = 160;
+
+pub(crate) struct Item {
+    pub kind: &'static str,
+    pub rect: RECT,
+    pub name: String,
 }
 
-fn connect() -> Result<IUIAutomation> {
+/// 一個視窗裡看到的東西
+pub(crate) struct Scan {
+    pub items: Vec<Item>,
+    pub chromium: bool,
+    /// 網頁（或文件）那一塊
+    pub page: Option<RECT>,
+    pub spinning: bool,
+}
+
+pub(crate) fn connect() -> Result<IUIAutomation> {
     unsafe {
         let auto: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
         // 對方的程式卡住時不要跟著卡
@@ -58,7 +70,14 @@ fn connect() -> Result<IUIAutomation> {
     }
 }
 
-fn elements(auto: &IUIAutomation, hwnd: HWND) -> Result<Vec<Item>> {
+fn is_spinner(rect: &RECT) -> bool {
+    let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+    width.min(height) >= MIN_SIDE && width.max(height) <= SPINNER_SIDE && width.max(height) <= width.min(height) * 2
+}
+
+pub(crate) fn scan(auto: &IUIAutomation, hwnd: HWND) -> Result<Scan> {
+    let chromium = apps::class_is(hwnd, "Chrome_WidgetWin_1");
+    let size = |rect: &RECT| i64::from(rect.right - rect.left) * i64::from(rect.bottom - rect.top);
     unsafe {
         let cache = auto.CreateCacheRequest()?;
         for property in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId] {
@@ -68,20 +87,42 @@ fn elements(auto: &IUIAutomation, hwnd: HWND) -> Result<Vec<Item>> {
         let shown = auto.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))?;
         let wanted = auto.CreateAndCondition(&auto.ControlViewCondition()?, &shown)?;
         let found = auto.ElementFromHandle(hwnd)?.FindAllBuildCache(TreeScope_Descendants, &wanted, &cache)?;
-        let mut items = Vec::new();
+        let mut out = Scan { items: Vec::new(), chromium, page: None, spinning: false };
         for i in 0..found.Length()? {
             let element = found.GetElement(i)?;
             let kind = element.CachedControlType()?;
-            let Some((_, kind)) = KINDS.iter().find(|(id, _)| *id == kind) else { continue };
             let rect = element.CachedBoundingRectangle()?;
+            if kind == UIA_ProgressBarControlTypeId {
+                out.spinning |= is_spinner(&rect);
+                continue;
+            }
+            let name = || {
+                let raw = element.CachedName().map(|name| name.to_string()).unwrap_or_default();
+                raw.split_whitespace().collect::<Vec<_>>().join(" ")
+            };
+            if kind == UIA_DocumentControlTypeId {
+                if out.page.is_none_or(|page| size(&rect) > size(&page)) {
+                    out.page = Some(rect);
+                }
+                // 記事本、Word 的編輯區要能點；瀏覽器的是整頁，點了沒意義
+                if !chromium {
+                    out.items.push(Item { kind: "document", rect, name: name() });
+                }
+                continue;
+            }
+            let Some((_, kind)) = KINDS.iter().find(|(id, _)| *id == kind) else { continue };
             if rect.right - rect.left < MIN_SIDE || rect.bottom - rect.top < MIN_SIDE {
                 continue;
             }
-            let name = element.CachedName().map(|name| name.to_string()).unwrap_or_default();
-            items.push(Item { kind, rect, name: name.split_whitespace().collect::<Vec<_>>().join(" ") });
+            out.items.push(Item { kind, rect, name: name() });
         }
-        Ok(items)
+        Ok(out)
     }
+}
+
+/// 按得到的東西；整份文件不算
+fn elements(auto: &IUIAutomation, hwnd: HWND) -> Result<Vec<Item>> {
+    Ok(scan(auto, hwnd)?.items.into_iter().filter(|item| item.kind != "document").collect())
 }
 
 fn elements_when_ready(auto: &IUIAutomation, hwnd: HWND) -> Result<Vec<Item>> {
@@ -119,7 +160,7 @@ fn taskbars() -> Vec<HWND> {
     list
 }
 
-fn windows_on(area: &RECT) -> Vec<HWND> {
+pub(crate) fn windows_on(area: &RECT) -> Vec<HWND> {
     let on_it = |hwnd: &HWND| middle_in(area, &frame_of(*hwnd));
     let front = apps::windows_by_recent().into_iter().map(|hwnd| HWND(hwnd as *mut _)).find(on_it);
     front.into_iter().chain(taskbars().into_iter().filter(on_it)).collect()

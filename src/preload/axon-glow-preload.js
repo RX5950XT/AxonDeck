@@ -4,6 +4,10 @@
 /* global document */
 const { ipcRenderer } = require('electron')
 
+ipcRenderer.on('axonGlow:theme', (_event, theme) => {
+  document.documentElement.dataset.theme = String(theme || 'dark')
+})
+
 ipcRenderer.on('axonGlow:mode', (_event, mode) => {
   const next = String(mode || 'off')
   document.body.dataset.mode = 'off'

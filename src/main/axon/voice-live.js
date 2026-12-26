@@ -27,9 +27,18 @@ function isExplicitEndUtterance(raw) {
   if (END_BLOCK_RE.test(s)) return false
   return END_PHRASE_RE.test(s)
 }
-const MAX_AUTO_RECONNECTS = 3
+const MAX_AUTO_RECONNECTS = 6
+const RECONNECT_DELAYS_MS = [500, 1000, 1800, 2800, 4200, 6000]
+const MAX_START_RETRIES = 2
 const MAX_AUDIO_CHUNK_CHARS = 512 * 1024
 const MAX_TOOL_OUTPUT = 6000
+/** 靜音超過 25 秒送 1 幀 50ms 極小靜音心跳（每分鐘 ~3 tokens），防 OpenRouter idle_timeout 主動斷線 */
+const KEEPALIVE_SILENCE_MS = 25_000
+const KEEPALIVE_SILENCE_CHUNK = Buffer.alloc(2400).toString('base64')
+/** 上游可自動重連恢復的瞬斷錯誤碼（不誤彈紅字、由緊接的 close 自動無縫接回） */
+const RECOVERABLE_UPSTREAM_CODES = new Set(['provider_closed', 'idle_timeout', 'session_expired', 'server_error', 'internal_error'])
+const IDLE_RESET_CODES = new Set(['idle_timeout', 'session_expired'])
+const MAX_FREE_IDLE_RESETS = 2
 const GATE_PRE_ROLL = 3 // 開口前保留 300ms（3 × 100ms），避免吃掉第一個字
 const GATE_HANGOVER = 15 // 說完後多送 1.5 秒尾段靜音，讓模型自然判定說完（End-of-Turn）
 const GATE_MIN_RMS = 0.011
@@ -102,7 +111,7 @@ const VOICE_TOOLS = Object.freeze([
   {
     type: 'function',
     name: 'ask_agent',
-    description: `把需要背景助手執行的事交給目前對話的 Agent（你負責聊天與看螢幕，它負責動手做）。它具備完整能力：在實體螢幕畫發光框標出目標（highlight_screen）、Computer Use 操控電腦與網頁（背景多開瀏覽器 cua_browser、背景不搶滑鼠視窗操作與跨螢幕前景接管 cua_desktop）、讀寫本機檔案與執行指令、讀 PDF／Office 文件、雲端生圖${HAS_MIROXEN ? '／本機 Miroxen 生圖生影片' : ''}與找圖、長期記憶與早年對話搜尋、定時提醒與排程、跨頻道讀取與發訊息、操控整個 AxonDeck（改設定／主題、開關與載卸 Local SI 模型${HAS_MIROXEN ? '、本機 Miroxen 生圖生影片' : ''}、錄音轉文字、TTS 朗讀、翻譯${HAS_PDF_TRANSLATE ? '／PDF 翻譯' : ''}、查電腦溫度與使用時長、查 AI 額度／花費、切 App 頁面）以及外部 MCP／Skills。呼叫後立刻口頭說已交辦，完成後系統會把結果回傳給你。`,
+    description: `把需要背景助手執行的事交給目前對話的 Agent（你負責聊天與看螢幕，它負責動手做）。它具備完整能力：在實體螢幕畫發光框標出目標（highlight_screen）、Computer Use 直接操控電腦與網頁（不用先叫 look_at_screen；背景多開瀏覽器 cua_browser、背景不搶滑鼠視窗操作與跨螢幕前景接管 cua_desktop）、開啟多個可互相溝通的子代理平行協作（spawn_subagent）、讀寫本機檔案與執行指令、讀 PDF／Office 文件、雲端生圖${HAS_MIROXEN ? '／本機 Miroxen 生圖生影片' : ''}與找圖、長期記憶與早年對話搜尋、定時提醒與排程、跨頻道讀取與發訊息、操控整個 AxonDeck（改設定／主題、開關與載卸 Local SI 模型${HAS_MIROXEN ? '、本機 Miroxen 生圖生影片' : ''}、錄音轉文字、TTS 朗讀、翻譯${HAS_PDF_TRANSLATE ? '／PDF 翻譯' : ''}、查電腦溫度與使用時長、查 AI 額度／花費、切 App 頁面）以及外部 MCP／Skills。呼叫後立刻口頭說已交辦，完成後系統會把結果回傳給你。`,
     parameters: {
       type: 'object',
       properties: { task: { type: 'string', description: '給背景助手的完整自足任務描述：寫清楚使用者要什麼、目標長相與所在螢幕／視窗、以及任何限制條件' } },
@@ -194,7 +203,7 @@ function buildInstructions({ threadLabel, isMain, globalMemory, threadMemory, ch
   const parts = [
     `你是 Axon 的即時語音前端（Live），正透過語音跟使用者在${where}對話，背後隨時有一位全能的背景助手（Agent）跟你協同運作。`,
     '說話原則：\n- 一律用繁體中文、臺灣用語、自然口語，講重點不要長篇大論，除非對方要求展開。\n- 不要唸出 Markdown 符號、程式碼、網址全文或工具名稱。\n- 使用者有時會停下來沉思，這很正常，不要自己主動掛斷；但只要對方明確說「結束語音、你可以退下了、可以關掉了、關掉、掛斷、先這樣、不用聽了、掰掰、再見」，就一定要立刻呼叫 end_voice 工具再簡短道別一句（不呼叫 end_voice 系統就不會掛斷也不會收起懸浮彈窗）。\n- 如果系統持續送入螢幕即時畫面（例如使用者正在玩遊戲或看文件），不要每一張圖都主動搶話；只有使用者問你或需要幫忙時，直接依據最新看到的畫面回答。',
-    `Live × 背景助手協同規則（必守）：\n1. 你自己直接處理的事：\n   - 閒聊、解釋概念、快速問答。\n   - 查即時資訊（新聞、天氣、價格、版本）→ web_search。\n   - 看螢幕／換螢幕／持續看畫面 → look_at_screen（給「螢幕1」「螢幕2」或視窗名，不可憑記憶猜）。只問畫面有什麼填 0 或留空；指定秒數填 10～3600；說「一直看／陪玩遊戲」填 -1；話題結束呼叫 stop_watching_screen 關掉邊框。\n2. 必須立刻呼叫 ask_agent 交給背景助手的事（絕對不要自己拒絕說「做不到」或「背景助手沒這功能」）：\n   - 在螢幕上「框起來／標出來／指給使用者看」某個按鈕、圖示或區域（背景助手有 highlight_screen 可直接在實體螢幕畫發光框）→ 寫明目標外觀與在哪塊螢幕，馬上交辦。\n   - 接管操作電腦或網頁（Computer Use）：當使用者主動要求「幫我點／操作／填表／去背景逛網頁或開軟體跑任務／幫我玩遊戲」，或其他工具搞不定時，交給背景助手（網頁走背景瀏覽器、系統桌面軟體走${HAS_HIDDEN_DESKTOP ? ` ${HIDDEN_DESKTOP}或` : ''}背景視窗直控，兩者都支援多開並行不搶滑鼠；遊戲或指定前景畫面才跨螢幕接管並亮起發光游標與頂部 HUD）。\n   - 檔案與電腦操作：讀寫檔案、跑指令、寫程式、讀 PDF／Word／Excel／簡報、生圖或找真實照片、做圖表或輸出成品檔。\n   - 記憶、歷史與排程：記住偏好（remember）、寫頻道筆記、翻找更早以前的對話原文、設定或取消定時提醒／排程任務。\n   - 跨頻道協作：查詢主對話與各頻道狀態、讀取別的頻道內容、往指定頻道或主對話傳訊息派活。\n   - 操控整個 AxonDeck 應用程式：讀改設定與主題、開關與載卸 Local SI 本機模型${HAS_MIROXEN ? '、用本機 Miroxen 生成圖片或影片（axondeck_imagegen）' : ''}、錄音轉文字、Edge／Breeze 朗讀或輸出音檔、翻譯${HAS_PDF_TRANSLATE ? '與 PDF 翻譯' : ''}、查 CPU／GPU 溫度與軟體使用時長、查各家 AI 額度與花費、切換 App 頁面或開內建瀏覽器／檔案頁。\n   - 使用者已安裝的 MCP 伺服器與 Skills。\n3. 協同配合節奏：\n   - 呼叫 ask_agent 時，task 要寫成完整指令（包含你剛剛在畫面上看到的關鍵線索與螢幕編號），不要只丟半句；呼叫完立刻簡短口頭回「好，我馬上幫你處理／框出來」。\n   - 使用者追問進度→呼叫 agent_status；中途改需求或加條件→呼叫 steer_agent；喊停→呼叫 stop_agent。\n   - 收到系統轉來背景助手的提問或確認時，立刻口頭轉問使用者，等使用者口頭回答後呼叫 answer_agent 回傳讓助手繼續。\n   - 收到背景助手完成回報時，用 1～3 句自然口語把結果念給使用者聽。`
+    `Live × 背景助手協同規則（必守）：\n1. 你自己直接處理的事：\n   - 閒聊、解釋概念、快速問答。\n   - 查即時資訊（新聞、天氣、價格、版本）→ web_search。\n   - 看螢幕／換螢幕／持續看畫面 → look_at_screen（給「螢幕1」「螢幕2」或視窗名，不可憑記憶猜）。只問畫面有什麼填 0 或留空；指定秒數填 10～3600；說「一直看／陪玩遊戲」填 -1；話題結束呼叫 stop_watching_screen 關掉邊框。\n2. 必須立刻呼叫 ask_agent 交給背景助手的事（絕對不要自己拒絕說「做不到」或「背景助手沒這功能」）：\n   - 在螢幕上「框起來／標出來／指給使用者看」某個按鈕、圖示或區域（背景助手有 highlight_screen 可直接在實體螢幕畫發光框）→ 寫明目標外觀與在哪塊螢幕，馬上交辦。\n   - 接管操作電腦或網頁（Computer Use）：當使用者主動要求「幫我點／操作／填表／去背景逛網頁或開軟體跑任務／幫我玩遊戲」，或其他工具搞不定時，**直接呼叫 ask_agent 交給背景助手（不用先呼叫 look_at_screen 看畫面）**；背景助手會直接啟用 Computer Use（網頁走背景瀏覽器、系統桌面軟體走${HAS_HIDDEN_DESKTOP ? ` ${HIDDEN_DESKTOP}或` : ''}背景視窗直控，支援多開並行不搶滑鼠；遊戲或指定前景畫面才跨螢幕接管並亮起發光游標與頂部 HUD）。\n   - 檔案與電腦操作：讀寫檔案、跑指令、寫程式、讀 PDF／Word／Excel／簡報、生圖或找真實照片、做圖表或輸出成品檔。\n   - 記憶、歷史與排程：記住偏好（remember）、寫頻道筆記、翻找更早以前的對話原文、設定或取消定時提醒／排程任務。\n   - 跨頻道協作：查詢主對話與各頻道狀態、讀取別的頻道內容、往指定頻道或主對話傳訊息派活。\n   - 操控整個 AxonDeck 應用程式：讀改設定與主題、開關與載卸 Local SI 本機模型${HAS_MIROXEN ? '、用本機 Miroxen 生成圖片或影片（axondeck_imagegen）' : ''}、錄音轉文字、Edge／Breeze 朗讀或輸出音檔、翻譯${HAS_PDF_TRANSLATE ? '與 PDF 翻譯' : ''}、查 CPU／GPU 溫度與軟體使用時長、查各家 AI 額度與花費、切換 App 頁面或開內建瀏覽器／檔案頁。\n   - 使用者已安裝的 MCP 伺服器與 Skills。\n3. 協同配合節奏：\n   - 呼叫 ask_agent 時，task 要寫成完整指令（包含你剛剛在畫面上看到的關鍵線索與螢幕編號），不要只丟半句；呼叫完立刻簡短口頭回「好，我馬上幫你處理／框出來」。\n   - 使用者追問進度→呼叫 agent_status；中途改需求或加條件→呼叫 steer_agent；喊停→呼叫 stop_agent。\n   - 收到系統轉來背景助手的提問或確認時，立刻口頭轉問使用者，等使用者口頭回答後呼叫 answer_agent 回傳讓助手繼續。\n   - 收到背景助手完成回報時，用 1～3 句自然口語把結果念給使用者聽。`
   ]
   if (screensSummary) parts.push(`螢幕配置：${screensSummary}`)
   if (channelsSummary) parts.push(`主對話與現有頻道目錄（含名稱與實際路徑）：\n${channelsSummary}`)
@@ -252,6 +261,10 @@ function createVoiceLive(deps) {
   let retriedCompat = false
   let closingByUser = false
   let pendingCloseAfterReply = false
+  let idleClosing = false
+  let consecutiveIdleResets = 0
+  let needsWatchResync = false
+  let activeToolCalls = 0
   let reconnectAttempts = 0
   let reconnectTimer = null
   let drainTimer = null
@@ -271,6 +284,7 @@ function createVoiceLive(deps) {
   let rotating = false
   let rotationTimer = null
   let lastActivityAt = 0
+  let lastWireSentAt = 0
   const now = deps.now || Date.now
   const rotCfg = {
     inputTokens: deps.rotationConfig?.inputTokens ?? ROTATE_INPUT_TOKENS,
@@ -309,7 +323,11 @@ function createVoiceLive(deps) {
 
   function sendJson(obj) {
     if (!ws || ws.readyState !== WebSocket.OPEN) return false
-    try { ws.send(JSON.stringify(obj)); return true } catch { return false }
+    try {
+      ws.send(JSON.stringify(obj))
+      lastWireSentAt = now()
+      return true
+    } catch { return false }
   }
 
   function flushAi(final = false) {
@@ -373,6 +391,7 @@ function createVoiceLive(deps) {
   async function runTool(callId, name, rawArgs) {
     let args = {}
     try { args = rawArgs ? JSON.parse(rawArgs) : {} } catch { args = {} }
+    activeToolCalls += 1
     markActivity()
     emitStatus('working', { tool: name })
     let output = ''
@@ -427,6 +446,8 @@ function createVoiceLive(deps) {
       }
     } catch (error) {
       output = `執行失敗：${error?.userMessage || friendlyError(error?.message)}`
+    } finally {
+      activeToolCalls = Math.max(0, activeToolCalls - 1)
     }
     if (!ws || ws.readyState !== WebSocket.OPEN) return
     sendJson({
@@ -434,7 +455,7 @@ function createVoiceLive(deps) {
       item: { type: 'function_call_output', call_id: callId, output: String(output).slice(0, MAX_TOOL_OUTPUT) }
     })
     sendJson({ type: 'response.create' })
-    if (status === 'working') emitStatus('listening')
+    if (status === 'working' && activeToolCalls === 0) emitStatus('listening')
   }
 
   function handleMessage(raw) {
@@ -452,9 +473,12 @@ function createVoiceLive(deps) {
     if (type === 'session.updated') {
       configured = true
       reconnectAttempts = 0
+      idleClosing = false
       connOpenedAt = now()
-      const wasRotated = rotating
+      lastWireSentAt = connOpenedAt
+      const wasRotated = rotating || needsWatchResync
       rotating = false
+      needsWatchResync = false
       silenceGate.reset()
       emitStatus('listening')
       if (totalCostDollars() > 0) emitCost()
@@ -568,8 +592,12 @@ function createVoiceLive(deps) {
     }
     if (type === 'error') {
       const code = String(event.error?.code || event.error?.type || '')
-      // provider_closed 交給接下來的 close 事件自動重連，不在畫面上誤彈錯誤
-      if (code === 'provider_closed') return
+      // idle_timeout / provider_closed 等瞬斷交給接下來的 close 自動無縫重連，不在畫面上誤彈紅字
+      if (RECOVERABLE_UPSTREAM_CODES.has(code)) {
+        if (IDLE_RESET_CODES.has(code)) idleClosing = true
+        console.warn('[axon-voice] recoverable upstream error:', code)
+        return
+      }
       if (!configured && !retriedCompat) {
         retriedCompat = true
         sessionUpdateSent = true
@@ -592,7 +620,7 @@ function createVoiceLive(deps) {
     clearTimeout(rotationTimer)
     rotationTimer = null
     if (closingByUser || !activeModel || rotating || pendingCloseAfterReply) return
-    if (status !== 'listening' || pendingCalls.size > 0 || (now() - lastActivityAt) < rotCfg.quietMs) {
+    if (status !== 'listening' || pendingCalls.size > 0 || activeToolCalls > 0 || (now() - lastActivityAt) < rotCfg.quietMs) {
       rotationTimer = setTimeout(() => void rotateSession(), rotCfg.retryMs)
       return
     }
@@ -624,20 +652,28 @@ function createVoiceLive(deps) {
     }
   }
 
-  function scheduleReconnect(code) {
+  function scheduleReconnect(code, { freeRetry = false } = {}) {
     ws = null
     configured = false
     sessionUpdateSent = false
+    needsWatchResync = true
     flushUser(true)
     flushAi(true)
-    reconnectAttempts += 1
-    const delay = reconnectAttempts * 700
-    console.warn(`[axon-voice] closed (${code}), auto-reconnect #${reconnectAttempts} in ${delay}ms`)
-    emitStatus('reconnecting', { attempt: reconnectAttempts })
+    if (!freeRetry) reconnectAttempts += 1
+    const delay = freeRetry ? 300 : RECONNECT_DELAYS_MS[Math.min(reconnectAttempts - 1, RECONNECT_DELAYS_MS.length - 1)]
+    console.warn(`[axon-voice] closed (${code}), auto-reconnect #${reconnectAttempts}${freeRetry ? ' (idle)' : ''} in ${delay}ms`)
+    emitStatus('reconnecting', { attempt: reconnectAttempts, rotation: freeRetry })
     clearTimeout(reconnectTimer)
-    reconnectTimer = setTimeout(() => {
+    reconnectTimer = setTimeout(async () => {
       reconnectTimer = null
       if (closingByUser || !activeModel) return
+      // 重連前重讀最新對話摘要與螢幕狀態，避免瞬斷後忘記剛聊過的內容
+      try {
+        const ctx = await deps.getContext()
+        if (closingByUser || !activeModel) return
+        searchKeys = ctx.searchKeys || {}
+        instructions = buildInstructions(ctx)
+      } catch { /* 取脈絡失敗仍沿用原 instructions */ }
       openSocket(activeModel, { isReconnect: true }).catch(() => {
         if (closingByUser) return
         if (reconnectAttempts < MAX_AUTO_RECONNECTS) scheduleReconnect(code)
@@ -649,7 +685,7 @@ function createVoiceLive(deps) {
     }, delay)
   }
 
-  function openSocket(model, { isReconnect = false } = {}) {
+  function openSocket(model, { isReconnect = false, silentFail = false } = {}) {
     configured = false
     sessionUpdateSent = false
     retriedCompat = false
@@ -703,7 +739,7 @@ function createVoiceLive(deps) {
       socket.addEventListener('error', () => {
         if (closingByUser) { settleOk({ status: 'idle', cancelled: true }); return }
         if (!settled) {
-          if (!isReconnect) cleanup('error')
+          if (!isReconnect && !silentFail) cleanup('error')
           settleErr(new Error('連不上即時語音模型，請檢查設定 → 模型設定的網址、金鑰與模型名稱。'))
         }
       })
@@ -715,13 +751,18 @@ function createVoiceLive(deps) {
         const reason = `closed_${code}`
         const authDenied = code === 1008 || code === 4001 || code === 4003
         if (!settled) {
-          if (!isReconnect) cleanup(reason)
+          if (!isReconnect && !silentFail) cleanup(reason)
           settleErr(new Error(authDenied ? '金鑰或模型權限被拒，請檢查 OpenRouter API Key（需為 Global 區域）與模型設定。' : `語音連線已關閉（${code || '連線失敗'}）。`))
           return
         }
         const unexpected = !pendingCloseAfterReply
-        if (unexpected && !authDenied && activeModel && reconnectAttempts < MAX_AUTO_RECONNECTS) {
-          scheduleReconnect(code)
+        const wasIdle = idleClosing
+        idleClosing = false
+        if (wasIdle && connOpenedAt > 0 && (now() - connOpenedAt) >= 5000) consecutiveIdleResets = 0
+        const useFreeIdle = wasIdle && consecutiveIdleResets < MAX_FREE_IDLE_RESETS
+        if (useFreeIdle) consecutiveIdleResets += 1
+        if (unexpected && !authDenied && activeModel && (useFreeIdle || reconnectAttempts < MAX_AUTO_RECONNECTS)) {
+          scheduleReconnect(code, { freeRetry: useFreeIdle })
           return
         }
         cleanup(reason)
@@ -758,7 +799,23 @@ function createVoiceLive(deps) {
     const ctx = await deps.getContext()
     searchKeys = ctx.searchKeys || {}
     instructions = buildInstructions(ctx)
-    return openSocket(model, { isReconnect: false })
+    let lastErr = null
+    for (let attempt = 0; attempt <= MAX_START_RETRIES; attempt += 1) {
+      if (closingByUser) return { status: 'idle', cancelled: true }
+      try {
+        return await openSocket(model, { isReconnect: attempt > 0, silentFail: attempt < MAX_START_RETRIES })
+      } catch (err) {
+        lastErr = err
+        const denied = /金鑰|權限|API Key/i.test(String(err?.message || ''))
+        if (denied || closingByUser || attempt >= MAX_START_RETRIES) {
+          cleanup('start_failed')
+          throw err
+        }
+        emitStatus('reconnecting', { attempt: attempt + 1 })
+        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)))
+      }
+    }
+    throw lastErr
   }
 
   function cleanup(reason = '') {
@@ -776,6 +833,11 @@ function createVoiceLive(deps) {
     configured = false
     sessionUpdateSent = false
     pendingCloseAfterReply = false
+    idleClosing = false
+    consecutiveIdleResets = 0
+    needsWatchResync = false
+    activeToolCalls = 0
+    lastWireSentAt = 0
     pendingCalls.clear()
     silenceGate.reset()
     if (old && (old.readyState === WebSocket.OPEN || old.readyState === WebSocket.CONNECTING)) {
@@ -798,7 +860,13 @@ function createVoiceLive(deps) {
     if (!ws || !configured || ws.readyState !== WebSocket.OPEN) return false
     if (typeof base64Pcm !== 'string' || !base64Pcm || base64Pcm.length > MAX_AUDIO_CHUNK_CHARS) return false
     const chunks = silenceGate.feed(base64Pcm)
-    if (!chunks.length) return false
+    if (!chunks.length) {
+      // 靜音省流期間每 25 秒送一幀 50ms 極小靜音心跳，防上游 idle_timeout 踢斷
+      if (lastWireSentAt > 0 && (now() - lastWireSentAt) >= KEEPALIVE_SILENCE_MS) {
+        return sendJson({ type: 'input_audio_buffer.append', audio: KEEPALIVE_SILENCE_CHUNK })
+      }
+      return false
+    }
     if (silenceGate.isSpeaking()) markActivity()
     let ok = true
     for (const chunk of chunks) {
@@ -810,6 +878,8 @@ function createVoiceLive(deps) {
   /** 持續看畫面（例如玩遊戲／即時指導）：OpenRouter Gemini Live 走官方 input_video_buffer.append，絕不誤觸發重複回覆 */
   function sendFrame(base64Jpeg) {
     if (!ws || !configured || ws.readyState !== WebSocket.OPEN) return false
+    // 工具執行或輪換重連期間暫緩送畫面幀，避免 Gemini Live 拋出 1011
+    if (pendingCalls.size > 0 || activeToolCalls > 0 || status === 'working' || rotating) return false
     if (typeof base64Jpeg !== 'string' || !base64Jpeg) return false
     if (activeModel?.openRouter) {
       return sendJson({ type: 'input_video_buffer.append', video: base64Jpeg })

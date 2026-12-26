@@ -16,14 +16,17 @@ const { createAssets } = require('../studio/assets')
 const { createEngine } = require('../studio/engine')
 const { fail } = require('../user-error')
 
-const EMA_SLOW = 0.22
-const EMA_FAST = 0.78
-const FAST_DELTA = 0.04
-const DWELL_FAST_MS = 100
-const DWELL_EDGE_MS = 190
+const EMA_SLOW = 0.20
+const EMA_FAST = 0.65
+const FAST_DELTA = 0.09
+const DWELL_FAST_MS = 180
+const DWELL_EDGE_MS = 360
+/** 剛切完螢幕後的防橫跳緩衝：這段時間內切回上一塊螢幕需要更明確的停留與偏離，避免在兩螢幕邊界反覆閃跳 */
+const SWITCH_HOLD_MS = 750
+const RETURN_DWELL_MS = 550
 /** 磁滯上限（以實際視線角度為單位，不隨兩塊螢幕間距拉大而膨脹） */
-const HYSTERESIS_ANGLE = 0.022
-const HYSTERESIS_MAX_FRAC = 0.09
+const HYSTERESIS_ANGLE = 0.032
+const HYSTERESIS_MAX_FRAC = 0.18
 /** 校準格式版本：換過角度公式時自動淘汰舊公式殘留數值，避免壞座標拖累判斷 */
 const CAL_VERSION = 2
 const FACE_LOST_GRACE_MS = 320
@@ -127,6 +130,17 @@ function resolveTargets(displays, calibration) {
   }
 }
 
+/** 3 幀中位數濾波：直接抹掉單幀眨眼／YuNet 關鍵點抖動尖峰，同時保留真實快速轉頭 */
+function median3(window) {
+  if (window.length === 1) return window[0]
+  if (window.length === 2) return { yaw: (window[0].yaw + window[1].yaw) / 2, pitch: (window[0].pitch + window[1].pitch) / 2 }
+  const mid = (a, b, c) => (a <= b ? (b <= c ? b : Math.max(a, c)) : (a <= c ? a : Math.max(b, c)))
+  return {
+    yaw: mid(window[0].yaw, window[1].yaw, window[2].yaw),
+    pitch: mid(window[0].pitch, window[1].pitch, window[2].pitch)
+  }
+}
+
 /** 速度自適應平滑：轉頭快時立刻跟上（零拖泥帶水），靜止時維持穩定不抖動 */
 function smoothSample(prev, yaw, pitch) {
   if (!prev) return { yaw, pitch }
@@ -166,7 +180,7 @@ function evaluateDisplay({ yaw, pitch, displays, currentId, calibration }) {
       const hyst = Math.min(HYSTERESIS_MAX_FRAC, HYSTERESIS_ANGLE / gap)
       const need = 0.5 + hyst
       if (t < need) return { display: current.display, decisive: false }
-      return { display: best.display, decisive: t >= need + 0.08 }
+      return { display: best.display, decisive: t >= need + 0.16 }
     }
   }
   return { display: best.display, decisive: true }
@@ -302,9 +316,12 @@ function createGazeTracker(deps) {
   let faceSeenAt = 0
   let lookingDisplayId = null
   let lookingAt = 0
+  let rawWindow = []
   let smooth = null
   let candidateId = null
   let candidateSince = 0
+  let lastSwitchFromId = null
+  let lastSwitchAt = 0
   let manualHoldUntil = 0
   let idleTimer = null
   let engine = null
@@ -376,9 +393,12 @@ function createGazeTracker(deps) {
     faceSeenAt = 0
     lookingDisplayId = null
     lookingAt = 0
+    rawWindow = []
     smooth = null
     candidateId = null
     candidateSince = 0
+    lastSwitchFromId = null
+    lastSwitchAt = 0
   }
 
   function stopEngineNow() {
@@ -426,34 +446,52 @@ function createGazeTracker(deps) {
     if (!enabled || !overlayOpen) return
     if (Date.now() < manualHoldUntil) return
 
-    smooth = smoothSample(smooth, yaw, pitch)
+    rawWindow.push({ yaw, pitch })
+    if (rawWindow.length > 3) rawWindow.shift()
+    const med = median3(rawWindow)
+    smooth = smoothSample(smooth, med.yaw, med.pitch)
 
     const displays = deps.getDisplays?.() || []
     if (displays.length < 2) return
     const currentId = deps.getCurrentDisplayId?.() ?? null
     const evalRes = evaluateDisplay({ yaw: smooth.yaw, pitch: smooth.pitch, displays, currentId, calibration })
     const target = evalRes?.display || null
-    if (target) {
+    const setLooking = (id) => {
+      if (id == null) return
       const prevLooking = lookingDisplayId
-      lookingDisplayId = target.id
+      lookingDisplayId = id
       lookingAt = Date.now()
       if (prevLooking !== lookingDisplayId) emitStatus()
     }
-    if (!target || target.id === currentId) {
+    if (!target) return
+    if (lookingDisplayId == null) setLooking(currentId ?? target.id)
+    if (target.id === currentId) {
+      setLooking(target.id)
       candidateId = null
       candidateSince = 0
       return
     }
+    // 還沒通過停留與防橫跳門檻前，維持已鎖定的螢幕不被短暫抖動洗掉
+    lookingAt = Date.now()
     const now = Date.now()
+    const bouncingBack = target.id === lastSwitchFromId && (now - lastSwitchAt) < SWITCH_HOLD_MS
+    if (bouncingBack && !evalRes.decisive) {
+      candidateId = null
+      candidateSince = 0
+      return
+    }
     if (candidateId !== target.id) {
       candidateId = target.id
       candidateSince = now
       return
     }
-    const needMs = evalRes.decisive ? DWELL_FAST_MS : DWELL_EDGE_MS
+    const needMs = bouncingBack ? RETURN_DWELL_MS : (evalRes.decisive ? DWELL_FAST_MS : DWELL_EDGE_MS)
     if (now - candidateSince >= needMs) {
+      lastSwitchFromId = currentId
+      lastSwitchAt = now
       candidateId = null
       candidateSince = 0
+      setLooking(target.id)
       deps.onMoveDisplay?.(target)
     }
   }

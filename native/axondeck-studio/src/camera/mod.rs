@@ -3,6 +3,7 @@
 pub mod compose;
 pub mod face;
 pub mod frame_follow;
+pub mod hub;
 pub mod image;
 pub mod matte;
 pub mod source;
@@ -72,7 +73,7 @@ const PICTURE: (usize, usize) = (1920, 1080);
 
 /// 鏡頭開著時才存在的東西；丟掉就放掉鏡頭、顯存與模型。
 struct Session {
-    camera: source::Camera,
+    camera: hub::SharedCamera,
     matter: Option<Matter>,
     finder: Option<FaceFinder>,
     follower: Follower,
@@ -231,7 +232,7 @@ impl Engine {
         let finder = if self.config.follow { Some(FaceFinder::start(&self.runtime, &self.models.join("yunet.onnx"))?) } else { None };
         let now = Instant::now();
         Ok(Session {
-            camera: source::Camera::open(&self.config.camera, width)?,
+            camera: hub::SharedCamera::open(&self.config.camera, width, true)?,
             matter,
             finder,
             follower: Follower::default(),

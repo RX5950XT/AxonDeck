@@ -16,7 +16,7 @@ npm run dev:sandbox      # 沙箱實例（%APPDATA%\axondeck-dev），不干擾�
 npm run electron:pack    # 免安裝預覽 → dist/win-unpacked（UI／功能改完必跑；打到磁碟根→驗 asar→同步→清理）
 npm run electron:build   # 正式 NSIS（pack-preview --release），只在發版時打
 npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe＋axondeck-shell.exe → resources/probe/（Mac／Linux 用 build:probe:mac，只編 axondeck-probe）
-npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭）
+npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭、手勢、扭頭、喚醒詞；三處共用實體鏡頭走 camera/hub.rs）
 npm run build:studio:linux  # Linux：只編 axondeck-studio（麥克風），release-linux.yml 會跑
 npm run build:shell      # 只重編 Rust 殼層 sidecar axondeck-shell.exe → resources/probe/
 npm run build:sensors / build:media   # 感測器 sidecar（.NET）／原生媒體 runtime

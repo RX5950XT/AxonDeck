@@ -6,6 +6,8 @@
  * 這裡管起停、設定、下載模型，以及三個安全規矩：碰到真滑鼠讓出、連按兩下 Esc 全停、任何一段掛掉就整個停。
  */
 
+const { execFile } = require('child_process')
+const fs = require('fs')
 const path = require('path')
 const { screen } = require('electron')
 const { createSerialStore } = require('../serial-store')
@@ -34,7 +36,7 @@ const COAST_MS = 16
 /** 每張算多久不一樣，游標固定晚這麼多張才走到，早到晚到就看不出來 */
 const BUFFER_FRAMES = 1.4
 const PROBLEMS = {
-  CAMERA_BUSY: '鏡頭正被別的程式使用。關掉那個程式，或在上面換一顆鏡頭。',
+  CAMERA_BUSY: '鏡頭正被其他外部程式佔用（AxonDeck 內的虛擬鏡頭與扭頭跟隨已自動共用）。請先關閉該程式，或改選其他鏡頭。',
   CAMERA_DENIED: '這台電腦不讓程式使用鏡頭，請到 Windows 設定的「相機」打開。',
   CAMERA_NONE: '找不到鏡頭，請確認有接好。',
   CAMERA_LOST: '鏡頭斷線了，重新接好再打開。',
@@ -142,6 +144,7 @@ function createHandsService({ userDataPath, onTalk }) {
   const engineExe = () => resolveProbeExe({ name: 'axondeck-studio.exe', folder: 'studio' })
   let emit = () => {}
   let config = null
+  let cameras = []
   /** @type {'off'|'downloading'|'starting'|'on'} */
   let phase = 'off'
   let progress = null
@@ -159,8 +162,29 @@ function createHandsService({ userDataPath, onTalk }) {
   /** 每次停止就換號：途中被關掉的啟動流程醒來時才知道自己作廢了 */
   let run = 0
 
-  const snapshot = () => ({ supported: isWindows, phase, progress, problem, yielding: Boolean(yielding), config })
+  const snapshot = () => ({ supported: isWindows, phase, progress, problem, yielding: Boolean(yielding), config, cameras })
   const publish = () => emit({ type: 'status', status: snapshot() })
+
+  function listCameras() {
+    const exe = engineExe()
+    if (!isWindows || !exe || !fs.existsSync(exe)) return Promise.resolve([])
+    return new Promise((resolve) => {
+      execFile(exe, ['devices'], { windowsHide: true, timeout: 6000 }, (err, stdout) => {
+        if (err) { resolve([]); return }
+        for (const line of String(stdout || '').split(/\r?\n/)) {
+          if (!line.trim()) continue
+          try {
+            const msg = JSON.parse(line)
+            if (msg.type === 'devices' && Array.isArray(msg.cameras)) {
+              resolve(msg.cameras.map((c) => ({ id: String(c.id || ''), name: String(c.name || '') })).filter((c) => c.id && c.name))
+              return
+            }
+          } catch { /* ignore */ }
+        }
+        resolve([])
+      })
+    })
+  }
 
   async function load() {
     config ||= { ...DEFAULTS, ...cleanPatch((await getStore()).get('config')) }
@@ -309,7 +333,11 @@ function createHandsService({ userDataPath, onTalk }) {
 
   return {
     setEmitter(next) { emit = next },
-    async status() { await load(); return snapshot() },
+    async status() {
+      await load()
+      cameras = await listCameras()
+      return snapshot()
+    },
     async configure(patch) {
       await load()
       const clean = cleanPatch(patch)

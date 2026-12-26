@@ -70,7 +70,18 @@ pub fn list() -> Result<Vec<Device>> {
 
 /// 網頁看到的名稱（後面多了廠商代號）→ 這裡的鏡頭代號。
 pub fn id_of(label: &str) -> Option<String> {
-    list().ok()?.into_iter().find(|device| label.starts_with(&device.name)).map(|device| device.id)
+    list().ok()?.into_iter().find(|device| label == device.id || label == device.name || label.starts_with(&device.name)).map(|device| device.id)
+}
+
+/// 把空白、裝置名稱或 symbolic link 統一解析成同一顆實體鏡頭的 canonical id。
+pub fn resolve_id(wanted: &str) -> Result<String> {
+    let devices = list()?;
+    if !wanted.is_empty()
+        && let Some(found) = devices.iter().find(|d| d.id == wanted || d.name == wanted || wanted.starts_with(&d.name))
+    {
+        return Ok(found.id.clone());
+    }
+    devices.into_iter().next().map(|d| d.id).context("no camera")
 }
 
 /// 視訊軟體清單裡看到的全名（Windows 會自己在後面加註是虛擬鏡頭）。

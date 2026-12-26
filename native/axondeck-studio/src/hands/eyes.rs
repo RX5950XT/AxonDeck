@@ -27,21 +27,22 @@ const PADDING: f32 = 1.6;
 const FOLLOW_PADDING: f32 = 1.8;
 /// 手只動一點點時框不動，關節才不會跟著框抖（邊長的比例）
 const STILL: f32 = 0.08;
-const NEW_HAND: f32 = 0.3;
+const NEW_HAND: f32 = 0.22;
 /// 剛跟丟的手，附近分數低的框也拿來試：指尖朝前或歪掉時分數會掉
-const FAINT_HAND: f32 = 0.1;
-const SURE_HAND: f32 = 0.5;
-/// 21 點的平均可信度要有這麼高才像手；臉、脖子一半以上不到 0.2
-const LIKE_HAND: f32 = 0.25;
-/// HaGRID 幾乎不會認錯，它說是手的放寬一點；已經在跟的也是，才不會一張有一張沒。再低就會收進臉
-const LIKE_SURE_HAND: f32 = 0.2;
-/// 找手的模型太久沒說「這裡有手」就要更像才留，手離開後才不會黏在脖子上
-const LIKE_FORGOTTEN: f32 = 0.35;
-const FORGET_AFTER: Duration = Duration::from_millis(1500);
+const FAINT_HAND: f32 = 0.08;
+/// HaGRID 幾乎不把臉或脖子當手，放寬門檻讓暗房、側角與正指鏡頭也能立刻抓到
+const SURE_HAND: f32 = 0.35;
+/// 21 點的平均可信度要有這麼高才像手；臉、脖子一半以上不到 0.18
+const LIKE_HAND: f32 = 0.21;
+/// HaGRID 確認過或已經在跟的手放寬一點，避免一張有一張沒
+const LIKE_SURE_HAND: f32 = 0.17;
+/// 找手的模型太久沒確認時提高標準，但留給暗房正常手足夠餘裕（不再 1.5 秒就誤斷）
+const LIKE_FORGOTTEN: f32 = 0.26;
+const FORGET_AFTER: Duration = Duration::from_millis(2000);
 /// 連續確認這麼多次都空空的（連分數低的框都沒有）＝手走了
 const EMPTY_CHECKS: u8 = 3;
-/// 還沒看到手時多久找一次；跟上之後多久確認一次（順便看有沒有第二隻手）
-const SEARCH_EVERY: Duration = Duration::from_millis(100);
+/// 還沒看到手時每秒找 15 次（舉手秒抓）；跟上之後每 250ms 確認一次
+const SEARCH_EVERY: Duration = Duration::from_millis(66);
 const CHECK_EVERY: Duration = Duration::from_millis(250);
 /// 晃一下糊掉幾張不算不見：這幾張照原本的方向與快慢去前面等它
 const PATIENCE: u8 = 30;

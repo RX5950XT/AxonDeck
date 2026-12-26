@@ -1,33 +1,356 @@
-/* ── 手勢滑鼠 ── 左邊看得到自己的手，右邊的動作表兼當指示燈：認到哪一個，哪一列亮 */
+/* ── 手勢滑鼠正式版 ── 左側實況預覽＋同頁互動練習場，右側設定＋手勢指示燈 */
 #page-hands [hidden] { display: none !important; }
 #page-hands :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 
-.hands { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 360px); gap: 20px 28px; align-items: start; max-width: 1280px; margin: 0 auto; color: var(--text-primary); }
-.hands-head { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; }
-.hands-head h2 { margin: 0; font-size: 20px; font-weight: 600; }
-.hands-state { margin: 0; color: var(--text-secondary); font-size: 14px; }
-.hands-state[data-live="true"] { color: var(--success); font-weight: 600; }
-.hands-power { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 14px; cursor: pointer; }
-.hands-problem { grid-column: 1 / -1; margin: 0; padding: 12px 16px; border-radius: var(--radius-md); background: var(--accent-soft); font-size: 14px; line-height: 1.6; }
+.hands {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 356px);
+  gap: 16px 20px;
+  align-items: start;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding-bottom: 24px;
+  color: var(--text-primary);
+}
 
-.hands-stage { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-lg); background: var(--app-bg-deep); }
+.hands-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.hands-head-title { display: flex; align-items: center; gap: 10px; }
+.hands-head h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.hands-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.hands-badge[data-live="true"] {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+}
+.hands-power { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.hands-problem {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.hands-main, .hands-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.hands-card {
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hands-card h3 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--text-primary); }
+
+/* 鏡頭舞台 */
+.hands-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-light);
+  background: var(--app-bg-deep);
+}
 .hands-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.hands-stage p { margin: 0; max-width: 34em; padding: 24px; color: var(--text-secondary); font-size: 14px; line-height: 1.8; text-align: center; }
-.hands-stats { min-height: 1.6em; margin: 8px 0 0; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.hands-stage-empty {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 30em;
+  padding: 24px;
+  text-align: center;
+}
+.hands-stage-empty p { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.65; }
+.hands-live-pill {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(15, 18, 24, .68);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.hands-live-pill[data-active="true"] { background: color-mix(in srgb, var(--accent-primary) 88%, #000); }
+.hands-live-stats {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 18, 24, .56);
+  color: rgba(255, 255, 255, .86);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 
-.hands-field { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; font-size: 14px; }
-.hands-field > span:first-child { flex: none; }
-.hands-field .select, .hands-field .custom-select { width: min(220px, 100%); min-width: 0; }
-.hands-range { display: flex; align-items: center; gap: 12px; width: min(220px, 100%); }
+/* 同頁互動練習場 */
+.hands-practice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.hands-practice-title-row { display: flex; align-items: center; gap: 8px; }
+.hands-practice-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-light);
+  background: var(--surface-subtle);
+}
+.hands-step-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-control) - 3px);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+.hands-step-tab:hover { color: var(--text-primary); background: var(--surface-hover); }
+.hands-step-tab.is-active {
+  border-color: var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.hands-step-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-medium, var(--border-light));
+  flex: none;
+}
+.hands-step-tab.is-done .hands-step-dot { background: var(--success); }
+.hands-step-tab.is-active:not(.is-done) .hands-step-dot { background: var(--accent-primary); }
+
+.hands-practice-prompt { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.hands-arena {
+  position: relative;
+  min-height: 172px;
+  padding: 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-light);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+/* 關卡 1：移動與點擊 */
+.hands-targets { display: flex; align-items: center; justify-content: space-around; width: 100%; max-width: 440px; gap: 16px; }
+.hands-target-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--accent-primary) 65%, transparent);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), border-color 140ms var(--ease-out);
+}
+.hands-target-btn:hover { transform: scale(1.06); background: var(--accent-soft); }
+.hands-target-btn:active { transform: scale(0.95); }
+.hands-target-btn.is-hit {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 16%, var(--bg-secondary));
+  color: var(--success);
+}
+
+/* 關卡 2：拖曳搬運 */
+.hands-drag-board { position: relative; width: 100%; height: 140px; }
+.hands-drag-zone {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 132px;
+  height: 92px;
+  border-radius: var(--radius-md);
+  border: 2px dashed var(--border-light);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  display: grid;
+  place-items: center;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+.hands-drag-zone.is-over { border-color: var(--accent-primary); background: var(--accent-soft); color: var(--accent-primary); }
+.hands-drag-zone.is-done { border-style: solid; border-color: var(--success); background: color-mix(in srgb, var(--success) 12%, var(--bg-secondary)); color: var(--success); font-weight: 600; }
+.hands-drag-chip {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 96px;
+  height: 62px;
+  border-radius: var(--radius-control);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 55%, transparent);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+}
+.hands-drag-chip.is-dragging { cursor: grabbing; border-color: var(--accent-primary); background: var(--accent-soft); box-shadow: 0 8px 20px rgba(0, 0, 0, .14); }
+
+/* 關卡 3：兩指滾動 */
+.hands-scroll-wrap { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 8px; }
+.hands-scroll-box {
+  height: 118px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hands-scroll-item {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  display: flex;
+  justify-content: space-between;
+}
+.hands-scroll-item.is-goal { background: color-mix(in srgb, var(--success) 14%, var(--surface-subtle)); color: var(--success); font-weight: 600; }
+.hands-scroll-track { height: 5px; border-radius: 999px; background: var(--surface-hover); overflow: hidden; }
+.hands-scroll-bar { height: 100%; width: 0; border-radius: 999px; background: var(--accent-primary); transition: width 90ms linear; }
+
+/* 關卡 4：右鍵點擊 */
+.hands-right-pad {
+  width: min(320px, 100%);
+  min-height: 108px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  border: 2px dashed color-mix(in srgb, var(--accent-primary) 50%, transparent);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: context-menu;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+.hands-right-pad small { font-size: 12px; color: var(--text-secondary); font-weight: 400; }
+.hands-right-pad.is-done {
+  border-style: solid;
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--bg-secondary));
+  color: var(--success);
+}
+
+/* 關卡 5：提起與語音 */
+.hands-pose-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; max-width: 440px; }
+.hands-pose-card {
+  padding: 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-light);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+.hands-pose-card strong { font-size: 13.5px; color: var(--text-primary); }
+.hands-pose-card span { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.hands-pose-card.is-done {
+  border-color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, var(--bg-secondary));
+}
+.hands-pose-card.is-done strong { color: var(--success); }
+
+/* 右側控制與手勢一覽 */
+.hands-controls { gap: 10px; }
+.hands-field-wrap { display: flex; flex-direction: column; gap: 4px; }
+.hands-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 13.5px; font-weight: 500; }
+.hands-field > span:first-child { flex: none; color: var(--text-primary); }
+.hands-field .select, .hands-field .custom-select { flex: 1 1 160px; max-width: 210px; min-width: 0; }
+.hands-range { display: flex; align-items: center; gap: 10px; flex: 1 1 160px; max-width: 210px; }
 .hands-range .range-input { flex: 1; min-width: 0; }
-.hands-range output { flex: none; width: 3ch; text-align: right; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.hands-range output { flex: none; width: 3ch; text-align: right; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.hands-share-note { font-size: 11.5px; color: var(--text-tertiary); line-height: 1.45; }
 
-.hands-moves { margin: 12px 0 0; border-top: 1px solid var(--border-light); }
-.hands-moves > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 9px 10px; border-bottom: 1px solid var(--border-light); font-size: 14px; line-height: 1.5; transition: background-color 120ms ease-out; }
-.hands-moves dt { color: var(--text-secondary); }
-.hands-moves dd { margin: 0; font-weight: 600; }
+.hands-moves { margin: 0; display: flex; flex-direction: column; }
+.hands-moves > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 8px;
+  border-top: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.4;
+  transition: background-color 120ms var(--ease-out);
+}
+.hands-moves > div:first-child { border-top: 0; }
+.hands-moves dt { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.hands-moves dd { margin: 0; font-weight: 600; color: var(--text-primary); flex: none; }
+.hands-move-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-medium, var(--border-light)); flex: none; }
 .hands-moves > div[data-on="true"] { background: var(--accent-soft); }
-.hands-moves > div[data-on="true"] dt { color: var(--text-primary); }
-.hands-hint { margin: 12px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
+.hands-moves > div[data-on="true"] dt { color: var(--text-primary); font-weight: 500; }
+.hands-moves > div[data-on="true"] .hands-move-dot { background: var(--accent-primary); }
+.hands-hint { margin: 2px 0 0; color: var(--text-tertiary); font-size: 12px; line-height: 1.5; }
 
 @media (max-width: 960px) { .hands { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) {
+  .hands-step-tab, .hands-target-btn, .hands-drag-zone, .hands-right-pad, .hands-pose-card, .hands-moves > div, .hands-scroll-bar { transition: none; }
+}

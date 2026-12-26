@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::Media::DirectShow::{CameraControl_Exposure, CameraControl_Flags_Auto, CameraControl_Flags_Manual, IAMCameraControl};
 
+use crate::camera::hub::SharedCamera;
 use crate::camera::image::Image;
-use crate::camera::source::Camera;
 
 const EXPOSURE: i32 = CameraControl_Exposure.0;
 const AUTO: i32 = CameraControl_Flags_Auto.0;
@@ -28,7 +28,7 @@ pub struct Exposure {
 
 impl Exposure {
     /// 鏡頭不給調就回 None，照它原本的樣子拍。
-    pub fn open(camera: &Camera) -> Option<Self> {
+    pub fn open(camera: &SharedCamera) -> Option<Self> {
         let control: IAMCameraControl = camera.control()?;
         let (mut value, mut mode) = (0, 0);
         let (mut shortest, mut longest, mut step, mut usual, mut modes) = (0, 0, 0, 0, 0);
@@ -73,10 +73,10 @@ impl Drop for Exposure {
 
 /// 白到這裡就看不出形狀了
 const BURNT: u8 = 245;
-/// 整張平均暗到這樣才算太暗：使用者的暗房在 1/64 秒約 21，照樣認得準
-const TOO_DARK: f32 = 9.0;
-/// 每換一次畫面都會閃一下，所以換過一次，下次就要等兩倍久：再怎麼樣都不會一直閃
-const FIRST_WAIT: Duration = Duration::from_millis(1000);
+/// 整張平均暗到這樣就放寬到 1/32 秒（仍然跑滿 30 fps，光學進光量翻倍，暗房找手明顯更靈敏）
+const TOO_DARK: f32 = 26.0;
+/// 剛啟動時快速確認一次亮度，換過之後越等越久避免反覆閃爍
+const FIRST_WAIT: Duration = Duration::from_millis(400);
 const LONGEST_WAIT: Duration = Duration::from_secs(600);
 
 /// 看整個畫面（不只手附近，手移來移去才不會跟著變）太白還是太暗，決定鏡頭要不要換一格。

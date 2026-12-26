@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use anyhow::Error;
 
 use super::light::Exposure;
+use crate::camera::hub::SharedCamera;
 use crate::camera::image::Image;
-use crate::camera::source::{Camera, MfRuntime, id_of, list};
+use crate::camera::source::{MfRuntime, id_of, list};
 
 const WIDTH: u32 = 1280;
 
@@ -80,7 +81,7 @@ fn read(label: &str, shared: &Shared) -> Result<(), Problem> {
     let refused = |error: Error| (reason(&error), error);
     let _media = MfRuntime::start().map_err(refused)?;
     let wanted = if label.is_empty() { None } else { id_of(label) }.unwrap_or_default();
-    let mut camera = Camera::open(&wanted, WIDTH).map_err(refused)?;
+    let mut camera = SharedCamera::open(&wanted, WIDTH, false).map_err(refused)?;
     let mut exposure = Exposure::open(&camera);
     let mut started = false;
     while !shared.stop.load(Ordering::Relaxed) {
@@ -88,6 +89,14 @@ fn read(label: &str, shared: &Shared) -> Result<(), Problem> {
         camera.read(&mut image).map_err(|error| if started { ("CAMERA_LOST", error) } else { refused(error) })?;
         started = true;
         shared.put(Ok(Arc::new(Shot { image, at: Instant::now() })));
+        if camera.vcam_active() {
+            // 虛擬鏡頭正在使用同一顆鏡頭時還原手動曝光，避免視訊畫面被壓暗
+            drop(exposure.take());
+            continue;
+        }
+        if exposure.is_none() && camera.is_producer() {
+            exposure = Exposure::open(&camera);
+        }
         let step = shared.light.swap(0, Ordering::Relaxed);
         if let Some(exposure) = exposure.as_mut().filter(|_| step != 0) {
             exposure.step(step);

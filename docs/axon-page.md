@@ -1,4 +1,4 @@
-# Axon 頁（語音 AI 助手＋Agent）與手勢滑鼠頁（第 0 步第四版等使用者試）
+# Axon 頁（語音 AI 助手＋Agent）與手勢滑鼠頁（階段 0～4 已全部完成）
 
 研究日期 2026-12-24。價格、版本會變，動工前重查。標「實測」的是在開發機上量的，其餘出處見文末。
 
@@ -138,7 +138,7 @@
 ### 已知限制
 - 手張開但五指直直戳向鏡頭時，看起來跟指東西一樣，不會停。
 - 以系統管理員執行的程式與 UAC 視窗不收模擬滑鼠（Windows 規定）。
-- 跟「收音與鏡頭」頁會搶同一顆鏡頭，動工時要測共用。
+- Windows 上已透過 `camera/hub.rs` 共享記憶體與「收音與鏡頭」虛擬鏡頭、Axon 多螢幕扭頭跟隨三處自動共用同一顆實體鏡頭（實機三進程並發與 Producer 中斷交棒已驗過）。
 
 ## 2. 眼神跟隨
 
@@ -338,7 +338,7 @@
 - [x] 2C 本機喚醒詞（`axondeck-studio kws` 動態載入 `sherpa-onnx-c-api.dll`＋Zipformer zh-en 3M chunk-8 按需下載、固定門檻 0.15、可選實體或虛擬麥克風，僅 Live 通話時暫停）＋排程提醒 Edge TTS 語音唸出（通話中改由 Live 口頭插播）＋全 App 工具橋接（`axondeck_settings`、`axondeck_local_si`、`axondeck_imagegen` Miroxen 本機生圖生影片、`axondeck_transcribe`、`axondeck_tts`、`axondeck_translate`、`axondeck_system`、`axondeck_usage`、`axondeck_navigate`）＋實體螢幕即時發光框選 `highlight_screen`＋Live×Agent 雙向協同（共享螢幕脈絡與 `answer_agent` 口頭確認）（2026-12-26）
 - [x] 2D 多螢幕扭頭／眼神跟隨（Windows：`axondeck-studio gaze` 用既有 232 KB `yunet.onnx` 5 臉部關鍵點＋虹膜中心偏移、10 Hz CPU 單緒低耗運作，戴眼鏡反光自動退回純頭向；零校準依螢幕幾何即可用，Axon 設定頁另附「每塊螢幕看 1 秒」螢幕亮邊導引快速校準與鏡頭選擇；懸浮視窗頂欄按鈕與設定雙向同步、關窗 3.5 秒自動釋放鏡頭、手動拖曳後暫停 4 秒防回彈；Mac／Linux 隱藏開關保留標題列拖曳）（2026-12-26）
 - [x] 3 Computer Use（自家 Rust `axondeck-probe cua` 原生引擎：前景跨螢幕多 DPI 批次連招＋發光滑鼠游標光環／點擊波紋／螢幕亮邊／頂部即時動作 HUD＋動真滑鼠／Esc／停止鈕毫秒級中止；背景非侵入多開並行：`cua_browser` 最多 4 條隱藏瀏覽器槽附 PiP 觀看＋`cua_desktop` 背景視窗 `PrintWindow` 截圖與 UIA `Invoke`/`SetValue`/`PostMessage`；零常駐開銷）（2026-12-26）
-- [ ] 4 手勢正式版＋練習頁
+- [x] 4 手勢正式版＋同頁互動練習場＋三處共用同一顆鏡頭（`hands` 頁正式版雙欄版面：即時鏡頭舞台含指尖高亮／浮動動作膠囊、同頁 5 關互動練習場涵蓋點擊／拖曳／滾動／右鍵／提起與語音、精簡設定與即時手勢指示燈；`native/axondeck-studio/src/camera/hub.rs` 透過 `Local\` 共享記憶體＋命名互斥鎖讓虛擬鏡頭、手勢滑鼠、多螢幕扭頭跟隨三處同時共用同一顆實體鏡頭並支援 Producer 離場自動無縫交棒，全部關閉立刻釋放鏡頭）（2026-12-26）
 
 手勢（4）先做 Windows，讀鏡頭那支 Mac／Linux 要另寫；1～3 已移植到三平台（2026-12-26），差別如下：
 
@@ -354,7 +354,7 @@
 
 ## 還沒驗證
 
-真鏡頭與真手的準度和延遲、握拳手勢、鏡頭共用、真人聲音的喚醒詞命中與誤觸率、OpenRouter 即時語音實際連線（還沒用金鑰試）、Gemini Live 1 臺灣口音、DeepSeek 實際操作 Windows 的成功率（官方 OSWorld V2.1 83.3 分是自家離線子集）。
+macOS／Linux 實機桌面（Wayland 真桌面）、長時間語音通話＋喚醒詞於不同環境噪音的誤觸率統計。
 
 ## 出處
 

@@ -17,24 +17,24 @@ const FINGER = [5, 6, 7, 8]
 const PALM = [0, 5, 9, 13, 17]
 /** 某個關節跟大家差超過這麼多（手掌長）＝那一張看錯了，不算它 */
 const JUMP = 0.3
-/** 每張的機率只信一半，閃一下不算數 */
-const TRUST = 0.5
-/** 換手勢要比較確定才算，離開時放寬，才不會在邊界跳來跳去 */
-const POSE_ON = 0.6
-const POSE_OFF = 0.35
+/** 每張機率與前一張平滑，兼顧靈敏反應與去抖 */
+const TRUST = 0.6
+/** 換手勢門檻：5 類機率過半即明確切入，離開時放寬避免邊界抖動 */
+const POSE_ON = 0.5
+const POSE_OFF = 0.32
 /** 開始後要明確變成別的手勢、而且撐一下，才算收起來；按著鍵時更不輕易放 */
 const POSE_GONE = 0.7
 const GONE_MS = 120
 const GONE_PRESSED_MS = 250
 
 /** 拇指扳機：跟這個人平常翹多開比，貼近到這個比例＝按下，離開到這個比例＝放開 */
-const PRESS_ON = 0.42
-const PRESS_OFF = 0.62
+const PRESS_ON = 0.48
+const PRESS_OFF = 0.66
 /** 每個人翹得不一樣開，邊用邊學，但不會超出這個範圍（手掌長） */
 const WIDE_MIN = 0.45
 const WIDE_MAX = 0.8
 /** 要先看到拇指離開這麼久，貼下去才算按；拇指本來就貼著的人不會一直被當成按住 */
-const READY_MS = 80
+const READY_MS = 50
 /** 按下後手移動超過這麼多（手掌長）才開始拖曳，不然點一下會變成拖一小段 */
 const DRAG_START = 0.1
 const SCROLL_START = 0.05

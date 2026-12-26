@@ -1785,33 +1785,76 @@
           <section id="page-hands" class="page" aria-label="手勢滑鼠">
             <div class="hands">
               <header class="hands-head">
-                <h2>手勢滑鼠</h2>
-                <p id="handsState" class="hands-state" role="status"></p>
-                <label class="hands-power"><span>用手控制滑鼠</span><input type="checkbox" class="switch" id="handsOn" disabled /></label>
+                <div class="hands-head-title">
+                  <h2>手勢滑鼠</h2>
+                  <span id="handsState" class="hands-badge" role="status">已關閉</span>
+                </div>
+                <label class="hands-power">
+                  <span>用手控制滑鼠</span>
+                  <input type="checkbox" class="switch" id="handsOn" disabled />
+                </label>
               </header>
               <p id="handsProblem" class="hands-problem" role="alert" hidden></p>
-              <div>
+              <div class="hands-main">
                 <div class="hands-stage">
                   <canvas id="handsView" aria-label="鏡頭看到的手"></canvas>
-                  <p id="handsStageHint">打開後鏡頭會亮起來。畫面只在這台電腦上看手，不存檔、不上傳。</p>
+                  <span id="handsLivePose" class="hands-live-pill" hidden></span>
+                  <span id="handsStats" class="hands-live-stats" hidden></span>
+                  <div id="handsStageHint" class="hands-stage-empty">
+                    <p>伸出食指就能當滑鼠用。畫面全程只在本機算，不存檔、不上傳。</p>
+                    <button type="button" id="handsStartBtn" class="btn btn-primary btn-sm">開啟手勢滑鼠</button>
+                  </div>
                 </div>
-                <p id="handsStats" class="hands-stats"></p>
+                <section class="hands-card hands-practice" aria-labelledby="handsPracticeTitle">
+                  <header class="hands-practice-head">
+                    <div class="hands-practice-title-row">
+                      <h3 id="handsPracticeTitle">互動練習</h3>
+                      <span id="handsPracticeScore" class="hands-badge">0 / 5</span>
+                    </div>
+                    <button type="button" id="handsPracticeReset" class="btn btn-secondary btn-sm">重練</button>
+                  </header>
+                  <nav id="handsPracticeTabs" class="hands-practice-tabs" role="tablist" aria-label="練習關卡">
+                    <button type="button" class="hands-step-tab is-active" role="tab" data-step="click" aria-selected="true"><span class="hands-step-dot"></span>點擊</button>
+                    <button type="button" class="hands-step-tab" role="tab" data-step="drag" aria-selected="false"><span class="hands-step-dot"></span>拖曳</button>
+                    <button type="button" class="hands-step-tab" role="tab" data-step="scroll" aria-selected="false"><span class="hands-step-dot"></span>滾動</button>
+                    <button type="button" class="hands-step-tab" role="tab" data-step="right" aria-selected="false"><span class="hands-step-dot"></span>右鍵</button>
+                    <button type="button" class="hands-step-tab" role="tab" data-step="lift" aria-selected="false"><span class="hands-step-dot"></span>提起與語音</button>
+                  </nav>
+                  <p id="handsPracticePrompt" class="hands-practice-prompt"></p>
+                  <div id="handsArena" class="hands-arena"></div>
+                </section>
               </div>
-              <div>
-                <label class="hands-field"><span>游標速度</span><span class="hands-range"><input type="range" class="range-input" id="handsSpeed" min="0" max="100" value="50" /><output id="handsSpeedOut">50</output></span></label>
-                <label class="hands-field"><span>使用的鏡頭</span><select class="select" id="handsCamera"></select></label>
-                <dl id="handsMoves" class="hands-moves">
-                  <div data-state="point"><dt>食指指著螢幕，拇指翹起來</dt><dd>移動游標</dd></div>
-                  <div data-state="press"><dt>拇指按下去再放開</dt><dd>左鍵，按兩下就是連點</dd></div>
-                  <div data-state="drag"><dt>拇指按住，移動</dt><dd>拖曳，手到邊邊會自己走</dd></div>
-                  <div data-state="hold"><dt>拖到一半握拳</dt><dd>抓著不放，換好位置再伸食指</dd></div>
-                  <div data-state="scroll"><dt>食指中指一起伸，上下移</dt><dd>滾動</dd></div>
-                  <div data-state="right"><dt>兩指伸著，拇指按一下</dt><dd>右鍵</dd></div>
-                  <div data-state="lift"><dt>手張開</dt><dd>提起來，游標不動</dd></div>
-                  <div data-state="talk"><dt>打電話手勢（拇指小指伸出）</dt><dd>比著講話，收掉就打成字</dd></div>
-                </dl>
-                <p class="hands-hint">連按兩下 Esc 立刻停止。碰一下真的滑鼠，會先讓給你 2 秒。</p>
-              </div>
+              <aside class="hands-side">
+                <section class="hands-card hands-controls" aria-label="手勢設定">
+                  <label class="hands-field">
+                    <span>游標速度</span>
+                    <span class="hands-range">
+                      <input type="range" class="range-input" id="handsSpeed" min="0" max="100" value="50" />
+                      <output id="handsSpeedOut">50</output>
+                    </span>
+                  </label>
+                  <div class="hands-field-wrap">
+                    <label class="hands-field">
+                      <span>追蹤鏡頭</span>
+                      <select class="select" id="handsCamera"></select>
+                    </label>
+                    <small class="hands-share-note">自動與虛擬鏡頭、多螢幕扭頭跟隨共用同一顆鏡頭。</small>
+                  </div>
+                </section>
+                <section class="hands-card hands-guide" aria-label="手勢一覽">
+                  <h3>手勢一覽</h3>
+                  <dl id="handsMoves" class="hands-moves">
+                    <div data-state="point"><dt><span class="hands-move-dot"></span>食指指著螢幕</dt><dd>移動游標</dd></div>
+                    <div data-state="press"><dt><span class="hands-move-dot"></span>拇指按下去再放開</dt><dd>左鍵／連點</dd></div>
+                    <div data-state="drag hold"><dt><span class="hands-move-dot"></span>拇指按住移／握拳續拖</dt><dd>拖曳搬運</dd></div>
+                    <div data-state="scroll"><dt><span class="hands-move-dot"></span>食指中指一起伸上下移</dt><dd>頁面滾動</dd></div>
+                    <div data-state="right"><dt><span class="hands-move-dot"></span>兩指伸著，拇指按一下</dt><dd>右鍵點擊</dd></div>
+                    <div data-state="lift"><dt><span class="hands-move-dot"></span>手張開</dt><dd>提起暫停</dd></div>
+                    <div data-state="talk"><dt><span class="hands-move-dot"></span>打電話手勢（拇指小指伸）</dt><dd>語音輸入</dd></div>
+                  </dl>
+                  <p class="hands-hint">連按兩下 Esc 隨時停止 · 碰一下真滑鼠暫停 2 秒</p>
+                </section>
+              </aside>
             </div>
           </section>
           <!-- 系統監控 -->

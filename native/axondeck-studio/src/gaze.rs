@@ -15,8 +15,9 @@ use ort::session::Session;
 use ort::value::TensorRef;
 use serde_json::json;
 
+use crate::camera::hub::SharedCamera;
 use crate::camera::image::{Crop, Image};
-use crate::camera::source::{Camera, MfRuntime, list};
+use crate::camera::source::{MfRuntime, list};
 use crate::engine_io::{commands, emit, emit_error};
 use crate::runtime::{Device, Runtime};
 
@@ -114,7 +115,7 @@ fn capture_loop(wanted: &str, slot: &FrameSlot) -> Result<(), Problem> {
     let refused = |error: Error| (camera_reason(&error), error);
     let _media = MfRuntime::start().map_err(refused)?;
     let cam_id = resolve_camera_id(wanted);
-    let mut camera = Camera::open(&cam_id, CAPTURE_WIDTH).map_err(refused)?;
+    let mut camera = SharedCamera::open(&cam_id, CAPTURE_WIDTH, false).map_err(refused)?;
     let mut started = false;
     while !slot.stop.load(Ordering::Relaxed) {
         let mut frame = Image::default();

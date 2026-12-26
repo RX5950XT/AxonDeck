@@ -43,7 +43,7 @@ const CAL_MIN_SAMPLES = 3
 const CAL_STABLE_DELTA = 0.035
 
 const PROBLEMS = Object.freeze({
-  CAMERA_BUSY: '鏡頭正被別的程式使用（例如收音與鏡頭、手勢滑鼠或視訊軟體），請關閉或改選其他鏡頭。',
+  CAMERA_BUSY: '鏡頭正被外部視訊程式佔用（AxonDeck 內的虛擬鏡頭與手勢滑鼠已自動共用），請先關閉該程式或改選其他鏡頭。',
   CAMERA_DENIED: '系統未允許存取鏡頭，請到 Windows 設定 → 隱私權與安全性 → 相機開啟權限。',
   CAMERA_NONE: '找不到可用的實體鏡頭，請確認鏡頭已接好。',
   CAMERA_LOST: '鏡頭已斷線，請重新接好再開啟。',

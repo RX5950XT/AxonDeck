@@ -2,7 +2,7 @@
 
 # AxonDeck
 
-桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
+桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、Axon 語音與電腦操控助手、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、手勢滑鼠、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
 **目前版本 v1.98.5** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
@@ -25,7 +25,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | 頁面 | 做什麼 |
 |---|---|
 | **Super Intelligence** | AI 對話（雲端／本機模型）、六家網頁版 AI、Telegram（最多 4 格並排）、專案工作區＋終端機＋內建瀏覽器 |
-| **Axon** | 交代一件事就自己做完的助手：查網路、讀寫檔案、下指令、看一眼你的畫面並圈出要按哪裡、找照片、畫圖；回答會搭配圖表、行程表、可以拉動試算的小工具；刪除、寄出、付款前會先問 |
+| **Axon** | 主對話＋頻道式 AI 助手：打字、喊喚醒詞或快捷鍵叫出懸浮視窗端到端即時語音對話；會查網路、讀寫檔案、下指令、看螢幕並發光框出目標、前景／背景操控電腦、排程提醒與呼叫 App 內各項功能；刪除、寄出、付款前會先問 |
 | **瀏覽器** | 內建瀏覽器，支援 Chrome 擴充功能 |
 | **檔案** | 整機檔案總管：分頁、雙欄、真縮圖、資料夾大小、資源回收筒、整機搜尋、ZIP 與手機瀏覽 |
 | **語音轉文字** | 檔案轉錄、錄音機、即時字幕、全域語音輸入 |
@@ -33,7 +33,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | **文字轉語音** | 本機 Breeze-TTS-2：聲音設計、語音克隆、語氣指導、字幕配音 |
 | **生成圖片影像** | 內嵌 Miroxen：Qwen-Image 生圖、MiniMax-H3 生有聲影片 |
 | **收音與鏡頭** | 麥克風降噪、虛擬背景、自動置中（取代 NVIDIA Broadcast，不限顯示卡品牌） |
-| **手勢滑鼠** | 用鏡頭看你的手來操控滑鼠：移動、點擊、拖曳、滾動、語音輸入（只有 Windows） |
+| **手勢滑鼠** | 用鏡頭看你的手操控滑鼠（移動、點擊、拖曳、滾動、右鍵、提起暫停、語音輸入），同頁內建 5 關互動練習場，並與虛擬鏡頭、扭頭跟隨自動共用同一顆鏡頭（只有 Windows） |
 | **系統監控** | 硬體規格與即時讀數、使用時長、處理程序、風扇、效能調整、壓力測試、磁碟空間 |
 | **Local SI** | 從 Hugging Face 搜尋、下載、載入 GGUF 模型，自動決定最佳參數 |
 | **設定** | 雲端模型、外觀、反向代理（Antigravity＋Grok）、軟體安裝與更新、AI CLI 版本 |
@@ -51,6 +51,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | Axon 看畫面、圈出按鈕、操控別的程式 | ✓ | ✓（要給「螢幕錄製」與「輔助使用」權限） | ✓（Wayland 只能看你選的畫面、操控背景視窗，不能圈按鈕或接管滑鼠） |
 | Axon 在看不見的桌面開程式 | ✓ | — | ✓（要有 `xvfb`） |
 | Axon 喚醒詞 | ✓ | ✓（要給「麥克風」權限） | ✓（要有 `pactl`） |
+| Axon 多螢幕扭頭跟隨 | ✓（支援快速校準，與虛擬鏡頭／手勢共用鏡頭） | —（懸浮視窗可手動拖曳換螢幕） | —（懸浮視窗可手動拖曳換螢幕） |
 | 螢幕翻譯、PDF 翻譯 | ✓ | — | 要自己編 OCR 版 llama.cpp（`scripts/build-unlimited-ocr2-linux.sh`） |
 | 生成圖片影像（Miroxen） | ✓（NVIDIA RTX 30+） | — | 要自己編 Linux 引擎 |
 | 本機模型加速 | CUDA／Vulkan | Metal | CUDA／Vulkan |
@@ -64,13 +65,15 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 ## 功能重點
 
 - **AI 對話**：OpenAI 相容端點、多組供應商、逐字串流、圖片輸入、生圖模型、思考強度、重新生成與分叉；側欄一鍵開 ChatGPT、Gemini、Claude、Grok、DeepSeek、Meta AI 網頁版。
+- **Axon**：主對話搭配 Discord 式頻道與分類（各自獨立英文工作資料夾與記憶，彼此可互相感知與發送訊息），支援多段選字追問、收藏側欄與獨立排程／設定頁；可透過快捷鍵或本機喚醒詞（預設「Hey Axon」，離線辨識不上雲端）喚出六套主題同步的懸浮視窗並進行端到端即時語音通話；Windows 支援多螢幕扭頭跟隨與快速校準、前景跨螢幕批次操控（附發光游標與即時動作 HUD）及背景多開視窗／隱藏桌面並行操作；看畫面時螢幕四邊亮起光邊並可直接在畫面上發光框出目標。
+- **手勢滑鼠**：Windows 專用免觸控滑鼠，採用「食指指向＋拇指按壓」觸控板式手勢（移動、左鍵／連點、拖曳與握拳續拖、兩指滾動、右鍵、張開手提起暫停、打電話手勢啟動語音輸入）；同頁內建 5 關互動練習場，連按兩下 Esc 立刻停止、碰一下真滑鼠自動暫停讓出 2 秒。
 - **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄；「AI 設定」管理五家的規則檔、MCP、Skills、外掛、子代理，也看得到 Hooks。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態圖示（滑鼠移上去看文字與上下文用量），可一鍵建 worktree 並開 agent；Git 面板的「工作樹」列出每棵樹裡 AI 的狀態、改了幾個檔案、落後多少，也會提醒哪兩棵改到同一個檔案。
 - **額度條**：集中看 Claude Code、Codex、Antigravity、OpenCode Go、Grok、Ollama Cloud、Command Code 的已用額度與重置倒數；額度快重置提醒、5 小時窗口預熱（Claude Code／Codex／Antigravity 各自開關，自動偵測窗口沒在跑就送一句）；切換 Claude Code 供應商（含官方訂閱多帳號）、掃本機紀錄算實際 token 與花費。
 - **原生媒體播放器**：圖片、動畫、影片、音樂用獨立視窗開，支援動態 WebP、HEIC、JXL、PSD 與常見影音格式；Windows 上設為預設程式後檔案總管也顯示真縮圖。
 - **語音轉文字**：檔案轉錄（最長 4 小時）、錄音機（麥克風／系統聲音混音）、即時字幕（邊聽邊修正、可翻譯）、任何程式裡按住熱鍵講話放開就貼上整理好的文字。
 - **翻譯**：不限字數文字翻譯、臺灣譯名術語表（約 21 萬條）、螢幕取景框自動 OCR 翻譯、PDF／圖片保留版面翻譯並輸出新 PDF。
 - **文字轉語音**：本機 Breeze-TTS-2（聲音設計、語音克隆、語氣指導、字幕配音、版本比較），或改用雲端 `/audio/speech`。官方模型與輸出限研究、非商業用途。
-- **收音與鏡頭**：降噪與自動音量（DPDFNet-2，只用處理器）、背景模糊／換圖／純色（Robust Video Matting 用顯示卡，沒有顯示卡改用 MediaPipe Selfie）、自動置中（YuNet）。沒有程式在用時，實體麥克風、鏡頭與模型都是關的。視訊與通話軟體直接選「AxonDeck 麥克風」「AxonDeck Camera」。Windows 的虛擬麥克風用 [VB-CABLE](https://www.vb-cable.com)（VB-Audio 的捐贈軟體，非開源；公司或機構使用要向 VB-Audio 購買授權），由使用者按下安裝才從官網下載；Linux 直接在 PipeWire／PulseAudio 建虛擬麥克風，不用驅動也不用密碼。Linux 沒有虛擬鏡頭（要另裝核心模組），macOS 兩樣都沒有（要 Apple 付費簽章與音訊驅動）。
+- **收音與鏡頭**：降噪與自動音量（DPDFNet-2，只用處理器）、背景模糊／換圖／純色（Robust Video Matting 用顯示卡，沒有顯示卡改用 MediaPipe Selfie）、自動置中（YuNet）。沒有程式在用時，實體麥克風、鏡頭與模型都是關的；Windows 上虛擬鏡頭、手勢滑鼠與多螢幕扭頭跟隨會透過本機共享記憶體自動共用同一顆實體鏡頭並無縫交棒，不會互搶。視訊與通話軟體直接選「AxonDeck 麥克風」「AxonDeck Camera」。Windows 的虛擬麥克風用 [VB-CABLE](https://www.vb-cable.com)（VB-Audio 的捐贈軟體，非開源；公司或機構使用要向 VB-Audio 購買授權），由使用者按下安裝才從官網下載；Linux 直接在 PipeWire／PulseAudio 建虛擬麥克風，不用驅動也不用密碼。Linux 沒有虛擬鏡頭（要另裝核心模組），macOS 兩樣都沒有（要 Apple 付費簽章與音訊驅動）。
 - **系統監控**：即時曲線與完整硬體規格、應用與網站使用時長、處理程序、風扇曲線、壓力測試、磁碟空間 treemap。
 - **Local SI**：搜尋 Hugging Face GGUF、算得出跑不跑得動、一鍵裝 llama.cpp、實測挑最快參數；載入的模型直接出現在 AI 對話，另有本機 API。
 - **反向代理**：把本機 Antigravity 與 Grok CLI 的登入轉成 OpenAI／Anthropic 相容 API（只聽 `127.0.0.1`、強制金鑰、附流量日誌）。
@@ -112,4 +115,4 @@ CI：推 `master` 時 GitHub Actions 自動在 macOS（arm64＋x64，打包＋�
 
 ## 授權
 
-GPL-3.0（內建瀏覽器的 Chrome 擴充功能支援使用 [electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)，授權為 GPL-3.0），全文見 [LICENSE](./LICENSE)。「收音與鏡頭」的虛擬鏡頭改自 [CamLights](https://github.com/pdinsd/CamLights)（Apache-2.0），模型為 [DPDFNet](https://huggingface.co/Ceva-IP/DPDFNet)（Apache-2.0）、[Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting)（GPL-3.0）、MediaPipe Selfie（Apache-2.0）、[YuNet](https://huggingface.co/opencv/face_detection_yunet)（MIT），首次使用時才下載。原生媒體播放器相依元件授權見 `resources/media-NOTICE.txt`。術語庫資料來自國家教育研究院學術名詞（[政府資料開放平臺](https://data.gov.tw/)，政府資料開放授權條款第 1 版）。
+GPL-3.0（內建瀏覽器的 Chrome 擴充功能支援使用 [electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)，授權為 GPL-3.0），全文見 [LICENSE](./LICENSE)。「收音與鏡頭」的虛擬鏡頭改自 [CamLights](https://github.com/pdinsd/CamLights)（Apache-2.0），按需下載之本機模型包含 [DPDFNet](https://huggingface.co/Ceva-IP/DPDFNet)（Apache-2.0）、[Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting)（GPL-3.0）、MediaPipe Selfie（Apache-2.0）、[YuNet](https://huggingface.co/opencv/face_detection_yunet)（MIT）、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) Zipformer KWS（Apache-2.0）、[RTMPose / RTMDet](https://github.com/open-mmlab/mmpose)（Apache-2.0）與 [HaGRID](https://github.com/ai-forever/dynamic_gestures)（Apache-2.0），首次使用時才下載。原生媒體播放器相依元件授權見 `resources/media-NOTICE.txt`。術語庫資料來自國家教育研究院學術名詞（[政府資料開放平臺](https://data.gov.tw/)，政府資料開放授權條款第 1 版）。

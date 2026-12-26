@@ -110,15 +110,15 @@ impl State {
             }
         }
         if self.show_queue && !self.clean_view {
-            self.paint.fill(dc, rect(content,0,queue,area.bottom),rgb(0x1c2123));
-            self.paint.fill(dc,rect(content,0,p(1),area.bottom),rgb(0x343c3f));
-            self.paint.text(dc,"播放清單",rect(content+p(18),p(10),queue-p(132),p(26)),self.paint.normal,rgb(0xf4f1e8));
+            self.paint.fill(dc, rect(content,0,queue,area.bottom),self.paint.surface());
+            self.paint.fill(dc,rect(content,0,p(1),area.bottom),self.paint.line());
+            self.paint.text(dc,"播放清單",rect(content+p(18),p(10),queue-p(132),p(26)),self.paint.normal,self.paint.text_color());
             let count=if self.queue_query.is_empty() { format!("{} 個檔案",self.files.len()) } else { format!("{} / {} 個檔案",self.queue_indices.len(),self.files.len()) };
-            self.paint.text(dc,&count,rect(content+p(18),p(38),queue-p(36),p(20)),self.paint.small,rgb(0xc5c4bd));
-            self.paint.round(dc,rect(content+p(12),p(65),queue-p(26),p(36)),rgb(0x343c3f),8);
-            self.paint.fill(dc,rect(content+p(17),p(70),queue-p(38),p(26)),rgb(0x1c2123));
-            if self.queue_indices.is_empty() { self.paint.text(dc,if self.files.is_empty() { "拖入檔案，或按 + 加入" } else { "沒有符合的檔案" },rect(content+p(18),p(120),queue-p(36),p(28)),self.paint.small,rgb(0xc5c4bd)); }
-            self.paint.text(dc,"Enter 播放 · Delete 移除",rect(content+p(18),area.bottom-p(28),queue-p(36),p(22)),self.paint.small,rgb(0xc5c4bd));
+            self.paint.text(dc,&count,rect(content+p(18),p(38),queue-p(36),p(20)),self.paint.small,self.paint.muted());
+            self.paint.round(dc,rect(content+p(12),p(65),queue-p(26),p(36)),self.paint.line(),8);
+            self.paint.fill(dc,rect(content+p(17),p(70),queue-p(38),p(26)),self.paint.surface());
+            if self.queue_indices.is_empty() { self.paint.text(dc,if self.files.is_empty() { "拖入檔案，或按 + 加入" } else { "沒有符合的檔案" },rect(content+p(18),p(120),queue-p(36),p(28)),self.paint.small,self.paint.muted()); }
+            self.paint.text(dc,"Enter 播放 · Delete 移除",rect(content+p(18),area.bottom-p(28),queue-p(36),p(22)),self.paint.small,self.paint.muted());
         }
         if self.show_help { self.help(dc, rect(stage.left,stage.top,stage.right-stage.left,area.bottom-stage.top-p(8))); }
     }

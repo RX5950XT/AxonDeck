@@ -13,7 +13,7 @@
  */
 
 const path = require('path')
-const { isLightTheme } = require('../shared/app-themes.mjs')
+const appTheme = require('./app-theme')
 const { DEV_URL } = require('./dev-url')
 const { BrowserWindow, WebContentsView, shell } = require('electron')
 
@@ -112,7 +112,6 @@ async function snapshot(guest) {
 async function open(url, title = '', guest = null, slot = 0, compatible = false) {
   await options.prepareSession?.(compatible)
   const state = await snapshot(guest)
-  const light = isLightTheme(options.theme())
   const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1200,
@@ -121,12 +120,12 @@ async function open(url, title = '', guest = null, slot = 0, compatible = false)
     minHeight: 320,
     title: title || url,
     icon: options.icon || undefined,
-    backgroundColor: light ? '#e9eeec' : '#111417',
     autoHideMenuBar: !isMac,
     show: false,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, preload: options.preload }
   })
   if (!isMac) win.setMenu(null)
+  appTheme.follow(win)
   options.secure(win)
   const view = new WebContentsView({
     webPreferences: { partition: compatible ? 'persist:wsbrowser-clean' : 'persist:wsbrowser', sandbox: true, contextIsolation: true, nodeIntegration: false }
@@ -190,7 +189,7 @@ async function open(url, title = '', guest = null, slot = 0, compatible = false)
   })
   win.once('ready-to-show', () => win.show())
 
-  const query = { url, theme: light ? 'light' : 'dark' }
+  const query = { url }
   if (options.isDev) win.loadURL(`${DEV_URL}/pages/browser-window.html?${new URLSearchParams(query)}`)
   else win.loadFile(path.join(__dirname, '../renderer/pages/browser-window.html'), { query })
 

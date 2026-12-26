@@ -1,24 +1,21 @@
-/* 跟即時字幕（pages/subtitle.html）同一套深色面板；整個視窗就是取景範圍 */
+/* 配色來自 themes.css，跟即時字幕（pages/subtitle.html）同一套面板；整個視窗就是取景範圍 */
 :root {
-  --bg: #14191b;
-  --surface-strong: rgba(244, 241, 232, 0.14);
-  --border: rgba(244, 241, 232, 0.16);
-  --text: #f4f1e8;
-  --muted: #a6adab;
-  --accent: #7da6b7;
-  --danger: #e86960;
+  --bg: var(--surface-solid);
+  --surface-strong: var(--surface-hover);
+  --border: var(--glass-border-strong);
+  --text: var(--text-primary);
+  --muted: var(--text-secondary);
+  --accent: var(--accent-primary);
   --grab: 8px;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 * { box-sizing: border-box; }
-::selection { background: rgba(125, 166, 183, 0.35); }
 html, body { margin: 0; height: 100%; overflow: hidden; }
 body {
   display: flex;
   flex-direction: column;
   background: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   box-shadow: inset 0 0 0 1px var(--border);
   user-select: none;

@@ -7,8 +7,9 @@
  * 答案照「網站＋權限」記到 App 結束：不落盤，就不需要另一個撤銷用的設定頁。
  */
 
-const { BrowserWindow, dialog } = require('electron')
+const { BrowserWindow } = require('electron')
 const { allowPermission } = require('./ai-web')
+const { showMessage } = require('./themed-prompt')
 
 /** 要先問的權限 → 問句裡的白話 */
 const ASK = { 'clipboard-read': '讀取你的剪貼簿（剛複製的內容）', media: '使用麥克風' }
@@ -26,17 +27,7 @@ function originOf(url) {
 async function ask(contents, origin, permission) {
   const host = contents && !contents.isDestroyed() ? contents.hostWebContents || contents : null
   const parent = (host && BrowserWindow.fromWebContents(host)) || BrowserWindow.getFocusedWindow()
-  const options = {
-    type: /** @type {const} */ ('question'),
-    title: '網站權限',
-    message: `${origin} 想要${ASK[permission]}`,
-    buttons: ['不允許', '允許'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true
-  }
-  const { response } = await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))
-  return response === 1
+  return showMessage(parent, { title: '網站權限', message: `${origin} 想要${ASK[permission]}`, ok: '允許', cancel: '不允許', safe: true })
 }
 
 /** @param {import('electron').Session} ses */

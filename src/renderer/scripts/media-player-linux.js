@@ -534,7 +534,6 @@ document.addEventListener('keydown', (e) => {
 async function load(snap) {
   st.snap = snap
   st.failed.clear()
-  document.body.className = snap.theme === 'light' ? 'light' : 'dark'
   ui.queue.hidden = snap.items.length < 2
   paintToggles()
   await play(snap.index)

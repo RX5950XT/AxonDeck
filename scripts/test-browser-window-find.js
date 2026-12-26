@@ -57,6 +57,8 @@ class FakeWindow {
     wins.push(this)
   }
   setMenu() {}
+  setBackgroundColor() {}
+  setAccentColor() {}
   getContentSize() { return this._size }
   on(name, fn) { (this.handlers[name] ||= []).push(fn) }
   once(name, fn) { this.on(name, fn) }

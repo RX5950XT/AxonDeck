@@ -1,6 +1,7 @@
 const api = window.browserExtensionsAPI
 const params = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = params.get('theme') || 'dark'
+api.onTheme((theme) => { document.documentElement.dataset.theme = theme })
 let selected = params.get('extension') || '', rows = [], busy = false, removing = ''
 let view = params.get('view') === 'shortcuts' ? 'shortcuts' : 'list', recording = null
 const list = document.getElementById('extensionList'), detail = document.getElementById('detail'), status = document.getElementById('status')

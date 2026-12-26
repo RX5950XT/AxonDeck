@@ -9,10 +9,10 @@
  */
 
 const path = require('path')
-const { isLightTheme } = require('../shared/app-themes.mjs')
 const crypto = require('crypto')
 const { decode, decodeAs, encode, DECODERS } = require('./text-encoding')
 const { DEV_URL } = require('./dev-url')
+const appTheme = require('./app-theme')
 const { BrowserWindow, ipcMain, dialog, clipboard } = require('electron')
 const fsp = require('./raw-fs').promises
 const formats = require('./editor-formats.json')
@@ -38,9 +38,12 @@ const MAX_BYTES = 256 * 1024 * 1024
 /** 寫得回去的編碼；其他（Big5、GBK…）只能看，要改先「以 UTF-8 儲存」 */
 const WRITABLE = new Set(['utf8', 'utf8bom', 'utf16le'])
 
+/** 標題列高度，要跟 editor.css 的 .ed-bar 一致 */
+const BAR_HEIGHT = 38
+
 /** @type {Map<number, { win: Electron.BrowserWindow, file: string, dirty: boolean, closing: boolean, encoding: string, siteId: string, big?: any }>} */
 const entries = new Map()
-let options = { isDev: false, preload: '', icon: '', secure: (_win) => {}, theme: () => 'dark', imageBase: (_file) => '', forceClose: () => false, reveal: (_file) => {} }
+let options = { isDev: false, preload: '', icon: '', secure: (_win) => {}, imageBase: (_file) => '', forceClose: () => false, reveal: (_file) => {} }
 
 /**
  * 照 Windows 的規則取副檔名：`.gitignore` 的副檔名是 `gitignore`
@@ -64,12 +67,6 @@ function isOpenWith(file) {
 }
 
 function configure(next) { options = { ...options, ...next } }
-
-function overlay(theme) {
-  return theme === 'light'
-    ? { color: '#e9eeec', symbolColor: '#1e2528', height: 38 }
-    : { color: '#111417', symbolColor: '#f4f1e8', height: 38 }
-}
 
 const findOpen = (full) => [...entries.values()].find((entry) => entry.file.toLowerCase() === full.toLowerCase() && !entry.win.isDestroyed())
 
@@ -99,7 +96,6 @@ async function open(file, opts = {}) {
 }
 
 function createWindow(file) {
-  const theme = isLightTheme(options.theme()) ? 'light' : 'dark'
   const isMac = process.platform === 'darwin'
   const win = new BrowserWindow({
     width: 1100,
@@ -109,13 +105,13 @@ function createWindow(file) {
     title: `${path.basename(file)} — AxonDeck`,
     icon: options.icon || undefined,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 12, y: 11 } } : { titleBarOverlay: overlay(theme) }),
-    backgroundColor: overlay(theme).color,
+    ...(isMac ? { trafficLightPosition: { x: 12, y: 11 } } : { titleBarOverlay: appTheme.overlay(BAR_HEIGHT) }),
     show: false,
     autoHideMenuBar: !isMac,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, preload: options.preload }
   })
   if (!isMac) win.setMenu(null)
+  appTheme.follow(win, { overlayHeight: isMac ? 0 : BAR_HEIGHT })
   options.secure(win)
   const id = win.webContents.id
   const entry = { win, file, dirty: false, closing: false, encoding: 'utf8', siteId: crypto.randomBytes(8).toString('hex') }
@@ -164,16 +160,15 @@ async function load(entry, encoding) {
   if (encoding !== undefined && !Object.hasOwn(DECODERS, String(encoding))) throw fail('BAD_ENCODING', '不支援這個編碼')
   const stat = await fsp.stat(entry.file).catch(() => null)
   if (!stat?.isFile()) throw fail('NOT_FOUND', '找不到這個檔案')
-  const theme = isLightTheme(options.theme()) ? 'light' : 'dark'
   // 超過 Monaco 的上限：不整份讀進來，頁面改用唯讀分段檢視（`big-text.js`）
   if (stat.size > MAX_BYTES) {
     entry.encoding = 'big'
-    return { ...fileInfo(entry), preview: '', imageBase: '', big: true, size: stat.size, content: '', encoding: 'utf8', readonly: true, mtimeMs: stat.mtimeMs, theme }
+    return { ...fileInfo(entry), preview: '', imageBase: '', big: true, size: stat.size, content: '', encoding: 'utf8', readonly: true, mtimeMs: stat.mtimeMs }
   }
   const bytes = await fsp.readFile(entry.file)
   const decoded = encoding === undefined ? decode(bytes) : decodeAs(bytes, String(encoding))
   entry.encoding = decoded.encoding
-  return { ...fileInfo(entry), content: decoded.content, encoding: decoded.encoding, readonly: !WRITABLE.has(decoded.encoding), mtimeMs: stat.mtimeMs, theme }
+  return { ...fileInfo(entry), content: decoded.content, encoding: decoded.encoding, readonly: !WRITABLE.has(decoded.encoding), mtimeMs: stat.mtimeMs }
 }
 
 /** 先寫暫存再 rename（中途失敗不留下寫一半的原檔） */

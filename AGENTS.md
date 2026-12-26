@@ -236,6 +236,22 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - `backdrop-filter` 會偷走 `position: fixed` 基準；程式改 `<select>.value` 要 `syncCustomSelects()`；renderer JS 不准 `import './x.css'`（打包版用 `file://` 直接載 ES module，整條 import 鏈死掉）。
 - 禁用左側強調條／裝飾條；值不准 ellipsis（用 `overflow-wrap: anywhere`）；hover 才出現的操作等於沒有。
 
+### 主題一致（App 的每一扇視窗、彈窗、懸浮視窗都要跟主題）
+**做新視窗／彈窗**
+- 顏色只用 `themes.css` 的代幣（`pages/*.html` 直接 `<link>` 它，CSP 的 `style-src` 要有 `'self'`），不寫死色碼、不自己分深淺。主要按鈕用 `--select-option-selected`＋`--select-option-selected-text`；實色 danger／accent 上的字用 `--surface-solid`。
+- `data-theme` 由 `theme-preload.js` 自動給（含即時換），不用自己傳主題。不透明的 `BrowserWindow` 建好後呼叫 `appTheme.follow(win)`（底色＋標題列）；透明懸浮視窗不要呼叫，底會變實心。
+- 不用 `dialog.showMessageBox`（Windows 上永遠是系統白底），改 `themed-prompt.js` 的 `showMessage`／`openPrompt`。右鍵選單、檔案對話框由 `nativeTheme.themeSource` 跟深淺，只能改 `app-theme.js` 那一處；視窗 `closed` 當下改它 Electron 會崩潰，要晚一拍。
+- 刻意不跟主題的只有：看圖燈箱、框選的螢幕畫面、影片黑底、品牌色、Windows 關閉鈕的紅。
+
+**新增主題（少一處就有視窗退回深色，而且不報錯）**
+1. `src/shared/app-themes.mjs`：`FRAMES`；淺底再加 `LIGHT_THEMES`。
+2. `styles/themes.css`：整組代幣（含 `--select-option-*`、`--app-bg`），字的對比至少 4.5:1；有專屬裝飾才開 `theme-<名稱>.css`，並在 `index.html`、`pages/editor.html`、`pages/browser-window.html` 都 link。
+3. `index.html` 設定頁的主題卡片與色塊（`data-swatch`）；有寵物再接 `app.js` 的載入表。
+4. `pages/axon-overlay.html` 自帶的色票。
+5. Windows 原生播放器 `axondeck-media/ui.rs` 的 `Palette` 與 `set_theme`，改完要重編（`npm run build:media`）。
+6. 搜既有的 `[data-theme="deepseek"]`／`[data-theme="nailong"]` 補丁，看新主題需不需要同樣處理。
+7. **逐一開來看，新主題截圖、其他主題抽查，並在開著時換一次主題**：主視窗與彈出的功能頁、主視窗內的對話框／toast／選單、編輯視窗、瀏覽器視窗、擴充功能管理頁、Axon 懸浮視窗／操控條／螢幕亮邊／框選提示、手勢圈、語音輸入膠囊、即時字幕、螢幕翻譯、媒體播放器（Windows 原生含清單與選單、Linux 版）、權限與確認彈窗、網站登入彈窗、系統標題列與右鍵選單。
+
 ### 測試（CDP／e2e）
 - 在這個 App 裡開發這個 App 一律 `npm run dev:sandbox`（寫沙箱前先 `rm` 目的地，免得跟著連結寫回真資料）。
 - 暫存一律 `scripts/lib/test-temp.js`；CDP 用暫存 `--user-data-dir`，只 `taskkill /PID /T` 自己 spawn 的 pid（先 taskkill 再 `child.kill()`），**禁止 `/IM AxonDeck.exe`**。

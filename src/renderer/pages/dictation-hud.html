@@ -7,8 +7,10 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'"
     />
     <title>AxonDeck 語音輸入</title>
+    <link rel="stylesheet" href="../styles/themes.css" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
+      :root { --hud-shadow: 0 8px 28px rgba(0, 0, 0, 0.32), 0 0 0 1px var(--glass-border-strong) inset; }
 
       html, body {
         height: 100%;
@@ -23,7 +25,8 @@
         justify-content: flex-end;
         gap: 8px;
         padding-bottom: 30px;
-        font-family: "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+        font-family: var(--font-sans);
+        color: var(--text-primary);
         -webkit-user-select: none;
         user-select: none;
         /* 藥丸外的區域完全不吃滑鼠：不然這扇看不見的方框會擋住底下的程式 */
@@ -40,8 +43,8 @@
         max-width: 100%;
         padding: 6px;
         border-radius: 22px;
-        background: rgba(24, 24, 27, 0.94);
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.1) inset;
+        background: var(--surface-glass-strong);
+        box-shadow: var(--hud-shadow);
         pointer-events: auto;
         opacity: 0;
         transform: translateY(6px);
@@ -59,14 +62,14 @@
         border: 0;
         border-radius: 50%;
         cursor: pointer;
-        color: #fff;
-        background: rgba(255, 255, 255, 0.16);
+        color: var(--text-primary);
+        background: var(--surface-hover);
         transition: background 120ms ease, transform 120ms ease;
       }
-      .hud-btn:hover { background: rgba(255, 255, 255, 0.28); }
+      .hud-btn:hover { background: var(--glass-border-strong); }
       .hud-btn:active { transform: scale(0.92); }
-      .hud-btn.is-primary { color: #18181b; background: #fff; }
-      .hud-btn.is-primary:hover { background: rgba(255, 255, 255, 0.86); }
+      .hud-btn.is-primary { color: var(--select-option-selected-text); background: var(--select-option-selected); }
+      .hud-btn.is-primary:hover { filter: brightness(1.08); }
       .hud-btn svg { width: 15px; height: 15px; }
 
       /* 波形：每一格是一根長條，高度跟著音量走。
@@ -85,7 +88,7 @@
         width: 3px;
         height: 3px;
         border-radius: 999px;
-        background: rgba(255, 255, 255, 0.92);
+        background: var(--accent-primary);
         transition: height 110ms ease-out;
       }
 
@@ -102,8 +105,8 @@
         transition: transform 120ms ease;
       }
       .lang-btn svg { flex: 0 0 auto; width: 16px; height: 16px; }
-      .lang-btn.is-on { color: #0b2530; background: #8fd0e6; }
-      .lang-btn.is-on:hover { background: #a9dcee; }
+      .lang-btn.is-on { color: var(--select-option-selected-text); background: var(--select-option-selected); }
+      .lang-btn.is-on:hover { filter: brightness(1.08); }
       .lang-label:empty { display: none; }
 
       .menu {
@@ -113,8 +116,8 @@
         width: 288px;
         padding: 6px;
         border-radius: 14px;
-        background: rgba(24, 24, 27, 0.97);
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.1) inset;
+        background: var(--surface-solid);
+        box-shadow: var(--hud-shadow);
         pointer-events: auto;
       }
       .menu[hidden] { display: none; }
@@ -123,17 +126,17 @@
         border: 0;
         border-radius: 9px;
         cursor: pointer;
-        color: rgba(255, 255, 255, 0.86);
+        color: var(--text-primary);
         background: transparent;
         font: inherit;
         font-size: 13px;
       }
-      .menu button:hover { background: rgba(255, 255, 255, 0.14); }
-      .menu button[aria-checked="true"] { color: #0b2530; background: #8fd0e6; font-weight: 600; }
+      .menu button:hover { background: var(--surface-hover); }
+      .menu button[aria-checked="true"] { color: var(--select-option-selected-text); background: var(--select-option-selected); font-weight: 600; }
       .menu p {
         grid-column: 1 / -1;
         padding: 8px;
-        color: rgba(255, 255, 255, 0.86);
+        color: var(--text-secondary);
         font-size: 13px;
         text-align: center;
       }
@@ -157,14 +160,13 @@
         max-width: 420px;
         padding-right: 6px;
         overflow: hidden;
-        color: #fff;
         font-size: 13px;
         line-height: 1.4;
         -webkit-line-clamp: 3;
         -webkit-box-orient: vertical;
       }
 
-      .pill.is-error { background: rgba(74, 22, 26, 0.96); }
+      .pill.is-error { background: color-mix(in srgb, var(--danger) 22%, var(--surface-solid)); }
       .pill.is-error .wave { display: none; }
       .pill.is-error .hud-btn.is-primary, .pill.is-error .lang-btn { display: none; }
       /* 三行以內講完；main 那邊已先截到 MAX_ERROR_CHARS */

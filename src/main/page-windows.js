@@ -362,6 +362,14 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
     if (!hidden()) popup.show()
   }
 
+  /** 換主題：載入中與拉大小時露出的底色 */
+  function repaint() {
+    for (const { view, popup } of entries.values()) {
+      if (!view.webContents.isDestroyed()) view.setBackgroundColor(background())
+      if (popup && !popup.isDestroyed()) popup.setBackgroundColor(background())
+    }
+  }
+
   /** 閒置過久且沒有進行中工作的功能頁回收 renderer，釋放程序與 GPU 合成層 */
   async function sweepIdle() {
     if (disposed || sweeping || !(idleRetireMs > 0)) return
@@ -411,6 +419,7 @@ function createPageWindows({ main, isDev, icon, background, secure, hidden, onSh
   })
 
   return {
+    repaint,
     ready, navigate, prewarm, sweepIdle, publish,
     history: async (delta) => {
       const next = historyIndex + (delta === -1 ? -1 : 1)

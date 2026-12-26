@@ -1,7 +1,6 @@
 'use strict'
 
 const path = require('path')
-const { isLightTheme } = require('../shared/app-themes.mjs')
 const fs = require('./raw-fs').promises
 const { spawn } = require('child_process')
 const formats = require('./media-formats.json')
@@ -125,8 +124,7 @@ let linuxController = null
 function linuxPlayer() {
   if (!linuxController) {
     linuxController = require('./media-linux/controller').getController({
-      openWithSystem: (file) => openWithSystem(file),
-      theme: () => theme()
+      openWithSystem: (file) => openWithSystem(file)
     })
   }
   return linuxController
@@ -152,7 +150,7 @@ async function openMedia(file, options = {}) {
     return false
   }
   const hidden = options.hidden || process.env.AXONDECK_MEDIA_HIDDEN === '1'
-  const args = [`--theme=${isLightTheme(theme()) ? 'light' : 'dark'}`, ...(hidden ? ['--hidden'] : []), '--', file]
+  const args = [`--theme=${theme()}`, ...(hidden ? ['--hidden'] : []), '--', file]
   await new Promise((resolve, reject) => {
     const child = spawn(exe, args, { detached: true, windowsHide: Boolean(hidden), stdio: 'ignore', shell: false })
     child.once('error', () => reject(fail('無法啟動原生播放器')))

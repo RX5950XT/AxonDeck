@@ -1,5 +1,6 @@
 'use strict'
-const { BrowserWindow, ipcMain, nativeTheme } = require('electron')
+const { BrowserWindow, ipcMain } = require('electron')
+const appTheme = require('./app-theme')
 const { makeInvoke } = require('./ipc-invoke')
 const fs = require('fs').promises
 const path = require('path')
@@ -33,7 +34,7 @@ function createManager({ session, list, change, checkUpdates, installLocal, open
     const url = new URL(EXTENSIONS_PAGE_URL)
     if (view === 'shortcuts') url.searchParams.set('view', 'shortcuts')
     else url.searchParams.set('extension', /^[a-p]{32}$/.test(id) ? id : '')
-    url.searchParams.set('theme', nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
+    url.searchParams.set('theme', appTheme.current())
     return openUrl(url.href, source).then(() => undefined)
   }
   return { open }

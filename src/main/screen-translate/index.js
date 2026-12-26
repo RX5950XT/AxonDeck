@@ -3,6 +3,7 @@
 const path = require('path')
 const { DEV_URL } = require('../dev-url')
 const { app, BrowserWindow, screen } = require('electron')
+const appTheme = require('../app-theme')
 const models = require('../models')
 const { readResponseText } = require('../usage/shared')
 const { splitText } = require('../pdf-translate/protocol')
@@ -102,7 +103,7 @@ function open(options) {
   const translator = translatorSnapshot()
   const job = { translator, controller: new AbortController(), prepared: false, timer: null, pending: null,
     image: null, lastMoved: 0, view: { open: true, paused: false, stage: 'preparing', source: '', translation: '', error: '',
-      sourceLang: options.sourceLang, targetLang: options.targetLang, model: translator.label, theme: config.store.get('theme', 'dark') } }
+      sourceLang: options.sourceLang, targetLang: options.targetLang, model: translator.label } }
   session = job
   try { createWindow(job) } catch (error) { session = null; job.win?.destroy(); throw error }
   job.pending = prepare(job).then(() => { job.prepared = true }).catch((error) => reportError(job, error))
@@ -114,10 +115,11 @@ function createWindow(job) {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(520, area.width), height = Math.min(200, area.height)
   const win = new BrowserWindow({ x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2),
-    width, height, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, show: false, frame: false, transparent: false, backgroundColor: '#14191b',
+    width, height, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, show: false, frame: false, transparent: false,
     resizable: true, maximizable: false, fullscreenable: false, minimizable: false, alwaysOnTop: true, skipTaskbar: true,
     hasShadow: false, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: config.preload } })
   job.win = win
+  appTheme.follow(win)
   if (process.platform !== 'darwin') win.setMenu(null)
   if (typeof win.setBackgroundMaterial === 'function' && process.platform === 'win32') {
     win.setBackgroundMaterial('none')

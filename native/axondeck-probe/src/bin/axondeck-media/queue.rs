@@ -4,7 +4,7 @@ use crate::*;
 impl State {
     fn probe_slider_damage(&mut self) -> bool { unsafe {
         let mut anchor=RECT::default(); let _=GetWindowRect(self.get(MORE),&mut anchor);
-        let Ok(popup)=menu::open_speed(self.hwnd,anchor,self.paint.dark,self.paint.scale,true,1.) else { return false; };
+        let Ok(popup)=menu::open_speed(self.hwnd,anchor,self.paint.scale,true,1.) else { return false; };
         let _=SetWindowPos(popup,None,0,0,self.paint.px(860),self.paint.px(208),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
         let speed=GetDlgItem(Some(popup),SPEED_SLIDER as i32).unwrap_or_default();
         let mut full=true;
@@ -38,7 +38,7 @@ impl State {
         let callback=GetPixel(memory,x,y)==self.paint.accent();
         FillRect(memory,&area,HBRUSH(GetStockObject(WHITE_BRUSH).0));
         SendMessageW(hwnd,WM_PRINTCLIENT,Some(WPARAM(memory.0 as usize)),Some(LPARAM(PRF_CLIENT as isize)));
-        let frame=GetPixel(memory,x,y)==self.paint.accent() && GetPixel(memory,2,2)==rgb(if self.paint.dark { 0x111417 } else { 0xeef3f0 });
+        let frame=GetPixel(memory,x,y)==self.paint.accent() && GetPixel(memory,2,2)==palette().background();
         let before=GetPixel(memory,x,y); SendMessageW(hwnd,WM_ERASEBKGND,Some(WPARAM(memory.0 as usize)),None);
         let no_erase=GetPixel(memory,x,y)==before;
         let mut thumb=RECT::default(); SendMessageW(hwnd,TBM_GETTHUMBRECT,None,Some(LPARAM(&mut thumb as *mut _ as isize)));
@@ -76,15 +76,15 @@ impl State {
                     let mut area=RECT::default(); let _=GetClientRect(list,&mut area);
                     let bitmap=CreateCompatibleBitmap(dc,area.right.max(1),area.bottom.max(1)); let old=SelectObject(memory,bitmap.into());
                     SendMessageW(self.hwnd,WM_CTLCOLORLISTBOX,Some(WPARAM(memory.0 as usize)),Some(LPARAM(list.0 as isize)));
-                    callback_dark &= GetBkColor(memory)==rgb(0x1c2123);
+                    callback_dark &= GetBkColor(memory)==palette().surface();
                     FillRect(memory,&area,HBRUSH(GetStockObject(WHITE_BRUSH).0));
                     SendMessageW(list,WM_ERASEBKGND,Some(WPARAM(memory.0 as usize)),None);
-                    erase_dark &= GetPixel(memory,area.right/2,area.bottom-12)==rgb(0x1c2123);
+                    erase_dark &= GetPixel(memory,area.right/2,area.bottom-12)==palette().surface();
                     SendMessageW(list,WM_PRINTCLIENT,Some(WPARAM(memory.0 as usize)),Some(LPARAM((PRF_CLIENT|PRF_ERASEBKGND) as isize)));
                     for x in [self.paint.px(12),area.right/2,area.right-self.paint.px(16)] {
                         for y in [area.bottom/2,area.bottom-self.paint.px(12)] {
-                            let color=GetPixel(memory,x,y); blank_dark &= color==rgb(0x1c2123);
-                            if color!=rgb(0x1c2123) && first_mismatch.is_none() { first_mismatch=Some(json!({"count":count,"width":width,"x":x,"y":y,"color":color.0})); }
+                            let color=GetPixel(memory,x,y); blank_dark &= color==palette().surface();
+                            if color!=palette().surface() && first_mismatch.is_none() { first_mismatch=Some(json!({"count":count,"width":width,"x":x,"y":y,"color":color.0})); }
                             if color==rgb(0xffffff) { white+=1; }
                         }
                     }
@@ -178,7 +178,7 @@ impl State {
         let items=[(490,"復原\tCtrl+Z"),(491,"剪下\tCtrl+X"),(492,"複製\tCtrl+C"),(493,"貼上\tCtrl+V"),(494,"全選\tCtrl+A")]
             .into_iter().map(|(id,label)| menu::Entry::action(id,label,false)).collect();
         let mut anchor=RECT::default(); unsafe { let _=GetWindowRect(self.get(QUEUE_SEARCH),&mut anchor); }
-        match menu::open(self.hwnd,anchor,items,true,self.paint.scale,self.offscreen||self.hidden) {
+        match menu::open(self.hwnd,anchor,items,self.paint.scale,self.offscreen||self.hidden) {
             Ok(hwnd)=>self.menu_window=hwnd,Err(_)=>self.notice("無法開啟搜尋選單")
         }
     }

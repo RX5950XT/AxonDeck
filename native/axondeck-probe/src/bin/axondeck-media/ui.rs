@@ -7,6 +7,38 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{SetWindowSubclass, DefSubclassProc};
 use crate::actions::*;
+use std::sync::OnceLock;
+
+/// 整個程序只有一個主題（啟動時的 `--theme=`）；其他深淺層次由這幾色混出來。
+/// 新增主題要補這張表：底色／面板／字／主色／主色上的字，對應 themes.css 的
+/// --app-bg／--surface-solid／--text-primary／--select-option-selected／--select-option-selected-text；accent 是 --accent-primary。
+pub struct Palette { pub dark: bool, pub background: u32, pub surface: u32, pub text: u32, pub accent: u32, pub primary: u32, pub on_primary: u32 }
+const DARK: Palette = Palette { dark: true, background: 0x111417, surface: 0x1c2123, text: 0xf4f1e8, accent: 0x78a3b5, primary: 0x78a3b5, on_primary: 0x0d1012 };
+const BLACK: Palette = Palette { dark: true, background: 0x000000, surface: 0x111112, text: 0xececec, accent: 0x78a3b5, primary: 0x78a3b5, on_primary: 0x0d1012 };
+const LIGHT: Palette = Palette { dark: false, background: 0xe9eeec, surface: 0xf8f9f6, text: 0x1e2528, accent: 0x3d6a7d, primary: 0x3d6a7d, on_primary: 0xffffff };
+const CHRISTMAS: Palette = Palette { dark: true, background: 0x10201a, surface: 0x14261f, text: 0xfbf6ec, accent: 0xe8bb62, primary: 0xe8bb62, on_primary: 0x10201a };
+const DEEPSEEK: Palette = Palette { dark: false, background: 0xeef2ff, surface: 0xf7f9ff, text: 0x17204a, accent: 0x3f5ef0, primary: 0x3f5ef0, on_primary: 0xffffff };
+const NAILONG: Palette = Palette { dark: false, background: 0xfff8e4, surface: 0xfffaec, text: 0x3a2810, accent: 0x2a7438, primary: 0xf9d04c, on_primary: 0x3a2810 };
+static PALETTE: OnceLock<&'static Palette> = OnceLock::new();
+pub fn set_theme(name: &str) {
+    let _ = PALETTE.set(match name { "black" => &BLACK, "light" => &LIGHT, "christmas" => &CHRISTMAS, "deepseek" => &DEEPSEEK, "nailong" => &NAILONG, _ => &DARK });
+}
+pub fn palette() -> &'static Palette { PALETTE.get().copied().unwrap_or(&DARK) }
+fn mix(base: u32, over: u32, percent: u32) -> COLORREF {
+    let channel = |shift: u32| (((base >> shift) & 255) * (100 - percent) + ((over >> shift) & 255) * percent) / 100 << shift;
+    rgb(channel(16) | channel(8) | channel(0))
+}
+impl Palette {
+    pub fn background(&self) -> COLORREF { rgb(self.background) }
+    pub fn surface(&self) -> COLORREF { rgb(self.surface) }
+    pub fn text(&self) -> COLORREF { rgb(self.text) }
+    pub fn accent(&self) -> COLORREF { rgb(self.accent) }
+    pub fn muted(&self) -> COLORREF { mix(self.surface, self.text, 78) }
+    pub fn disabled(&self) -> COLORREF { mix(self.surface, self.text, 45) }
+    pub fn line(&self) -> COLORREF { mix(self.surface, self.text, if self.dark { 11 } else { 22 }) }
+    pub fn hover(&self) -> COLORREF { mix(self.surface, self.text, 6) }
+    pub fn selection(&self) -> COLORREF { mix(self.surface, self.primary, if self.dark { 18 } else { 14 }) }
+}
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 pub fn set_text(hwnd: HWND, s: &str) { unsafe { let _ = SetWindowTextW(hwnd, PCWSTR(wide(s).as_ptr())); } }
@@ -14,7 +46,6 @@ pub fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT { RECT { left: x, top: y, ri
 pub fn rgb(hex: u32) -> COLORREF { COLORREF(((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16)) }
 
 pub struct Paint {
-    pub dark: bool,
     pub scale: f32,
     pub normal: HFONT,
     pub heading: HFONT,
@@ -22,26 +53,24 @@ pub struct Paint {
     pub icons: HFONT,
     pub background: HBRUSH,
     pub panel: HBRUSH,
-    pub queue_panel: HBRUSH,
 }
 impl Paint {
-    pub fn new(dark: bool, scale: f32) -> Self {
+    pub fn new(scale: f32) -> Self {
         let font = |size: f32, weight| unsafe { CreateFontW(-(size * scale) as i32, 0, 0, 0, weight,
             0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Microsoft JhengHei UI")) };
-        Self { dark, scale, normal: font(14., 400), heading: font(20., 600), small: font(12., 400),
+        Self { scale, normal: font(14., 400), heading: font(20., 600), small: font(12., 400),
             icons: unsafe { CreateFontW(-(19. * scale) as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET,
                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe MDL2 Assets")) },
-            background: unsafe { CreateSolidBrush(rgb(if dark { 0x111417 } else { 0xeef3f0 })) },
-            panel: unsafe { CreateSolidBrush(rgb(if dark { 0x1c2123 } else { 0xf8f9f6 })) },
-            queue_panel: unsafe { CreateSolidBrush(rgb(0x1c2123)) } }
+            background: unsafe { CreateSolidBrush(palette().background()) },
+            panel: unsafe { CreateSolidBrush(palette().surface()) } }
     }
     pub fn px(&self, n: i32) -> i32 { (n as f32 * self.scale).round() as i32 }
-    pub fn text_color(&self) -> COLORREF { rgb(if self.dark { 0xf4f1e8 } else { 0x1e2528 }) }
-    pub fn muted(&self) -> COLORREF { rgb(if self.dark { 0xc5c4bd } else { 0x4e5a5e }) }
-    pub fn accent(&self) -> COLORREF { rgb(if self.dark { 0x78a3b5 } else { 0x3d6a7d }) }
-    pub fn surface(&self) -> COLORREF { rgb(if self.dark { 0x1c2123 } else { 0xf8f9f6 }) }
-    pub fn line(&self) -> COLORREF { rgb(if self.dark { 0x343c3f } else { 0xc6d0ce }) }
-    pub fn selection(&self) -> COLORREF { rgb(if self.dark { 0x283b44 } else { 0xdbe8ed }) }
+    pub fn text_color(&self) -> COLORREF { palette().text() }
+    pub fn muted(&self) -> COLORREF { palette().muted() }
+    pub fn accent(&self) -> COLORREF { palette().accent() }
+    pub fn surface(&self) -> COLORREF { palette().surface() }
+    pub fn line(&self) -> COLORREF { palette().line() }
+    pub fn selection(&self) -> COLORREF { palette().selection() }
     pub fn round(&self, dc: HDC, area: RECT, color: COLORREF, radius: i32) { unsafe {
         let brush = CreateSolidBrush(color); let pen = CreatePen(PS_SOLID,1,color);
         let old_b = SelectObject(dc,brush.into()); let old_p = SelectObject(dc,pen.into());
@@ -64,7 +93,7 @@ impl Paint {
     pub fn button(&self, item: &DRAWITEMSTRUCT, active: bool) {
         unsafe {
             let queue_close = matches!(item.CtlID as u16,QUEUE_CLOSE|QUEUE_ADD|QUEUE_REMOVE);
-            FillRect(item.hDC, &item.rcItem, if queue_close { self.queue_panel } else { self.background });
+            FillRect(item.hDC, &item.rcItem, if queue_close { self.panel } else { self.background });
             let pressed = item.itemState.0 & ODS_SELECTED.0 != 0;
             let focused = item.itemState.0 & ODS_FOCUS.0 != 0;
             let disabled = item.itemState.0 & ODS_DISABLED.0 != 0;
@@ -72,9 +101,9 @@ impl Paint {
             let _ = ScreenToClient(item.hwndItem, &mut point);
             let hover = point.x >= 0 && point.y >= 0 && point.x < item.rcItem.right && point.y < item.rcItem.bottom;
             let primary = item.CtlID == PLAY as u32;
-            let bg = if primary { self.accent() } else if pressed || hover || active { if queue_close { rgb(0x283b44) } else { self.selection() } } else if queue_close { rgb(0x1c2123) } else { rgb(if self.dark { 0x111417 } else { 0xeef3f0 }) };
+            let bg = if primary { rgb(palette().primary) } else if pressed || hover || active { self.selection() } else if queue_close { self.surface() } else { palette().background() };
             let fill = CreateSolidBrush(bg);
-            let pen = CreatePen(PS_SOLID, self.px(1), if focused { if queue_close { rgb(0x78a3b5) } else { self.accent() } } else { bg });
+            let pen = CreatePen(PS_SOLID, self.px(1), if focused { self.accent() } else { bg });
             let old_brush = SelectObject(item.hDC, fill.into()); let old_pen = SelectObject(item.hDC, pen.into());
             let _ = RoundRect(item.hDC, item.rcItem.left + 1, item.rcItem.top + 1, item.rcItem.right - 1,
                 item.rcItem.bottom - 1, self.px(if primary { 40 } else { 8 }), self.px(if primary { 40 } else { 8 }));
@@ -94,7 +123,7 @@ impl Paint {
             let mut display: Vec<u16> = display.encode_utf16().collect();
             let old_font = SelectObject(item.hDC, if glyph.is_some() { self.icons } else { self.normal }.into());
             SetBkMode(item.hDC, TRANSPARENT);
-            SetTextColor(item.hDC, if disabled { rgb(if self.dark { 0x747c7c } else { 0x74817f }) } else if primary { rgb(if self.dark { 0x0d1012 } else { 0xffffff }) } else if queue_close { rgb(0xf4f1e8) } else if active { self.accent() } else { self.text_color() });
+            SetTextColor(item.hDC, if disabled { palette().disabled() } else if primary { rgb(palette().on_primary) } else if active { self.accent() } else { self.text_color() });
             let mut area = item.rcItem;
             DrawTextW(item.hDC, &mut display, &mut area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(item.hDC, old_font); SelectObject(item.hDC, old_pen); SelectObject(item.hDC, old_brush);
@@ -108,7 +137,7 @@ impl Paint {
         unsafe {
             let size = (area.bottom-area.top).min(area.right-area.left).min(self.px(230));
             let x = (area.left+area.right-size)/2; let y = (area.top+area.bottom-size)/2;
-            let brush = CreateSolidBrush(rgb(if self.dark { 0x20313a } else { 0xe0ecef }));
+            let brush = CreateSolidBrush(self.selection());
             let pen = CreatePen(PS_SOLID, self.px(2), self.accent());
             let old_b = SelectObject(dc, brush.into()); let old_p = SelectObject(dc, pen.into());
             let _ = RoundRect(dc, x, y, x+size, y+size, self.px(24), self.px(24));
@@ -127,16 +156,16 @@ impl Paint {
         let p = |n| self.px(n); let r = item.rcItem;
         let selected = item.itemState.0 & (ODS_SELECTED.0|ODS_FOCUS.0) != 0;
         let hover = unsafe { GetPropW(item.hwndItem,w!("AxonDeckQueueHover")) }.0 as usize == item.itemID as usize+1;
-        let ink = rgb(0xf4f1e8); let muted = rgb(0xc5c4bd); let accent = rgb(0x78a3b5);
-        self.fill(item.hDC,r,rgb(0x1c2123));
+        let ink = self.text_color(); let muted = self.muted();
+        self.fill(item.hDC,r,self.surface());
         let inset = rect(r.left+p(6),r.top+p(3),r.right-r.left-p(20),r.bottom-r.top-p(6));
-        if selected || active || hover { self.round(item.hDC,inset,rgb(if selected || active { 0x283b44 } else { 0x242c2f }),8); }
+        if selected || active || hover { self.round(item.hDC,inset,if selected || active { self.selection() } else { palette().hover() },8); }
         let icon = rect(r.left+p(14),r.top+p(14),p(32),p(32));
-        self.round(item.hDC,icon,if active { accent } else { rgb(0x343c3f) },8);
+        self.round(item.hDC,icon,if active { rgb(palette().primary) } else { self.line() },8);
         let marker = if active { if detail.contains("暫停") { "\u{e769}".into() } else if detail.contains("顯示") { "\u{eb9f}".into() } else { "\u{e768}".into() } } else { format!("{:02}",item.itemID+1) };
-        self.text(item.hDC,&marker,rect(icon.left+p(8),icon.top,p(24),p(32)),if active { self.icons } else { self.small },if active { rgb(0x111417) } else { muted });
+        self.text(item.hDC,&marker,rect(icon.left+p(8),icon.top,p(24),p(32)),if active { self.icons } else { self.small },if active { rgb(palette().on_primary) } else { muted });
         self.text(item.hDC,label,rect(r.left+p(56),r.top+p(8),r.right-r.left-p(78),p(24)),self.normal,ink);
-        self.text(item.hDC,detail,rect(r.left+p(56),r.top+p(33),r.right-r.left-p(78),p(18)),self.small,if active { rgb(0x96bdc9) } else { muted });
+        self.text(item.hDC,detail,rect(r.left+p(56),r.top+p(33),r.right-r.left-p(78),p(18)),self.small,if active { self.accent() } else { muted });
     }
 }
 impl Drop for Paint {
@@ -144,7 +173,6 @@ impl Drop for Paint {
         for font in [self.normal, self.heading, self.small, self.icons] { let _ = DeleteObject(font.into()); }
         let _ = DeleteObject(self.background.into());
         let _ = DeleteObject(self.panel.into());
-        let _ = DeleteObject(self.queue_panel.into());
     } }
 }
 pub fn control(parent: HWND, class: PCWSTR, label: &str, id: u16, style: WINDOW_STYLE) -> windows::core::Result<HWND> {
@@ -166,10 +194,9 @@ unsafe extern "system" fn button_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
     if matches!(msg, WM_SETTEXT | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE) { unsafe { let _ = InvalidateRect(Some(hwnd), None, false); } }
     result
 }
-pub fn slider(parent: HWND, label: &str, id: u16, max: i32, dark: bool) -> windows::core::Result<HWND> {
+pub fn slider(parent: HWND, label: &str, id: u16, max: i32) -> windows::core::Result<HWND> {
     let hwnd = control(parent, TRACKBAR_CLASSW, label, id, WS_TABSTOP | WINDOW_STYLE(TBS_NOTICKS))?;
     unsafe {
-        SetPropW(hwnd,w!("AxonDeckSliderTheme"),Some(windows::Win32::Foundation::HANDLE((dark as usize+1) as _)))?;
         let _=SetWindowSubclass(hwnd,Some(slider_proc),5,0); SendMessageW(hwnd, TBM_SETRANGEMAX, Some(WPARAM(1)), Some(LPARAM(max as isize)));
     }
     Ok(hwnd)
@@ -179,9 +206,9 @@ pub fn slider_notification(msg:u32,l:LPARAM) -> Option<windows::Win32::Foundatio
     if msg!=WM_NOTIFY || l.0==0 { return None; }
     let header=&*(l.0 as *const NMHDR);
     if header.code!=NM_CUSTOMDRAW || !matches!(GetDlgCtrlID(header.hwndFrom),id if id==SEEK as i32 || id==VOLUME as i32 || id==SPEED_SLIDER as i32) { return None; }
-    let item=&*(l.0 as *const NMCUSTOMDRAW); let theme=GetPropW(header.hwndFrom,w!("AxonDeckSliderTheme")).0 as usize;
-    if item.dwDrawStage!=CDDS_PREPAINT || theme==0 { return None; }
-    draw_slider(header.hwndFrom,item.hdc,theme==2); Some(windows::Win32::Foundation::LRESULT(CDRF_SKIPDEFAULT as isize))
+    let item=&*(l.0 as *const NMCUSTOMDRAW);
+    if item.dwDrawStage!=CDDS_PREPAINT { return None; }
+    draw_slider(header.hwndFrom,item.hdc); Some(windows::Win32::Foundation::LRESULT(CDRF_SKIPDEFAULT as isize))
 } }
 unsafe extern "system" fn slider_proc(hwnd: HWND,msg:u32,w:WPARAM,l:LPARAM,_:usize,_:usize) -> windows::Win32::Foundation::LRESULT { unsafe {
     // 原生拖曳只清舊 thumb；自繪圓點與填色較大，須在 BeginPaint 前擴大更新區。
@@ -192,7 +219,7 @@ unsafe extern "system" fn slider_proc(hwnd: HWND,msg:u32,w:WPARAM,l:LPARAM,_:usi
         let full=damage.left==0 && damage.top==0 && damage.right==area.right && damage.bottom==area.bottom;
         let _=SetPropW(hwnd,w!("AxonDeckSliderFullPaint"),Some(windows::Win32::Foundation::HANDLE((full as usize+1) as _)));
     }
-    if msg==WM_NCDESTROY { let _=RemovePropW(hwnd,w!("AxonDeckSliderTheme")); let _=RemovePropW(hwnd,w!("AxonDeckSliderPanel")); let _=RemovePropW(hwnd,w!("AxonDeckSliderDrag")); }
+    if msg==WM_NCDESTROY { let _=RemovePropW(hwnd,w!("AxonDeckSliderPanel")); let _=RemovePropW(hwnd,w!("AxonDeckSliderDrag")); }
     if msg==WM_ERASEBKGND { return windows::Win32::Foundation::LRESULT(1); }
     if let Some(result)=slider_mouse(hwnd,msg,l) { return result; }
     DefSubclassProc(hwnd,msg,w,l)
@@ -249,22 +276,22 @@ pub fn set_marks(hwnd:HWND,marks:Vec<f64>) {
     MARKS.with(|m| *m.borrow_mut()=marks);
     unsafe { let _=InvalidateRect(Some(hwnd),None,false); }
 }
-fn draw_slider(hwnd:HWND,dc:HDC,dark:bool) { unsafe {
+fn draw_slider(hwnd:HWND,dc:HDC) { unsafe {
     let mut area=RECT::default(); let _=GetClientRect(hwnd,&mut area);
     let scale=windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd) as f32/96.; let p=|n:i32|(n as f32*scale).round() as i32;
     let memory=CreateCompatibleDC(Some(dc)); let bitmap=CreateCompatibleBitmap(dc,area.right.max(1),area.bottom.max(1)); let old=SelectObject(memory,bitmap.into());
     let panel=GetPropW(hwnd,w!("AxonDeckSliderPanel")).0 as usize!=0;
-    let brush=HBRUSH(GetStockObject(DC_BRUSH).0); SetDCBrushColor(memory,rgb(if panel { if dark { 0x1c2123 } else { 0xf8f9f6 } } else if dark { 0x111417 } else { 0xeef3f0 })); FillRect(memory,&area,brush);
+    let brush=HBRUSH(GetStockObject(DC_BRUSH).0); SetDCBrushColor(memory,if panel { palette().surface() } else { palette().background() }); FillRect(memory,&area,brush);
     let mut channel=RECT::default(); SendMessageW(hwnd,TBM_GETCHANNELRECT,None,Some(LPARAM(&mut channel as *mut _ as isize)));
     let max=SendMessageW(hwnd,TBM_GETRANGEMAX,None,None).0.max(1);
     let x=channel.left+((channel.right-channel.left) as i64*slider_pos(hwnd) as i64/max as i64) as i32; let y=area.bottom/2;
-    let accent=rgb(if dark { 0x78a3b5 } else { 0x3d6a7d });
-    for (right,color) in [(channel.right,rgb(if dark { 0x343c3f } else { 0xc6d0ce })),(x,accent)] {
+    let accent=palette().accent();
+    for (right,color) in [(channel.right,palette().line()),(x,accent)] {
         SetDCBrushColor(memory,color); FillRect(memory,&rect(channel.left,y-p(2),(right-channel.left).max(0),p(4)),brush);
     }
     if GetDlgCtrlID(hwnd)==SEEK as i32 {
         // 章節像 YouTube 一樣在軌道上切出小缺口。
-        SetDCBrushColor(memory,rgb(if dark { 0x111417 } else { 0xeef3f0 }));
+        SetDCBrushColor(memory,palette().background());
         MARKS.with(|marks| for mark in marks.borrow().iter() {
             let mx=channel.left+((channel.right-channel.left) as f64*mark).round() as i32;
             FillRect(memory,&rect(mx-p(1),y-p(3),p(2).max(1),p(6)),brush);
@@ -309,12 +336,14 @@ pub fn queue_background(msg:u32,w:WPARAM,l:LPARAM) -> Option<windows::Win32::Fou
     if !matches!(msg,WM_CTLCOLORLISTBOX|WM_CTLCOLOREDIT|WM_CTLCOLORSTATIC) { return None; }
     unsafe {
         if msg!=WM_CTLCOLORLISTBOX && GetDlgCtrlID(HWND(l.0 as _))!=QUEUE_SEARCH as i32 { return None; }
-        let dc=HDC(w.0 as _); SetTextColor(dc,rgb(0xf4f1e8)); SetBkColor(dc,rgb(0x1c2123)); SetDCBrushColor(dc,rgb(0x1c2123));
+        let dc=HDC(w.0 as _); SetTextColor(dc,palette().text()); SetBkColor(dc,palette().surface()); SetDCBrushColor(dc,palette().surface());
         Some(windows::Win32::Foundation::LRESULT(GetStockObject(DC_BRUSH).0 as isize))
     }
 }
 pub fn slider_pos(hwnd: HWND) -> i32 { unsafe { SendMessageW(hwnd, WM_USER, None, None).0 as i32 } }
-pub fn style_queue(hwnd: HWND, dark: bool) { unsafe { let _ = SetWindowSubclass(hwnd,Some(queue_proc),3,dark as usize); } }
+pub fn style_queue(hwnd: HWND) { unsafe { let _ = SetWindowSubclass(hwnd,Some(queue_proc),3,0); } }
+/// 滑桿、輸入框的捲軸與提示泡泡用系統的深色樣式。
+pub fn style_native(hwnd: HWND) { unsafe { let _ = SetWindowTheme(hwnd, if palette().dark { w!("DarkMode_Explorer") } else { w!("Explorer") }, None); } }
 pub fn style_search(hwnd: HWND) { unsafe { let _ = SetWindowSubclass(hwnd,Some(search_proc),4,0); } }
 unsafe extern "system" fn search_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_: usize,_: usize) -> windows::Win32::Foundation::LRESULT {
     unsafe {
@@ -326,16 +355,16 @@ unsafe extern "system" fn search_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_:
         if matches!(msg,WM_PAINT|WM_PRINTCLIENT) && GetWindowTextLengthW(hwnd)==0 {
             let dc=if msg==WM_PAINT { GetDC(Some(hwnd)) } else { HDC(w.0 as _) };
             let mut area=RECT::default(); let _=GetClientRect(hwnd,&mut area);
-            let brush=CreateSolidBrush(rgb(0x1c2123)); FillRect(dc,&area,brush); let _=DeleteObject(brush.into());
+            let brush=CreateSolidBrush(palette().surface()); FillRect(dc,&area,brush); let _=DeleteObject(brush.into());
             let font=SendMessageW(hwnd,WM_GETFONT,None,None); let old=SelectObject(dc,HGDIOBJ(font.0 as _));
-            SetBkMode(dc,TRANSPARENT); SetTextColor(dc,rgb(0xc5c4bd));
+            SetBkMode(dc,TRANSPARENT); SetTextColor(dc,palette().muted());
             DrawTextW(dc,&mut wide("搜尋檔名 · Ctrl+F"),&mut area,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
             SelectObject(dc,old); if msg==WM_PAINT { ReleaseDC(Some(hwnd),dc); }
         }
         result
     }
 }
-unsafe extern "system" fn queue_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_: usize,dark: usize) -> windows::Win32::Foundation::LRESULT {
+unsafe extern "system" fn queue_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_: usize,_: usize) -> windows::Win32::Foundation::LRESULT {
     unsafe {
         if msg==WM_PAINT {
             let mut paint=PAINTSTRUCT::default(); let dc=BeginPaint(hwnd,&mut paint);
@@ -350,7 +379,7 @@ unsafe extern "system" fn queue_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_: 
         }
         if matches!(msg,WM_ERASEBKGND|WM_PRINTCLIENT) {
             let dc=HDC(w.0 as _); let mut area=RECT::default(); let _=GetClientRect(hwnd,&mut area);
-            SetDCBrushColor(dc,rgb(0x1c2123)); FillRect(dc,&area,HBRUSH(GetStockObject(DC_BRUSH).0));
+            SetDCBrushColor(dc,palette().surface()); FillRect(dc,&area,HBRUSH(GetStockObject(DC_BRUSH).0));
             if msg==WM_ERASEBKGND { return windows::Win32::Foundation::LRESULT(1); }
         }
         if msg == WM_NCDESTROY || msg == WM_CAPTURECHANGED {
@@ -400,13 +429,12 @@ unsafe extern "system" fn queue_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_: 
         let result = DefSubclassProc(hwnd,msg,w,l);
         if msg == WM_PRINTCLIENT {
             let dc = HDC(w.0 as _);
-            let color = rgb(if dark != 0 { 0x1c2123 } else { 0xf8f9f6 });
-            let brush = CreateSolidBrush(color); FillRect(dc,&rect(area.right-lane,0,lane,area.bottom),brush); let _ = DeleteObject(brush.into());
+            let brush = CreateSolidBrush(palette().surface()); FillRect(dc,&rect(area.right-lane,0,lane,area.bottom),brush); let _ = DeleteObject(brush.into());
             if max>0 {
                 let thumb = ((area.bottom as isize*page/count.max(1)) as i32).max((24.*scale) as i32).min(area.bottom);
                 let top = SendMessageW(hwnd,LB_GETTOPINDEX,None,None).0;
                 let y = ((area.bottom-thumb) as isize*top/max) as i32;
-                let brush = CreateSolidBrush(rgb(if dark != 0 { 0x61767f } else { 0x3d6a7d }));
+                let brush = CreateSolidBrush(palette().disabled());
                 FillRect(dc,&rect(area.right-(7.*scale) as i32,y,(3.*scale).max(2.) as i32,thumb),brush); let _ = DeleteObject(brush.into());
             }
         }

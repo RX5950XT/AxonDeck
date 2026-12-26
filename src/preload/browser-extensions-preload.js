@@ -5,5 +5,6 @@ if (globalThis.location?.href.split(/[?#]/)[0] === 'axon-extensions://manager/pa
   change: (id, action, value) => ipcRenderer.invoke('browserExtensions:change', id, action, value),
   updates: () => ipcRenderer.invoke('browserExtensions:updates'),
   installLocal: () => ipcRenderer.invoke('browserExtensions:installLocal'),
-  store: () => ipcRenderer.invoke('browserExtensions:store')
+  store: () => ipcRenderer.invoke('browserExtensions:store'),
+  onTheme: (callback) => { ipcRenderer.on('appTheme:changed', (_event, theme) => callback(theme)) }
 })

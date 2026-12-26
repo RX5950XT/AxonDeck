@@ -168,8 +168,8 @@
 }
 
 .fan-note-warn {
-  border-color: rgba(255, 176, 32, 0.4);
-  background: rgba(255, 176, 32, 0.09);
+  border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
   color: var(--text-primary);
 }
 
@@ -267,7 +267,7 @@
 .fan-slot.is-selected .fan-slot-label { fill: var(--text-primary); font-weight: 700; }
 .fan-slot.is-empty { opacity: 0.4; }
 .fan-slot.is-empty:hover { opacity: 0.8; }
-.fan-slot.is-panic .fan-frame { stroke: #e5484d; stroke-width: 2; }
+.fan-slot.is-panic .fan-frame { stroke: var(--danger); stroke-width: 2; }
 
 .fan-hub { fill: var(--text-secondary); }
 .fan-blades path { fill: var(--text-tertiary); }
@@ -398,8 +398,8 @@
   margin: 0;
   padding: 8px 11px;
   border-radius: 8px;
-  border: 1px solid rgba(229, 72, 77, 0.45);
-  background: rgba(229, 72, 77, 0.1);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
   color: var(--text-primary);
   font-size: 12.5px;
 }
@@ -485,8 +485,8 @@
 .fan-grid { stroke: var(--border-light); stroke-width: 0.7; }
 .fan-tick { font-size: 9px; fill: var(--text-tertiary); font-family: inherit; }
 
-.fan-floor-zone { fill: rgba(255, 176, 32, 0.07); }
-.fan-floor { stroke: rgba(255, 176, 32, 0.55); stroke-width: 1; stroke-dasharray: 4 3; }
+.fan-floor-zone { fill: color-mix(in srgb, var(--warning) 7%, transparent); }
+.fan-floor { stroke: color-mix(in srgb, var(--warning) 55%, transparent); stroke-width: 1; stroke-dasharray: 4 3; }
 
 .fan-curve-area { fill: var(--accent-primary); fill-opacity: 0.1; }
 
@@ -550,8 +550,8 @@
   line-height: 1.5;
 }
 .oc-note-warn {
-  border: 1px solid rgba(255, 176, 32, 0.4);
-  background: rgba(255, 176, 32, 0.09);
+  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
   color: var(--text-primary);
 }
 .oc-note-info { background: var(--surface-subtle); }

@@ -25,11 +25,8 @@ const WHITESPACE_KEY = 'axondeck.editor.whitespace'
 const DEFAULT_MODES = { markdown: 'preview', csv: 'preview', html: 'split', mermaid: 'split' }
 const HEAVY_CHARS = 20 * 1024 * 1024
 const HEAVY_LINES = 300000
-/** 縮圖地圖與捲軸標記的實色底，跟視窗底色（main 的 titleBarOverlay）一樣 */
-const SURFACE = {
-  dark: { 'minimap.background': '#111417', 'editorOverviewRuler.background': '#111417' },
-  light: { 'minimap.background': '#e9eeec', 'editorOverviewRuler.background': '#e9eeec' }
-}
+/** 縮圖地圖與捲軸標記吃不到透明底，給主題的實色 */
+const SURFACE = { 'minimap.background': '--app-bg', 'editorOverviewRuler.background': '--app-bg' }
 
 const state = {
   /** @type {any} */ monaco: null,
@@ -471,7 +468,6 @@ async function boot() {
   const file = result.data
   state.file = file
   state.mtimeMs = file.mtimeMs
-  document.documentElement.dataset.theme = file.theme
   paintHeader(file)
   if (file.big) return bootBig()
   const monaco = await monacoReady

@@ -6,6 +6,8 @@ const path = require('path')
 const { DEV_URL } = require('./dev-url')
 const fs = require('fs')
 const platform = require('./platform')
+const appTheme = require('./app-theme')
+const { normalizeTheme, themeFrame } = require('../shared/app-themes.mjs')
 let httpDispatcherReady = false
 function ensureHttpDispatcher() {
   if (httpDispatcherReady) return
@@ -159,7 +161,6 @@ const loadEditorWindow = () => {
       preload: path.join(__dirname, '../preload/preload.js'),
       icon: APP_ICON,
       secure: attachWindowSecurity,
-      theme: () => store?.get('theme') || 'dark',
       imageBase: (file) => workspaceMedia.localBaseFor(file),
       forceClose: () => sessionEnding,
       reveal: (file) => void revealInFiles(file)
@@ -171,7 +172,7 @@ let mediaPlayerMod = null
 const loadMediaPlayer = () => {
   if (!mediaPlayerMod) {
     mediaPlayerMod = require('./media-player')
-    mediaPlayerMod.setThemeGetter(() => store?.get('theme') || 'dark')
+    mediaPlayerMod.setThemeGetter(appTheme.current)
     mediaPlayerMod.setEditorOpener((file, opts) => loadEditorWindow().open(file, opts))
   }
   return mediaPlayerMod
@@ -253,6 +254,7 @@ let tray = null
 // 設定儲存實例（延遲初始化）
 let store = null
 const browserWindow = require('./browser-window')
+const { showMessage } = require('./themed-prompt')
 /** 正在執行 before-quit 卸載 */
 let isQuitting = false
 /** Windows 正在關機／重新開機／登出 */
@@ -468,9 +470,6 @@ const STORE_ALLOWLIST = new Set([
 
 const TRANSLATOR_VALUES = new Set(['cloud', 'local'])
 const ASR_ENGINE_VALUES = new Set(['local', 'cloud'])
-const THEME_VALUES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek', 'nailong'])
-/** 各 App 主題的視窗底色（frameless 換頁、開窗前的那一瞬間看得到） */
-const THEME_BACKGROUNDS = { dark: '#1a1a1a', black: '#000000', light: '#f5f5f5', christmas: '#160e30', deepseek: '#eef2ff', nailong: '#fff6dc' }
 /** 終端機配色。**要跟 renderer 的 `term-themes.js` 對齊**（那邊才有實際色碼） */
 const TERM_THEME_VALUES = new Set(['black', 'app', 'dracula', 'solarized', 'onedark', 'monokai', 'nord', 'gruvbox', 'tokyonight',
   'catppuccin', 'githubdark', 'solarizedlight', 'githublight', 'christmas', 'custom'])
@@ -550,7 +549,7 @@ function sanitizeFontSize(val) {
 function peekTheme() {
   try {
     const raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'))
-    return THEME_VALUES.has(raw?.theme) ? raw.theme : 'dark'
+    return normalizeTheme(raw?.theme)
   } catch {
     return 'dark'
   }
@@ -725,14 +724,21 @@ function loadHands() {
   return handsMod
 }
 
+/** 存主題並通知所有視窗（設定頁與 Axon 都走這裡） */
+function saveTheme(value) {
+  const theme = normalizeTheme(value)
+  store.set('theme', theme)
+  appTheme.set(theme)
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(mainBackgroundColor())
+  pageWindows?.repaint()
+  axonMod?.setTheme(theme)
+}
+
 /** Axon 透過安全白名單修改 App 全站設定，並同步通知所有頁面即時生效 */
 async function applySafeAppSetting(key, value) {
   if (!store) await initStore()
   if (key === 'theme') {
-    const t = THEME_VALUES.has(value) ? value : 'dark'
-    store.set(key, t)
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(THEME_BACKGROUNDS[t])
-    axonMod?.setTheme(t)
+    saveTheme(value)
   } else if (key === 'termTheme') {
     store.set(key, TERM_THEME_VALUES.has(value) ? value : 'black')
   } else if (key === 'termBgOpacity') {
@@ -847,10 +853,7 @@ function loadAxon() {
     unregisterHotkey: (accelerator) => {
       try { globalShortcut.unregister(accelerator) } catch { /* ignore */ }
     },
-    getTheme: () => {
-      const t = store?.get('theme', 'dark')
-      return THEME_VALUES.has(t) ? t : 'dark'
-    },
+    getTheme: appTheme.current,
     focusMainApp: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore()
@@ -1284,8 +1287,7 @@ function reconcileProviderSelection(list, providerKey, modelKey) {
  * @returns {string}
  */
 function mainBackgroundColor() {
-  const theme = store ? store.get('theme', 'dark') : peekTheme()
-  return THEME_BACKGROUNDS[theme] || THEME_BACKGROUNDS.dark
+  return themeFrame(appTheme.current()).window
 }
 
 /**
@@ -1527,7 +1529,7 @@ function createMainWindow() {
 function openInProjectBrowser(url, project = '', target = '', sourceGuestId = 0) {
   const outside = () => {
     if (project) {
-      void dialog.showMessageBox({ type: 'error', title: '專案瀏覽器', message: '專案瀏覽器開啟失敗，請回到專案後再試一次' })
+      void showMessage(null, { title: '專案瀏覽器', message: '專案瀏覽器開啟失敗，請回到專案後再試一次' })
       return
     }
     shell.openExternal(url).catch(() => {})
@@ -1648,7 +1650,6 @@ function createSubtitleWindow() {
     y: bounds.y,
     frame: false,
     transparent: false,
-    backgroundColor: '#1a1a1a',
     resizable: true,
     alwaysOnTop: true,
     skipTaskbar: true,
@@ -1661,6 +1662,7 @@ function createSubtitleWindow() {
     }
   })
   subtitleWindow = win
+  appTheme.follow(win)
 
   // 強制移除選單，避免出現白色選單列
   subtitleWindow.setMenu(null)
@@ -1731,7 +1733,7 @@ ipcMain.handle('store:get', async (event, key, defaultValue) => {
     return val !== false
   }
   if (key === 'theme') {
-    return THEME_VALUES.has(val) ? val : (THEME_VALUES.has(defaultValue) ? defaultValue : 'dark')
+    return normalizeTheme(val)
   }
   if (key === 'chatProviders') return chat.sanitizeProviders(val)
   if (key === 'chatProviderId') {
@@ -1845,12 +1847,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
     return true
   }
   if (key === 'theme') {
-    const t = THEME_VALUES.has(value) ? value : 'dark'
-    store.set(key, t)
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setBackgroundColor(THEME_BACKGROUNDS[t])
-    }
-    axonMod?.setTheme(t)
+    saveTheme(value)
     return true
   }
   if (key === 'termTheme') {
@@ -3348,8 +3345,7 @@ function ensureBrowserExtensionsReady() {
 function browserExtensionItems(tab, parent, anchor, only) {
   if (!browserExtensions) return []
   const notify = (message) => {
-    const opts = { type: 'info', title: '擴充功能', message }
-    ;(parent && !parent.isDestroyed() ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts)).catch(() => {})
+    void showMessage(parent, { title: '擴充功能', message })
   }
   const width = parent && !parent.isDestroyed() ? parent.getContentBounds().width : 800
   return browserExtensions.menuItems({ tab, parent, notify, anchor: anchor || { x: width - 48, y: 40, width: 32, height: 32 },
@@ -3570,7 +3566,7 @@ app.on('web-contents-created', (_event, contents) => {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          width: 520, height: 720, autoHideMenuBar: true, icon: APP_ICON,
+          width: 520, height: 720, autoHideMenuBar: true, icon: APP_ICON, accentColor: themeFrame(appTheme.current()).background,
           webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false }
         }
       }
@@ -3626,6 +3622,7 @@ app.whenReady().then(() => {
       }
     })
   }
+  appTheme.install(peekTheme())
   createMainWindow()
   bootLog('window created')
   // 開窗命令送給 Chromium 後再載 undici（~200ms），不卡住第一幀
@@ -3634,13 +3631,12 @@ app.whenReady().then(() => {
   if (!userDataDir) startQuotaWatch()
   startAxonSchedules()
   // 網站要 HTTP 帳密時跳登入小窗（沒接的話 Electron 直接取消、網頁只看到 401）
-  require('./http-auth-prompt').install(app, { icon: APP_ICON, theme: () => store?.get('theme') || 'dark' })
+  require('./http-auth-prompt').install(app, { icon: APP_ICON })
   browserWindow.configure({
     isDev,
     icon: APP_ICON,
     preload: path.join(__dirname, '../preload/browser-window-preload.js'),
     secure: attachWindowSecurity,
-    theme: () => store?.get('theme') || 'dark',
     isQuitting: () => isQuitting || sessionEnding,
     onDock: (info) => {
       if (!mainWindow || mainWindow.isDestroyed()) return

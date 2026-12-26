@@ -28,7 +28,7 @@ impl Popup {
         if let Some(value)=self.speed {
             // 滾輪也會 rebuild：不先拆掉舊的 slider 就會疊一顆新的、舊的控制代碼漏掉
             if !self.speed_slider.is_invalid() { unsafe { let _ = DestroyWindow(self.speed_slider); } }
-            self.speed_slider=slider(self.hwnd,"播放速度",SPEED_SLIDER,375,self.paint.dark)?;
+            self.speed_slider=slider(self.hwnd,"播放速度",SPEED_SLIDER,375)?;
             unsafe {
                 SetPropW(self.speed_slider,w!("AxonDeckSliderPanel"),Some(HANDLE(1 as _)))?;
                 SendMessageW(self.speed_slider,TBM_SETLINESIZE,None,Some(LPARAM(5)));
@@ -247,19 +247,19 @@ unsafe extern "system" fn proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM) -> LRESU
         LRESULT(0)
     }
 }
-pub fn open(owner: HWND, anchor: RECT, entries: Vec<Entry>, dark: bool, scale: f32, quiet: bool) -> windows::core::Result<HWND> {
-    create(owner,anchor,entries,dark,scale,quiet,None)
+pub fn open(owner: HWND, anchor: RECT, entries: Vec<Entry>, scale: f32, quiet: bool) -> windows::core::Result<HWND> {
+    create(owner,anchor,entries,scale,quiet,None)
 }
-pub fn open_speed(owner: HWND,anchor:RECT,dark:bool,scale:f32,quiet:bool,speed:f64) -> windows::core::Result<HWND> {
-    create(owner,anchor,vec![],dark,scale,quiet,Some((speed*100.).round().clamp(25.,400.) as i32-25))
+pub fn open_speed(owner: HWND,anchor:RECT,scale:f32,quiet:bool,speed:f64) -> windows::core::Result<HWND> {
+    create(owner,anchor,vec![],scale,quiet,Some((speed*100.).round().clamp(25.,400.) as i32-25))
 }
-fn create(owner: HWND, anchor: RECT, entries: Vec<Entry>, dark: bool, scale: f32, quiet: bool,speed:Option<i32>) -> windows::core::Result<HWND> {
+fn create(owner: HWND, anchor: RECT, entries: Vec<Entry>, scale: f32, quiet: bool,speed:Option<i32>) -> windows::core::Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
         RegisterClassW(&WNDCLASSW { hInstance: instance.into(),lpszClassName:w!("AxonDeckMediaMenu"),lpfnWndProc:Some(proc),hCursor:LoadCursorW(None,IDC_ARROW)?,..Default::default() });
         let mut info = MONITORINFO { cbSize:size_of::<MONITORINFO>() as u32,..Default::default() };
         let _ = GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&mut info);
-        let state = Box::new(RefCell::new(Popup { owner,hwnd:HWND::default(),paint:Paint::new(dark,scale),pages:vec![("更多操作".into(),entries,0)],buttons:vec![],selected:0,top:0,visible:0,max_height:(info.rcWork.bottom-info.rcWork.top-24).min((760.*scale) as i32),quiet,speed,speed_slider:HWND::default(),pending_speed:None }));
+        let state = Box::new(RefCell::new(Popup { owner,hwnd:HWND::default(),paint:Paint::new(scale),pages:vec![("更多操作".into(),entries,0)],buttons:vec![],selected:0,top:0,visible:0,max_height:(info.rcWork.bottom-info.rcWork.top-24).min((760.*scale) as i32),quiet,speed,speed_slider:HWND::default(),pending_speed:None }));
         let raw = Box::into_raw(state);
         let result = CreateWindowExW(WS_EX_TOOLWINDOW,w!("AxonDeckMediaMenu"),w!("更多操作"),WS_POPUP|WS_CLIPCHILDREN,anchor.left,anchor.top,1,1,Some(owner),None,Some(instance.into()),Some(raw.cast()));
         // WM_NCDESTROY owns the allocation after WM_NCCREATE, including failed creation.

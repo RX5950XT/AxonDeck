@@ -8,6 +8,7 @@
       content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'"
     />
     <title>AxonDeck 字幕</title>
+    <link rel="stylesheet" href="../styles/themes.css" />
     <style>
       * {
         margin: 0;
@@ -19,12 +20,12 @@
       body {
         height: 100%;
         overflow: hidden;
-        background: #0d1012;
+        background: var(--surface-solid);
       }
 
       body {
         padding: 4px;
-        font-family: "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+        font-family: var(--font-sans);
         -webkit-font-smoothing: antialiased;
         text-rendering: optimizeLegibility;
         -webkit-user-select: none;
@@ -36,10 +37,9 @@
         flex-direction: column;
         height: 100%;
         overflow: hidden;
-        border: 1px solid var(--subtitle-border-strong);
-        border-radius: var(--subtitle-radius);
-        background: var(--subtitle-bg);
-        box-shadow: 0 18px 54px rgba(0, 0, 0, 0.34);
+        border: 1px solid var(--glass-border-strong);
+        border-radius: var(--radius-card);
+        background: var(--surface-solid);
       }
 
       .drag-area {
@@ -47,8 +47,8 @@
         justify-content: space-between;
         align-items: center;
         padding: 8px 10px;
-        border-bottom: 1px solid var(--subtitle-border);
-        background: var(--subtitle-surface);
+        border-bottom: 1px solid var(--glass-border);
+        background: var(--surface-subtle);
         -webkit-app-region: drag;
       }
 
@@ -56,7 +56,7 @@
         width: 40px;
         height: 4px;
         border-radius: 999px;
-        background: var(--subtitle-border-strong);
+        background: var(--glass-border-strong);
       }
 
       .controls {
@@ -72,10 +72,10 @@
         min-width: 32px;
         height: 32px;
         padding: 0 7px;
-        border: 1px solid var(--subtitle-border);
-        border-radius: var(--control-radius);
-        background: var(--subtitle-surface);
-        color: var(--subtitle-text);
+        border: 1px solid var(--glass-border);
+        border-radius: var(--radius-control);
+        background: var(--surface-subtle);
+        color: var(--text-primary);
         font-family: inherit;
         font-size: 13px;
         cursor: pointer;
@@ -90,8 +90,8 @@
 
       @media (hover: hover) and (pointer: fine) {
         .control-btn:hover {
-          border-color: var(--subtitle-border-strong);
-          background: var(--subtitle-surface-strong);
+          border-color: var(--glass-border-strong);
+          background: var(--surface-hover);
           opacity: 1;
         }
 
@@ -100,20 +100,20 @@
         }
 
         .control-btn.close-btn:hover {
-          border-color: color-mix(in srgb, var(--subtitle-danger) 54%, transparent);
-          background: color-mix(in srgb, var(--subtitle-danger) 28%, transparent);
+          border-color: color-mix(in srgb, var(--danger) 54%, transparent);
+          background: color-mix(in srgb, var(--danger) 28%, transparent);
         }
       }
 
       .control-btn:focus-visible {
-        outline: 2px solid var(--subtitle-accent);
+        outline: 2px solid var(--accent-primary);
         outline-offset: 2px;
         opacity: 1;
       }
 
       .control-btn.copied {
-        border-color: color-mix(in srgb, var(--subtitle-success) 54%, transparent);
-        background: color-mix(in srgb, var(--subtitle-success) 32%, transparent);
+        border-color: color-mix(in srgb, var(--success) 54%, transparent);
+        background: color-mix(in srgb, var(--success) 32%, transparent);
       }
 
       .subtitle-history {
@@ -129,7 +129,7 @@
       }
 
       ::selection {
-        background: color-mix(in srgb, var(--subtitle-accent) 42%, transparent);
+        background: color-mix(in srgb, var(--accent-primary) 42%, transparent);
       }
 
       .subtitle-history::-webkit-scrollbar {
@@ -137,46 +137,32 @@
       }
 
       .subtitle-history::-webkit-scrollbar-track {
-        background: rgba(255, 255, 255, 0.1);
+        background: transparent;
         border-radius: 3px;
       }
 
       .subtitle-history::-webkit-scrollbar-thumb {
-        background: rgba(255, 255, 255, 0.3);
+        background: var(--glass-border-strong);
         border-radius: 3px;
       }
 
       .subtitle-history::-webkit-scrollbar-thumb:hover {
-        background: rgba(255, 255, 255, 0.5);
+        background: var(--text-tertiary);
       }
 
       :root {
         --subtitle-scale: 1;
-        --subtitle-bg: rgba(20, 25, 27, 0.97);
-        --subtitle-surface: rgba(244, 241, 232, 0.07);
-        --subtitle-surface-strong: rgba(244, 241, 232, 0.11);
-        --subtitle-border: rgba(244, 241, 232, 0.14);
-        --subtitle-border-strong: rgba(244, 241, 232, 0.22);
-        --subtitle-text: #f4f1e8;
-        --subtitle-muted: #a6adab;
-        --subtitle-accent: #7da6b7;
-        --subtitle-success: #59c889;
-        --subtitle-danger: #e86960;
-        --subtitle-radius: 12px;
-        --control-radius: 10px;
-        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       }
 
       .subtitle-line {
         padding: 8px 10px;
         border: 1px solid transparent;
-        border-radius: var(--control-radius);
+        border-radius: var(--radius-control);
         background: transparent;
-        color: color-mix(in srgb, var(--subtitle-text) 52%, transparent);
+        color: color-mix(in srgb, var(--text-primary) 52%, transparent);
         font-size: calc(18px * var(--subtitle-scale));
         font-weight: 400;
         line-height: 1.4;
-        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
         transition:
           background-color 160ms ease,
           border-color 160ms ease,
@@ -184,21 +170,21 @@
       }
 
       .subtitle-line:last-child {
-        border-color: var(--subtitle-border);
-        background: var(--subtitle-surface);
-        color: var(--subtitle-text);
+        border-color: var(--glass-border);
+        background: var(--surface-subtle);
+        color: var(--text-primary);
         font-size: calc(22px * var(--subtitle-scale));
         font-weight: 550;
       }
 
       .subtitle-line:last-child .subtitle-source {
-        color: var(--subtitle-muted);
+        color: var(--text-secondary);
         font-size: calc(16px * var(--subtitle-scale));
         font-weight: 400;
       }
 
       .subtitle-line:last-child .subtitle-translation {
-        color: var(--subtitle-text);
+        color: var(--text-primary);
         font-size: calc(22px * var(--subtitle-scale));
         font-weight: 550;
       }
@@ -206,7 +192,7 @@
       .subtitle-source {
         display: block;
         margin-bottom: 3px;
-        color: color-mix(in srgb, var(--subtitle-muted) 72%, transparent);
+        color: color-mix(in srgb, var(--text-secondary) 72%, transparent);
         font-size: calc(14px * var(--subtitle-scale));
         font-weight: 400;
         line-height: 1.35;
@@ -227,7 +213,7 @@
       }
 
       .subtitle-empty {
-        color: rgba(255, 255, 255, 0.5);
+        color: var(--text-tertiary);
         font-size: calc(18px * var(--subtitle-scale));
         text-align: center;
         -webkit-user-select: none;
@@ -239,11 +225,11 @@
         bottom: 14px;
         left: 50%;
         padding: 7px 13px;
-        border: 1px solid color-mix(in srgb, var(--subtitle-success) 42%, transparent);
-        border-radius: var(--control-radius);
-        background: color-mix(in srgb, var(--subtitle-success) 28%, var(--subtitle-bg));
-        color: var(--subtitle-text);
-        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+        border: 1px solid color-mix(in srgb, var(--success) 42%, transparent);
+        border-radius: var(--radius-control);
+        background: color-mix(in srgb, var(--success) 28%, var(--surface-solid));
+        color: var(--text-primary);
+        box-shadow: var(--shadow-sm);
         font-size: 12px;
         opacity: 0;
         transform: translateX(-50%);

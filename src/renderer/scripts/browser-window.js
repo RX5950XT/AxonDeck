@@ -7,7 +7,6 @@ import { createBrowserActions } from './browser-actions.js'
 
 const api = /** @type {any} */ (window).browserWindowAPI
 const params = new URLSearchParams(location.search)
-document.documentElement.dataset.theme = params.get('theme') === 'light' ? 'light' : 'dark'
 
 /** @param {string} id */
 const $ = (id) => /** @type {any} */ (document.getElementById(id))

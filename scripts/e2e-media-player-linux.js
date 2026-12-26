@@ -50,7 +50,6 @@ async function main() {
   playerProtocol.register(protocol)
   const ctl = createController({
     openWithSystem: async (f) => { systemOpened.push(f); return '' },
-    theme: () => 'dark',
     exists,
     spawnFn,
     mpvArgs: ['--ao=null']

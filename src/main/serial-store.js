@@ -15,18 +15,17 @@ async function openStore(options = {}) {
     return new Store(options)
   } catch (error) {
     if (error?.name !== 'SyntaxError') throw error
-    const { app, dialog } = require('electron')
+    const { app } = require('electron')
     const file = path.join(app.getPath('userData'), `${options.name || 'config'}.json`)
     const backup = `${file}.corrupt-${Date.now()}`
     // 備份不成就不往下走：重開會用空內容蓋掉它，那是使用者唯一的一份
     fs.renameSync(file, backup)
     console.error('[store] 設定檔損壞，已另存備份：', path.basename(backup))
-    void dialog.showMessageBox({
-      type: 'warning',
-      title: 'AxonDeck',
+    void require('./themed-prompt').showMessage(null, {
+      title: '設定檔壞掉了',
       message: `設定檔 ${path.basename(file)} 壞掉了，已經改用一份新的`,
       detail: `壞掉的那份留在：\n${backup}`
-    }).catch(() => {})
+    })
     return new Store(options)
   }
 }

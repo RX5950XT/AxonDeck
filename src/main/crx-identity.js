@@ -4,6 +4,7 @@
  * 擴充功能 ID 一律從呼叫端的網址／service worker scope 取，不信任頁面自己報的。
  */
 const { BrowserWindow, ipcMain } = require('electron')
+const appTheme = require('./app-theme')
 
 const ID_RE = /^[a-p]{32}$/
 const CHANNEL = 'crx-identity-launch'
@@ -39,6 +40,7 @@ function launchWebAuthFlow(session, extensionId, details) {
   return new Promise((resolve, reject) => {
     const win = new BrowserWindow({ width: 520, height: 720, show: false, autoHideMenuBar: true, title: '登入',
       webPreferences: { session, sandbox: true, contextIsolation: true, nodeIntegration: false } })
+    appTheme.follow(win)
     let settled = false
     // 不互動模式：沒辦法不靠使用者就拿到結果，比照 Chrome 回失敗
     const timer = interactive ? null : setTimeout(() => finish(new Error('User interaction required.')), QUIET_MS)

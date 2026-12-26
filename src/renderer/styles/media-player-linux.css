@@ -4,10 +4,9 @@ html, body { height: 100%; overflow: hidden; }
 body {
   font-family: "Noto Sans TC", "Noto Sans CJK TC", "Segoe UI", sans-serif;
   font-size: 13px;
-  --bg: #0d1012; --panel: #171b1f; --fg: #e8eaed; --muted: #9aa0a6; --accent: #4f8cff; --line: #2a3036;
+  --bg: var(--app-bg); --panel: var(--surface-solid); --fg: var(--text-primary); --muted: var(--text-secondary); --accent: var(--accent-primary); --line: var(--glass-border-strong);
   background: var(--bg); color: var(--fg);
 }
-body.light { --bg: #f4f4f5; --panel: #ffffff; --fg: #1f2328; --muted: #5f6368; --accent: #2563eb; --line: #d6d8db; }
 .mp-root { display: flex; height: 100%; }
 .mp-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .mp-stage { position: relative; flex: 1; background: #000; display: flex; align-items: center; justify-content: center; min-height: 0; }
@@ -22,10 +21,10 @@ body.light { --bg: #f4f4f5; --panel: #ffffff; --fg: #1f2328; --muted: #5f6368; -
 .mp-panel-actions button { padding: 6px 14px; border-radius: 6px; border: 1px solid #3a4148; background: #20262c; color: #e8eaed; cursor: pointer; }
 .mp-panel-actions button:hover { border-color: var(--accent); }
 .mp-toast { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.75); color: #fff; padding: 6px 12px; border-radius: 6px; pointer-events: none; }
-.mp-help { position: absolute; inset: 24px; overflow: auto; background: rgba(13,16,18,.94); color: #e8eaed; border-radius: 8px; padding: 18px 22px; }
+.mp-help { position: absolute; inset: 24px; overflow: auto; background: var(--panel); color: var(--fg); border-radius: var(--radius-card); padding: 18px 22px; }
 .mp-help h2 { font-size: 15px; margin-bottom: 10px; }
 .mp-help dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
-.mp-help dt { color: #9ecbff; font-family: monospace; }
+.mp-help dt { color: var(--accent); font-family: monospace; }
 .mp-controls { background: var(--panel); border-top: 1px solid var(--line); padding: 6px 10px 8px; }
 .mp-seek { width: 100%; accent-color: var(--accent); }
 .mp-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }

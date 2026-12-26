@@ -294,7 +294,7 @@ impl State {
             let mut area = RECT::default(); let _ = GetWindowRect(self.surface,&mut area);
             if PtInRect(&area,point).as_bool() { anchor = rect(point.x,point.y,0,0); }
         } }
-        match menu::open(self.hwnd,anchor,items,self.paint.dark,self.paint.scale,self.offscreen || self.hidden) {
+        match menu::open(self.hwnd,anchor,items,self.paint.scale,self.offscreen || self.hidden) {
             Ok(hwnd) => self.menu_window = hwnd, Err(_) => self.fail("無法開啟操作選單")
         }
     }
@@ -303,7 +303,7 @@ impl State {
         unsafe { if IsWindow(Some(self.menu_window)).as_bool() { let _=DestroyWindow(self.menu_window); } }
         let anchor_control=if unsafe { IsWindowVisible(self.get(SPEED)) }.as_bool() { self.get(SPEED) } else { self.get(MORE) };
         let mut anchor=RECT::default(); unsafe { let _=GetWindowRect(anchor_control,&mut anchor); }
-        match menu::open_speed(self.hwnd,anchor,self.paint.dark,self.paint.scale,self.offscreen||self.hidden,self.speed) {
+        match menu::open_speed(self.hwnd,anchor,self.paint.scale,self.offscreen||self.hidden,self.speed) {
             Ok(hwnd)=>self.menu_window=hwnd,Err(_)=>self.fail("無法開啟播放速度")
         }
     }
@@ -648,7 +648,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         },
         WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLOREDIT => {
             let dc = HDC(w.0 as _);
-            unsafe { SetTextColor(dc,s.paint.text_color()); SetBkColor(dc,rgb(if s.paint.dark { 0x111417 } else { 0xeef3f0 })); }
+            unsafe { SetTextColor(dc,s.paint.text_color()); SetBkColor(dc,palette().background()); }
             LRESULT(s.paint.background.0 as isize)
         },
         WM_KEYDOWN => {
@@ -703,7 +703,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             LRESULT(0)
         },
         WM_DPICHANGED => {
-            s.paint = Paint::new(s.paint.dark, (w.0 & 0xffff) as f32 / 96.);
+            s.paint = Paint::new((w.0 & 0xffff) as f32 / 96.);
             for &(_, control) in &s.controls { unsafe { SendMessageW(control, WM_SETFONT, Some(WPARAM(s.paint.normal.0 as usize)), Some(LPARAM(1))); } }
             unsafe { SendMessageW(s.get(QUEUE),LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(s.paint.px(62) as isize))); }
             let area = unsafe { &*(l.0 as *const RECT) };
@@ -745,7 +745,7 @@ fn run() -> windows::core::Result<()> {
         let value: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
         value["theme"].as_str().map(str::to_owned)
     });
-    let dark = flag("--theme=").or(saved_theme).as_deref() != Some("light"); let hidden = args.iter().any(|s| s == "--hidden");
+    set_theme(flag("--theme=").or(saved_theme).as_deref().unwrap_or("dark")); let hidden = args.iter().any(|s| s == "--hidden");
     let offscreen = args.iter().any(|s| s == "--offscreen");
     let settings_dir=flag("--settings-dir=").map(PathBuf::from).or_else(|| if flag("--probe=").is_none() {
         migration::data_dir()
@@ -758,7 +758,7 @@ fn run() -> windows::core::Result<()> {
         let instance = GetModuleHandleW(None)?;
         let class = WNDCLASSW { hInstance: instance.into(), lpszClassName: w!("AxonDeckMedia"), lpfnWndProc: Some(window_proc), hCursor: LoadCursorW(None, IDC_ARROW)?, ..Default::default() };
         RegisterClassW(&class);
-        let state = Box::new(RefCell::new(State { hwnd: HWND::default(), surface: HWND::default(), controls: vec![], paint: Paint::new(dark, 1.),
+        let state = Box::new(RefCell::new(State { hwnd: HWND::default(), surface: HWND::default(), controls: vec![], paint: Paint::new(1.),
             engine: None, files, index: 0, category: "video".into(), status: "".into(), loaded: false, loaded_at: Instant::now(), pause: false,
             duration: 0., time: 0., volume: 80., metadata: Value::Null, tracks: vec![], video: Value::Null, zoom: 0., hwdec: "no".into(),
             show_queue: false, menu_window: HWND::default(), repeat: false, shuffle: false, mute: false, speed: 1., slideshow: false, slide_interval: 3, slide_at: Instant::now(),
@@ -775,13 +775,13 @@ fn run() -> windows::core::Result<()> {
         s.hwnd = CreateWindowExW(WS_EX_ACCEPTFILES | if offscreen { WS_EX_TOOLWINDOW } else { WINDOW_EX_STYLE(0) }, w!("AxonDeckMedia"), w!("AxonDeck 媒體"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT, CW_USEDEFAULT, if audio { 740 } else if image { 940 } else { 1060 }, if audio { 580 } else { 740 },
             None, None, Some(instance.into()), Some((&*state as *const RefCell<State>).cast()))?;
-        s.paint = Paint::new(dark, GetDpiForWindow(s.hwnd) as f32 / 96.);
+        s.paint = Paint::new(GetDpiForWindow(s.hwnd) as f32 / 96.);
         let _ = SetWindowPos(s.hwnd, None, if offscreen { -30000 } else { 0 }, if offscreen { -30000 } else { 0 },
             s.paint.px(if audio { 740 } else if image { 940 } else { 1060 }), s.paint.px(if audio { 580 } else { 740 }),
             SWP_NOZORDER | SWP_NOACTIVATE | if offscreen { SET_WINDOW_POS_FLAGS(0) } else { SWP_NOMOVE });
-        let dark_value: i32 = if dark { 1 } else { 0 };
+        let dark_value: i32 = palette().dark as i32;
         let _ = DwmSetWindowAttribute(s.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_value as *const _ as _, 4);
-        let caption = rgb(if dark { 0x111417 } else { 0xeef3f0 });
+        let caption = palette().background();
         let _ = DwmSetWindowAttribute(s.hwnd,DWMWA_CAPTION_COLOR,&caption as *const _ as _,4);
         let backdrop: i32 = 2; let _ = DwmSetWindowAttribute(s.hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop as *const _ as _, 4);
         if let Ok(icon) = LoadImageW(None, PCWSTR(wide(&engine::runtime().join("icon.ico").to_string_lossy()).as_ptr()), IMAGE_ICON, 32, 32, LR_LOADFROMFILE) {
@@ -794,15 +794,15 @@ fn run() -> windows::core::Result<()> {
             (MUTE,"靜音"),(SPEED,"播放速度 1×"),(ROTATE,"向右旋轉"),(ACTUAL,"原始大小"),(ZOOM_OUT,"縮小"),(ZOOM_IN,"放大"),(HELP,"快捷鍵說明")] {
             s.controls.push((id, button(hwnd, label, id)?));
         }
-        s.controls.push((SEEK, slider(hwnd, "播放進度", SEEK, 10000,dark)?));
-        s.controls.push((VOLUME, slider(hwnd, "音量", VOLUME, 100,dark)?));
+        s.controls.push((SEEK, slider(hwnd, "播放進度", SEEK, 10000)?));
+        s.controls.push((VOLUME, slider(hwnd, "音量", VOLUME, 100)?));
         s.controls.push((STATUS, control(hwnd, w!("STATIC"), "播放時間", STATUS, WINDOW_STYLE(0x200))?));
         s.controls.push((QUEUE_SEARCH,control(hwnd,w!("EDIT"),"",QUEUE_SEARCH,WS_TABSTOP|WINDOW_STYLE(ES_AUTOHSCROLL as u32))?));
         style_search(s.get(QUEUE_SEARCH));
         SendMessageW(s.get(QUEUE_SEARCH),EM_SETLIMITTEXT,Some(WPARAM(255)),None);
         SendMessageW(s.get(QUEUE_SEARCH),EM_SETCUEBANNER,Some(WPARAM(1)),Some(LPARAM(wide("搜尋檔名 · Ctrl+F").as_ptr() as isize)));
         s.controls.push((QUEUE, control(hwnd, w!("LISTBOX"), "播放清單", QUEUE, WS_TABSTOP | WINDOW_STYLE((LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT) as u32))?));
-        style_queue(s.get(QUEUE),true);
+        style_queue(s.get(QUEUE));
         SendMessageW(s.get(QUEUE),LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(s.paint.px(62) as isize)));
         let tooltip = CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,None,WS_POPUP|WINDOW_STYLE(TTS_ALWAYSTIP|TTS_NOPREFIX),CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,Some(hwnd),None,None,None)?;
         SendMessageW(tooltip,TTM_SETMAXTIPWIDTH,None,Some(LPARAM(s.paint.px(300) as isize)));
@@ -818,9 +818,10 @@ fn run() -> windows::core::Result<()> {
         SendMessageW(tooltip,TTM_ADDTOOLW,None,Some(LPARAM(&tool as *const _ as isize)));
         for &(_, control) in &s.controls {
             SendMessageW(control, WM_SETFONT, Some(WPARAM(s.paint.normal.0 as usize)), Some(LPARAM(1)));
-            let _ = SetWindowTheme(control, if dark { w!("DarkMode_Explorer") } else { w!("Explorer") }, None);
+            style_native(control);
         }
         s.seek_tip = timeline::seek_tip(hwnd);
+        for tip in [tooltip,s.seek_tip] { style_native(tip); }
         position(s.get(VOLUME), 80);
         SendMessageW(s.get(VOLUME),TBM_SETLINESIZE,None,Some(LPARAM(5)));
         SendMessageW(s.get(VOLUME),TBM_SETPAGESIZE,None,Some(LPARAM(10)));

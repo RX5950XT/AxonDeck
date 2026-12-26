@@ -96,37 +96,48 @@ function configure(monaco) {
     // 某個語言沒被打包進來就算了，高亮不受影響
   }
 
-  // 背景給全透明（`#00000000`）讓底下的玻璃面板透出來——
-  // 寫死顏色的話深／淺主題一切換就會看到一塊突兀的方塊。
-  const shared = { 'editor.background': '#00000000', 'editorGutter.background': '#00000000' }
-  // 反白跟 App 其他地方同一個半透明色（themes.css 的 --selection-bg）
-  themeColors.dark = { ...shared, 'editor.selectionBackground': '#78a3b559', 'editor.inactiveSelectionBackground': '#78a3b533' }
-  themeColors.light = { ...shared, 'editor.selectionBackground': '#3d6a7d40', 'editor.inactiveSelectionBackground': '#3d6a7d26' }
-  defineThemes(monaco)
+  applyTheme(monaco)
   // 主題是改 <html> 的 data-theme，沒有事件可以聽——盯著那個屬性就好
   new MutationObserver(() => applyTheme(monaco))
     .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
 }
 
-/** 兩套佈景的顏色；`extendThemes` 可以替單一視窗補色（例如獨立編輯視窗的縮圖地圖） */
-const themeColors = { dark: {}, light: {} }
+/** Monaco 顏色 → themes.css 代幣；`extendThemes` 可以替單一視窗補色（例如獨立編輯視窗的縮圖地圖） */
+let themeTokens = {
+  'editor.selectionBackground': '--selection-bg',
+  'editor.foreground': '--text-primary',
+  'editorCursor.foreground': '--accent-primary',
+  'editorLineNumber.foreground': '--text-tertiary',
+  'editorLineNumber.activeForeground': '--text-primary',
+  // 尋找列、右鍵選單、建議清單
+  'editorWidget.background': '--surface-solid',
+  'editorWidget.foreground': '--text-primary',
+  'editorWidget.border': '--glass-border-strong',
+  'input.background': '--app-bg',
+  'input.foreground': '--text-primary',
+  'focusBorder': '--accent-primary',
+  'menu.background': '--surface-solid',
+  'menu.foreground': '--text-primary',
+  'menu.selectionBackground': '--select-option-selected',
+  'menu.selectionForeground': '--select-option-selected-text'
+}
 
-/** @param {any} monaco */
-function defineThemes(monaco) {
-  monaco.editor.defineTheme('axondeck-dark', { base: 'vs-dark', inherit: true, rules: [], colors: themeColors.dark })
-  monaco.editor.defineTheme('axondeck-light', { base: 'vs', inherit: true, rules: [], colors: themeColors.light })
-  applyTheme(monaco)
+/** Monaco 只收 #rrggbbaa，代幣有 hex 也有 rgba() @param {string} color */
+function toHex(color) {
+  const parts = /^rgba?\(([^)]+)\)$/.exec(color)?.[1].split(',').map(Number)
+  if (!parts) return color
+  const [r, g, b, a = 1] = parts
+  return `#${[r, g, b, Math.round(a * 255)].map((n) => n.toString(16).padStart(2, '0')).join('')}`
 }
 
 /**
  * 替這個視窗的佈景補幾個顏色（不影響其他視窗：每扇窗各有一份 monaco）。
  * @param {any} monaco
- * @param {{ dark: Record<string, string>, light: Record<string, string> }} extra
+ * @param {Record<string, string>} extra Monaco 顏色 → CSS 代幣
  */
 export function extendThemes(monaco, extra) {
-  themeColors.dark = { ...themeColors.dark, ...extra.dark }
-  themeColors.light = { ...themeColors.light, ...extra.light }
-  defineThemes(monaco)
+  themeTokens = { ...themeTokens, ...extra }
+  applyTheme(monaco)
 }
 
 /**
@@ -136,7 +147,16 @@ export function extendThemes(monaco, extra) {
 function applyTheme(monaco) {
   if (!monaco) return
   const light = isLightTheme(document.documentElement.getAttribute('data-theme'))
-  monaco.editor.setTheme(light ? 'axondeck-light' : 'axondeck-dark')
+  const css = getComputedStyle(document.documentElement)
+  const colors = Object.fromEntries(Object.entries(themeTokens).map(([key, token]) => [key, toHex(css.getPropertyValue(token).trim())]))
+  monaco.editor.defineTheme('axondeck', {
+    base: light ? 'vs' : 'vs-dark',
+    inherit: true,
+    rules: [],
+    // 背景給全透明讓底下的玻璃面板透出來，寫死的話一換主題就看到一塊突兀的方塊
+    colors: { 'editor.background': '#00000000', 'editorGutter.background': '#00000000', ...colors }
+  })
+  monaco.editor.setTheme('axondeck')
 }
 
 /**

@@ -14,7 +14,6 @@
  */
 
 const path = require('path')
-const { isLightTheme } = require('../../shared/app-themes.mjs')
 const fs = require('fs')
 const rawFs = require('../raw-fs')
 const { spawn } = require('child_process')
@@ -31,7 +30,6 @@ const MAX_SUB_BYTES = 5 * 1024 * 1024
  * @param {{
  *   electron?: any,
  *   openWithSystem: (file: string) => Promise<string>,
- *   theme?: () => string,
  *   exists?: (file: string) => boolean,
  *   spawnFn?: typeof spawn,
  *   mpvArgs?: string[],
@@ -42,7 +40,6 @@ const MAX_SUB_BYTES = 5 * 1024 * 1024
 function createController(deps) {
   const exists = deps.exists || ((f) => { try { fs.accessSync(f, fs.constants.X_OK); return true } catch { return false } })
   const spawnFn = deps.spawnFn || spawn
-  const theme = deps.theme || (() => 'dark')
   let electron = deps.electron || null
   let win = null
   let ipcReady = false
@@ -99,7 +96,6 @@ function createController(deps) {
     return {
       seq: state.seq,
       index: state.index,
-      theme: isLightTheme(theme()) ? 'light' : 'dark',
       tools: { mpv: Boolean(t.mpv), ffplay: Boolean(t.ffplay) },
       items: state.items.map((item, i) => ({
         name: item.name,
@@ -293,7 +289,6 @@ function createController(deps) {
       minHeight: 320,
       title: 'AxonDeck 播放器',
       icon: ICON,
-      backgroundColor: isLightTheme(theme()) ? '#f4f4f5' : '#0d1012',
       autoHideMenuBar: true,
       show: false,
       ...(deps.windowOptions || {}),
@@ -306,6 +301,7 @@ function createController(deps) {
       }
     })
     if (Menu) win.setMenu(null)
+    require('../app-theme').follow(win)
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
     win.once('ready-to-show', () => { if (!win.isDestroyed()) win.show() })

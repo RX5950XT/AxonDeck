@@ -12,6 +12,7 @@ import { initCustomSelects, syncCustomSelects } from './custom-select.js'
 import { toolIcon } from './ws-tool-icons.js'
 import { createListReorder } from './list-reorder.js'
 import { initNavHistory, noteLocation } from './nav-history.js'
+import { normalizeTheme } from '../../shared/app-themes.mjs'
 import { initPageWindows, navigateToPage, pageOwner, isPageHost, notifyPageSettings, registerRetireGuard } from './page-windows.js'
 
 applyPlatformTexts()
@@ -626,10 +627,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 })
 
 // ===== 主題管理 =====
-
-/** App 主題；要跟 main.js 的 `THEME_VALUES` 對齊。深淺底一律問 app-themes.mjs */
-const APP_THEMES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek', 'nailong'])
-const normalizeTheme = (value) => (APP_THEMES.has(value) ? value : 'dark')
 
 /** 設定頁主題卡片的選取狀態（radiogroup：只有選中那張在 Tab 順序裡） */
 function paintThemePicker(theme) {

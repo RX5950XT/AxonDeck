@@ -3,7 +3,8 @@
  * 只收工作區瀏覽器分區、商店網域主 frame 的請求；安裝／移除前跳原生確認視窗（網頁自己按不了），
  * 真正的下載與載入走 browser-extensions.js 的 install／remove，跟右鍵選單、管理頁同一條路。
  */
-const { BrowserWindow, dialog, ipcMain } = require('electron')
+const { BrowserWindow, ipcMain } = require('electron')
+const { showMessage } = require('./themed-prompt')
 
 const STORE_ORIGIN = 'https://chromewebstore.google.com'
 const ID_RE = /^[a-p]{32}$/
@@ -33,7 +34,7 @@ function extensionInfo(ext) {
  *   remove: (id: string) => Promise<void>, list: () => any[], change: (id: string, action: string, value?: any) => Promise<any>,
  *   confirm?: (parent: import('electron').BrowserWindow | null, opts: { message: string, detail: string, ok: string }) => Promise<boolean> }} opts
  */
-function registerWebStore({ session, install, remove, list, change, confirm = askNative }) {
+function registerWebStore({ session, install, remove, list, change, confirm = ask }) {
   const installing = new Set()
   const fromStore = (event) => event.sender.session === session && event.senderFrame === event.sender.mainFrame
     && event.senderFrame?.origin === STORE_ORIGIN
@@ -93,10 +94,8 @@ function registerWebStore({ session, install, remove, list, change, confirm = as
   })
 }
 
-async function askNative(parent, { message, detail, ok }) {
-  const opts = { type: 'question', buttons: [ok, '取消'], defaultId: 0, cancelId: 1, noLink: true, title: 'AxonDeck', message, detail }
-  const { response } = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts))
-  return response === 0
+async function ask(parent, { message, detail, ok }) {
+  return showMessage(parent, { title: '擴充功能', message, detail, ok, cancel: '取消' })
 }
 
 module.exports = { registerWebStore, permissionLines, STORE_ORIGIN }

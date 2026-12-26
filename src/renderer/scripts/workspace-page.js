@@ -23,6 +23,7 @@ import {
   cycleTab,
   retargetTabs,
   openReviewTab,
+  openTreeDiffTab,
   openCommitTab,
   isTerminalRunnable,
   isDirectRunnable,
@@ -36,6 +37,7 @@ import { editInline, isInlineEditing, cancelInlineEdit } from './inline-edit.js'
 import { gitStatusShared, invalidateGitStatus } from './ws-git-status.js'
 import { openQuickOpen, isOpen as isQuickOpenOpen } from './ws-quickopen.js'
 import { createWorktreeFlow } from './ws-worktree-flow.js'
+import { createWorktreeList, treeLabel } from './ws-worktree-list.js'
 import { createWorkspaceCommands, workspaceCommandItems } from './ws-commands.js'
 
 /**
@@ -103,6 +105,8 @@ const POLL_MS = 10000
 const el = {}
 
 let worktreeFlow
+/** @type {ReturnType<typeof createWorktreeList> | undefined} */
+let worktreeList
 const projectFolders = createProjectFolders({ getList: () => el.list, getProjects: () => projects, call, reload: reloadList })
 const projectSessions = createProjectSessions({
   call,
@@ -2541,7 +2545,7 @@ async function renderGit() {
     if (el.gitFilter) el.gitFilter.hidden = true
     el.gitFiles.replaceChildren()
     el.gitLog?.replaceChildren()
-    el.worktrees?.replaceChildren()
+    worktreeList?.clear()
     // 留著的話上一個專案的分支還列在那裡，會拿別的 repo 的分支名去比
     el.reviewRef?.replaceChildren()
     el.reviewFiles?.replaceChildren()
@@ -2556,7 +2560,10 @@ async function renderGit() {
     paintGitActions(status)
     paintGitFiles(project, status)
   }
-  for (const name of Object.keys(GIT_SECTION_RENDER)) renderGitSection(name)
+  for (const name of Object.keys(GIT_SECTION_RENDER)) {
+    if (name === 'worktree' && typeof gitSections.worktree !== 'boolean') void autoOpenWorktrees(project, seq)
+    else renderGitSection(name)
+  }
 }
 
 /** 下面三段各自的重讀。收起來的不讀（每次存檔都會走到這裡），展開的那一下才讀。 */
@@ -2734,80 +2741,56 @@ async function runCompare() {
   }
 }
 
+/** 正在問的那一趟；期間又有人要重讀，就等它回來再問一次（一趟是好幾個 git 子程序） */
+let worktreeLoad = null
+let worktreeAgain = false
+
 /**
- * git worktree 清單：同一個 repo 攤開在幾個資料夾裡。
- * 點分支名就切到那個專案（建立時已經幫它加進側欄了）。
+ * git worktree 清單：同一個 repo 攤開在幾個資料夾裡，畫面在 `ws-worktree-list.js`。
+ * @param {{ silent?: boolean }} [options] 定時重讀不跳錯誤
  */
-async function renderWorktrees() {
+function renderWorktrees({ silent = false } = {}) {
+  if (worktreeLoad) {
+    worktreeAgain = true
+    return worktreeLoad
+  }
+  worktreeLoad = (async () => {
+    do {
+      worktreeAgain = false
+      await loadWorktrees(silent)
+    } while (worktreeAgain)
+  })().finally(() => {
+    worktreeLoad = null
+  })
+  return worktreeLoad
+}
+
+async function loadWorktrees(silent) {
   const project = currentProject()
-  if (!project || !el.worktrees) return
+  if (!project || !worktreeList) return
   const seq = projectSeq
-  let data
   try {
-    data = await call(electronAPI.workspace.worktreeList(project.id), '讀不到工作樹')
+    const request = electronAPI.workspace.worktreeOverview(project.id)
+    const data = silent ? (await request)?.data : await call(request, '讀不到工作樹')
+    if (data && isCurrentProject(project, seq)) worktreeList.paint(data.trees || [])
+  } catch {
+    // 不是定時重讀的話，call() 已經提示過了
+  }
+}
+
+/** 使用者自己沒開關過這一段：超過一棵工作樹就展開，只有一棵就收著 */
+async function autoOpenWorktrees(project, seq) {
+  let trees
+  try {
+    trees = (await electronAPI.workspace.worktreeList(project.id))?.data?.trees || []
   } catch {
     return
   }
-  if (!isCurrentProject(project, seq)) return
-  el.worktrees.replaceChildren()
-  const trees = data?.trees || []
-  if (trees.length <= 1) {
-    const note = document.createElement('p')
-    note.className = 'ws-worktree-empty'
-    note.textContent = '只有主工作樹。按＋開一個新分支的工作樹。'
-    el.worktrees.appendChild(note)
-    return
-  }
-  for (const tree of trees) {
-    const row = document.createElement('div')
-    row.className = tree.current ? 'ws-worktree-row is-current' : 'ws-worktree-row'
-    row.title = tree.path
-
-    const branch = document.createElement('span')
-    branch.className = 'ws-worktree-branch'
-    branch.textContent = tree.branch || (tree.detached ? `(detached ${tree.head})` : tree.head)
-
-    const tag = document.createElement('span')
-    tag.className = 'ws-worktree-tag'
-    tag.textContent = tree.main ? '主' : tree.locked ? '鎖定' : ''
-
-    row.append(branch, tag)
-
-    if (!tree.current && tree.projectId) {
-      const open = document.createElement('button')
-      open.type = 'button'
-      open.className = 'ws-worktree-open'
-      open.title = '切到這個工作樹'
-      open.setAttribute('aria-label', `切到 ${tree.branch || tree.path}`)
-      open.textContent = '⇗'
-      open.addEventListener('click', () => void selectProject(tree.projectId))
-      row.appendChild(open)
-    }
-    if (!tree.current && !tree.projectId) {
-      // 已經存在但側欄沒有它（別的地方建的、或上次移除專案時拿掉了）：
-      // 只看得到卻切不過去很奇怪，給一顆「加入」
-      const adopt = document.createElement('button')
-      adopt.type = 'button'
-      adopt.className = 'ws-worktree-open'
-      adopt.title = '加進側欄的專案清單'
-      adopt.setAttribute('aria-label', `加入 ${tree.branch || tree.path}`)
-      adopt.textContent = '＋'
-      adopt.addEventListener('click', () => void adoptWorktree(project, tree))
-      row.appendChild(adopt)
-    }
-    if (!tree.main) {
-      const del = document.createElement('button')
-      del.type = 'button'
-      del.className = 'ws-worktree-del'
-      del.title = '移除這個工作樹'
-      del.setAttribute('aria-label', `移除 ${tree.branch || tree.path}`)
-      del.textContent = '×'
-      del.addEventListener('click', () => void removeWorktree(project, tree))
-      row.appendChild(del)
-    }
-    worktreeFlow.mountMenu(row, project, tree)
-    el.worktrees.appendChild(row)
-  }
+  const btn = document.querySelector('.ws-git-sec[data-sec="worktree"] .ws-git-sec-toggle')
+  const body = document.getElementById('wsGitSecWorktree')
+  if (!isCurrentProject(project, seq) || !btn || !body || typeof gitSections.worktree === 'boolean') return
+  setGitSection(btn, body, trees.length > 1)
+  renderGitSection('worktree')
 }
 
 /**
@@ -3247,6 +3230,8 @@ function onGlobalKeydown(event) {
 
 /** Git 面板的收合狀態存這裡（每一段一個布林；預設只有「最近提交」展開） */
 const GIT_SECTIONS_KEY = 'wsGitSections'
+/** 使用者自己開關過的那幾段 @type {Record<string, boolean>} */
+let gitSections = {}
 
 /**
  * 下面三段各自可展開收起。狀態存 localStorage，切專案／重畫都不會被洗掉
@@ -3254,12 +3239,10 @@ const GIT_SECTIONS_KEY = 'wsGitSections'
  * 所以 CSS 那邊要自己補 `[hidden] { display: none }`）。
  */
 function initGitSections() {
-  /** @type {Record<string, boolean>} */
-  let saved = {}
   try {
-    saved = JSON.parse(localStorage.getItem(GIT_SECTIONS_KEY) || '{}') || {}
+    gitSections = JSON.parse(localStorage.getItem(GIT_SECTIONS_KEY) || '{}') || {}
   } catch {
-    saved = {}
+    gitSections = {}
   }
   const toggles = document.querySelectorAll('.ws-git-sec-toggle')
   for (const node of toggles) {
@@ -3267,14 +3250,14 @@ function initGitSections() {
     const key = btn.closest('.ws-git-sec')?.getAttribute('data-sec') || ''
     const body = document.getElementById(btn.getAttribute('aria-controls') || '')
     if (!key || !body) continue
-    if (typeof saved[key] === 'boolean') setGitSection(btn, body, saved[key])
+    if (typeof gitSections[key] === 'boolean') setGitSection(btn, body, gitSections[key])
     btn.addEventListener('click', () => {
       const next = btn.getAttribute('aria-expanded') !== 'true'
       setGitSection(btn, body, next)
       if (next) renderGitSection(key)
-      saved[key] = next
+      gitSections[key] = next
       try {
-        localStorage.setItem(GIT_SECTIONS_KEY, JSON.stringify(saved))
+        localStorage.setItem(GIT_SECTIONS_KEY, JSON.stringify(gitSections))
       } catch {
         /* 隱私模式寫不進去就算了，這一輪照樣展得開 */
       }
@@ -3290,6 +3273,27 @@ function initGitSections() {
 function setGitSection(btn, body, open) {
   btn.setAttribute('aria-expanded', String(open))
   body.hidden = !open
+}
+
+function initWorktreeList() {
+  const host = document.getElementById('wsWorktrees')
+  if (!host) return
+  worktreeList = createWorktreeList({
+    host,
+    sessions: terminalStatuses,
+    onOpen: (tree) => void selectProject(tree.projectId),
+    onAdopt: (tree) => void adoptWorktree(currentProject(), tree),
+    onRemove: (tree) => void removeWorktree(currentProject(), tree),
+    onSession: (session) => void focusSession(session),
+    onDiff: (relPath, other, tree) => void openTreeDiffTab(currentProject(), relPath,
+      { path: other.path, label: treeLabel(other) }, { path: tree.path, label: treeLabel(tree) }),
+    mountMenu: (row, tree) => worktreeFlow.mountMenu(row, currentProject, tree)
+  })
+  document.addEventListener('ws:terminal-status', () => worktreeList?.paintAgents())
+  // 監看只看目前這個專案的資料夾，別棵樹裡的 AI 改了什麼要自己定時問；這一段沒露出來就不問
+  window.setInterval(() => {
+    if (host.offsetParent && !document.hidden && !worktreeLoad) void renderWorktrees({ silent: true })
+  }, POLL_MS)
 }
 
 function initWorkspacePage() {
@@ -3331,7 +3335,7 @@ function initWorkspacePage() {
   el.gitMessage = document.getElementById('wsGitMessage')
   el.gitLog = document.getElementById('wsGitLog')
   el.gitMainBtn = document.getElementById('wsGitMainBtn')
-  el.worktrees = document.getElementById('wsWorktrees')
+  initWorktreeList()
   el.reviewRef = document.getElementById('wsReviewRef')
   el.reviewFiles = document.getElementById('wsReviewFiles')
   el.portList = document.getElementById('wsPortList')

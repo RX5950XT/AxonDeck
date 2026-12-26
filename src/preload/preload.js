@@ -535,6 +535,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     gitDiff: (id, relPath, staged) => ipcRenderer.invoke('workspace:gitDiff', id, relPath, staged),
     /** git worktree：renderer 只送名字，實際路徑由 main 組 */
     worktreeList: (id) => ipcRenderer.invoke('workspace:worktreeList', id),
+    worktreeOverview: (id) => ipcRenderer.invoke('workspace:worktreeOverview', id),
+    worktreeFileVersions: (id, relPath, leftTree, rightTree) => (
+      ipcRenderer.invoke('workspace:worktreeFileVersions', id, relPath, leftTree, rightTree)
+    ),
     worktreeAdd: (id, name, base) => ipcRenderer.invoke('workspace:worktreeAdd', id, name, base),
     worktreeAdopt: (id, treePath) => ipcRenderer.invoke('workspace:worktreeAdopt', id, treePath),
     worktreeCheck: (id, treePath) => ipcRenderer.invoke('workspace:worktreeCheck', id, treePath),

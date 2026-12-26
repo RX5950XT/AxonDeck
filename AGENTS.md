@@ -158,6 +158,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - Electron 43 對 `chrome-extension://` 的 OPFS（`navigator.storage.getDirectory`）一律回 SecurityError（頁面與 service worker 都是）：ScriptCat 1.5 靠它才裝得了腳本。`preload/crx-opfs.js` 原生被擋才改用 IndexedDB 頂上，別拿掉（回歸 `e2e-browser-extensions.js`）。
 - 從清單移除專案要把資料夾放手：終端機先問再關（`removeProject`）、監看收掉；專案早就不在的終端機開 App 時由 `closeOrphans` 收。Windows 上只要底下任何一層有監看或工作目錄，上層就搬不走（回收筒＝搬移），丟之前先 `explorer/watch.js` 的 `release`。
 - 刪除失敗一律走 `delete-reason.js`（Windows 靠 `axondeck-probe who-locks` 點名誰抓著，Restart Manager 不收資料夾），不要再回「刪不掉」三個字；renderer 用 `deleteOrExplain` 彈窗顯示。
+- 工作樹總覽（`worktree-overview.js`）：撞檔要**兩兩**用彼此的 `merge-base` 比，不可以都跟主分支比（從功能分支開出來的樹會全部誤報）；「落後」比的是主工作樹目前的提交。別棵樹不在監看範圍，只在那一段露出來時每 10 秒重問。
 - 外部拖入一律複製不搬移，先量再複製、超上限整批拒絕；`dragover` 要放行外部檔案。搜尋四個上限（200 命中／8000 檔／1MB／15 秒）缺一不可；git 專案先看 `git.projectFiles`，不可只照資料夾順序走（Rust `target/` 會吃光 8000 個名額，`src` 搜不到）。
 - 資料夾監看一次只看一個專案；`.git` 底下的變動只當「Git 狀態變了」；事件要合併；監看不起來改成定時重讀（畫面上沒有重新整理鈕）；自動重讀時沒變的清單不重畫，免得洗掉展開與「確定？」。
 - AI 記錄要掃 `CLAUDE_CONFIG_DIR`／`CODEX_HOME` 與其他工作台 home，照 `agent + id` 去重；「讀過」「改過」分開。恢復指令是 main 固定表，session id 卡 `^[A-Za-z0-9_-]{6,64}$`。空白對話只在側欄清單過濾（`titledOnly`），不可套到 `agent-resume.js`（剛開還沒講話的分頁會綁不到對話）；SQL 的 LIMIT 前就要濾，否則空白對話佔滿名額。

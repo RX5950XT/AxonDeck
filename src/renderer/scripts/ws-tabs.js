@@ -87,6 +87,7 @@ const MAX_TAB_TITLE = 28
  *   diffView?: boolean,
  *   diffNote?: string,
  *   reviewRef?: string,
+ *   treeDiff?: boolean,
  *   commit?: string,
  *   loadError?: string,
   versions?: { original: string, modified: string } | null,
@@ -2337,6 +2338,28 @@ export async function openReviewTab(proj, relPath, ref, stat) {
   }, () => electronAPI.workspace.gitFileVersionsAgainst(proj.id, relPath, ref))
 }
 
+/** 開過幾次兩棵工作樹的比較：每次都要重讀，所以分頁 id 不重複用 */
+let treeDiffSeq = 0
+
+/**
+ * 同一個檔案在兩棵工作樹裡的樣子（點「撞 N 檔」底下的檔案）。
+ * 兩邊的 AI 可能還在改，所以每次點都重讀；一個專案只佔一個分頁。
+ *
+ * @param {{ id: string, name: string }} proj
+ * @param {string} relPath
+ * @param {{ path: string, label: string }} left
+ * @param {{ path: string, label: string }} right
+ */
+export async function openTreeDiffTab(proj, relPath, left, right) {
+  treeDiffSeq += 1
+  await openVersionsTab(proj, relPath, undefined, {
+    id: `x:${proj.id}:${treeDiffSeq}`,
+    title: `${relPath.split('/').pop() || relPath}（${left.label} ⇄ ${right.label}）`,
+    reviewRef: left.label,
+    treeDiff: true
+  }, () => electronAPI.workspace.worktreeFileVersions(proj.id, relPath, left.path, right.path))
+}
+
 /**
  * 某一筆提交裡這個檔案改了什麼（「最近提交」展開後點檔案）。
  *
@@ -2361,7 +2384,7 @@ export async function openCommitTab(proj, relPath, commit, stat) {
  * @param {{ id: string, name: string }} proj
  * @param {string} relPath
  * @param {{ additions?: number, deletions?: number } | undefined} stat
- * @param {{ id: string, title: string, reviewRef?: string, commit?: string }} head
+ * @param {{ id: string, title: string, reviewRef?: string, commit?: string, treeDiff?: boolean }} head
  * @param {() => Promise<any>} load
  */
 async function openVersionsTab(proj, relPath, stat, head, load) {
@@ -2397,7 +2420,8 @@ async function openVersionsTab(proj, relPath, stat, head, load) {
     diffNote: versions ? '' : diffNote,
     versions
   }
-  const last = head.commit ? tabs.find((item) => item.commit && item.projectId === proj.id) : null
+  const single = head.commit ? 'commit' : head.treeDiff ? 'treeDiff' : ''
+  const last = single ? tabs.find((item) => item[single] && item.projectId === proj.id) : null
   if (last) {
     tabs = tabs.map((item) => (item === last ? tab : item))
     if (activeId === last.id) activeId = ''
@@ -2416,7 +2440,9 @@ function paintDiff(tab) {
   if (el.diffTitle) {
     el.diffTitle.textContent = tab.conflict
       ? `[磁碟 ⇄ 未存草稿] ${tab.relPath}`
-      : tab.reviewRef
+      : tab.treeDiff
+        ? `[兩棵工作樹比] ${tab.title}`
+        : tab.reviewRef
         ? `[跟 ${tab.reviewRef} 比] ${tab.relPath}`
         : tab.commit
           ? `[提交 ${tab.commit}] ${tab.relPath}`
@@ -2426,6 +2452,8 @@ function paintDiff(tab) {
   if (el.diffStageBtn) el.diffStageBtn.hidden = Boolean(tab.conflict || tab.reviewRef || tab.commit)
   if (el.diffOpenEditorBtn) {
     el.diffOpenEditorBtn.textContent = tab.diffView ? '回到編輯' : '在編輯器開啟'
+    // 右邊那棵不一定是目前的專案，按下去會開到另一棵樹的同名檔案
+    el.diffOpenEditorBtn.hidden = Boolean(tab.treeDiff)
   }
   paintReviewCount(tab)
   if (el.diffStats && tab.conflict) el.diffStats.replaceChildren()

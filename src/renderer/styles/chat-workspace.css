@@ -3345,20 +3345,34 @@ body.is-col-resizing webview {
   flex-direction: column;
   gap: 2px;
 }
-.ws-worktree-row {
+.ws-worktree-item {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
   font-size: 11px;
   color: var(--text-secondary);
 }
-.ws-worktree-row.is-current {
+.ws-worktree-item:hover {
+  background-color: var(--surface-hover);
+}
+.ws-worktree-item.is-current {
   border-color: var(--border-color);
   background-color: var(--accent-soft);
   color: var(--text-primary);
+}
+.ws-worktree-row,
+.ws-worktree-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ws-worktree-meta {
+  flex-wrap: wrap;
+  gap: 0 8px;
 }
 .ws-worktree-branch {
   flex: 1;
@@ -3370,6 +3384,91 @@ body.is-col-resizing webview {
   flex: none;
   font-size: 10px;
   color: var(--text-tertiary);
+}
+.ws-worktree-stat {
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.ws-worktree-agents {
+  flex: none;
+  display: inline-flex;
+}
+.ws-worktree-agents:empty {
+  display: none;
+}
+.ws-worktree-agent,
+.ws-worktree-clash,
+.ws-worktree-overlap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ws-worktree-agent:hover,
+.ws-worktree-clash:hover,
+.ws-worktree-overlap:hover {
+  background-color: var(--surface-hover);
+}
+.ws-worktree-agent .ws-tool-icon {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+/* 只有這幾種要人出手，其他都低調 */
+.ws-worktree-agent[data-state='waiting'],
+.ws-worktree-clash {
+  color: var(--warning);
+  font-weight: 600;
+}
+.ws-worktree-agent[data-state='failed'] {
+  color: var(--danger);
+  font-weight: 600;
+}
+.ws-worktree-agent[data-state='running'] {
+  color: var(--accent-primary);
+}
+.ws-worktree-clash {
+  margin-left: -4px;
+  overflow-wrap: anywhere;
+}
+.ws-worktree-clash::before {
+  content: '▸';
+  flex: none;
+  font-size: 9px;
+}
+.ws-worktree-clash[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+.ws-worktree-overlaps {
+  display: flex;
+  flex-direction: column;
+}
+.ws-worktree-overlaps[hidden] {
+  display: none;
+}
+.ws-worktree-overlap {
+  color: var(--text-secondary);
+}
+.ws-worktree-overlap-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 分支名再長也不能把檔名擠成一字一行 */
+.ws-worktree-overlap .ws-worktree-tag {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ws-worktree-open,
 .ws-worktree-del {

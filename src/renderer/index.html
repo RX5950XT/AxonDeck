@@ -805,6 +805,16 @@
                     />
                     <div class="ws-git-files" id="wsGitFiles" aria-label="變更的檔案"></div>
 
+                    <section class="ws-git-sec" data-sec="worktree">
+                      <div class="ws-git-sec-head">
+                        <button type="button" class="ws-git-sec-toggle" aria-expanded="false" aria-controls="wsGitSecWorktree">工作樹</button>
+                        <button type="button" id="wsWorktreeAddBtn" class="btn-icon" title="新增工作樹" aria-label="新增工作樹">＋</button>
+                      </div>
+                      <div class="ws-git-sec-body" id="wsGitSecWorktree" hidden>
+                        <div class="ws-worktrees" id="wsWorktrees" aria-label="git 工作樹"></div>
+                      </div>
+                    </section>
+
                     <section class="ws-git-sec" data-sec="log">
                       <div class="ws-git-sec-head">
                         <button type="button" class="ws-git-sec-toggle" aria-expanded="true" aria-controls="wsGitSecLog">最近提交</button>
@@ -823,16 +833,6 @@
                           <select id="wsReviewRef" class="select" aria-label="要比較的分支"></select>
                         </div>
                         <div class="ws-review-files" id="wsReviewFiles" aria-label="跟分支相比的變更"></div>
-                      </div>
-                    </section>
-
-                    <section class="ws-git-sec" data-sec="worktree">
-                      <div class="ws-git-sec-head">
-                        <button type="button" class="ws-git-sec-toggle" aria-expanded="false" aria-controls="wsGitSecWorktree">工作樹</button>
-                        <button type="button" id="wsWorktreeAddBtn" class="btn-icon" title="新增工作樹" aria-label="新增工作樹">＋</button>
-                      </div>
-                      <div class="ws-git-sec-body" id="wsGitSecWorktree" hidden>
-                        <div class="ws-worktrees" id="wsWorktrees" aria-label="git 工作樹"></div>
                       </div>
                     </section>
                   </div>

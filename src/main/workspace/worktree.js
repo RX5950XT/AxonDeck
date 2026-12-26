@@ -425,6 +425,8 @@ async function remove(projectId, treePath) {
 
 module.exports = {
   TIMEOUT_MS,
+  run,
+  locate,
   parseList,
   parseDirty,
   checkBranch,

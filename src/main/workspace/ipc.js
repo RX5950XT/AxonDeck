@@ -153,6 +153,12 @@ function registerWorkspaceIpc({ ipcMain, service, isMainSender, dialog, getWindo
     invoke(event, () => service.gitPull(id))
   ))
   ipcMain.handle('workspace:worktreeList', (event, id) => invoke(event, () => service.worktreeList(id)))
+  ipcMain.handle('workspace:worktreeOverview', (event, id) => (
+    invoke(event, () => service.worktreeOverview(id))
+  ))
+  ipcMain.handle('workspace:worktreeFileVersions', (event, id, relPath, leftTree, rightTree) => (
+    invoke(event, () => service.worktreeFileVersions(id, relPath, leftTree, rightTree))
+  ))
   ipcMain.handle('workspace:worktreeAdd', (event, id, name, base) => (
     invoke(event, () => service.worktreeAdd(id, name, base))
   ))

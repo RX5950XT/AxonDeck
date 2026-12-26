@@ -932,6 +932,8 @@ module.exports = {
   LOG_LIMIT,
   unpushedCount,
   checkRef,
+  relPathOf,
+  readWorking,
   ignoredPaths,
   projectFiles,
   parseNumstat,

@@ -61,7 +61,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 ## 功能重點
 
 - **AI 對話**：OpenAI 相容端點、多組供應商、逐字串流、圖片輸入、生圖模型、思考強度、重新生成與分叉；側欄一鍵開 ChatGPT、Gemini、Claude、Grok、DeepSeek、Meta AI 網頁版。
-- **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄；「AI 設定」管理五家的規則檔、MCP、Skills、外掛、子代理，也看得到 Hooks。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態圖示（滑鼠移上去看文字與上下文用量），可一鍵建 worktree 並開 agent。
+- **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄；「AI 設定」管理五家的規則檔、MCP、Skills、外掛、子代理，也看得到 Hooks。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態圖示（滑鼠移上去看文字與上下文用量），可一鍵建 worktree 並開 agent；Git 面板的「工作樹」列出每棵樹裡 AI 的狀態、改了幾個檔案、落後多少，也會提醒哪兩棵改到同一個檔案。
 - **額度條**：集中看 Claude Code、Codex、Antigravity、OpenCode Go、Grok、Ollama Cloud、Command Code 的已用額度與重置倒數；額度快重置提醒、5 小時窗口預熱（Claude Code／Codex／Antigravity 各自開關，自動偵測窗口沒在跑就送一句）；切換 Claude Code 供應商（含官方訂閱多帳號）、掃本機紀錄算實際 token 與花費。
 - **原生媒體播放器**：圖片、動畫、影片、音樂用獨立視窗開，支援動態 WebP、HEIC、JXL、PSD 與常見影音格式；Windows 上設為預設程式後檔案總管也顯示真縮圖。
 - **語音轉文字**：檔案轉錄（最長 4 小時）、錄音機（麥克風／系統聲音混音）、即時字幕（邊聽邊修正、可翻譯）、任何程式裡按住熱鍵講話放開就貼上整理好的文字。

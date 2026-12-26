@@ -14,6 +14,7 @@ const media = require('./media')
 const officeConvert = require('./office-convert')
 const git = require('./git')
 const worktree = require('./worktree')
+const worktreeOverviews = require('./worktree-overview')
 const agents = require('./agents')
 const search = require('./search')
 const ports = require('./ports')
@@ -258,6 +259,11 @@ const gitPull = (projectId) => git.pull(projectId)
 const gitDiff = (projectId, relPath, staged) => git.diff(projectId, relPath, staged)
 /** git worktree：一個 repo 同時攤開好幾個分支 */
 const worktreeList = (projectId) => worktree.list(projectId)
+/** 清單＋每棵改了多少、落後多少、跟誰撞到同一個檔案 */
+const worktreeOverview = (projectId) => worktreeOverviews.overview(projectId)
+const worktreeFileVersions = (projectId, relPath, leftTree, rightTree) => (
+  worktreeOverviews.fileVersions(projectId, relPath, leftTree, rightTree)
+)
 const worktreeAdd = (projectId, name, base) => worktree.add(projectId, name, base)
 /** 已經存在但不在側欄的工作樹：直接加進來（路徑走 git 自己列出來的白名單） */
 const worktreeAdopt = (projectId, treePath) => worktree.adopt(projectId, treePath)
@@ -410,6 +416,8 @@ module.exports = {
   gitDiff,
   gitFileVersions,
   worktreeList,
+  worktreeOverview,
+  worktreeFileVersions,
   worktreeAdd,
   worktreeAdopt,
   worktreeCheck,

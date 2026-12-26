@@ -2721,6 +2721,8 @@ registerWorkspaceIpc({
     gitFileVersionsAgainst: (...args) => loadWorkspace().gitFileVersionsAgainst(...args),
     gitFileVersionsInCommit: (...args) => loadWorkspace().gitFileVersionsInCommit(...args),
     worktreeList: (...args) => loadWorkspace().worktreeList(...args),
+    worktreeOverview: (...args) => loadWorkspace().worktreeOverview(...args),
+    worktreeFileVersions: (...args) => loadWorkspace().worktreeFileVersions(...args),
     worktreeAdd: (...args) => loadWorkspace().worktreeAdd(...args),
     worktreeAdopt: (...args) => loadWorkspace().worktreeAdopt(...args),
     worktreeCheck: (...args) => loadWorkspace().worktreeCheck(...args),

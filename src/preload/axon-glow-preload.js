@@ -57,3 +57,19 @@ ipcRenderer.on('axonGlow:cursor', (_event, payload) => {
     setTimeout(() => rip.remove(), 540)
   }
 })
+
+ipcRenderer.on('axonGlow:banner', (_event, payload) => {
+  const box = document.getElementById('gazeBanner')
+  if (!box) return
+  if (!payload || !payload.title) {
+    box.hidden = true
+    return
+  }
+  const titleEl = document.getElementById('gazeBannerTitle')
+  const detailEl = document.getElementById('gazeBannerDetail')
+  const fillEl = document.getElementById('gazeBannerFill')
+  if (titleEl) titleEl.textContent = String(payload.title || '')
+  if (detailEl) detailEl.textContent = String(payload.detail || '')
+  if (fillEl) fillEl.style.width = `${Math.max(0, Math.min(100, Math.round(Number(payload.progress) || 0)))}%`
+  box.hidden = false
+})

@@ -56,10 +56,13 @@ export function initAxonSettings({ api, call, onSaved }) {
   let mcpRows = []
   let skillRows = []
   let wakeDevices = []
+  let gazeCameras = []
   let saveTimer = 0
   let recordingHotkey = false
   let currentHotkey = ''
   let wakeBusy = false
+  let gazeBusy = false
+  let gazeCalibrating = false
   /** @type {HTMLAudioElement | null} */
   let previewAudio = null
 
@@ -252,7 +255,104 @@ export function initAxonSettings({ api, call, onSaved }) {
     syncCustomSelects()
   }
 
-  function showOverlaySettings(settings, wake = null) {
+  function renderGazeCameras(selectedId = '') {
+    const box = $('axonGazeCamera')
+    if (!box) return
+    box.replaceChildren(
+      new Option('自動（第一顆實體鏡頭）', ''),
+      ...gazeCameras.map((c) => new Option(c.name, c.id))
+    )
+    box.value = gazeCameras.some((c) => c.id === selectedId) ? selectedId : ''
+    syncCustomSelects()
+  }
+
+  function showGazeState(gaze, enabledOverride) {
+    const card = $('axonGazeCard')
+    const toggle = $('axonGazeEnabled')
+    const badge = $('axonGazeState')
+    const calBtn = $('axonGazeCalibrate')
+    const clearBtn = $('axonGazeClearCal')
+    const camBox = $('axonGazeCamera')
+    const hintEl = $('axonGazeHint')
+    if (!card || !toggle || !badge) return
+    const supported = gaze?.supported !== false
+    const enabled = enabledOverride !== undefined ? Boolean(enabledOverride) : Boolean(gaze?.enabled)
+    const multi = (Number(gaze?.displayCount) || 0) >= 2
+    const calibrating = Boolean(gaze?.calibrating) || gazeCalibrating
+    const downloading = gaze?.state === 'downloading' || gazeBusy
+    const calibrated = Boolean(gaze?.calibrated)
+
+    toggle.checked = enabled
+    toggle.disabled = !supported || downloading || calibrating
+    if (camBox) camBox.disabled = !supported || downloading || calibrating
+    calBtn.disabled = !supported || downloading || (!multi && !calibrating)
+    calBtn.textContent = calibrating
+      ? (gaze?.calibrating?.step ? `取消校準（${gaze.calibrating.step}/${gaze.calibrating.total}）` : '取消校準')
+      : (calibrated ? '重新校準' : '快速校準')
+    calBtn.classList.toggle('btn-secondary', calibrating)
+    calBtn.classList.toggle('btn-primary', !calibrating)
+    clearBtn.hidden = !calibrated || calibrating || downloading
+
+    const gazeBody = $('axonGazeBody')
+    if (gazeBody) gazeBody.hidden = !supported || (!enabled && !calibrating && !downloading && !gaze?.error)
+
+    const labels = {
+      tracking: gaze?.lookingDisplayLabel ? `看著${gaze.lookingDisplayLabel}` : (gaze?.face ? '追蹤中' : '等待臉部'),
+      starting: '啟動鏡頭…',
+      calibrating: '校準中…',
+      downloading: '下載中…',
+      standby: multi ? '待命中（開懸浮窗啟動）' : '單螢幕待命',
+      error: '發生錯誤',
+      off: '已關閉'
+    }
+    badge.textContent = !supported
+      ? '僅支援 Windows'
+      : (labels[gaze?.state] || (enabled ? '待命中' : '已關閉'))
+    badge.classList.toggle('is-filled', gaze?.state === 'tracking' || gaze?.state === 'calibrating')
+
+    const screensBox = $('axonGazeDisplays')
+    if (screensBox) {
+      const rows = Array.isArray(gaze?.displays) ? gaze.displays : []
+      screensBox.hidden = !rows.length
+      if (rows.length) {
+        screensBox.replaceChildren(...rows.map((d) => {
+          const pill = el('span', d.looking ? 'axon-gaze-screen is-looking' : 'axon-gaze-screen')
+          const tags = [d.pos]
+          if (d.primary) tags.push('主')
+          if (d.portrait) tags.push('直立')
+          pill.append(
+            el('span', 'axon-gaze-dot'),
+            document.createTextNode(`螢幕 ${d.index} · ${tags.join('/')} · ${d.width}×${d.height}${d.looking ? ' · 注視中' : ''}`)
+          )
+          return pill
+        }))
+      }
+    }
+
+    let hint = ''
+    if (!supported) {
+      hint = '此平台尚未支援鏡頭跟隨，多螢幕可直接拖曳懸浮視窗標題列切換。'
+    } else if (gaze?.error) {
+      hint = gaze.error
+    } else if (gaze?.progress) {
+      hint = `${gaze.progress.label}（${gaze.progress.percent}%）`
+    } else if (calibrating && gaze?.calibrating?.displayLabel) {
+      hint = `請自然看著亮邊的「${gaze.calibrating.displayLabel}」（${gaze.calibrating.step}/${gaze.calibrating.total}）`
+    } else if (!multi) {
+      hint = '目前僅 1 塊螢幕，接上多螢幕後就會自動依視線切換。'
+    } else if (gaze?.calibrationStale) {
+      hint = '螢幕配置已變動，建議點「重新校準」重新對齊。'
+    } else if (calibrated) {
+      hint = `已校準 ${gaze.calibratedCount} 塊螢幕。`
+    } else {
+      hint = '已自動對應螢幕位置；若鏡頭不在正中或螢幕間距不均，點「快速校準」對齊。'
+    }
+    hintEl.textContent = hint
+    hintEl.hidden = !hint
+    hintEl.classList.toggle('is-error', Boolean(gaze?.error || gaze?.calibrationStale))
+  }
+
+  function showOverlaySettings(settings, wake = null, gaze = null) {
     currentHotkey = settings.overlayHotkey || ''
     const btn = $('axonHotkeyBtn')
     btn.classList.remove('is-recording')
@@ -264,7 +364,9 @@ export function initAxonSettings({ api, call, onSaved }) {
     const phraseEl = $('axonWakePhrase')
     if (phraseEl && document.activeElement !== phraseEl) phraseEl.value = settings.wakeWordPhrase || 'Hey Axon'
     renderWakeDevices(settings.wakeWordDevice || '')
+    renderGazeCameras(settings.gazeCamera || '')
     if (wake) showWakeState(wake, settings.wakeWordEnabled)
+    if (gaze) showGazeState(gaze, settings.gazeEnabled)
   }
 
   function showWakeState(wake, enabledOverride) {
@@ -304,6 +406,9 @@ export function initAxonSettings({ api, call, onSaved }) {
     hintEl.textContent = hint
     hintEl.hidden = !hint
     hintEl.classList.toggle('is-error', Boolean(wake?.error))
+
+    const wakeBody = $('axonWakeBody')
+    if (wakeBody) wakeBody.hidden = !wake?.supported || (!enabled && !downloading && !wake?.error)
 
     const meterRow = $('axonWakeMeterRow')
     const devEl = $('axonWakeActiveDevice')
@@ -371,6 +476,36 @@ export function initAxonSettings({ api, call, onSaved }) {
 
   for (const tab of tabs) tab.addEventListener('click', () => setTab(tab.dataset.tab))
   $('axonOpenOverlay').addEventListener('click', () => void attempt(api.openOverlay('type')))
+  $('axonGazeEnabled')?.addEventListener('change', async () => {
+    const on = $('axonGazeEnabled').checked
+    gazeBusy = true
+    const ok = await save({ gazeEnabled: on })
+    gazeBusy = false
+    if (!ok) $('axonGazeEnabled').checked = !on
+  })
+  $('axonGazeCamera')?.addEventListener('change', () => {
+    void save({ gazeCamera: $('axonGazeCamera').value || '' })
+  })
+  $('axonGazeCalibrate')?.addEventListener('click', async () => {
+    if (gazeCalibrating) {
+      await attempt(api.gazeCancelCalibration())
+      return
+    }
+    gazeCalibrating = true
+    const next = await attempt(api.gazeCalibrate())
+    gazeCalibrating = false
+    if (next) {
+      onSaved(next)
+      showToast('多螢幕快速校準已完成')
+    }
+  })
+  $('axonGazeClearCal')?.addEventListener('click', async () => {
+    const next = await attempt(api.gazeClearCalibration())
+    if (next) {
+      onSaved(next)
+      showToast('已清除校準資料，恢復為自動幾何模式')
+    }
+  })
   $('axonTestGlow').addEventListener('click', () => void attempt(api.testGlow()))
   $('axonScreenGlow').addEventListener('change', () => void save({ screenGlow: $('axonScreenGlow').checked }))
   $('axonRemindVoice')?.addEventListener('change', () => void save({ remindVoice: $('axonRemindVoice').checked }))
@@ -423,7 +558,6 @@ export function initAxonSettings({ api, call, onSaved }) {
   $('axonMemoryFile').addEventListener('click', async () => { if (await saveMemory()) void attempt(api.openPlace('memory')) })
   $('axonRecords').addEventListener('click', () => void attempt(api.openPlace('records')))
   $('axonGoModelSettings').addEventListener('click', () => openSettingsPage('cloud'))
-  $('axonGoVoiceModelSettings').addEventListener('click', () => openSettingsPage('cloud'))
   $('axonVoiceModel').addEventListener('change', () => void save({ voiceModel: $('axonVoiceModel').value }))
   $('axonVoiceName').addEventListener('change', () => { stopVoicePreview(); void save({ voiceName: $('axonVoiceName').value }) })
   $('axonVoicePreview').addEventListener('click', toggleVoicePreview)
@@ -456,8 +590,9 @@ export function initAxonSettings({ api, call, onSaved }) {
     showMemory(data.memory)
     $('axonMemoryFile').textContent = data.memoryFile
     wakeDevices = Array.isArray(data.wakeDevices) ? data.wakeDevices : []
+    gazeCameras = Array.isArray(data.gazeCameras) ? data.gazeCameras : []
     showExtraModels(state)
-    showOverlaySettings(state.settings, state.wake)
+    showOverlaySettings(state.settings, state.wake, state.gaze)
     mcpRows = data.mcp
     skillRows = data.skills
     updateTabCounts()
@@ -473,8 +608,9 @@ export function initAxonSettings({ api, call, onSaved }) {
   return {
     load,
     flush: async () => { stopHotkeyRecord(); stopVoicePreview(); return saveMemory() },
-    syncState: (state) => { showPlatformNotes(state.wayland); showExtraModels(state); showOverlaySettings(state.settings, state.wake) },
+    syncState: (state) => { showPlatformNotes(state.wayland); showExtraModels(state); showOverlaySettings(state.settings, state.wake, state.gaze) },
     onWake: (wake) => showWakeState(wake),
+    onGaze: (gaze) => showGazeState(gaze),
     onMemory
   }
 }

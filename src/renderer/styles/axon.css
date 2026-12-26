@@ -262,56 +262,75 @@ button.axon-chip:hover { background: var(--surface-hover); }
 .axon-schedule-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .axon-schedule-actions .btn { max-width: 220px; white-space: normal; text-align: left; }
 
-/* 設定頁：分頁導覽＋一致的設定卡片 */
-.axon-set-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--border-light); border-radius: var(--radius-control); background: var(--bg-secondary); width: fit-content; max-width: 100%; }
-.axon-set-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 3px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
+/* 設定頁：清爽分組清單＋漸進展開 */
+.axon-settings-inner { max-width: 740px; gap: 16px; }
+.axon-settings-head { align-items: center; }
+.axon-auto-pill { padding: 3px 10px; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--border-light); color: var(--text-tertiary); font-size: 11.5px; font-weight: 500; }
+.axon-set-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--border-light); border-radius: var(--radius-control); background: var(--surface-subtle); width: fit-content; max-width: 100%; }
+.axon-set-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 3px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
 .axon-set-tab:hover { color: var(--text-primary); background: var(--surface-hover); }
-.axon-set-tab.is-active { border-color: color-mix(in srgb, var(--accent-primary) 35%, transparent); background: var(--accent-soft); color: var(--accent-primary); font-weight: 600; }
-.axon-tab-count { font-size: 11.5px; color: inherit; opacity: 0.8; font-variant-numeric: tabular-nums; }
-.axon-set-panel { display: flex; flex-direction: column; gap: 16px; }
-.axon-set-card { padding: 20px 22px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-secondary); display: flex; flex-direction: column; gap: 14px; }
-.axon-set-card-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.axon-set-card h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-primary); }
-.axon-set-card p { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.65; }
-.axon-set-card code { font-family: var(--font-mono); font-size: 12.5px; }
+.axon-set-tab.is-active { border-color: var(--border-light); background: var(--bg-secondary); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+.axon-tab-count { font-size: 11.5px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.axon-set-tab.is-active .axon-tab-count { color: var(--accent-primary); }
+.axon-set-panel { display: flex; flex-direction: column; gap: 14px; }
+.axon-set-card { padding: 18px 20px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-secondary); display: flex; flex-direction: column; gap: 12px; }
+.axon-set-card.axon-set-group { padding: 0; gap: 0; }
+.axon-set-group-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 20px; flex-wrap: wrap; }
+.axon-set-group-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+.axon-set-card h2 { margin: 0; font-size: 14.5px; font-weight: 600; color: var(--text-primary); letter-spacing: -.01em; }
+.axon-set-card p { margin: 3px 0 0; color: var(--text-secondary); font-size: 12.5px; line-height: 1.55; }
+.axon-set-card code { font-family: var(--font-mono); font-size: 12px; }
 .axon-set-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
-.axon-set-card-head > div:first-child { flex: 1 1 280px; min-width: 0; }
+.axon-set-card-head > div:first-child { flex: 1 1 260px; min-width: 0; }
 .axon-set-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.axon-set-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 20px; border-top: 1px solid var(--border-light); flex-wrap: wrap; }
+.axon-set-item-stack { flex-direction: column; align-items: stretch; gap: 10px; }
+.axon-set-item-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.axon-set-item-meta { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.axon-set-label { font-size: 13.5px; font-weight: 500; color: var(--text-primary); }
+.axon-set-item-meta small { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.axon-set-item-ctrl { flex: 1 1 240px; max-width: 340px; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.axon-set-item-ctrl-auto { flex: none; max-width: none; }
+.axon-set-item-ctrl .select, .axon-set-item-ctrl .custom-select { flex: 1 1 180px; min-width: 0; }
+.axon-set-expand { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface-subtle); border: 1px solid var(--border-light); }
+.axon-set-expand[hidden] { display: none; }
+.axon-set-inline-grid { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.axon-set-field { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.axon-set-field .input, .axon-set-field .select, .axon-set-field .custom-select { width: 100%; min-width: 0; }
+.axon-set-expand-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.axon-set-expand-foot:has(.axon-wake-meter-row[hidden]) { justify-content: flex-end; }
 .axon-save-hint { color: var(--text-tertiary); font-size: 12px; }
-.axon-memory-input { width: 100%; line-height: 1.7; resize: vertical; min-height: 140px; }
-.axon-set-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.axon-set-row .select, .axon-set-row .custom-select { flex: 1 1 260px; min-width: 0; }
+.axon-memory-input { width: 100%; line-height: 1.68; resize: vertical; min-height: 124px; }
 .axon-set-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.axon-filter-input { width: 190px; height: 32px; font-size: 13px; }
+.axon-filter-input { width: 184px; height: 32px; font-size: 13px; }
 .axon-switches { display: flex; flex-direction: column; }
-.axon-switch { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 11px 4px; border-top: 1px solid var(--border-light); cursor: pointer; transition: background-color 120ms var(--ease-out); border-radius: var(--radius-sm); }
+.axon-switch { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px 8px; border-top: 1px solid var(--border-light); cursor: pointer; transition: background-color 120ms var(--ease-out); border-radius: var(--radius-sm); }
 .axon-switch:first-child { border-top: 0; }
 .axon-switch:hover { background: color-mix(in srgb, var(--surface-hover) 55%, transparent); }
 .axon-switch strong { display: block; font-size: 13.5px; font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
-.axon-switch small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.axon-switch small { display: block; margin-top: 2px; color: var(--text-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .axon-switches-empty { margin: 6px 0 2px; color: var(--text-secondary); font-size: 13px; }
-.axon-key-list { display: flex; flex-direction: column; gap: 14px; }
-.axon-key-row { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--border-light); }
-.axon-key-row:first-child { padding-top: 0; border-top: 0; }
-.axon-key-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.axon-key-meta { flex: 0 0 150px; display: flex; flex-direction: column; gap: 2px; }
 .axon-key-meta label { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
-.axon-key-state { font-size: 12px; color: var(--text-tertiary); }
+.axon-key-state { font-size: 11.5px; color: var(--text-tertiary); }
 .axon-key-state.is-filled { color: var(--success); font-weight: 500; }
-.axon-key-controls { display: flex; align-items: center; gap: 8px; }
+.axon-key-controls { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .axon-key-controls .input { flex: 1 1 auto; min-width: 0; }
 .axon-key-controls .btn[hidden] { display: none; }
-.axon-hotkey-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.axon-hotkey-btn { min-width: 240px; justify-content: center; font-variant-numeric: tabular-nums; }
+.axon-hotkey-btn { min-width: 176px; justify-content: center; font-variant-numeric: tabular-nums; }
 .axon-hotkey-btn.is-recording { border-color: var(--accent-primary); background: var(--accent-soft); color: var(--accent-primary); }
-.axon-set-subrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--border-light); }
-.axon-set-sublabel { font-size: 13px; font-weight: 500; color: var(--text-secondary); min-width: 72px; }
-.axon-set-subrow .select, .axon-set-subrow .custom-select { flex: 1 1 240px; min-width: 0; }
-.axon-wake-meter-row { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-secondary); }
+.axon-set-sublabel { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.axon-wake-meter-row { flex: 1 1 180px; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--text-secondary); min-width: 0; }
 .axon-wake-device { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.axon-wake-meter { width: 120px; height: 6px; border-radius: 999px; background: var(--surface-hover); overflow: hidden; flex: none; }
+.axon-wake-meter { width: 104px; height: 6px; border-radius: 999px; background: var(--surface-hover); overflow: hidden; flex: none; }
 .axon-wake-meter-fill { height: 100%; width: 4%; border-radius: 999px; background: var(--success); transition: width 120ms linear; }
-.axon-wake-hint { margin: 0; font-size: 12px; color: var(--text-secondary); }
+.axon-wake-hint { margin: 0; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
 .axon-wake-hint.is-error { color: var(--danger); }
+.axon-gaze-displays { display: flex; flex-wrap: wrap; gap: 6px; }
+.axon-gaze-screen { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border-light); background: var(--bg-secondary); font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.axon-gaze-screen.is-looking { border-color: color-mix(in srgb, var(--accent-primary) 65%, transparent); background: var(--accent-soft); color: var(--text-primary); font-weight: 500; }
+.axon-gaze-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex: none; }
+.axon-gaze-screen.is-looking .axon-gaze-dot { background: var(--success); }
 .axon-subpage-badge.is-filled { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
 
 /* 主頁端到端語音控制條與麥克風按鈕 */

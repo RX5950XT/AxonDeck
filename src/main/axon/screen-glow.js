@@ -28,7 +28,7 @@ function keepClickThrough(w) {
 }
 
 const none = () => {}
-const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, hideForCapture: () => null, stop: none, destroy: none })
+const NO_GLOW = Object.freeze({ available: false, flash: none, hold: none, mark: () => false, clearMarks: none, showCursor: none, clearCursor: none, setBanner: none, clearBanner: none, hideForCapture: () => null, stop: none, destroy: none })
 
 function createScreenGlow() {
   if (isWayland()) return NO_GLOW
@@ -38,6 +38,7 @@ function createScreenGlow() {
   let pendingMode = 'off'
   let pendingMarks = []
   let pendingCursor = null
+  let pendingBanner = null
   let currentKey = ''
   let hideTimer = null
   let marksTimer = null
@@ -55,7 +56,7 @@ function createScreenGlow() {
   }
 
   function hideIfIdle() {
-    if (pendingMode !== 'off' || pendingMarks.length || pendingCursor) return
+    if (pendingMode !== 'off' || pendingMarks.length || pendingCursor || pendingBanner) return
     if (win && !win.isDestroyed()) win.hide()
   }
 
@@ -118,6 +119,7 @@ function createScreenGlow() {
       if (pendingMode !== 'off') win.webContents.send('axonGlow:mode', pendingMode)
       if (pendingMarks.length) win.webContents.send('axonGlow:marks', pendingMarks)
       if (pendingCursor) win.webContents.send('axonGlow:cursor', pendingCursor)
+      if (pendingBanner) win.webContents.send('axonGlow:banner', pendingBanner)
     })
     win.on('closed', () => {
       win = null
@@ -272,19 +274,34 @@ function createScreenGlow() {
     })
   }
 
+  function setBanner(payload) {
+    pendingBanner = payload ? {
+      title: String(payload.title || '').slice(0, 80),
+      detail: String(payload.detail || '').slice(0, 140),
+      progress: Math.max(0, Math.min(100, Math.round(Number(payload.progress) || 0)))
+    } : null
+    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:banner', pendingBanner)
+    if (!pendingBanner) hideIfIdle()
+  }
+
+  function clearBanner() {
+    setBanner(null)
+  }
+
   function destroy() {
     clearTimer()
     clearMarksTimer()
     pendingMode = 'off'
     pendingMarks = []
     pendingCursor = null
+    pendingBanner = null
     currentKey = ''
     if (win && !win.isDestroyed()) win.destroy()
     win = null
     ready = false
   }
 
-  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, hideForCapture, stop, destroy }
+  return { available: true, flash, hold, mark, clearMarks, showCursor, clearCursor, setBanner, clearBanner, hideForCapture, stop, destroy }
 }
 
 module.exports = { createScreenGlow, SETTLE_MS }

@@ -804,6 +804,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     voiceAudio: (b64) => ipcRenderer.send('axon:voiceAudio', b64),
     wakeInstall: () => ipcRenderer.invoke('axon:wakeInstall'),
     wakeRemove: () => ipcRenderer.invoke('axon:wakeRemove'),
+    gazeInstall: () => ipcRenderer.invoke('axon:gazeInstall'),
+    gazeCalibrate: () => ipcRenderer.invoke('axon:gazeCalibrate'),
+    gazeCancelCalibration: () => ipcRenderer.invoke('axon:gazeCancelCalibration'),
+    gazeClearCalibration: () => ipcRenderer.invoke('axon:gazeClearCalibration'),
     onSpeakAudio: (callback) => {
       const handler = (_event, payload) => callback(payload)
       ipcRenderer.on('axon:speakAudio', handler)

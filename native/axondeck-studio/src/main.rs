@@ -12,6 +12,8 @@ mod camera;
 mod devices;
 mod engine_io;
 #[cfg(windows)]
+mod gaze;
+#[cfg(windows)]
 mod hands;
 mod kws;
 #[cfg(not(target_os = "macos"))]
@@ -36,6 +38,8 @@ fn run() -> Result<()> {
         Some("camera") => camera::run(&option("--runtime")?, &option("--models")?),
         #[cfg(windows)]
         Some("hands") => hands::run(&option("--runtime")?, &option("--models")?),
+        #[cfg(windows)]
+        Some("gaze") => gaze::run(&option("--runtime")?, &option("--model")?),
         Some("kws") => kws::run(&option("--lib")?, &option("--model-dir")?, &option("--keywords-file")?),
         Some("devices") => devices::run(),
         #[cfg(windows)]

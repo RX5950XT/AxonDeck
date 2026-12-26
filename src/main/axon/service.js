@@ -22,6 +22,7 @@ const { createScreenWatch } = require('./screen-watch')
 const { readPage, appendMessage } = require('./transcript')
 const { createVoiceLive } = require('./voice-live')
 const { createWakeWord } = require('./wake-word')
+const { createGazeTracker } = require('./gaze')
 
 /** Axon 的總管：主對話與頻道在哪、誰在忙、要問使用者什麼。真正做事的在代理程序（host.mjs）。 */
 
@@ -108,9 +109,78 @@ function createAxonService(deps) {
   }))
   const getOverlay = () => (overlay ||= require('./overlay').createOverlay({
     getTheme: deps.getTheme,
-    onVisibility: (visible) => { overlayVisible = visible },
+    onVisibility: (visible) => {
+      overlayVisible = visible
+      gaze.setOverlayVisible(visible)
+    },
+    onManualMove: () => gaze.notifyManualMove(),
     onHide: () => { if (!snipping && voiceOwner === 'overlay' && voice.isActive()) voice.stop('overlay_hidden') }
   }))
+  const getDisplays = () => {
+    try { return require('electron').screen.getAllDisplays() } catch { return [] }
+  }
+  const getPrimaryDisplayId = () => {
+    try { return require('electron').screen.getPrimaryDisplay()?.id ?? null } catch { return null }
+  }
+  const describeCurrentScreens = () => {
+    try {
+      const g = gaze.status()
+      return require('./screen').describeDisplays({
+        lookingDisplayId: gaze.getLookingDisplayId(),
+        overlayDisplayId: overlay?.isVisible() ? overlay.getCurrentDisplayId() : null,
+        gazeEnabled: g.enabled
+      })
+    } catch { return '' }
+  }
+  const gaze = createGazeTracker({
+    userDataPath: deps.userDataPath,
+    getDisplays,
+    getPrimaryDisplayId,
+    getCurrentDisplayId: () => overlay?.getCurrentDisplayId() ?? null,
+    onMoveDisplay: (display) => overlay?.moveToDisplay(display),
+    onStatus: (info) => {
+      pageEmit({ type: 'gaze', gaze: info })
+      overlay?.sendGaze(info)
+    },
+    getGlow,
+    onCalibrationSaved: async (cal) => {
+      await library.configure({ gazeCalibration: cal })
+    }
+  })
+  let displayWatchOff = null
+  function ensureDisplayWatch() {
+    if (displayWatchOff) return
+    try {
+      const { powerMonitor, screen } = require('electron')
+      const cleanups = []
+      if (screen?.on) {
+        const refresh = () => gaze.refreshDisplays()
+        screen.on('display-added', refresh)
+        screen.on('display-removed', refresh)
+        screen.on('display-metrics-changed', refresh)
+        cleanups.push(() => {
+          screen.removeListener('display-added', refresh)
+          screen.removeListener('display-removed', refresh)
+          screen.removeListener('display-metrics-changed', refresh)
+        })
+      }
+      if (powerMonitor?.on) {
+        const onPause = () => gaze.setSuspended(true)
+        const onResume = () => gaze.setSuspended(false)
+        powerMonitor.on('suspend', onPause)
+        powerMonitor.on('lock-screen', onPause)
+        powerMonitor.on('resume', onResume)
+        powerMonitor.on('unlock-screen', onResume)
+        cleanups.push(() => {
+          powerMonitor.removeListener('suspend', onPause)
+          powerMonitor.removeListener('lock-screen', onPause)
+          powerMonitor.removeListener('resume', onResume)
+          powerMonitor.removeListener('unlock-screen', onResume)
+        })
+      }
+      if (cleanups.length) displayWatchOff = () => cleanups.forEach((fn) => fn())
+    } catch { /* 非完整 Electron 測試環境略過 */ }
+  }
   /** Mac／Linux 的截圖會拍到自己的標記與懸浮視窗，拍之前先收起來；回傳「放回來」（叫幾次都只放一次） */
   async function tuckOwnWindows() {
     if (isWindows) return () => {}
@@ -121,8 +191,9 @@ function createAxonService(deps) {
   }
   async function lookOnce(target, opts) {
     const restore = await tuckOwnWindows()
+    const preferredDisplayId = gaze.getLookingDisplayId() ?? (overlayVisible ? overlay?.getCurrentDisplayId() : null)
     try {
-      return await deps.look(target, { ...opts, onCaptured: restore })
+      return await deps.look(target, { preferredDisplayId, ...opts, onCaptured: restore })
     } catch (error) {
       // 失敗時不要留著亮邊，除非別的事還在用它
       if (!screenWatch.isWatching() && !cua?.isForegroundActive()) glow?.stop()
@@ -411,8 +482,7 @@ function createAxonService(deps) {
         .slice(-6)
         .map((it) => `${it.type === 'user' ? '使用者' : 'Axon'}：${String(it.text).replace(/\s+/g, ' ').slice(0, 260)}`)
         .join('\n')
-      let screensSummary = ''
-      try { screensSummary = require('./screen').describeDisplays() } catch { /* 略過 */ }
+      const screensSummary = describeCurrentScreens()
       return { threadLabel, isMain, globalMemory, threadMemory, channelsSummary, recentSummary, screensSummary, searchKeys: settings.searchKeys || {} }
     },
     askAgent: async (task) => {
@@ -600,6 +670,7 @@ function createAxonService(deps) {
         channelInfo: isMain ? null : { name: thread.name, category: catMap.get(thread.categoryId) || '' },
         channels: channels.map((row) => ({ id: row.id, name: row.name, category: catMap.get(row.categoryId) || '', dir: row.dir })),
         mainDir,
+        screensSummary: describeCurrentScreens(),
         mcp: allowed.map((row) => row.name)
       })
     }
@@ -669,6 +740,7 @@ function createAxonService(deps) {
       voiceModels,
       voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
       wake: wakeWord.status(),
+      gaze: gaze.status(),
       wayland: require('./capture').isWayland(),
       home: os.homedir(),
       mainDir,
@@ -714,11 +786,12 @@ function createAxonService(deps) {
   }
 
   async function resources() {
-    const [{ settings }, mcp, wakeDevices] = await Promise.all([library.read(), listMcp(deps.mcp), wakeWord.listDevices()])
+    const [{ settings }, mcp, wakeDevices, gazeCameras] = await Promise.all([library.read(), listMcp(deps.mcp), wakeWord.listDevices(), gaze.listCameras()])
     return {
       memory: await memory.read(),
       memoryFile: memory.file,
       wakeDevices,
+      gazeCameras,
       mcp: mcp.map(({ name }) => ({ name, on: !settings.offMcp.includes(name) })),
       skills: deps.skills().skills.filter((row) => row.enabled)
         .map(({ name, description }) => ({ name, description, on: !settings.offSkills.includes(name) }))
@@ -747,6 +820,7 @@ function createAxonService(deps) {
   }
 
   async function initBackground() {
+    ensureDisplayWatch()
     const { settings } = await library.read()
     if (settings.overlayHotkey) {
       try { applyHotkey(settings.overlayHotkey) } catch (error) { console.warn('[axon] overlay hotkey:', error?.userMessage || error?.message || error) }
@@ -754,9 +828,15 @@ function createAxonService(deps) {
     if (settings.wakeWordEnabled && wakeWord.isInstalled()) {
       wakeWord.applyConfig({ on: true, keyword: settings.wakeWordPhrase, device: settings.wakeWordDevice })
     }
+    await gaze.applyConfig({
+      enabled: Boolean(settings.gazeEnabled && gaze.status().installed),
+      camera: settings.gazeCamera || '',
+      calibration: settings.gazeCalibration || null
+    }).catch(() => {})
   }
 
   async function overlayState() {
+    ensureDisplayWatch()
     const [{ settings }, providers, page] = await Promise.all([library.read(), deps.providers(), open(DAILY)])
     const models = listModels(providers)
     const picked = models.find((row) => row.value === settings.model) || models[0] || null
@@ -767,6 +847,7 @@ function createAxonService(deps) {
       hasModel: Boolean(picked),
       hasVoiceModel: Boolean(voicePicked),
       voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
+      gaze: gaze.status(),
       busy: page.busy,
       before: page.before,
       items: page.items,
@@ -826,13 +907,33 @@ function createAxonService(deps) {
   }
 
   async function configure(patch) {
+    ensureDisplayWatch()
     if (patch && Object.hasOwn(patch, 'overlayHotkey')) applyHotkey(patch.overlayHotkey)
+    if (patch?.gazeEnabled) await gaze.ensureAssets()
     await library.configure(patch)
     if (patch && (Object.hasOwn(patch, 'wakeWordEnabled') || Object.hasOwn(patch, 'wakeWordPhrase') || Object.hasOwn(patch, 'wakeWordDevice'))) {
       const { settings } = await library.read()
       wakeWord.applyConfig({ on: settings.wakeWordEnabled, keyword: settings.wakeWordPhrase, device: settings.wakeWordDevice })
     }
+    if (patch && (Object.hasOwn(patch, 'gazeEnabled') || Object.hasOwn(patch, 'gazeCamera') || Object.hasOwn(patch, 'gazeCalibration'))) {
+      const { settings } = await library.read()
+      await gaze.applyConfig({
+        enabled: settings.gazeEnabled,
+        camera: settings.gazeCamera,
+        calibration: settings.gazeCalibration
+      })
+    }
     return state()
+  }
+
+  async function toggleGaze() {
+    const { settings } = await library.read()
+    const next = !settings.gazeEnabled
+    if (next && getDisplays().length < 2) {
+      throw fail('SINGLE_DISPLAY', '目前只有單一螢幕，接上多螢幕時才會用到扭頭跟隨')
+    }
+    await configure({ gazeEnabled: next })
+    return gaze.status()
   }
 
   return {
@@ -888,6 +989,11 @@ function createAxonService(deps) {
     voiceAudio: (owner, b64) => sendVoiceAudio(owner, b64),
     wakeInstall: async () => { await wakeWord.install(); return state() },
     wakeRemove: async () => { wakeWord.remove(); await library.configure({ wakeWordEnabled: false }); return state() },
+    gazeInstall: async () => { await gaze.ensureAssets(); return state() },
+    gazeCalibrate: async () => { await gaze.startCalibration(); return state() },
+    gazeCancelCalibration: () => { gaze.cancelCalibration(); return gaze.status() },
+    gazeClearCalibration: async () => configure({ gazeCalibration: null }),
+    toggleGaze,
     openModelSettingsFromOverlay: () => {
       overlay?.hide()
       deps.focusModelSettings?.()
@@ -927,6 +1033,9 @@ function createAxonService(deps) {
     shutdown: async () => {
       if (activeHotkey && deps.unregisterHotkey) deps.unregisterHotkey(activeHotkey)
       activeHotkey = ''
+      displayWatchOff?.()
+      displayWatchOff = null
+      gaze.shutdown()
       wakeWord.shutdown()
       cua?.shutdown()
       screenWatch.stop({ silent: true })

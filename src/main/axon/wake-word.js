@@ -38,25 +38,23 @@ const NO_MIC = isLinux
 const MIC_DENIED = '沒有麥克風權限，請到「系統設定 › 隱私權與安全性 › 麥克風」打開 AxonDeck，再重新開啟喚醒詞'
 
 const DEFAULT_KEYWORD = 'Hey Axon'
-const DEFAULT_THRESHOLD = 0.15
-const DEFAULT_SCORE = 2.0
+const DEFAULT_THRESHOLD = 0.20
+const DEFAULT_SCORE = 1.8
 
-/** 實測高命中率發音變體（涵蓋美式＋台灣中英文口音，實測 10/10 命中、0/4 誤觸） */
+/** 實測高命中率發音變體（對齊 Zipformer 實際輸出的美式＋台灣中英文口音音標，搭配 max_active_paths=12） */
 const CUSTOM_EN_PHONES = Object.freeze({
   AXON: [
+    'AE1 K S AA1 N',
     'AE1 K S AH0 N',
-    'AE1 K S AA2 N',
     'AE1 K S AO1 N',
     'EH1 K S AH0 N',
-    'EH1 K S AO1 N',
-    'EY1 K S AH0 N',
-    'EY1 K S AO1 N',
-    'AA1 K S AH0 N'
+    'EH1 K S AA1 N',
+    'AE1 K S OW1 N'
   ],
-  AXONDECK: ['AE1 K S AH0 N D EH1 K', 'EH1 K S AH0 N D EH1 K'],
+  AXONDECK: ['AE1 K S AA1 N D EH1 K', 'AE1 K S AH0 N D EH1 K', 'EH1 K S AH0 N D EH1 K'],
   HEY: ['HH EY1', 'h ēi'],
-  OK: ['OW2 K EY1'],
-  OKAY: ['OW2 K EY1']
+  OK: ['OW1 K EY1', 'OW2 K EY1'],
+  OKAY: ['OW1 K EY1', 'OW2 K EY1']
 })
 
 const EXTRA_PHRASE_LINES = Object.freeze({

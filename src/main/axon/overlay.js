@@ -86,6 +86,7 @@ function createOverlay(opts = {}) {
       if (target && target.id !== currentDisplayId) {
         pinnedDisplayId = target.id
         placeOn(target)
+        opts.onManualMove?.(target.id)
       }
     }, 30)
   }
@@ -236,6 +237,15 @@ function createOverlay(opts = {}) {
     win.webContents.send('axonOverlay:voice', payload)
   }
 
+  function sendGaze(payload) {
+    if (!win || win.isDestroyed() || !ready) return
+    win.webContents.send('axonOverlay:gaze', payload)
+  }
+
+  function getCurrentDisplayId() {
+    return currentDisplayId
+  }
+
   function owns(event) {
     return Boolean(win && !win.isDestroyed() && event?.sender === win.webContents && event.senderFrame === event.sender.mainFrame)
   }
@@ -252,7 +262,7 @@ function createOverlay(opts = {}) {
     currentDisplayId = null
   }
 
-  return { show, hide, toggle, moveToDisplay, dragDisplay, hideForCapture, setCard, setInteractive, setTheme, sendEvent, sendVoice, owns, isVisible, destroy }
+  return { show, hide, toggle, moveToDisplay, dragDisplay, getCurrentDisplayId, hideForCapture, setCard, setInteractive, setTheme, sendEvent, sendVoice, sendGaze, owns, isVisible, destroy }
 }
 
 module.exports = { createOverlay, SIZE }

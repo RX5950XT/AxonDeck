@@ -1510,137 +1510,184 @@
                   </div>
                 </div>
                 <div id="axonSettingsView" class="axon-subpage" role="region" aria-labelledby="axonSettingsTitle" hidden>
-                  <div class="axon-subpage-inner">
-                    <header class="axon-subpage-head">
-                      <div>
-                        <h1 id="axonSettingsTitle">Axon 設定</h1>
-                        <p>所有修改都會自動儲存，從下一句話開始生效。</p>
-                      </div>
+                  <div class="axon-subpage-inner axon-settings-inner">
+                    <header class="axon-subpage-head axon-settings-head">
+                      <h1 id="axonSettingsTitle">Axon 設定</h1>
+                      <span class="axon-auto-pill">自動儲存</span>
                     </header>
                     <nav class="axon-set-tabs" role="tablist" aria-label="設定分類">
-                      <button type="button" class="axon-set-tab is-active" role="tab" data-tab="general" aria-selected="true">記憶與模型</button>
-                      <button type="button" class="axon-set-tab" role="tab" data-tab="overlay" aria-selected="false">懸浮與喚醒</button>
+                      <button type="button" class="axon-set-tab is-active" role="tab" data-tab="general" aria-selected="true">一般</button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="overlay" aria-selected="false">懸浮與語音</button>
                       <button type="button" class="axon-set-tab" role="tab" data-tab="mcp" aria-selected="false">擴充工具<span id="axonMcpTabCount" class="axon-tab-count"></span></button>
                       <button type="button" class="axon-set-tab" role="tab" data-tab="skills" aria-selected="false">Skills<span id="axonSkillsTabCount" class="axon-tab-count"></span></button>
-                      <button type="button" class="axon-set-tab" role="tab" data-tab="search" aria-selected="false">網路搜尋</button>
+                      <button type="button" class="axon-set-tab" role="tab" data-tab="search" aria-selected="false">搜尋金鑰</button>
                     </nav>
                     <div class="axon-set-panel" data-panel="general" role="tabpanel">
                       <section class="axon-set-card">
                         <div class="axon-set-card-head">
                           <div>
-                            <h2><label for="axonMemory">全域長期記憶</label></h2>
-                            <p>記下你的習慣與喜好，主對話與所有頻道共用；各頻道自己的進度與工作紀錄則會另外存在頻道裡。一行一句，不要放密碼。</p>
+                            <h2><label for="axonMemory">長期記憶</label></h2>
+                            <p>記下你的習慣與喜好，主對話與所有頻道共用；一行一句，不要放密碼。</p>
                           </div>
                           <span id="axonMemoryCounter" class="axon-subpage-badge"></span>
                         </div>
-                        <textarea id="axonMemory" class="input axon-memory-input" rows="7" placeholder="例如：&#10;- 回覆精簡，先講結論&#10;- 檔案一律存成繁體中文"></textarea>
+                        <textarea id="axonMemory" class="input axon-memory-input" rows="6" placeholder="例如：&#10;- 回覆精簡，先講結論&#10;- 檔案一律存成繁體中文"></textarea>
                         <div class="axon-set-card-foot">
                           <button type="button" id="axonMemoryFile" class="axon-folder" title="打開記憶檔案"></button>
                           <span id="axonMemoryStatus" class="axon-save-hint"></span>
                         </div>
                       </section>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
+                      <section class="axon-set-card axon-set-group">
+                        <div class="axon-set-group-head">
                           <div>
-                            <h2><label for="axonVoiceModel">端到端語音模型</label></h2>
-                            <p>直接對應設定 → 模型設定裡用途標成「即時語音」的模型（例如 OpenRouter 的 <code>google/gemini-4-live</code>）。語音對話只在你主動指示或按停止時才會結束。</p>
+                            <h2>模型與語音</h2>
+                            <p>同步自「設定 → 模型設定」裡標記對應用途的模型。</p>
+                          </div>
+                          <button type="button" id="axonGoModelSettings" class="btn btn-secondary btn-sm">管理模型</button>
+                        </div>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <label for="axonVoiceModel" class="axon-set-label">即時語音模型</label>
+                            <small>端到端語音通話使用（例如 gemini-4-live）</small>
+                          </div>
+                          <div class="axon-set-item-ctrl">
+                            <select id="axonVoiceModel" class="select"></select>
                           </div>
                         </div>
-                        <div class="axon-set-row">
-                          <select id="axonVoiceModel" class="select"></select>
-                          <button type="button" id="axonGoVoiceModelSettings" class="btn btn-secondary btn-sm">前往模型設定</button>
-                        </div>
-                        <div class="axon-set-subrow">
-                          <label for="axonVoiceName" class="axon-set-sublabel">語音聲線</label>
-                          <select id="axonVoiceName" class="select"></select>
-                          <button type="button" id="axonVoicePreview" class="btn btn-secondary btn-sm">試聽</button>
-                        </div>
-                      </section>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
-                          <div>
-                            <h2><label for="axonImageModel">生圖模型</label></h2>
-                            <p>直接對應設定 → 模型設定裡用途標成「生圖（聊天）」的模型。沒有的話就不啟用生圖。</p>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <label for="axonVoiceName" class="axon-set-label">語音聲線</label>
+                            <small>即時語音回覆的聲音風格</small>
+                          </div>
+                          <div class="axon-set-item-ctrl">
+                            <select id="axonVoiceName" class="select"></select>
+                            <button type="button" id="axonVoicePreview" class="btn btn-secondary btn-sm">試聽</button>
                           </div>
                         </div>
-                        <div class="axon-set-row">
-                          <select id="axonImageModel" class="select"></select>
-                          <button type="button" id="axonGoModelSettings" class="btn btn-secondary btn-sm">前往模型設定</button>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <label for="axonImageModel" class="axon-set-label">生圖模型</label>
+                            <small>未設定時會停用對話生圖</small>
+                          </div>
+                          <div class="axon-set-item-ctrl">
+                            <select id="axonImageModel" class="select"></select>
+                          </div>
                         </div>
-                      </section>
-                      <section class="axon-set-card axon-set-card-inline">
-                        <div>
-                          <h2>完整對話紀錄</h2>
-                          <p>主對話與各頻道的原文紀錄、頻道工作紀錄與圖庫都在這裡。</p>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <span class="axon-set-label">完整對話紀錄</span>
+                            <small>主對話與各頻道的原文紀錄與圖庫</small>
+                          </div>
+                          <div class="axon-set-item-ctrl axon-set-item-ctrl-auto">
+                            <button type="button" id="axonRecords" class="btn btn-secondary btn-sm">打開資料夾</button>
+                          </div>
                         </div>
-                        <button type="button" id="axonRecords" class="btn btn-secondary btn-sm">打開資料夾</button>
                       </section>
                     </div>
                     <div class="axon-set-panel" data-panel="overlay" role="tabpanel" hidden>
-                      <section class="axon-set-card axon-set-card-inline">
-                        <div>
-                          <h2>懸浮視窗（主對話）</h2>
-                          <p id="axonOverlayNote">隨時在任何程式上方叫出 Axon 主對話，支援打字、拖檔、看畫面與一鍵切回主視窗。</p>
-                        </div>
-                        <button type="button" id="axonOpenOverlay" class="btn btn-primary btn-sm">立即開啟</button>
-                      </section>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
+                      <section class="axon-set-card axon-set-group">
+                        <div class="axon-set-group-head">
                           <div>
-                            <h2>喚出快捷鍵</h2>
-                            <p id="axonHotkeyNote">預設關閉（避免與其他程式相撞）。按一下按鈕後按下組合鍵，例如 Ctrl+Shift+Space 或 Alt+Q；若已被其他程式佔用會當場提醒。</p>
+                            <h2>懸浮視窗</h2>
+                            <p id="axonOverlayNote">隨時在任何視窗上方叫出主對話，支援打字、看畫面與語音。</p>
+                          </div>
+                          <button type="button" id="axonOpenOverlay" class="btn btn-primary btn-sm">立即開啟</button>
+                        </div>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <span class="axon-set-label">喚出快捷鍵</span>
+                            <small id="axonHotkeyNote">點一下按鈕再按下組合鍵（例如 Alt+`）</small>
+                          </div>
+                          <div class="axon-set-item-ctrl axon-set-item-ctrl-auto">
+                            <button type="button" id="axonHotkeyBtn" class="btn btn-secondary btn-sm axon-hotkey-btn">未設定（點此錄製）</button>
+                            <button type="button" id="axonHotkeyClear" class="btn btn-secondary btn-sm" hidden>清除</button>
                           </div>
                         </div>
-                        <div class="axon-hotkey-row">
-                          <button type="button" id="axonHotkeyBtn" class="btn btn-secondary axon-hotkey-btn">未設定（點此錄製）</button>
-                          <button type="button" id="axonHotkeyClear" class="btn btn-secondary btn-sm" hidden>清除</button>
+                        <div class="axon-set-item axon-set-item-stack" id="axonGazeCard">
+                          <div class="axon-set-item-top">
+                            <div class="axon-set-item-meta">
+                              <span class="axon-set-label">多螢幕扭頭跟隨</span>
+                              <small id="axonGazeNote">依視線把懸浮視窗切到正在看的螢幕，全程本機處理不存畫面</small>
+                            </div>
+                            <div class="axon-set-tools">
+                              <span id="axonGazeState" class="axon-subpage-badge">已關閉</span>
+                              <input type="checkbox" id="axonGazeEnabled" class="switch" aria-label="開啟多螢幕扭頭跟隨" />
+                            </div>
+                          </div>
+                          <div id="axonGazeBody" class="axon-set-expand" hidden>
+                            <div id="axonGazeDisplays" class="axon-gaze-displays" hidden></div>
+                            <div class="axon-set-inline-grid">
+                              <div class="axon-set-field">
+                                <label for="axonGazeCamera" class="axon-set-sublabel">追蹤鏡頭</label>
+                                <select id="axonGazeCamera" class="select" aria-label="多螢幕扭頭跟隨鏡頭"></select>
+                              </div>
+                              <div class="axon-set-tools">
+                                <button type="button" id="axonGazeCalibrate" class="btn btn-primary btn-sm">快速校準</button>
+                                <button type="button" id="axonGazeClearCal" class="btn btn-secondary btn-sm" hidden>清除校準</button>
+                              </div>
+                            </div>
+                            <p id="axonGazeHint" class="axon-wake-hint" hidden></p>
+                          </div>
                         </div>
-                      </section>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
-                          <div>
-                            <h2>本機喚醒詞</h2>
-                            <p>喊出喚醒詞立刻彈出懸浮視窗並進入即時語音（全程本機辨識、聲音不上雲端）。只在 Live 語音通話時暫停，其餘時間保持聆聽。</p>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <span class="axon-set-label">看畫面螢幕亮邊</span>
+                            <small id="axonGlowNote">查看螢幕時亮起柔和光邊提醒，不進截圖、不擋滑鼠</small>
                           </div>
                           <div class="axon-set-tools">
-                            <span id="axonWakeState" class="axon-subpage-badge">尚未下載</span>
-                            <input type="checkbox" id="axonWakeEnabled" class="switch" aria-label="開啟本機喚醒詞" />
-                          </div>
-                        </div>
-                        <div class="axon-set-row">
-                          <input type="text" id="axonWakePhrase" class="input" placeholder="Hey Axon（可用逗號隔開多個，支援英文與常用中文）" aria-label="自訂喚醒詞" />
-                          <button type="button" id="axonWakeInstall" class="btn btn-primary btn-sm">下載模型（約 45 MB）</button>
-                          <button type="button" id="axonWakeRemove" class="btn btn-secondary btn-sm" hidden>移除模型</button>
-                        </div>
-                        <div class="axon-set-subrow">
-                          <label for="axonWakeDevice" class="axon-set-sublabel">收音麥克風</label>
-                          <select id="axonWakeDevice" class="select" aria-label="喚醒詞收音麥克風"></select>
-                        </div>
-                        <div id="axonWakeMeterRow" class="axon-wake-meter-row" hidden>
-                          <span id="axonWakeActiveDevice" class="axon-wake-device">收音中…</span>
-                          <div class="axon-wake-meter" aria-hidden="true"><div id="axonWakeMeterFill" class="axon-wake-meter-fill"></div></div>
-                        </div>
-                        <p id="axonWakeHint" class="axon-wake-hint" hidden></p>
-                      </section>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
-                          <div>
-                            <h2>排程提醒語音唸出</h2>
-                            <p>排程提醒到時間時，除了跳出系統通知，同時透過 Edge TTS 把提醒內容唸給你聽（若正在語音通話則改由 Live 口頭插播）。</p>
-                          </div>
-                          <input type="checkbox" id="axonRemindVoice" class="switch" aria-label="開啟排程提醒語音唸出" />
-                        </div>
-                      </section>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
-                          <div>
-                            <h2>看畫面螢幕亮邊</h2>
-                            <p id="axonGlowNote">當 Axon 截圖查看你的螢幕時，那塊螢幕四邊會亮起柔和光邊提醒；亮邊不會進到 AI 的截圖裡，也不會擋住滑鼠。</p>
-                          </div>
-                          <div class="axon-set-tools">
-                            <button type="button" id="axonTestGlow" class="btn btn-secondary btn-sm">測試亮邊</button>
+                            <button type="button" id="axonTestGlow" class="btn btn-secondary btn-sm">測試</button>
                             <input type="checkbox" id="axonScreenGlow" class="switch" aria-label="開啟看畫面螢幕亮邊" />
                           </div>
+                        </div>
+                      </section>
+                      <section class="axon-set-card axon-set-group">
+                        <div class="axon-set-group-head">
+                          <div>
+                            <h2>語音喚醒與播報</h2>
+                            <p>喊出喚醒詞立刻叫出懸浮語音，排程到點可自動唸出提醒。</p>
+                          </div>
+                        </div>
+                        <div class="axon-set-item axon-set-item-stack">
+                          <div class="axon-set-item-top">
+                            <div class="axon-set-item-meta">
+                              <span class="axon-set-label">本機喚醒詞</span>
+                              <small>全程本機辨識、聲音不上雲端；只在即時通話時自動暫停</small>
+                            </div>
+                            <div class="axon-set-tools">
+                              <span id="axonWakeState" class="axon-subpage-badge">尚未下載</span>
+                              <input type="checkbox" id="axonWakeEnabled" class="switch" aria-label="開啟本機喚醒詞" />
+                            </div>
+                          </div>
+                          <div id="axonWakeBody" class="axon-set-expand" hidden>
+                            <div class="axon-set-inline-grid">
+                              <div class="axon-set-field">
+                                <label for="axonWakePhrase" class="axon-set-sublabel">喚醒詞</label>
+                                <input type="text" id="axonWakePhrase" class="input" placeholder="Hey Axon（多組用逗號隔開）" aria-label="自訂喚醒詞" />
+                              </div>
+                              <div class="axon-set-field">
+                                <label for="axonWakeDevice" class="axon-set-sublabel">收音麥克風</label>
+                                <select id="axonWakeDevice" class="select" aria-label="喚醒詞收音麥克風"></select>
+                              </div>
+                            </div>
+                            <div class="axon-set-expand-foot">
+                              <div id="axonWakeMeterRow" class="axon-wake-meter-row" hidden>
+                                <span id="axonWakeActiveDevice" class="axon-wake-device">收音中…</span>
+                                <div class="axon-wake-meter" aria-hidden="true"><div id="axonWakeMeterFill" class="axon-wake-meter-fill"></div></div>
+                              </div>
+                              <div class="axon-set-tools">
+                                <button type="button" id="axonWakeInstall" class="btn btn-primary btn-sm">下載模型（約 45 MB）</button>
+                                <button type="button" id="axonWakeRemove" class="btn btn-secondary btn-sm" hidden>移除模型</button>
+                              </div>
+                            </div>
+                            <p id="axonWakeHint" class="axon-wake-hint" hidden></p>
+                          </div>
+                        </div>
+                        <div class="axon-set-item">
+                          <div class="axon-set-item-meta">
+                            <span class="axon-set-label">排程語音播報</span>
+                            <small>提醒到點時以語音唸出內容（通話中改由 Live 口頭插播）</small>
+                          </div>
+                          <input type="checkbox" id="axonRemindVoice" class="switch" aria-label="開啟排程提醒語音唸出" />
                         </div>
                       </section>
                     </div>
@@ -1649,7 +1696,7 @@
                         <div class="axon-set-card-head">
                           <div>
                             <h2>擴充工具（MCP）</h2>
-                            <p>跟「AI 設定」頁共用清單。平常不會背景連線，Axon 需要用到時才開啟。</p>
+                            <p>與「AI 設定」頁共用，需要時才按需連線。</p>
                           </div>
                           <div class="axon-set-tools">
                             <input type="search" id="axonMcpFilter" class="input axon-filter-input" placeholder="篩選工具…" aria-label="篩選 MCP 工具" />
@@ -1663,7 +1710,7 @@
                         <div class="axon-set-card-head">
                           <div>
                             <h2>Skills</h2>
-                            <p>讀取自共用資料夾 <code>~/.agents/skills</code>，可單獨決定要不要讓 Axon 載入。</p>
+                            <p>讀取自 <code>~/.agents/skills</code>，可單獨開關。</p>
                           </div>
                           <div class="axon-set-tools">
                             <input type="search" id="axonSkillsFilter" class="input axon-filter-input" placeholder="篩選 Skills…" aria-label="篩選 Skills" />
@@ -1675,43 +1722,41 @@
                       </section>
                     </div>
                     <div class="axon-set-panel" data-panel="search" role="tabpanel" hidden>
-                      <section class="axon-set-card">
-                        <div class="axon-set-card-head">
+                      <section class="axon-set-card axon-set-group">
+                        <div class="axon-set-group-head">
                           <div>
                             <h2>搜尋金鑰（選填）</h2>
-                            <p>不填就會使用免費公開搜尋。找照片主力為 Firecrawl（免費額度每天早上 8 點重置），額度用完時若這裡有填金鑰就會無縫接手。</p>
+                            <p>不填即使用免費額度；額度用完時會自動改用這裡的金鑰。</p>
                           </div>
                         </div>
-                        <div class="axon-key-list">
-                          <div class="axon-key-row">
-                            <div class="axon-key-meta">
-                              <label for="axonKeyExa">Exa</label>
-                              <span id="axonKeyExaState" class="axon-key-state"></span>
-                            </div>
-                            <div class="axon-key-controls">
-                              <input type="password" id="axonKeyExa" class="input" autocomplete="off" />
-                              <button type="button" id="axonKeyExaClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Exa 金鑰" hidden>拿掉</button>
-                            </div>
+                        <div class="axon-set-item">
+                          <div class="axon-key-meta">
+                            <label for="axonKeyExa">Exa</label>
+                            <span id="axonKeyExaState" class="axon-key-state"></span>
                           </div>
-                          <div class="axon-key-row">
-                            <div class="axon-key-meta">
-                              <label for="axonKeyTavily">Tavily</label>
-                              <span id="axonKeyTavilyState" class="axon-key-state"></span>
-                            </div>
-                            <div class="axon-key-controls">
-                              <input type="password" id="axonKeyTavily" class="input" autocomplete="off" />
-                              <button type="button" id="axonKeyTavilyClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Tavily 金鑰" hidden>拿掉</button>
-                            </div>
+                          <div class="axon-key-controls">
+                            <input type="password" id="axonKeyExa" class="input" autocomplete="off" />
+                            <button type="button" id="axonKeyExaClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Exa 金鑰" hidden>拿掉</button>
                           </div>
-                          <div class="axon-key-row">
-                            <div class="axon-key-meta">
-                              <label for="axonKeyFirecrawl">Firecrawl</label>
-                              <span id="axonKeyFirecrawlState" class="axon-key-state"></span>
-                            </div>
-                            <div class="axon-key-controls">
-                              <input type="password" id="axonKeyFirecrawl" class="input" autocomplete="off" />
-                              <button type="button" id="axonKeyFirecrawlClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Firecrawl 金鑰" hidden>拿掉</button>
-                            </div>
+                        </div>
+                        <div class="axon-set-item">
+                          <div class="axon-key-meta">
+                            <label for="axonKeyTavily">Tavily</label>
+                            <span id="axonKeyTavilyState" class="axon-key-state"></span>
+                          </div>
+                          <div class="axon-key-controls">
+                            <input type="password" id="axonKeyTavily" class="input" autocomplete="off" />
+                            <button type="button" id="axonKeyTavilyClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Tavily 金鑰" hidden>拿掉</button>
+                          </div>
+                        </div>
+                        <div class="axon-set-item">
+                          <div class="axon-key-meta">
+                            <label for="axonKeyFirecrawl">Firecrawl</label>
+                            <span id="axonKeyFirecrawlState" class="axon-key-state"></span>
+                          </div>
+                          <div class="axon-key-controls">
+                            <input type="password" id="axonKeyFirecrawl" class="input" autocomplete="off" />
+                            <button type="button" id="axonKeyFirecrawlClear" class="btn btn-secondary btn-sm" aria-label="拿掉 Firecrawl 金鑰" hidden>拿掉</button>
                           </div>
                         </div>
                       </section>

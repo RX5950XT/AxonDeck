@@ -336,7 +336,7 @@
 - [x] 2A 懸浮視窗（打字版、固定綁定主對話、固定螢幕底部中央不可自由拖動、六套主題同步、一鍵回 App）＋自訂全域快捷鍵＋看畫面螢幕亮邊（2026-12-25）
 - [x] 2B 端到端語音（模型歸「設定 → 模型設定」的 `realtime` 類型管、OpenRouter `google/gemini-4-live` Realtime WebSocket 薄轉接、AI／使用者逐字稿即時更新、雙向 24kHz PCM16＋回音消除＋插話打斷、不設靜音自動掛斷須使用者指示才關、轉交主對話 Agent 與看螢幕／免費搜尋、寫回主對話紀錄）（2026-12-25）
 - [x] 2C 本機喚醒詞（`axondeck-studio kws` 動態載入 `sherpa-onnx-c-api.dll`＋Zipformer zh-en 3M chunk-8 按需下載、固定門檻 0.15、可選實體或虛擬麥克風，僅 Live 通話時暫停）＋排程提醒 Edge TTS 語音唸出（通話中改由 Live 口頭插播）＋全 App 工具橋接（`axondeck_settings`、`axondeck_local_si`、`axondeck_imagegen` Miroxen 本機生圖生影片、`axondeck_transcribe`、`axondeck_tts`、`axondeck_translate`、`axondeck_system`、`axondeck_usage`、`axondeck_navigate`）＋實體螢幕即時發光框選 `highlight_screen`＋Live×Agent 雙向協同（共享螢幕脈絡與 `answer_agent` 口頭確認）（2026-12-26）
-- [ ] 2D 多螢幕扭頭跟隨（單螢幕固定底部不動；多螢幕靠頭向／視線判斷正在看哪塊螢幕，平滑切到該螢幕底部中央）
+- [x] 2D 多螢幕扭頭／眼神跟隨（Windows：`axondeck-studio gaze` 用既有 232 KB `yunet.onnx` 5 臉部關鍵點＋虹膜中心偏移、10 Hz CPU 單緒低耗運作，戴眼鏡反光自動退回純頭向；零校準依螢幕幾何即可用，Axon 設定頁另附「每塊螢幕看 1 秒」螢幕亮邊導引快速校準與鏡頭選擇；懸浮視窗頂欄按鈕與設定雙向同步、關窗 3.5 秒自動釋放鏡頭、手動拖曳後暫停 4 秒防回彈；Mac／Linux 隱藏開關保留標題列拖曳）（2026-12-26）
 - [x] 3 Computer Use（自家 Rust `axondeck-probe cua` 原生引擎：前景跨螢幕多 DPI 批次連招＋發光滑鼠游標光環／點擊波紋／螢幕亮邊／頂部即時動作 HUD＋動真滑鼠／Esc／停止鈕毫秒級中止；背景非侵入多開並行：`cua_browser` 最多 4 條隱藏瀏覽器槽附 PiP 觀看＋`cua_desktop` 背景視窗 `PrintWindow` 截圖與 UIA `Invoke`/`SetValue`/`PostMessage`；零常駐開銷）（2026-12-26）
 - [ ] 4 手勢正式版＋練習頁
 

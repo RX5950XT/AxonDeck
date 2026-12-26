@@ -105,8 +105,8 @@ const MODELS = {
     }
   }
 }
-/** hands＝手勢滑鼠（`src/main/hands/service.js`），跟鏡頭共用同一份執行元件 */
-const PACKS = { mic: ['denoise'], camera: ['matte', 'matteLight', 'face'], hands: ['handJudge', 'handDetect', 'handPose'] }
+/** hands＝手勢滑鼠（`src/main/hands/service.js`），gaze＝Axon 多螢幕扭頭跟隨，跟鏡頭共用同一份執行元件 */
+const PACKS = { mic: ['denoise'], camera: ['matte', 'matteLight', 'face'], hands: ['handJudge', 'handDetect', 'handPose'], gaze: ['face'] }
 
 function sizeOf(file) {
   try { return fs.statSync(file).size } catch { return 0 }

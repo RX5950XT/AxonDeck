@@ -59,6 +59,10 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.on('axon:voiceAudio', (event, b64) => { if (isMainSender(event)) service.voiceAudio('main', b64) })
   ipcMain.handle('axon:wakeInstall', (event) => invoke(event, () => service.wakeInstall()))
   ipcMain.handle('axon:wakeRemove', (event) => invoke(event, () => service.wakeRemove()))
+  ipcMain.handle('axon:gazeInstall', (event) => invoke(event, () => service.gazeInstall()))
+  ipcMain.handle('axon:gazeCalibrate', (event) => invoke(event, () => service.gazeCalibrate()))
+  ipcMain.handle('axon:gazeCancelCalibration', (event) => invoke(event, () => service.gazeCancelCalibration()))
+  ipcMain.handle('axon:gazeClearCalibration', (event) => invoke(event, () => service.gazeClearCalibration()))
 
   /* ── 懸浮視窗專用（固定綁定主對話 daily） ── */
   ipcMain.handle('axonOverlay:init', (event) => overlayInvoke(event, () => service.overlayState()))
@@ -71,6 +75,7 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axonOverlay:answer', (event, askId, value) => overlayInvoke(event, () => service.answer(String(askId), value)))
   ipcMain.handle('axonOverlay:voiceStart', (event) => overlayInvoke(event, () => service.voiceStart('overlay', 'daily')))
   ipcMain.handle('axonOverlay:voiceStop', (event) => overlayInvoke(event, () => service.voiceStop()))
+  ipcMain.handle('axonOverlay:gazeToggle', (event) => overlayInvoke(event, () => service.toggleGaze()))
   ipcMain.on('axonOverlay:voiceAudio', (event, b64) => { if (service.overlayOwns(event)) service.voiceAudio('overlay', b64) })
   ipcMain.on('axonOverlay:hide', (event) => { if (service.overlayOwns(event)) service.closeOverlay() })
   ipcMain.on('axonOverlay:openMain', (event) => { if (service.overlayOwns(event)) service.openMainFromOverlay() })

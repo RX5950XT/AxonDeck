@@ -6,6 +6,7 @@ const path = require('path')
 const { createSerialStore } = require('../serial-store')
 const { fail } = require('../user-error')
 const { removeTreeSync } = require('../safe-rm')
+const { sanitizeCalibration } = require('./gaze')
 
 /**
  * 頻道、分類、收藏、排程與設定的清單（`<userData>/axon.json`）。
@@ -16,7 +17,7 @@ const { removeTreeSync } = require('../safe-rm')
 const DAILY = 'daily'
 const MAIN_TITLE = '主對話'
 const THINKING = ['off', 'low', 'high']
-const DEFAULTS = Object.freeze({ model: '', imageModel: '', voiceModel: '', voiceName: '', thinking: 'low', overlayHotkey: '', screenGlow: true, wakeWordEnabled: false, wakeWordPhrase: 'Hey Axon', wakeWordDevice: '', remindVoice: true, offMcp: [], offSkills: [], searchKeys: {} })
+const DEFAULTS = Object.freeze({ model: '', imageModel: '', voiceModel: '', voiceName: '', thinking: 'low', overlayHotkey: '', screenGlow: true, wakeWordEnabled: false, wakeWordPhrase: 'Hey Axon', wakeWordDevice: '', remindVoice: true, gazeEnabled: false, gazeCamera: '', gazeCalibration: null, offMcp: [], offSkills: [], searchKeys: {} })
 const HOTKEY_RE = /^[A-Za-z0-9+_`[\];',./=-]{0,60}$/
 const MAX_TITLE = 60
 const MAX_DIR_SLUG = 48
@@ -65,6 +66,9 @@ function cleanPatch(patch, current) {
   if (typeof patch.wakeWordPhrase === 'string') next.wakeWordPhrase = patch.wakeWordPhrase.trim().slice(0, 120) || 'Hey Axon'
   if (typeof patch.wakeWordDevice === 'string' && patch.wakeWordDevice.length <= 200) next.wakeWordDevice = patch.wakeWordDevice.trim()
   if (typeof patch.remindVoice === 'boolean') next.remindVoice = patch.remindVoice
+  if (typeof patch.gazeEnabled === 'boolean') next.gazeEnabled = patch.gazeEnabled
+  if (typeof patch.gazeCamera === 'string' && patch.gazeCamera.length <= 256) next.gazeCamera = patch.gazeCamera.trim()
+  if (Object.hasOwn(patch, 'gazeCalibration')) next.gazeCalibration = patch.gazeCalibration ? sanitizeCalibration(patch.gazeCalibration) : null
   if (patch.offMcp) next.offMcp = names(patch.offMcp)
   if (patch.offSkills) next.offSkills = names(patch.offSkills)
   for (const name of ['exa', 'tavily', 'firecrawl']) {

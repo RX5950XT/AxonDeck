@@ -37,29 +37,28 @@ const LIBRARY: &str = "libsherpa-onnx-c-api.so";
 const LIBRARY: &str = "libsherpa-onnx-c-api.dylib";
 const COOLDOWN: Duration = Duration::from_millis(1800);
 const LEVEL_EVERY: Duration = Duration::from_millis(180);
-const IDLE_RESET: Duration = Duration::from_millis(2500);
+const IDLE_RESET: Duration = Duration::from_millis(4000);
 
-/// 80Hz 高通濾波＋記憶基線的自適應增益：
-/// - 記住使用者平常說話需要的增益基線（speech_gain，預設 4.0），安靜時不掉回 1.0
-/// - 這樣安靜很久後第一聲開口講「Hey」第 1 毫秒就有足夠音量，不會被吃掉開頭
+/// 80Hz 高通濾波＋溫和底線拉升：
+/// - 正常音量（RMS >= 0.018）維持 1.0 倍原音，不壓縮動態、不削波（避免破壞 Fbank 頻譜）
+/// - 只有收音非常小聲時才緩慢拉高增益（最高 2.5 倍），並做極限保護避免爆音
 struct AudioPrep {
     prev_x: f32,
     prev_y: f32,
     noise_floor: f32,
-    speech_gain: f32,
     gain: f32,
 }
 
 impl AudioPrep {
     fn new() -> Self {
-        Self { prev_x: 0.0, prev_y: 0.0, noise_floor: 0.005, speech_gain: 4.0, gain: 4.0 }
+        Self { prev_x: 0.0, prev_y: 0.0, noise_floor: 0.004, gain: 1.0 }
     }
 
     fn reset(&mut self) {
         self.prev_x = 0.0;
         self.prev_y = 0.0;
-        self.noise_floor = 0.005;
-        self.gain = self.speech_gain;
+        self.noise_floor = 0.004;
+        self.gain = 1.0;
     }
 
     /// 就地處理並回傳 (原始高通後 RMS, 是否偵測到人聲活動)
@@ -77,22 +76,20 @@ impl AudioPrep {
             sum_sq += y * y;
         }
         let rms = (sum_sq / samples.len() as f32).sqrt();
-        let active = rms > (self.noise_floor * 2.0).max(0.009);
+        let active = rms > (self.noise_floor * 2.2).max(0.008);
         if active {
-            let wanted = (0.18 / rms.max(0.005)).clamp(1.2, 8.0);
-            self.speech_gain += (wanted - self.speech_gain) * 0.08;
-            let alpha = if wanted < self.gain { 0.35 } else { 0.20 };
+            let wanted = if rms < 0.018 { (0.036 / rms.max(0.004)).clamp(1.0, 2.5) } else { 1.0 };
+            let alpha = if wanted < self.gain { 0.25 } else { 0.05 };
             self.gain += (wanted - self.gain) * alpha;
         } else {
-            self.noise_floor = (self.noise_floor * 0.97 + rms * 0.03).clamp(0.002, 0.025);
-            // 安靜時緩慢回到記憶好的說話基線（不掉回 1.0），同時確保底噪放大後不超過 0.03
-            let ceiling = (0.03 / self.noise_floor.max(0.002)).clamp(1.2, 6.0);
-            let idle_target = self.speech_gain.min(ceiling);
-            self.gain += (idle_target - self.gain) * 0.04;
+            self.noise_floor = (self.noise_floor * 0.98 + rms * 0.02).clamp(0.001, 0.02);
+            self.gain += (1.0 - self.gain) * 0.02;
         }
         let g = self.gain;
-        for s in samples.iter_mut() {
-            *s = (*s * g).tanh();
+        if (g - 1.0).abs() > 0.01 {
+            for s in samples.iter_mut() {
+                *s = (*s * g).clamp(-0.98, 0.98);
+            }
         }
         (rms, active)
     }
@@ -317,7 +314,7 @@ impl Spotter {
                 nemo_ctc: NemoCtcConfig { model: ptr::null() },
                 t_one_ctc: ToneCtcConfig { model: ptr::null() },
             },
-            max_active_paths: 4,
+            max_active_paths: 16,
             num_trailing_blanks: 1,
             keywords_score: score,
             keywords_threshold: threshold,
@@ -418,17 +415,17 @@ fn opt_str(flag: &str) -> Option<String> {
 }
 
 pub fn run(lib_dir: &Path, model_dir: &Path, keywords_file: &Path) -> Result<()> {
-    let score = opt_str("--score").and_then(|v| v.parse::<f32>().ok()).unwrap_or(2.0);
+    let score = opt_str("--score").and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.8);
     let threshold = opt_str("--threshold").and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.20);
     let wanted_device = opt_str("--device").unwrap_or_default();
     let api = Arc::new(SherpaApi::load(lib_dir)?);
     let spotter = Spotter::new(Arc::clone(&api), model_dir, keywords_file, score, threshold)?;
 
-    // 離線 WAV 驗證模式
+    // 離線 WAV 驗證模式（比照即時收音以 10ms 分塊餵入）
     if let Some(wav_path) = opt_str("--wav") {
         let (rate, mut samples) = read_wav_16bit(Path::new(&wav_path))?;
         samples.resize(samples.len() + (rate as usize * 6 / 10), 0.0);
-        let chunk = (rate as usize / 10).max(160);
+        let chunk = (rate as usize / 100).max(160);
         let mut prep = AudioPrep::new();
         for slice in samples.chunks_mut(chunk) {
             prep.process(slice);

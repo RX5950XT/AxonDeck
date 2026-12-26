@@ -639,7 +639,7 @@
             <button type="button" id="btnToggleFeed" class="icon-btn" title="展開／收合對話紀錄" aria-label="展開或收合對話紀錄" hidden>
               <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
             </button>
-            <button type="button" id="btnGaze" class="icon-btn" title="多螢幕扭頭跟隨（階段 D 開放）" aria-label="多螢幕扭頭跟隨">
+            <button type="button" id="btnGaze" class="icon-btn" title="多螢幕扭頭跟隨" aria-label="多螢幕扭頭跟隨">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /></svg>
             </button>
             <button type="button" id="btnOpenMain" class="icon-btn" title="切回主視窗" aria-label="切回主視窗">
@@ -738,6 +738,29 @@
         let currentAsk = null
         let attached = []
         let toastTimer = 0
+        let gazeState = null
+        let gazeToggling = false
+
+        function renderGazeBtn() {
+          const btn = $('btnGaze')
+          if (!btn) return
+          const supported = gazeState?.supported !== false
+          btn.hidden = !supported
+          if (!supported) return
+          const on = Boolean(gazeState?.enabled)
+          const multi = (Number(gazeState?.displayCount) || 0) >= 2
+          btn.classList.toggle('is-active', on)
+          btn.setAttribute('aria-pressed', String(on))
+          if (gazeToggling || gazeState?.state === 'downloading') {
+            btn.title = gazeState?.progress ? `下載臉部偵測模型 ${gazeState.progress.percent}%…` : '啟動扭頭跟隨中…'
+          } else if (on) {
+            btn.title = multi
+              ? (gazeState?.face ? '多螢幕扭頭跟隨：追蹤中（點擊關閉）' : '多螢幕扭頭跟隨：已開啟（點擊關閉）')
+              : '多螢幕扭頭跟隨：已開啟（目前僅單螢幕）'
+          } else {
+            btn.title = multi ? '開啟多螢幕扭頭／眼神跟隨' : '多螢幕扭頭跟隨（目前僅單螢幕）'
+          }
+        }
         let feedOpen = true
         let pinned = true
         let lastScrollTop = 0
@@ -1642,6 +1665,8 @@
           voiceWatching = Boolean(data.voice?.watching)
           voiceWatchMode = data.voice?.watchMode || 'none'
           voiceCostDollars = Number(data.voice?.costDollars) || 0
+          gazeState = data.gaze || null
+          renderGazeBtn()
           setNotice(hasModel ? '' : '請先在設定新增模型', !hasModel, !hasModel)
           busy = Boolean(data.busy)
           before = data.before || 0
@@ -1775,7 +1800,23 @@
           if (voiceStatus !== 'idle') void stopVoiceSession()
           else void startVoiceSession()
         })
-        $('btnGaze').addEventListener('click', () => setNotice('多螢幕扭頭跟隨（階段 D）即將開放'))
+        $('btnGaze').addEventListener('click', async () => {
+          if (gazeToggling) return
+          gazeToggling = true
+          renderGazeBtn()
+          try {
+            const res = await api.gazeToggle()
+            if (!res?.ok) throw new Error(res?.error?.message || '切換扭頭跟隨失敗')
+            gazeState = res.data
+            renderGazeBtn()
+            setNotice(gazeState?.enabled ? '已開啟多螢幕扭頭跟隨' : '已關閉多螢幕扭頭跟隨')
+          } catch (err) {
+            setNotice(err.message, true)
+          } finally {
+            gazeToggling = false
+            renderGazeBtn()
+          }
+        })
         $('btnOpenMain').addEventListener('click', () => api.openMain())
         $('btnHide').addEventListener('click', () => api.hide())
         window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) api.hide() })
@@ -1803,6 +1844,11 @@
 
         api.onEvent(onEvent)
         api.onVoice(onVoiceEvent)
+        api.onGaze((info) => {
+          gazeState = info
+          renderGazeBtn()
+          if (info?.error && info?.state === 'error') setNotice(info.error, true)
+        })
         api.onTheme(applyTheme)
         api.onShow((payload) => {
           if (payload?.theme) applyTheme(payload.theme)

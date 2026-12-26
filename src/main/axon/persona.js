@@ -102,16 +102,18 @@ const CHANNEL_THREAD = `頻道與跨頻道協作
  *   channelInfo?: { name: string, category?: string },
  *   channels?: Array<{ id: string, name: string, category: string, dir: string }>,
  *   mainDir?: string,
+ *   screensSummary?: string,
  *   mcp: string[]
  * }} ctx
  */
-function buildPrompt({ cwd, tmpDir, home, daily, canMakeImage = true, threadId = 'daily', memory, channelMemory = '', channelInfo = null, channels = [], mainDir = '', mcp }) {
+function buildPrompt({ cwd, tmpDir, home, daily, canMakeImage = true, threadId = 'daily', memory, channelMemory = '', channelInfo = null, channels = [], mainDir = '', screensSummary = '', mcp }) {
   const envLines = [
     `- ${process.platform === 'win32' ? 'Windows，指令用 PowerShell' : process.platform === 'darwin' ? 'macOS，指令用 bash（系統內建的 3.2 版，sed、date 這些是 BSD 版，跟 Linux 的參數不同）' : 'Linux，指令用 bash'}。`,
     `- 目前位置：${daily ? '主對話' : `頻道「# ${channelInfo?.name || ''}」${channelInfo?.category ? `（分類：${channelInfo.category}）` : ''}`}`,
     `- 目前的資料夾（實際路徑）：${cwd}`,
     `- 暫存資料夾：${tmpDir}`,
-    `- 使用者的家目錄：${home}`
+    `- 使用者的家目錄：${home}`,
+    ...(screensSummary ? [`- 螢幕狀態：${screensSummary}`] : [])
   ]
   const blocks = [RULES, visualRules(canMakeImage), `環境\n${envLines.join('\n')}`]
   blocks.push(daily ? MAIN_THREAD : CHANNEL_THREAD)

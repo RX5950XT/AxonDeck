@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('axonOverlay', {
   voiceStart: () => ipcRenderer.invoke('axonOverlay:voiceStart'),
   voiceStop: () => ipcRenderer.invoke('axonOverlay:voiceStop'),
   voiceAudio: (b64) => ipcRenderer.send('axonOverlay:voiceAudio', b64),
+  gazeToggle: () => ipcRenderer.invoke('axonOverlay:gazeToggle'),
   hide: () => ipcRenderer.send('axonOverlay:hide'),
   openMain: () => ipcRenderer.send('axonOverlay:openMain'),
   openModelSettings: () => ipcRenderer.send('axonOverlay:openModelSettings'),
@@ -36,6 +37,11 @@ contextBridge.exposeInMainWorld('axonOverlay', {
     const handler = (_event, payload) => callback(payload)
     ipcRenderer.on('axonOverlay:voice', handler)
     return () => ipcRenderer.removeListener('axonOverlay:voice', handler)
+  },
+  onGaze: (callback) => {
+    const handler = (_event, payload) => callback(payload)
+    ipcRenderer.on('axonOverlay:gaze', handler)
+    return () => ipcRenderer.removeListener('axonOverlay:gaze', handler)
   },
   onShow: (callback) => {
     const handler = (_event, payload) => callback(payload)

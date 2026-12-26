@@ -121,11 +121,62 @@
         0% { opacity: 0.95; transform: scale(0.7); }
         100% { opacity: 0; transform: scale(3.4); }
       }
+      .gaze-banner {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        min-width: 300px;
+        max-width: 440px;
+        padding: 18px 24px;
+        border-radius: 16px;
+        border: 1.5px solid color-mix(in srgb, var(--glow) 80%, transparent);
+        background: var(--surface-glass-strong);
+        color: var(--text-primary);
+        text-align: center;
+        font-family: var(--font-sans);
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 28px 4px color-mix(in srgb, var(--glow) 28%, transparent);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      .gaze-banner[hidden] { display: none; }
+      .gaze-banner-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--glow);
+        box-shadow: 0 0 16px 4px color-mix(in srgb, var(--glow) 75%, transparent);
+      }
+      .gaze-banner-title { font-size: 16px; font-weight: 700; line-height: 1.3; }
+      .gaze-banner-detail { font-size: 13.5px; color: var(--text-secondary); line-height: 1.4; }
+      .gaze-banner-bar {
+        width: 100%;
+        height: 6px;
+        margin-top: 4px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+        overflow: hidden;
+      }
+      .gaze-banner-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: var(--glow);
+        transition: width 110ms linear;
+      }
     </style>
   </head>
   <body data-mode="off">
     <div class="glow" aria-hidden="true"></div>
     <div id="marksLayer" class="marks-layer" aria-hidden="true"></div>
     <div id="cuaCursor" class="cua-cursor" aria-hidden="true"></div>
+    <div id="gazeBanner" class="gaze-banner" aria-hidden="true" hidden>
+      <div class="gaze-banner-dot"></div>
+      <div id="gazeBannerTitle" class="gaze-banner-title"></div>
+      <div id="gazeBannerDetail" class="gaze-banner-detail"></div>
+      <div class="gaze-banner-bar"><div id="gazeBannerFill" class="gaze-banner-fill"></div></div>
+    </div>
   </body>
 </html>

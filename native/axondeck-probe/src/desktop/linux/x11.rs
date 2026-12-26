@@ -18,6 +18,7 @@ x11rb::atom_manager! {
     pub Atoms: AtomsCookie {
         UTF8_STRING,
         _GTK_FRAME_EXTENTS,
+        _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
         _NET_CLIENT_LIST_STACKING,
         _NET_CURRENT_DESKTOP,
@@ -285,8 +286,14 @@ impl X11 {
         Ok(())
     }
 
-    /// 移到最上面並拿到鍵盤（只用在看不見的桌面）
+    /// 移到最上面並拿到鍵盤
     pub fn focus(&self, window: u32) -> Result<(), String> {
+        if !self.private {
+            // 視窗管理員才知道怎麼叫回縮小的、在別的工作區的。2＝使用者自己要的，不會被當成搶焦點擋下
+            let ask = ClientMessageEvent::new(32, window, self.atoms._NET_ACTIVE_WINDOW, [2, x11rb::CURRENT_TIME, 0, 0, 0]);
+            self.con.send_event(false, self.root, EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY, ask).map_err(lost)?;
+            return self.con.sync().map_err(lost);
+        }
         self.con.configure_window(window, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE)).map_err(lost)?;
         let popup = self.con.get_window_attributes(window).map_err(lost)?.reply().map_err(lost)?.override_redirect;
         if !popup {

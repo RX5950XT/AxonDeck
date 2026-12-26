@@ -27,7 +27,7 @@ fn gpus() -> Result<Vec<Value>> {
 }
 
 pub fn run() -> Result<()> {
-    let _media = source::MfRuntime::start()?;
+    let _media = source::MediaRuntime::start()?;
     let microphones: Vec<Value> =
         devices::list(eCapture)?.iter().filter(|e| !e.is_virtual()).map(|e| json!({ "id": e.id, "name": e.name })).collect();
     let cameras: Vec<Value> = source::list().unwrap_or_default().iter().map(|d| json!({ "id": d.id, "name": d.name })).collect();

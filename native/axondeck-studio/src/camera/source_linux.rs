@@ -205,9 +205,9 @@ fn words(raw: &[u8]) -> String {
 }
 
 /// Windows 才有的準備工作，這裡什麼都不用做
-pub struct MfRuntime;
+pub struct MediaRuntime;
 
-impl MfRuntime {
+impl MediaRuntime {
     pub fn start() -> Result<Self> {
         Ok(Self)
     }

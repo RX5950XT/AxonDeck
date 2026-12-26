@@ -365,12 +365,6 @@ html[data-platform="darwin"] .nav-tab[data-page="studio"] {
   display: none;
 }
 
-/* 手勢滑鼠只有 Windows：讀鏡頭與送滑鼠那兩支程式還沒有 Mac／Linux 版 */
-html[data-platform="darwin"] .nav-tab[data-page="hands"],
-html[data-platform="linux"] .nav-tab[data-page="hands"] {
-  display: none;
-}
-
 /* 視窗控制鈕 */
 .window-controls {
   display: flex;

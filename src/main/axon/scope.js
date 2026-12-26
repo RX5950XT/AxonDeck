@@ -8,7 +8,7 @@ const { fileURLToPath } = require('url')
 const { isDarwin, isLinux, isWindows } = require('../platform')
 
 /** 導覽列在這個平台藏起來的頁（跟 main.css 的 `html[data-platform]` 規則一致） */
-const HIDDEN_PAGES = { darwin: ['studio', 'hands'], linux: ['hands'] }[process.platform] || []
+const HIDDEN_PAGES = isDarwin ? ['studio'] : []
 
 const NAV_PAGES = Object.freeze([
   'chat', 'axon', 'browser', 'explorer', 'stt', 'translate',

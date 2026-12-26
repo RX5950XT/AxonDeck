@@ -26,9 +26,9 @@ use super::pick::{self, Device};
 const FRAME_WAIT: Duration = Duration::from_secs(5);
 
 /// Windows 才有的準備工作，這裡什麼都不用做
-pub struct MfRuntime;
+pub struct MediaRuntime;
 
-impl MfRuntime {
+impl MediaRuntime {
     pub fn start() -> Result<Self> {
         Ok(Self)
     }
@@ -177,11 +177,6 @@ impl Camera {
         Ok(Self { session, output, device, latest, _frames: frames, _queue: queue })
     }
 
-    /// macOS 不讓程式改內建鏡頭的曝光
-    pub fn shutter(&self) -> Option<Shutter> {
-        None
-    }
-
     /// 等到下一張為止。
     pub fn read(&mut self, frame: &mut Image) -> Result<()> {
         let image = self.latest.image.lock().unwrap_or_else(PoisonError::into_inner);
@@ -200,26 +195,5 @@ impl Drop for Camera {
             self.output.setSampleBufferDelegate_queue(None, None);
             self.session.stopRunning();
         }
-    }
-}
-
-/// 沒有這種鏡頭，只是讓 light.rs 三個平台寫法一樣
-pub enum Shutter {}
-
-impl Shutter {
-    pub fn range(&self) -> (i32, i32) {
-        match *self {}
-    }
-
-    pub fn fix(&self, _value: i32) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn auto(&self, _near: i32) -> Result<()> {
-        match *self {}
-    }
-
-    pub fn restore(&self) {
-        match *self {}
     }
 }

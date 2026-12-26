@@ -15,6 +15,7 @@ use ax::Ax;
 pub use ax::Node;
 use input::{Mouse, To};
 
+use super::real::{COMPUTER_USE, Rules};
 use super::{Button, Item, Rect, Shot, Window, one_line};
 
 const NO_ACCESS: &str = "macOS 還沒開「輔助使用」權限：到 系統設定 → 隱私權與安全性 → 輔助使用，打開 AxonDeck";
@@ -22,10 +23,21 @@ const NO_HIDDEN: &str = "macOS 沒有看不見的獨立桌面，請改用背景�
 /// Dock 與選單列右邊那些小圖示的層級
 const DOCK_LAYER: i64 = 20;
 const STATUS_LAYER: i64 = 25;
+/// 手勢捲一格走幾個點，跟 Windows 瀏覽器差不多
+const NOTCH_POINTS: i32 = 96;
 const MAX_SCREENS: usize = 16;
 
 fn trusted() -> Result<(), String> {
     if unsafe { AXIsProcessTrusted() } { Ok(()) } else { Err(NO_ACCESS.into()) }
+}
+
+/// 手勢滑鼠能不能動這台的滑鼠；不能就回代碼
+pub fn can_point() -> Result<(), &'static str> {
+    trusted().map_err(|_| "NO_ACCESS")
+}
+
+pub fn watch(rules: &'static Rules) -> Result<(), String> {
+    watch::start(rules)
 }
 
 fn rect_of(rect: CGRect) -> Rect {
@@ -91,7 +103,7 @@ impl Desk {
     pub fn arm(&mut self) -> Result<(), String> {
         trusted()?;
         if !self.watched {
-            watch::start()?;
+            watch::start(&COMPUTER_USE)?;
             self.watched = true;
         }
         watch::enable(true);
@@ -121,6 +133,11 @@ impl Desk {
 
     pub fn scroll(&mut self, dx: i32, dy: i32) -> Result<(), String> {
         input::scroll(dx, dy)
+    }
+
+    /// 120＝一格，照比例捲幾個點；沒有剩下的
+    pub fn wheel(&mut self, dx: i32, dy: i32) -> Result<(i32, i32), String> {
+        input::scroll_points(dx * NOTCH_POINTS / 120, dy * NOTCH_POINTS / 120).map(|()| (0, 0))
     }
 
     pub fn combo(&mut self, combo: &str) -> Result<(), String> {
@@ -192,8 +209,9 @@ impl Desk {
         keys::combo(combo, To::App(window.pid)).map(|()| "cg_event_pid")
     }
 
-    pub fn focus(&mut self, _window: &Window) -> Result<(), String> {
-        Err(NO_HIDDEN.into())
+    pub fn focus(&mut self, window: &Window) -> Result<(), String> {
+        trusted()?;
+        self.ax.raise(window)
     }
 }
 

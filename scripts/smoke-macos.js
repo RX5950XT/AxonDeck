@@ -15,6 +15,7 @@
  *  9. 打包後的 `AxonDeck.app`：`codesign --verify --deep --strict` + 真實啟動 6 秒無崩潰
  * 10. Axon Computer Use：列視窗、真的在「文字編輯」裡點一下、打中英文、存檔（要「輔助使用」權限，沒有就只驗到錯誤訊息）
  * 11. Axon 喚醒詞：真的下載引擎與模型，用模型附的錄音辨識一次
+ * 12. 手勢滑鼠與扭頭跟隨：真的下載執行元件與模型、兩支引擎都載得起來；送滑鼠的那支真的移動游標（CI 沒有鏡頭）
  */
 
 const assert = require('node:assert/strict')
@@ -53,6 +54,9 @@ function openCua(probe) {
   return { call, close: () => child.stdin.end() }
 }
 
+/** 滑鼠現在在哪 */
+const cursorOf = async (cua) => (await cua.call('batch', { actions: [] })).cursor
+
 async function checkCua(probe, tmp) {
   const file = path.join(tmp, 'axon-cua.txt')
   // 先放中文進去：空白檔案的編碼要靠「文字編輯」猜，猜成 ASCII 就存不了中文
@@ -67,7 +71,7 @@ async function checkCua(probe, tmp) {
     for (let i = 0; i < 20 && !(target = await find()); i++) await sleep(500)
     const { windows } = await cua.call('list_windows')
     console.log('  [cua] 視窗', JSON.stringify(windows).slice(0, 600))
-    const at = await cua.call('cursor')
+    const at = await cursorOf(cua)
     assert.ok(Number.isFinite(at.x) && Number.isFinite(at.y), 'cursor 應有座標')
     assert.deepEqual((await cua.call('desktop_list')).desktops, [])
     if (!target) { console.log('  [cua] 找不到「文字編輯」的視窗（多半是沒有螢幕錄製權限），操作部分未驗'); return }
@@ -80,6 +84,7 @@ async function checkCua(probe, tmp) {
     console.log('  [cua] 元件', JSON.stringify(seen).slice(0, 600))
     await cua.call('arm')
     const done = await cua.call('batch', { actions: [
+      { op: 'focus', title: target.title },
       { op: 'click', x: Math.round(target.x + target.width / 2), y: Math.round(target.y + target.height / 2) },
       { op: 'key', combo: 'Cmd+A' },
       { op: 'type', text: 'Axon 你好 123' },
@@ -110,6 +115,54 @@ async function checkWakeWord(tmp) {
     '--keywords-file', path.join(model, 'test_wavs', 'keywords.txt'), '--wav', path.join(model, 'test_wavs', 'en_0.wav')
   ], { encoding: 'utf8' })
   assert.match(heard, /LIGHT_UP/i, `沒聽出 LIGHT UP：${heard}`)
+}
+
+/** 一行一行收，直到 `wanted` 說夠了 @returns {Promise<string[]>} */
+function readUntil(child, wanted, ms) {
+  return new Promise((resolve, reject) => {
+    const lines = []
+    const timer = setTimeout(() => reject(new Error(`逾時，只收到 ${JSON.stringify(lines).slice(0, 400)}`)), ms)
+    readline.createInterface({ input: child.stdout }).on('line', (line) => {
+      lines.push(line)
+      if (wanted(line)) { clearTimeout(timer); resolve(lines) }
+    }).on('close', () => { clearTimeout(timer); resolve(lines) })
+  })
+}
+
+async function checkPointer(probe) {
+  const child = spawn(probe, ['pointer'], { stdio: ['pipe', 'pipe', 'inherit'] })
+  const [first] = await readUntil(child, () => true, 10_000)
+  if (first === 'ERR NO_ACCESS') { console.log('  [pointer] 這台沒有「輔助使用」權限，移動未驗'); return }
+  assert.equal(first, 'READY')
+  const cua = openCua(probe)
+  try {
+    child.stdin.write('m -4000 -4000 0\n')
+    await sleep(500)
+    const from = await cursorOf(cua)
+    child.stdin.write('m 120 80 40\nw -60 0\nw -60 0\n')
+    await sleep(500)
+    const to = await cursorOf(cua)
+    assert.deepEqual([to.x - from.x, to.y - from.y], [120, 80], `游標沒走對：${JSON.stringify({ from, to })}`)
+  } finally {
+    child.stdin.end()
+    cua.close()
+  }
+}
+
+async function checkCameraEngines(tmp) {
+  const { createAssets } = require('../src/main/studio/assets')
+  const assets = createAssets(path.join(tmp, 'studio'))
+  await Promise.all(['gaze', 'hands'].map((kind) => assets.ensure(kind, { onProgress: () => {} })))
+  const studio = path.join(ROOT, 'resources', 'studio', 'axondeck-studio')
+  const engines = { gaze: ['--model', assets.modelPath('face')], hands: ['--models', assets.modelsDir] }
+  for (const [name, args] of Object.entries(engines)) {
+    const child = spawn(studio, [name, '--runtime', assets.runtimeDir, ...args], { stdio: ['pipe', 'pipe', 'inherit'] })
+    child.stdin.write('{"cmd":"camera","id":"","label":""}\n')
+    const lines = await readUntil(child, (line) => JSON.parse(line).type !== 'ready', 60_000)
+    child.stdin.end()
+    console.log(`  [${name}]`, lines.join(' ').slice(0, 300))
+    assert.equal(JSON.parse(lines[0] || '{}').type, 'ready', `${name} 沒有載起來`)
+  }
 }
 
 async function run() {
@@ -366,6 +419,11 @@ async function run() {
 
     await step('10. Axon Computer Use（列視窗與真實操作）', () => checkCua(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'), tmp))
     await step('11. Axon 喚醒詞（下載、載入、辨識）', () => checkWakeWord(tmp))
+
+    await step('12. 手勢滑鼠與扭頭跟隨（下載模型、載入引擎、移動游標）', async () => {
+      await checkPointer(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'))
+      await checkCameraEngines(tmp)
+    })
 
     console.log(`\n[smoke-macos] 結果：${passed} passed, ${failed} failed`)
     if (failed > 0) process.exit(1)

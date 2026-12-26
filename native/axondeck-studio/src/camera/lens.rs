@@ -9,8 +9,8 @@ use anyhow::Error;
 
 use super::hub::SharedCamera;
 use super::image::Image;
-use super::light::Exposure;
-use super::source::{MfRuntime, reason};
+use super::Use;
+use super::source::{MediaRuntime, reason};
 
 pub struct Shot {
     pub image: Image,
@@ -35,12 +35,11 @@ pub struct Lens {
 }
 
 impl Lens {
-    /// `steady`＝固定拍得快（手勢滑鼠），不然照鏡頭自己的設定拍
-    pub fn open(label: String, width: u32, steady: bool) -> Self {
+    pub fn open(label: String, width: u32, purpose: Use) -> Self {
         let shared = Arc::<Shared>::default();
         let theirs = shared.clone();
         let reader = std::thread::spawn(move || {
-            if let Err(problem) = read(&label, width, steady, &theirs) {
+            if let Err(problem) = read(&label, width, purpose, &theirs) {
                 theirs.put(Err(problem));
             }
         });
@@ -76,32 +75,19 @@ impl Shared {
     }
 }
 
-fn read(label: &str, width: u32, steady: bool, shared: &Shared) -> Result<(), Problem> {
+fn read(label: &str, width: u32, purpose: Use, shared: &Shared) -> Result<(), Problem> {
     let refused = |error: Error| (reason(&error), error);
-    let _media = MfRuntime::start().map_err(refused)?;
-    let mut camera = SharedCamera::open(label, width, false).map_err(refused)?;
-    // 外層＝試過了沒：不給調的鏡頭只問一次
-    let mut exposure: Option<Option<Exposure>> = None;
+    let _media = MediaRuntime::start().map_err(refused)?;
+    let mut camera = SharedCamera::open(label, width, purpose).map_err(refused)?;
     let mut started = false;
     while !shared.stop.load(Ordering::Relaxed) {
         let mut image = Image::default();
         camera.read(&mut image).map_err(|error| if started { ("CAMERA_LOST", error) } else { refused(error) })?;
         started = true;
         shared.put(Ok(Arc::new(Shot { image, at: Instant::now() })));
-        if !steady {
-            continue;
-        }
-        if camera.vcam_active() {
-            // 虛擬鏡頭正在使用同一顆鏡頭時還原手動曝光，避免視訊畫面被壓暗
-            exposure = None;
-            continue;
-        }
-        if exposure.is_none() && camera.is_producer() {
-            exposure = Some(Exposure::open(&camera));
-        }
         let step = shared.light.swap(0, Ordering::Relaxed);
-        if let Some(Some(exposure)) = exposure.as_mut().filter(|_| step != 0) {
-            exposure.step(step);
+        if step != 0 {
+            camera.nudge(step);
         }
     }
     Ok(())

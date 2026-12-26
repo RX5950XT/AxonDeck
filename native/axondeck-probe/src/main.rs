@@ -54,7 +54,7 @@ mod inventory;
 mod listdir;
 #[cfg(windows)]
 mod observer;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod pointer;
 #[cfg(windows)]
 mod procs;
@@ -179,7 +179,7 @@ fn main() {
         Some("list-dir") => std::process::exit(listdir::run(&args[2..])),
         #[cfg(windows)]
         Some("hook") => std::process::exit(hook::run(&args[2..])),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         Some("pointer") => std::process::exit(pointer::run()),
         #[cfg(windows)]
         Some("cua") => std::process::exit(cua::run()),

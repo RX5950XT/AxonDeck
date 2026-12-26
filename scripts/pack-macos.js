@@ -58,7 +58,7 @@ function main() {
   run('npx', ['vite', 'build'], '建置前端（Vite）')
   if (!opts.skipProbe && hasCargo()) {
     run('npm', ['run', 'build:probe:mac'], '編譯 macOS 原生 Rust probe')
-    run('npm', ['run', 'build:studio:mac'], '編譯 macOS 喚醒詞引擎')
+    run('npm', ['run', 'build:studio:mac'], '編譯 macOS 影音引擎')
   } else if (!fs.existsSync(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'))) {
     console.warn('[pack-macos] 未找到 resources/probe/axondeck-probe；將使用純 Node 退路。')
   }

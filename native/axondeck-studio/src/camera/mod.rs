@@ -1,6 +1,7 @@
 //! 鏡頭引擎：有程式在看虛擬鏡頭（或頁面開著預覽）才開實體鏡頭、載模型。
 
 pub mod compose;
+mod exposure;
 pub mod face;
 pub mod frame_follow;
 pub mod hub;
@@ -9,6 +10,7 @@ pub mod lens;
 pub mod light;
 pub mod matte;
 mod pick;
+mod usage;
 pub mod source;
 pub mod vcam;
 
@@ -28,6 +30,7 @@ use face::FaceFinder;
 use frame_follow::Follower;
 use image::Image;
 use matte::Matter;
+pub use usage::Use;
 use vcam::VirtualCamera;
 
 const IDLE_TICK: Duration = Duration::from_millis(150);
@@ -116,7 +119,7 @@ struct Engine {
 }
 
 pub fn run(runtime_dir: &Path, models: &Path) -> Result<()> {
-    let _media = source::MfRuntime::start()?;
+    let _media = source::MediaRuntime::start()?;
     let mut engine = Engine {
         runtime: Runtime::load(runtime_dir)?,
         models: models.to_owned(),
@@ -235,7 +238,7 @@ impl Engine {
         let finder = if self.config.follow { Some(FaceFinder::start(&self.runtime, &self.models.join("yunet.onnx"))?) } else { None };
         let now = Instant::now();
         Ok(Session {
-            camera: hub::SharedCamera::open(&self.config.camera, width, true)?,
+            camera: hub::SharedCamera::open(&self.config.camera, width, Use::Vcam)?,
             matter,
             finder,
             follower: Follower::default(),

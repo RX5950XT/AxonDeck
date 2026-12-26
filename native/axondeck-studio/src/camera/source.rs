@@ -12,9 +12,9 @@ use super::pick::{self, Device};
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
 /// 這個執行緒的 COM 與 Media Foundation，離開時收掉。
-pub struct MfRuntime(std::marker::PhantomData<*const ()>);
+pub struct MediaRuntime(std::marker::PhantomData<*const ()>);
 
-impl MfRuntime {
+impl MediaRuntime {
     pub fn start() -> Result<Self> {
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok().context("CoInitializeEx")?;
@@ -27,7 +27,7 @@ impl MfRuntime {
     }
 }
 
-impl Drop for MfRuntime {
+impl Drop for MediaRuntime {
     fn drop(&mut self) {
         unsafe {
             let _ = MFShutdown();

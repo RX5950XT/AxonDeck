@@ -3,27 +3,18 @@
 use anyhow::Result;
 
 use super::image::Image;
-use super::source::{Camera, Shutter};
+use super::source::Camera;
+use super::Use;
 
 pub struct SharedCamera(Camera);
 
 impl SharedCamera {
-    pub fn open(wanted: &str, wanted_width: u32, _is_vcam: bool) -> Result<Self> {
+    pub fn open(wanted: &str, wanted_width: u32, _purpose: Use) -> Result<Self> {
         Camera::open(wanted, wanted_width).map(Self)
     }
 
-    /// 沒有虛擬鏡頭，不會有人因為調暗而受影響
-    pub fn vcam_active(&self) -> bool {
-        false
-    }
-
-    pub fn is_producer(&self) -> bool {
-        true
-    }
-
-    pub fn shutter(&self) -> Option<Shutter> {
-        self.0.shutter()
-    }
+    /// macOS 不讓程式改內建鏡頭的曝光
+    pub fn nudge(&self, _by: i32) {}
 
     pub fn read(&mut self, frame: &mut Image) -> Result<()> {
         self.0.read(frame)

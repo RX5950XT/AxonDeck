@@ -267,6 +267,13 @@ impl Ax {
         close.map(|(_, _, node)| node).ok_or_else(|| "這個視窗沒有提供元件清單".into())
     }
 
+    /// 叫到最前面
+    pub fn raise(&self, window: &Window) -> Result<(), String> {
+        let raised = self.frame(window)?.act(&["AXRaise"]);
+        let front = Node::app(window.pid).set("AXFrontmost", CFBoolean::new(true));
+        if raised && front { Ok(()) } else { Err("這個視窗不能叫到最前面".into()) }
+    }
+
     /// 由上到下、由左到右列出看得到的元件；第二個值＝網頁的部分還沒準備好
     fn walk(&self, roots: Vec<Node>, clip: Rect, parent: &str, deadline: Instant) -> (Vec<Item>, bool) {
         let step = |node: Node, clip: Rect, parent: &str| Step { node, clip, parent: parent.into() };

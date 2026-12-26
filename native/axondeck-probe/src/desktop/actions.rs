@@ -95,6 +95,24 @@ fn wait(ms: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// 把標題含有這段字的視窗叫到最前面。沒成功就要停，往下打字會打進別的視窗
+fn focus(desk: &mut Desk, title: &str) -> Result<(), String> {
+    let wanted = title.trim().to_lowercase();
+    if wanted.is_empty() {
+        return Err("focus 要給 title（視窗標題的一部分）".into());
+    }
+    let window = desk.windows()?.into_iter().find(|window| window.title.to_lowercase().contains(&wanted)).ok_or_else(|| format!("沒有標題含「{title}」的視窗"))?;
+    desk.focus(&window)?;
+    for _ in 0..30 {
+        live()?;
+        if desk.windows()?.first().is_some_and(|front| front.id == window.id && !front.minimized) {
+            return Ok(());
+        }
+        pause(25);
+    }
+    Err(format!("系統不讓「{title}」跳到前面，請改點工作列上的圖示"))
+}
+
 fn run(desk: &mut Desk, act: &Value) -> Result<(), String> {
     live()?;
     match act["op"].as_str().unwrap_or("") {
@@ -110,17 +128,26 @@ fn run(desk: &mut Desk, act: &Value) -> Result<(), String> {
         }
         "type" => desk.type_text(act["text"].as_str().unwrap_or("")),
         "key" => desk.combo(act["combo"].as_str().unwrap_or("")),
+        "focus" => focus(desk, act["title"].as_str().unwrap_or("")),
         "wait" => wait(act["ms"].as_u64().unwrap_or(200)),
         op => Err(format!("沒有這種前景動作：{op}")),
     }
 }
 
+/// 連招中途失敗要講前面做到哪，不然模型會整串重做，字就打了兩次。`step`＝模型寫的第幾步（一步可能拆成好幾個動作）
+fn step_failed(act: &Value, done: usize, error: String) -> String {
+    match act["step"].as_u64().unwrap_or(done as u64 + 1) {
+        _ if done == 0 || error == ABORTED => error,
+        step => format!("第 {step} 步失敗（在它前面的都已經做了，不要重做）：{error}"),
+    }
+}
+
 pub fn batch(desk: &mut Desk, req: &Value) -> Result<Value, String> {
     let list = req["actions"].as_array().ok_or("batch 要給 actions")?;
-    for act in list {
+    for (done, act) in list.iter().enumerate() {
         if let Err(error) = run(desk, act) {
             desk.release_all();
-            return Err(error);
+            return Err(step_failed(act, done, error));
         }
     }
     let (x, y) = desk.cursor()?;
@@ -175,8 +202,16 @@ fn quietly(desk: &mut Desk, window: &Window, req: &Value, action: &str) -> Resul
             }
         }
         "type" => {
-            let item = field(&items).ok_or("這個視窗沒有游標所在的輸入欄位，請改用 set_value 指定編號，或用 fg_act")?;
-            (item, desk.insert_text(item, text)?)
+            let item = if req["index"].is_u64() { by_index(&items, req)? } else { field(&items).ok_or("看不出要打在哪一格，請用 index 指定編號，或用 fg_act")? };
+            match desk.insert_text(item, text) {
+                Err(_) if desk.is_private() => {
+                    desk.focus(window)?;
+                    tap(desk, item.rect.middle(), Button::Left)?;
+                    desk.type_text(text)?;
+                    (item, "input")
+                }
+                done => (item, done?),
+            }
         }
         "click" | "rclick" => {
             let item = item_at(&items, spot(window, req)).ok_or("這個位置沒有能在背景按的元件，請改用 invoke 指定編號，或用 fg_act")?;
@@ -224,7 +259,9 @@ fn directly(desk: &mut Desk, window: &Window, req: &Value, action: &str) -> Resu
 pub fn in_window(desk: &mut Desk, req: &Value) -> Result<Value, String> {
     let window = find_window(desk, req)?;
     let action = req["action"].as_str().unwrap_or("");
-    if desk.is_private() && matches!(action, "click" | "rclick" | "type" | "key") {
+    // 指定了哪一格的打字要先找到那一格，不能直接打在游標所在的地方
+    let aimed = action == "type" && req["index"].is_u64();
+    if desk.is_private() && !aimed && matches!(action, "click" | "rclick" | "type" | "key") {
         return directly(desk, &window, req, action);
     }
     quietly(desk, &window, req, action)

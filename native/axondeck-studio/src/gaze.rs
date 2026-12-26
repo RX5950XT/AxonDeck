@@ -13,6 +13,7 @@ use ort::value::TensorRef;
 use serde_json::json;
 
 use crate::camera::image::{Crop, Image};
+use crate::camera::Use;
 use crate::camera::lens::Lens;
 use crate::engine_io::{commands, emit, emit_error};
 use crate::runtime::{Device, Runtime};
@@ -252,7 +253,7 @@ pub fn run(runtime_dir: &Path, model_path: &Path) -> Result<()> {
                 Some("camera") => {
                     drop(camera.take());
                     let wanted = value["id"].as_str().unwrap_or_default().to_owned();
-                    camera = Some(Lens::open(wanted, CAPTURE_WIDTH, false));
+                    camera = Some(Lens::open(wanted, CAPTURE_WIDTH, Use::Plain));
                     last_eval = Instant::now() - SAMPLE_INTERVAL;
                 }
                 Some("stop") => {

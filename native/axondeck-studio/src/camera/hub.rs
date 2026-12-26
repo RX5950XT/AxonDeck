@@ -8,25 +8,34 @@
 #[cfg_attr(target_os = "linux", path = "hub_share_linux.rs")]
 mod share;
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use std::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering, fence};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::{Error, Result, anyhow};
 
 use super::image::Image;
-use super::source::{Camera, Shutter, resolve_id};
+use super::exposure::Exposure;
+use super::source::{Camera, resolve_id};
+use super::Use;
 use share::{Memory, OwnerLock, now_ms};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AXch");
-const VERSION: u32 = 1;
+/// 標頭格式改了就加一：名稱裡也有它，新舊版同時開著才不會看錯欄位
+const VERSION: u32 = 2;
 const MAX_WIDTH: usize = 1920;
 const MAX_HEIGHT: usize = 1080;
-const HEADER_BYTES: usize = 64;
+const HEADER_BYTES: usize = 128;
 const DATA_CAPACITY: usize = MAX_WIDTH * MAX_HEIGHT * 4;
 const MAPPING_BYTES: usize = HEADER_BYTES + DATA_CAPACITY;
 const STALE_MS: u64 = 1500;
 const POLL_STEP: Duration = Duration::from_millis(4);
-const READ_WAIT: Duration = Duration::from_millis(3000);
+/// 供應的那支還活著只是在忙（虛擬鏡頭換模型要先編譯），多等一下
+const FRAME_WAIT: Duration = Duration::from_secs(7);
+/// 上一支剛關掉時，驅動要一小段時間才真的放開鏡頭
+const OPEN_WAIT: Duration = Duration::from_secs(3);
+const OPEN_RETRY: Duration = Duration::from_millis(200);
+/// 登記要什麼的那支超過這麼久沒來拿畫面，就當它不在了（當掉的程式不會自己取消登記）
+const WISH_MS: u64 = 10_000;
 const BASE_SHARED_WIDTH: u32 = 1280;
 
 /// FNV-1a 64-bit：把裝置代號轉成能當名稱的尾碼
@@ -43,15 +52,17 @@ fn hash_id(text: &str) -> u64 {
 struct HubHeader {
     magic: AtomicU32,
     version: AtomicU32,
-    /// 任一消費者（例如 1080p 虛擬鏡頭）要求更高的寬度時寫入此欄
-    requested_width: AtomicU32,
-    /// 目前有多少個虛擬鏡頭消費者在用此鏡頭（> 0 時手勢滑鼠不強行調暗手動曝光）
-    vcam_holders: AtomicU32,
     /// sequence lock：奇數＝寫入中，偶數＝可安全讀取
     seq: AtomicU64,
     width: AtomicU32,
     height: AtomicU32,
     producer_tick: AtomicU64,
+    /// 以下三個是「最近一次說要」的時間，0＝沒有人要：1080p、虛擬鏡頭在用、固定拍得快
+    wide_tick: AtomicU64,
+    vcam_tick: AtomicU64,
+    steady_tick: AtomicU64,
+    /// 要拍亮（正）或拍暗（負）幾格，供應的那支拿走就歸零
+    nudge: AtomicI32,
 }
 
 const _: () = assert!(size_of::<HubHeader>() <= HEADER_BYTES);
@@ -63,12 +74,13 @@ impl Mapping {
         let mapping = Self(Memory::open(tag, MAPPING_BYTES)?);
         let header = mapping.header();
         if header.magic.load(Ordering::Acquire) != MAGIC || header.version.load(Ordering::Relaxed) != VERSION {
-            header.requested_width.store(BASE_SHARED_WIDTH, Ordering::Relaxed);
-            header.vcam_holders.store(0, Ordering::Relaxed);
             header.seq.store(0, Ordering::Relaxed);
             header.width.store(0, Ordering::Relaxed);
             header.height.store(0, Ordering::Relaxed);
-            header.producer_tick.store(0, Ordering::Relaxed);
+            for tick in [&header.producer_tick, &header.wide_tick, &header.vcam_tick, &header.steady_tick] {
+                tick.store(0, Ordering::Relaxed);
+            }
+            header.nudge.store(0, Ordering::Relaxed);
             header.version.store(VERSION, Ordering::Relaxed);
             header.magic.store(MAGIC, Ordering::Release);
         }
@@ -126,134 +138,141 @@ impl Mapping {
     }
 }
 
-/// 支援三處共享的實體鏡頭。API 與 `source::Camera` 幾乎一致，透明取代即可共用。
+/// 最近還有人說要
+fn wished(tick: &AtomicU64) -> bool {
+    let at = tick.load(Ordering::Relaxed);
+    at != 0 && now_ms().saturating_sub(at) < WISH_MS
+}
+
+/// 支援三處共享的實體鏡頭。
 pub struct SharedCamera {
     device_id: String,
-    wanted_width: u32,
-    is_vcam: bool,
+    wide: bool,
+    purpose: Use,
     mapping: Mapping,
     lock: OwnerLock,
     producer: Option<Camera>,
-    open_width: u32,
+    /// 外層＝試過了沒：不給調的鏡頭只問一次
+    exposure: Option<Option<Exposure>>,
+    /// 上次開鏡頭時想要的寬度；開不到也記著，才不會每張都重開
+    asked_width: u32,
     last_seq: u64,
 }
 
 impl SharedCamera {
-    /// `is_vcam`：虛擬鏡頭開啟時設 true，避免手勢滑鼠同時把視訊通話的畫面曝光調暗
-    pub fn open(wanted: &str, wanted_width: u32, is_vcam: bool) -> Result<Self> {
+    pub fn open(wanted: &str, wanted_width: u32, purpose: Use) -> Result<Self> {
         let device_id = resolve_id(wanted)?;
-        let tag = format!("{:016x}", hash_id(&device_id));
-        let mapping = Mapping::open(&tag)?;
-        let mut lock = OwnerLock::open(&tag)?;
-        let target_w = wanted_width.clamp(640, MAX_WIDTH as u32);
-        let header = mapping.header();
-        header.requested_width.fetch_max(target_w.max(BASE_SHARED_WIDTH), Ordering::Relaxed);
-        if is_vcam {
-            header.vcam_holders.fetch_add(1, Ordering::Relaxed);
+        let tag = format!("{VERSION}_{:016x}", hash_id(&device_id));
+        let mut shared = Self {
+            wide: wanted_width > BASE_SHARED_WIDTH,
+            purpose,
+            mapping: Mapping::open(&tag)?,
+            lock: OwnerLock::open(&tag)?,
+            producer: None,
+            exposure: None,
+            asked_width: 0,
+            last_seq: 0,
+            device_id,
+        };
+        shared.wish(now_ms());
+        if shared.lock.try_acquire() {
+            shared.open_camera()?;
         }
+        Ok(shared)
+    }
 
-        let mut producer = None;
-        let mut open_width = 0;
-        if lock.try_acquire() {
-            let open_w = header.requested_width.load(Ordering::Relaxed).clamp(BASE_SHARED_WIDTH, MAX_WIDTH as u32);
-            match Camera::open(&device_id, open_w) {
-                Ok(cam) => {
-                    producer = Some(cam);
-                    open_width = open_w;
-                }
-                Err(error) => {
-                    lock.release();
-                    if is_vcam {
-                        header.vcam_holders.fetch_sub(1, Ordering::Relaxed);
-                    }
-                    return Err(error);
-                }
-            }
+    /// 告訴供應的那支我要什麼；0＝不要了
+    fn wish(&self, at: u64) {
+        let header = self.mapping.header();
+        if self.wide {
+            header.wide_tick.store(at, Ordering::Relaxed);
         }
-
-        Ok(Self { device_id, wanted_width: target_w, is_vcam, mapping, lock, producer, open_width, last_seq: 0 })
-    }
-
-    pub fn vcam_active(&self) -> bool {
-        self.mapping.header().vcam_holders.load(Ordering::Relaxed) > 0
-    }
-
-    /// 只有身為 Producer 且目前沒有虛擬鏡頭在用時才提供曝光控制（保護視訊畫面不被調暗）
-    pub fn shutter(&self) -> Option<Shutter> {
-        if self.vcam_active() {
-            return None;
+        match self.purpose {
+            Use::Vcam => header.vcam_tick.store(at, Ordering::Relaxed),
+            Use::Steady => header.steady_tick.store(at, Ordering::Relaxed),
+            Use::Plain => {}
         }
-        self.producer.as_ref()?.shutter()
     }
 
-    pub fn is_producer(&self) -> bool {
-        self.producer.is_some()
+    fn desired_width(&self) -> u32 {
+        if wished(&self.mapping.header().wide_tick) { MAX_WIDTH as u32 } else { BASE_SHARED_WIDTH }
     }
 
-    /// 讀取最新一張畫面；若自己是 Producer 就拍一張並廣播到共享記憶體，若是 Subscriber 就讀共享記憶體並於原 Producer 離開時無縫接棒
+    /// 高解析度開不起來就退回平常的，別讓其他人跟著沒畫面
+    fn open_camera(&mut self) -> Result<()> {
+        self.asked_width = self.desired_width();
+        let camera = Camera::open(&self.device_id, self.asked_width).or_else(|error| match self.asked_width {
+            BASE_SHARED_WIDTH => Err(error),
+            _ => Camera::open(&self.device_id, BASE_SHARED_WIDTH),
+        })?;
+        self.producer = Some(camera);
+        Ok(())
+    }
+
+    fn close_camera(&mut self) {
+        // 曝光要在鏡頭還開著時還原
+        self.exposure = None;
+        self.producer = None;
+    }
+
+    /// 要拍亮（1）或拍暗（-1）一格；真的去調的是供應畫面的那支
+    pub fn nudge(&self, by: i32) {
+        self.mapping.header().nudge.fetch_add(by, Ordering::Relaxed);
+    }
+
+    /// 有人要拍得快才調曝光；虛擬鏡頭也在用時還原，視訊畫面不能被壓暗
+    fn tune(&mut self) {
+        let header = self.mapping.header();
+        let by = header.nudge.swap(0, Ordering::Relaxed);
+        if wished(&header.vcam_tick) || !wished(&header.steady_tick) {
+            self.exposure = None;
+            return;
+        }
+        let Some(camera) = &self.producer else { return };
+        let exposure = self.exposure.get_or_insert_with(|| Exposure::open(camera));
+        if let Some(exposure) = exposure.as_mut().filter(|_| by != 0) {
+            exposure.step(by.signum());
+        }
+    }
+
+    /// 自己是供應者就拍一張並分享出去；不是就讀分享的，原本供應的那支不在了就接手。
     pub fn read(&mut self, frame: &mut Image) -> Result<()> {
-        let deadline = Instant::now() + READ_WAIT;
+        let started = Instant::now();
+        self.wish(now_ms());
+        let mut refused: Option<Error> = None;
         loop {
-            if let Some(cam) = self.producer.as_mut() {
-                let desired = self.mapping.header().requested_width.load(Ordering::Relaxed).clamp(BASE_SHARED_WIDTH, MAX_WIDTH as u32);
-                if desired > self.open_width {
-                    // 後進來的消費者（例如 1080p 虛擬鏡頭）需要更高解析度，平滑重開一次
-                    drop(self.producer.take());
-                    let upgraded = Camera::open(&self.device_id, desired)?;
-                    self.open_width = desired;
-                    self.producer = Some(upgraded);
-                    continue;
-                }
-                cam.read(frame)?;
+            if self.producer.is_some() && self.desired_width() > self.asked_width {
+                self.close_camera();
+            } else if let Some(camera) = self.producer.as_mut() {
+                camera.read(frame)?;
                 self.mapping.write_frame(frame);
+                self.tune();
                 return Ok(());
             }
-
             if let Some(seq) = self.mapping.try_read_newer(self.last_seq, frame) {
                 self.last_seq = seq;
                 return Ok(());
             }
-
-            // 原 Producer 已關閉或崩潰 → 嘗試接棒成新 Producer
             if self.lock.try_acquire() {
-                let open_w = self
-                    .mapping
-                    .header()
-                    .requested_width
-                    .load(Ordering::Relaxed)
-                    .max(self.wanted_width)
-                    .clamp(BASE_SHARED_WIDTH, MAX_WIDTH as u32);
-                match Camera::open(&self.device_id, open_w) {
-                    Ok(cam) => {
-                        self.open_width = open_w;
-                        self.producer = Some(cam);
-                        continue;
-                    }
-                    Err(error) => {
-                        self.lock.release();
-                        return Err(error);
-                    }
+                match self.open_camera() {
+                    Ok(()) => continue,
+                    Err(error) => refused = Some(error),
                 }
             }
-
-            if Instant::now() >= deadline {
-                bail!("shared camera frame timed out");
+            let (patience, pause) = if refused.is_some() { (OPEN_WAIT, OPEN_RETRY) } else { (FRAME_WAIT, POLL_STEP) };
+            if started.elapsed() >= patience {
+                return Err(refused.unwrap_or_else(|| anyhow!("shared camera frame timed out")));
             }
-            std::thread::sleep(POLL_STEP);
+            std::thread::sleep(pause);
         }
     }
 }
 
 impl Drop for SharedCamera {
     fn drop(&mut self) {
-        // 先關實體鏡頭、再放 Mutex，確保下一位接棒者拿到鎖時實體鏡頭已經完全釋放
-        drop(self.producer.take());
-        if self.is_vcam {
-            let prev = self.mapping.header().vcam_holders.fetch_sub(1, Ordering::Relaxed);
-            if prev == 0 {
-                self.mapping.header().vcam_holders.store(0, Ordering::Relaxed);
-            }
-        }
+        self.wish(0);
+        // 先關實體鏡頭再放鎖，接手的那支拿到鎖時鏡頭已經放開
+        self.close_camera();
         self.lock.release();
     }
 }

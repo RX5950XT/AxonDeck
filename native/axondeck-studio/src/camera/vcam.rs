@@ -16,7 +16,7 @@ use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGet
 use windows::core::{HSTRING, PCWSTR};
 
 use super::image::{Image, to_nv12};
-use super::source::{self, MfRuntime};
+use super::source::{self, MediaRuntime};
 
 const DLL_NAME: &str = "axondeck_vcam.dll";
 const PREFIX: &str = "axondeck_vcam-";
@@ -60,7 +60,7 @@ fn system_camera() -> Result<IMFVirtualCamera> {
 }
 
 pub fn install() -> Result<()> {
-    let _media = MfRuntime::start()?;
+    let _media = MediaRuntime::start()?;
     let (bundled, name) = installed_name()?;
     let dir = install_dir()?;
     std::fs::create_dir_all(&dir)?;
@@ -75,7 +75,7 @@ pub fn install() -> Result<()> {
 }
 
 pub fn uninstall() -> Result<()> {
-    let _media = MfRuntime::start()?;
+    let _media = MediaRuntime::start()?;
     if let Some(registered) = registered() {
         unsafe { system_camera()?.Remove() }.context("removing the virtual camera")?;
         regsvr32(&registered, &["/u"])?;

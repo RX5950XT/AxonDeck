@@ -6,7 +6,7 @@ const path = require('path')
 const { createSerialStore } = require('../serial-store')
 const { fail } = require('../user-error')
 const { removeTreeSync } = require('../safe-rm')
-const { sanitizeCalibration } = require('./gaze')
+const { sanitizeCalibration } = require('./gaze-map')
 
 /**
  * 頻道、分類、收藏、排程與設定的清單（`<userData>/axon.json`）。

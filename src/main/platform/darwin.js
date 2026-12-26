@@ -307,6 +307,7 @@ function keychainDelete(service, account = '') {
 const PRIVACY_PANES = Object.freeze({
   accessibility: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility',
   microphone: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone',
+  camera: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Camera',
   screen: 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture',
   fullDisk: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
   automation: 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation'

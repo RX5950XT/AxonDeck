@@ -76,7 +76,7 @@ function verifyArtifacts(opts, distDir = DIST) {
     if (fs.existsSync(probe)) checkMachOArch(probe, opts.arch)
     const studio = path.join(appDir, 'Contents', 'Resources', 'studio', 'axondeck-studio')
     if (fs.existsSync(studio)) checkMachOArch(studio, opts.arch)
-    else console.warn('[check-macos] 沒有喚醒詞引擎 studio/axondeck-studio（沒跑 build:studio:mac），這一包喊名字不會有反應')
+    else console.warn('[check-macos] 沒有影音引擎 studio/axondeck-studio（沒跑 build:studio:mac），這一包沒有喚醒詞、手勢滑鼠與扭頭跟隨')
     const missing = missingAxonFiles(asar)
     if (missing.length) throw new Error(`app.asar 缺少 Axon 的檔案：${missing.join('、')}`)
   }

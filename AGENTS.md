@@ -6,7 +6,7 @@
 ## 專案
 
 跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
-導覽十三頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜收音與鏡頭（`studio`；Windows 全功能、Linux 只有麥克風、macOS 隱藏）｜手勢滑鼠（`hands`；只有 Windows，其他平台隱藏）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
+導覽十三頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜收音與鏡頭（`studio`；Windows 全功能、Linux 只有麥克風、macOS 隱藏）｜手勢滑鼠（`hands`；Linux 限 X11）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
 
@@ -16,8 +16,8 @@ npm run dev:sandbox      # 沙箱實例（%APPDATA%\axondeck-dev），不干擾�
 npm run electron:pack    # 免安裝預覽 → dist/win-unpacked（UI／功能改完必跑；打到磁碟根→驗 asar→同步→清理）
 npm run electron:build   # 正式 NSIS（pack-preview --release），只在發版時打
 npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe＋axondeck-shell.exe → resources/probe/（Mac／Linux 用 build:probe:mac，只編 axondeck-probe）
-npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭、手勢、扭頭、喚醒詞；三處共用實體鏡頭走 camera/hub.rs）
-npm run build:studio:linux  # Linux：只編 axondeck-studio（麥克風），release-linux.yml 會跑
+npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭、手勢、扭頭、喚醒詞；實體鏡頭一律走 camera/，三處自動共用）
+npm run build:studio:linux  # Linux：只編 axondeck-studio（麥克風、手勢、扭頭、喚醒詞），release-linux.yml 會跑；Mac 用 build:studio:mac
 npm run build:shell      # 只重編 Rust 殼層 sidecar axondeck-shell.exe → resources/probe/
 npm run build:sensors / build:media   # 感測器 sidecar（.NET）／原生媒體 runtime
 npm run electron:pack:mac / electron:build:mac       # macOS（只能在 Mac 或 CI 跑）：.app 預覽／DMG＋ZIP
@@ -82,7 +82,8 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - Renderer 判斷路徑用 `explorer-dnd.js` 的 `IS_POSIX`／`PATH_SEP`，main 用 `platform.looksAbsolute`；新寫的路徑檢查別只認 `C:\`。
 - 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻、收音與鏡頭（虛擬鏡頭要付費簽章的系統延伸、虛擬麥克風要音訊驅動）；Linux 的超頻、虛擬鏡頭（v4l2loopback 要 root 裝核心模組，Secure Boot 還要簽）。
 - 蓋在畫面上的提示視窗（亮邊、膠囊、懸浮視窗、框選）三平台不同，共用做法在 `axon/capture.js`：只有 Windows 的內容保護擋得住截圖，Mac／Linux 拍之前要 `hideForCapture`；X11 顯示或移動視窗後會晚幾十毫秒把 `setIgnoreMouseEvents(true)` 悄悄重設（沒有事件），全螢幕那種要補設（`screen-glow.js` 的 `keepClickThrough`），有按鈕的改用 `setShape` 剪成只剩那塊；Wayland 不能穿透、不能定位、不能送滑鼠鍵盤。
-- `axondeck-probe` 的 `cua`／`ui-elements`：Windows 在 `src/cua*.rs`，Mac／Linux 在 `src/desktop/{macos,linux}/`，一行一個 JSON 的格式三邊要一樣；改動作或欄位要三邊一起改。macOS 沒有隱藏桌面（`axon/scope.js` 的 `HAS_HIDDEN_DESKTOP`），工具說明也要跟著平台走。
+- `axondeck-probe` 的 `cua`／`ui-elements`：Windows 在 `src/cua*.rs`，Mac／Linux 在 `src/desktop/{macos,linux}/`，一行一個 JSON 的格式三邊要一樣；改動作或欄位要三邊一起改。macOS 沒有隱藏桌面（`axon/scope.js` 的 `HAS_HIDDEN_DESKTOP`），工具說明也要跟著平台走。手勢滑鼠的 `pointer` 跟它共用 `desktop/`：指令與「讓給真滑鼠」的規則在 `pointer.rs`／`desktop/real.rs`，平台檔只管送訊號與盯滑鼠。
+- 讀鏡頭在 `axondeck-studio/src/camera/`：Windows MF、macOS AVFoundation、Linux V4L2，開鏡頭一律走 `hub`／`lens`，不要另外自己開（會搶鏡頭）。macOS 系統本來就准好幾支程式一起用，所以沒有共享記憶體，也不能調曝光。macOS 的 ONNX Runtime 停在 1.17.1，新模型要先確認載得動。
 - 更新：Windows NSIS 自動；Linux AppImage 與有 pkexec 的 deb／rpm 自動，其餘手動；macOS 沒有 Apple Developer ID 簽章（目前 ad-hoc）一律手動下載 DMG（`updater.js` 的 `isMacManualUpdate`，Squirrel.Mac 換不了 ad-hoc 版）。
 - 檔名含 `linux` 的單元測試只在 Linux 跑得過，`run-tests.js` 在別的平台自動跳過：要在這台驗就用 WSL（`wsl.exe -e bash -lc "cd /mnt/d/... && node scripts/test-x.js"`）或 `ci-linux` 驗；Mac 打包版只能靠 `ci-macos`（這台沒有 Mac）。
 
@@ -137,7 +138,8 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 回答裡的圖：`axon-visual.js` 切碼塊、`visual.js` 給沙箱框（協定 `axon-visual`，CSP 只在這裡）、`src/renderer/visual/` 是框裡的程式。`frame.js`／`chart.js` 會塞進行內 script，不能出現 HTML 註解開頭或 script 收尾標籤；iframe 放進頁面後不可搬動或重建（會整個重載）；iframe 不要設 `color-scheme`（深色主題會墊黑底）。CSP 管不到 WebRTC，靠 `frame.js` 開頭拿掉入口，加新的 DOM 能力時要重試外洩；mermaid 的 srcdoc 也要帶 CSP（圖片節點會連外）；連結與 `data-ask` 只認使用者真的點在框裡。樣式、`<x-chart>`、`<x-marks>` 改了要同步 `persona.js`。
 - 圖庫（`gallery.js`）：每段對話的圖在 `threads/<id>/images/pN.*`＋`pN.json`，模型只寫圖名；**不准載入模型寫的外部圖片網址**（會被惡意網頁拿來把資料帶出去），出處與「AI 生成」由程式標。網路來的圖解碼前先用 `sizeOf` 擋超大尺寸；下載只走 `image-search.js`（每次轉址都重查位址、擋內網），搜尋服務回的錯誤文字不可轉給模型（實測夾帶叫 AI 停下的字）。
 - 圈螢幕：位置一律來自 `axondeck-probe ui-elements`（系統無障礙資料）或 `find_in_image`，存在 `pN.json` 的 `items`，模型只給編號；不要改回讓模型直接寫座標（命中 95.7% → 56%）。`ui-elements` 只能非同步呼叫：看自己的視窗時同步等會卡到逾時。
-- Computer Use 慢在「來回次數」，不在滑鼠：每多問一次模型要 2～5 秒。操作完一律順手帶回畫面＋按鈕編號（`cua.js` 的 `observeAfter` 預設開），載入由 `cua_look.rs`（前景）／`waitCalm`（背景瀏覽器）邊等邊看，不要改回固定秒數，也不要讓模型自己送 `wait`。前景的 `look`、`focus` 目前只有 Windows，其他平台走 `observeByElectron`。
+- Computer Use 慢在「來回次數」，不在滑鼠：每多問一次模型要 2～5 秒。操作完一律順手帶回畫面＋按鈕編號（`cua.js` 的 `observeAfter` 預設開），載入由 `cua_look.rs`（前景）／`waitCalm`（背景瀏覽器）邊等邊看，不要改回固定秒數，也不要讓模型自己送 `wait`。前景的 `look` 只有 Windows；Mac／Linux 用 `observeByElectron` 加 `capture.js` 的 `waitStill` 等畫面停下來，再用探針的 `front` 跟到新視窗。
+- 子代理還在做時主代理不算收工，做完由 `host.mjs` 的 `gather()` 交回成果。語音核准只認 `guard.js` 的 `readConsent()`，不要改回只比開頭（「好像怪怪的」會變成同意）。
 - 記憶是 `文件\Axon\記憶.md`，使用者會自己改：讀取失敗要報錯，不可以當成空的再寫回去。測試一律給假的 `documentsPath`。
 - 排程（`schedule.js`）先存「下一次」再動手，不要倒過來（中途被關會重做）；`axon.json` 有排程時開機 15 秒後才載 Axon。
 - 讀文件的 pdf.js 跑在 `utilityProcess`（`pdf-text.js`），缺的瀏覽器物件用空殼補、檔案自己讀；升 pdfjs-dist 後要在打包版裡讀一次文字 PDF 與掃描 PDF。

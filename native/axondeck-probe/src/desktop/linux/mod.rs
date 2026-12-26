@@ -13,9 +13,12 @@ use atspi::Spi;
 use hidden::Slots;
 use x11::X11;
 
+use super::real::{COMPUTER_USE, Rules};
 use super::{Button, Item, Rect, Shot, Window, emit};
 
 const WAYLAND: &str = "Wayland 桌面不讓程式控制滑鼠鍵盤，不能前景操控。請改用隱藏桌面（desktop_*）、背景視窗（bg_*）或背景瀏覽器 cua_browser";
+
+const NOTCH: i32 = 120;
 
 pub struct Desk {
     screen: Result<X11, String>,
@@ -28,6 +31,15 @@ pub struct Desk {
 fn on_wayland() -> bool {
     let set = |name: &str| std::env::var(name).unwrap_or_default();
     !set("WAYLAND_DISPLAY").is_empty() || set("XDG_SESSION_TYPE") == "wayland"
+}
+
+/// 手勢滑鼠能不能動這台的滑鼠；不能就回代碼
+pub fn can_point() -> Result<(), &'static str> {
+    if on_wayland() { Err("WAYLAND") } else { Ok(()) }
+}
+
+pub fn watch(rules: &'static Rules) -> Result<(), String> {
+    watch::start(rules)
 }
 
 impl Desk {
@@ -56,7 +68,7 @@ impl Desk {
     pub fn arm(&mut self) -> Result<(), String> {
         self.x()?;
         if !self.watched {
-            watch::start()?;
+            watch::start(&COMPUTER_USE)?;
             self.watched = true;
         }
         Ok(())
@@ -81,6 +93,12 @@ impl Desk {
 
     pub fn scroll(&mut self, dx: i32, dy: i32) -> Result<(), String> {
         self.x()?.scroll(dx, dy)
+    }
+
+    /// 120＝一格；X11 只能整格捲，回傳剩下的
+    pub fn wheel(&mut self, dx: i32, dy: i32) -> Result<(i32, i32), String> {
+        self.scroll(dx / NOTCH, dy / NOTCH)?;
+        Ok((dx % NOTCH, dy % NOTCH))
     }
 
     pub fn combo(&mut self, combo: &str) -> Result<(), String> {

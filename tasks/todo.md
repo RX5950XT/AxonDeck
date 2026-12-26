@@ -1,5 +1,5 @@
 # AxonDeck todo
-最後更新：2026-12-26
+最後更新：2026-12-27
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
@@ -52,7 +52,7 @@
 - 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻、收音與鏡頭；Linux 不開放超頻、虛擬鏡頭，OCR 要自編。合併時抓到四處 Linux 移植把 Mac 一起擋掉（安裝分頁、使用時長、Office 轉檔、預設程式查詢），新寫平台判斷照 AGENTS 寫三分支。
 
 ## 待辦
-- [x] 新頁「Axon」與「手勢滑鼠」：規劃見 `docs/axon-page.md`。已完成 1（主對話＋Discord 頻道／分類、全面互通與互發訊息、可互溝子代理 `subagents.mjs`、追問、收藏、獨立排程／設定頁、免核准安全關卡）、2A（懸浮視窗、六套主題、多螢幕切換、框選截圖、跨檔回看、快捷鍵、亮邊）、2B（端到端語音、靜音過濾＋25s 心跳防 `idle_timeout`、三模式持續看畫面、即時花費與無縫輪換）、2C（本機喚醒詞、排程 Edge TTS、全 App 橋接含 Local SI 與 Miroxen、實體螢幕發光框選、Live×Agent 雙向協同）、2D（Windows 多螢幕扭頭跟隨與快速校準、3 幀中位濾波＋防橫跳緩衝）、3（三平台 Computer Use；2026-12-26 再提速：做完自動等載入並附按鈕編號、`url` 直接開使用者的瀏覽器、`focus` 切視窗、隱藏桌面啟動即回畫面；前景真人操作待使用者在預覽版試）與 4（手勢滑鼠正式版＋同頁 5 關互動練習場＋三處共用同一顆鏡頭 `camera/hub.rs`）。Linux 在 WSL＋Xvfb 用真的 Electron 走過（Wayland 真桌面未驗）；macOS 實機看 `ci-macos`。
+- [x] 新頁「Axon」與「手勢滑鼠」：規劃見 `docs/axon-page.md`。已完成 1（主對話＋Discord 頻道／分類、全面互通與互發訊息、可互溝子代理 `subagents.mjs`、追問、收藏、獨立排程／設定頁、免核准安全關卡）、2A（懸浮視窗、六套主題、多螢幕切換、框選截圖、跨檔回看、快捷鍵、亮邊）、2B（端到端語音、靜音過濾＋25s 心跳防 `idle_timeout`、三模式持續看畫面、即時花費與無縫輪換）、2C（本機喚醒詞、排程 Edge TTS、全 App 橋接含 Local SI 與 Miroxen、實體螢幕發光框選、Live×Agent 雙向協同）、2D（三平台多螢幕扭頭跟隨與快速校準）、3（三平台 Computer Use；2026-12-26 再提速：做完自動等載入並附按鈕編號、`url` 直接開使用者的瀏覽器、`focus` 切視窗、隱藏桌面啟動即回畫面；前景真人操作待使用者在預覽版試）與 4（三平台手勢滑鼠＋同頁 5 關互動練習場＋三處共用同一顆鏡頭 `camera/hub.rs`）。鏡頭在 Linux 用假的 V4L2 裝置餵真人照片走過，Mac 只編譯過、模型在 1.17.1 驗過，真鏡頭與手感待實機。Linux 在 WSL＋Xvfb 用真的 Electron 走過（Wayland 真桌面未驗）；macOS 實機看 `ci-macos`。
 ### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast；未發版）
 - 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。
 - 架構：`native/axondeck-studio`（Rust）`mic`／`camera` 各一支程序，stdin/stdout 一行一個 JSON，stdin 斷就自己結束；`src/main/studio/` 管下載（`<userData>/studio`）、設定（`studio.json`）、監督、安裝。沒程式在用就放掉實體裝置與模型；去背失敗時整格不送，絕不外流原背景。

@@ -14,6 +14,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::camera::image::{Crop, Image};
+use crate::camera::Use;
 use crate::camera::lens::Lens;
 use crate::camera::light::{self, Meter};
 use crate::engine_io::{commands, emit, emit_error};
@@ -113,7 +114,7 @@ pub fn run(runtime_dir: &Path, models: &Path) -> Result<()> {
                         // 先放掉舊的：同一顆重開時才不會說被佔用
                         drop(lens.take());
                         meter = Meter::new();
-                        lens = Some(Lens::open(command["label"].as_str().unwrap_or_default().to_owned(), CAPTURE_WIDTH, true));
+                        lens = Some(Lens::open(command["label"].as_str().unwrap_or_default().to_owned(), CAPTURE_WIDTH, Use::Steady));
                     }
                     Some("watch") => watching = command["on"] == true,
                     other => eprintln!("unknown command {other:?}"),

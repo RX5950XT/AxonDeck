@@ -1,11 +1,12 @@
 'use strict'
 
 /**
- * 收音與鏡頭頁用到的執行元件與模型：第一次開功能時才下載，不進安裝檔。
+ * 收音與鏡頭、手勢滑鼠、扭頭跟隨共用的執行元件與模型：第一次開功能時才下載，不進安裝檔。
  * 網址、大小、SHA-256 全部寫死；renderer 只能說「下載哪一組」。
  *
  * ONNX Runtime：Windows 取自官方 PyPI 套件（一個 25 MB 的檔案就含 DirectML；NuGet 版的 DirectML 要另外抓 200 MB），
- * Linux 取官方 GitHub Release 的 CPU 版（Linux 只有麥克風降噪，用不到顯示卡）。
+ * macOS／Linux 取官方 GitHub Release 的 CPU 版。macOS 停在 1.17.1（理由同 `axon/wake-word.js`：新版要 macOS 13.4 才載得動，1.24 也沒有 Intel 版）。
+ * 版本要跟 `native/axondeck-studio/Cargo.toml` 的 ort `api-*` 一致。
  */
 
 const fs = require('fs')
@@ -14,9 +15,22 @@ const { execFile } = require('child_process')
 const { downloadFile } = require('../hfmodels/download')
 const { removeTreeSync } = require('../safe-rm')
 const { fail } = require('../user-error')
+const { isLinux, isWindows } = require('../platform')
+const { readZipMember } = require('./zip-member')
 
-const ORT_RELEASE = 'https://github.com/microsoft/onnxruntime/releases/download/v1.24.4'
-const ORT_LINUX_FILES = [['lib/libonnxruntime.so.1.24.4', 'libonnxruntime.so'], ['LICENSE', 'LICENSE'], ['ThirdPartyNotices.txt', 'ThirdPartyNotices.txt']]
+const ORT_RELEASES = 'https://github.com/microsoft/onnxruntime/releases/download'
+/** 官方 GitHub Release 的 .tgz：檔名就是裡面最外層的資料夾名 */
+const official = ({ name, version, library, as, bytes, sha256, size }) => ({
+  file: 'runtime.tgz',
+  url: `${ORT_RELEASES}/v${version}/onnxruntime-${name}-${version}.tgz`,
+  bytes,
+  sha256,
+  root: `onnxruntime-${name}-${version}`,
+  files: [[`lib/${library}`, as], ['LICENSE', 'LICENSE'], ['ThirdPartyNotices.txt', 'ThirdPartyNotices.txt']],
+  sizes: { [as]: size }
+})
+const forMac = (rest) => official({ version: '1.17.1', library: 'libonnxruntime.1.17.1.dylib', as: 'libonnxruntime.dylib', ...rest })
+const forLinux = (rest) => official({ version: '1.24.4', library: 'libonnxruntime.so.1.24.4', as: 'libonnxruntime.so', ...rest })
 /** files：[壓縮檔裡 root 底下的路徑, 放進 runtime/ 的檔名]；sizes 用來判斷裝好了沒 */
 const RUNTIMES = {
   'win32-x64': {
@@ -28,24 +42,10 @@ const RUNTIMES = {
     files: [['capi/onnxruntime.dll', 'onnxruntime.dll'], ['capi/DirectML.dll', 'DirectML.dll'], ['LICENSE', 'LICENSE'], ['ThirdPartyNotices.txt', 'ThirdPartyNotices.txt']],
     sizes: { 'onnxruntime.dll': 21111832, 'DirectML.dll': 18527776 }
   },
-  'linux-x64': {
-    file: 'runtime.tgz',
-    url: `${ORT_RELEASE}/onnxruntime-linux-x64-1.24.4.tgz`,
-    bytes: 8155822,
-    sha256: '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747',
-    root: 'onnxruntime-linux-x64-1.24.4',
-    files: ORT_LINUX_FILES,
-    sizes: { 'libonnxruntime.so': 22159232 }
-  },
-  'linux-arm64': {
-    file: 'runtime.tgz',
-    url: `${ORT_RELEASE}/onnxruntime-linux-aarch64-1.24.4.tgz`,
-    bytes: 7181958,
-    sha256: '866109a9248d057671a039b9d725be4bd86888e3754140e6701ec621be9d4d7e',
-    root: 'onnxruntime-linux-aarch64-1.24.4',
-    files: ORT_LINUX_FILES,
-    sizes: { 'libonnxruntime.so': 18625376 }
-  }
+  'darwin-arm64': forMac({ name: 'osx-arm64', bytes: 7243473, sha256: '89566f424624a7ad9a7d9d5e413c44b9639a994d7171cf409901d125b16e2bb3', size: 23919704 }),
+  'darwin-x64': forMac({ name: 'osx-x86_64', bytes: 8048330, sha256: '86c6b6896434084ff5086eebc4e9ea90be1ed4d46743f92864f46ee43e7b5059', size: 26451816 }),
+  'linux-x64': forLinux({ name: 'linux-x64', bytes: 8155822, sha256: '3a211fbea252c1e66290658f1b735b772056149f28321e71c308942cdb54b747', size: 22159232 }),
+  'linux-arm64': forLinux({ name: 'linux-aarch64', bytes: 7181958, sha256: '866109a9248d057671a039b9d725be4bd86888e3754140e6701ec621be9d4d7e', size: 18625376 })
 }
 /** 不支援的平台是 null：ready() 一律 false，頁面也不會讓人按下載 */
 const RUNTIME = RUNTIMES[`${process.platform}-${process.arch}`] || null
@@ -112,16 +112,24 @@ function sizeOf(file) {
   try { return fs.statSync(file).size } catch { return 0 }
 }
 
-/** 只解出要用的檔案（Windows 內建的 bsdtar 解得了 zip；Linux 的 GNU tar 自己認得 gzip） */
-function extract(zip, staging, members) {
-  const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
+/** 只解出要用的檔案。Windows 與 macOS 內建的 bsdtar 連 zip 都解得了；Linux 的 GNU tar 只解得了 .tgz */
+function extract(archive, staging, members) {
+  if (isLinux && archive.endsWith('.zip')) {
+    for (const member of members) {
+      const to = path.join(staging, member)
+      fs.mkdirSync(path.dirname(to), { recursive: true })
+      fs.writeFileSync(to, readZipMember(archive, member))
+    }
+    return Promise.resolve()
+  }
+  const tar = isWindows ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar'
   return new Promise((resolve, reject) => {
-    execFile(tar, ['-xf', zip, '-C', staging, ...members], { windowsHide: true }, (error) => {
-      if (error) reject(fail('STUDIO_EXTRACT_FAILED', '執行元件解壓失敗，請再下載一次。'))
-      else resolve()
-    })
+    execFile(tar, ['-xf', archive, '-C', staging, ...members], { windowsHide: true }, (error) => { if (error) reject(error); else resolve() })
   })
 }
+
+/** 手勢滑鼠、扭頭跟隨、收音與鏡頭各自建一份 assets，但下載到同一個資料夾：排隊，兩邊同時寫會互相弄壞 @type {Map<string, Promise<void>>} */
+const queues = new Map()
 
 /** @param {string} root `<userData>/studio` */
 function createAssets(root) {
@@ -147,7 +155,10 @@ function createAssets(root) {
     removeTreeSync(staging)
     fs.mkdirSync(staging, { recursive: true })
     try {
-      await extract(zip, staging, files.map(([from]) => from))
+      await extract(zip, staging, files.map(([from]) => from)).catch((error) => {
+        console.error('[studio] extract:', error?.message || error)
+        throw fail('STUDIO_EXTRACT_FAILED', '執行元件解壓失敗，請再下載一次。')
+      })
       for (const [from, to] of files) {
         fs.mkdirSync(path.dirname(to), { recursive: true })
         fs.renameSync(path.join(staging, from), to)
@@ -158,26 +169,35 @@ function createAssets(root) {
     }
   }
 
+  async function download(kind, { signal, onProgress }) {
+    signal?.throwIfAborted()
+    // 排隊時別人可能已經裝好了
+    const items = missing(kind)
+    const total = items.reduce((sum, item) => sum + item.bytes, 0)
+    let done = 0
+    for (const item of items) {
+      await downloadFile({
+        url: item.url, dest: item.dest, expectedBytes: item.bytes, sha256: item.sha256, signal,
+        onProgress: ({ received }) => onProgress({ received: done + received, total })
+      })
+      if (item.runtime) await unpack(item.dest, RUNTIME.files.map(([from, to]) => [`${RUNTIME.root}/${from}`, path.join(runtimeDir, to)]))
+      if (item.target) await unpack(item.dest, [[item.member, item.target]])
+      done += item.bytes
+    }
+  }
+
   return {
     runtimeDir,
     modelsDir,
     modelPath,
     ready: (kind) => Boolean(RUNTIME) && missing(kind).length === 0,
     pendingBytes: (kind) => missing(kind).reduce((sum, item) => sum + item.bytes, 0),
-    /** @param {'mic'|'camera'|'hands'} kind */
-    async ensure(kind, { signal, onProgress }) {
-      const items = missing(kind)
-      const total = items.reduce((sum, item) => sum + item.bytes, 0)
-      let done = 0
-      for (const item of items) {
-        await downloadFile({
-          url: item.url, dest: item.dest, expectedBytes: item.bytes, sha256: item.sha256, signal,
-          onProgress: ({ received }) => onProgress({ received: done + received, total })
-        })
-        if (item.runtime) await unpack(item.dest, RUNTIME.files.map(([from, to]) => [`${RUNTIME.root}/${from}`, path.join(runtimeDir, to)]))
-        if (item.target) await unpack(item.dest, [[item.member, item.target]])
-        done += item.bytes
-      }
+    /** @param {'mic'|'camera'|'hands'|'gaze'} kind */
+    ensure(kind, options) {
+      if (!RUNTIME) return Promise.reject(fail('STUDIO_UNSUPPORTED', '這台電腦的處理器沒有可用的執行元件。'))
+      const turn = (queues.get(root) || Promise.resolve()).then(() => download(kind, options))
+      queues.set(root, turn.catch(() => {}))
+      return turn
     }
   }
 }

@@ -108,8 +108,17 @@ impl Mouse {
 
 /// 正的 `dy` 往上、正的 `dx` 往右，跟 Windows 一樣
 pub fn scroll(dx: i32, dy: i32) -> Result<(), String> {
+    wheel(CGScrollEventUnit::Line, dx * LINES, dy * LINES)
+}
+
+/// 一點一點捲，跟觸控板一樣順
+pub fn scroll_points(dx: i32, dy: i32) -> Result<(), String> {
+    wheel(CGScrollEventUnit::Pixel, dx, dy)
+}
+
+fn wheel(unit: CGScrollEventUnit, dx: i32, dy: i32) -> Result<(), String> {
     let source = source()?;
-    let event = CGEvent::new_scroll_wheel_event2(Some(&source), CGScrollEventUnit::Line, 2, dy * LINES, -dx * LINES, 0).ok_or(LOST)?;
+    let event = CGEvent::new_scroll_wheel_event2(Some(&source), unit, 2, dy, -dx, 0).ok_or(LOST)?;
     send(&event, To::Screen);
     Ok(())
 }

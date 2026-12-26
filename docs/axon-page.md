@@ -89,7 +89,8 @@
 - 拇指本來就貼著食指的人：要先離開過一次才算按，所以不會一直按住；翹多開每個人不同，邊用邊學。
 - 握拳拇指朝自己沒有真人照片可驗，語音輸入改用 🤙（真人照片 95% 認對）。
 - 🤙 語音輸入走 `dictation/index.js` 的 `talk(start／stop／cancel)`：不用先開右 Alt 那個開關（沒開時錄的那段才開麥克風，錄完就關）；開著時跟右 Alt 共用狀態。收掉手勢要 0.4 秒、看不到手 0.8 秒才算結束，講到一半晃一下不會切斷；按一次 Esc＝這段不要；碰真滑鼠、關掉手勢＝把講完的送出。
-- 送滑鼠用 `axondeck-probe`（Rust `SendInput`，常駐一支、stdin 斷就放開所有按鍵並結束）。
+- 送滑鼠用 `axondeck-probe pointer`（Windows `SendInput`、macOS `CGEvent`、Linux X11 `XTest`，常駐一支、stdin 斷就放開所有按鍵並結束）。
+- 鎖定螢幕或睡眠就停、回來再開（`platform/away.js`；Linux 聽 logind 的 `LockedHint`）。0.8 秒沒新畫面就放開按鍵，再 8 秒停掉。
 - 緊急停止：連按兩下 Esc。
 
 ### 辨識（2026-12-25 換過兩次）
@@ -129,16 +130,16 @@
 - 畫面裡有兩隻手時跟著伸食指的那隻。
 
 ### 程式在哪（第 4 步沿用）
-- `native/axondeck-studio/src/hands.rs`：主迴圈，一張一行 JSON；`hands/lens.rs` 讀鏡頭、`hands/light.rs` 調曝光、`hands/eyes.rs` 找手與跟手；模型與執行元件由 `src/main/studio/assets.js` 的 `hands` 組下載到 `<userData>/studio/`（跟「收音與鏡頭」共用執行元件，最多 80 MB）。
+- `native/axondeck-studio/src/hands.rs`：主迴圈，一張一行 JSON；`camera/lens.rs` 讀鏡頭、`camera/exposure.rs` 調曝光（macOS 不能調）、`hands/eyes.rs` 找手與跟手；模型與執行元件由 `src/main/studio/assets.js` 的 `hands` 組下載到 `<userData>/studio/`（跟「收音與鏡頭」共用執行元件，最多 80 MB）。
 - `src/main/hands/service.js`：起停、設定（`<userData>/hands.json`）；`pose.js` 認手勢、`gesture.js` 手勢規則（不碰畫面，node 可以直接餵假資料，手感常數在檔頭）、`pointer.js` 送滑鼠、`ring-window.js`＋`pages/hands-ring.html` 游標旁的圈。
-- `native/axondeck-probe/src/pointer.rs`：送滑鼠；真滑鼠讓出 2 秒、Esc、每張畫面之間補間都在這裡。
+- `native/axondeck-probe/src/pointer.rs`：送滑鼠；真滑鼠讓出 2 秒、Esc、每張畫面之間補間都在這裡，作業系統的部分在 `pointer_windows.rs`、`desktop/pointer.rs`。
 - 換手勢（伸兩指、張開手）那段位移會退回去。
 - 第一次開要等顯示卡編好程式，約 1–3 秒，跑完才亮鏡頭。
 
 ### 已知限制
 - 手張開但五指直直戳向鏡頭時，看起來跟指東西一樣，不會停。
 - 以系統管理員執行的程式與 UAC 視窗不收模擬滑鼠（Windows 規定）。
-- Windows 上已透過 `camera/hub.rs` 共享記憶體與「收音與鏡頭」虛擬鏡頭、Axon 多螢幕扭頭跟隨三處自動共用同一顆實體鏡頭（實機三進程並發與 Producer 中斷交棒已驗過）。
+- Windows 與 Linux 透過 `camera/hub.rs` 共享記憶體與「收音與鏡頭」虛擬鏡頭、Axon 多螢幕扭頭跟隨三處自動共用同一顆實體鏡頭（實機三進程並發與 Producer 中斷交棒已驗過）。
 
 ## 2. 眼神跟隨
 
@@ -336,11 +337,11 @@
 - [x] 2A 懸浮視窗（打字版、固定綁定主對話、固定螢幕底部中央不可自由拖動、六套主題同步、一鍵回 App）＋自訂全域快捷鍵＋看畫面螢幕亮邊（2026-12-25）
 - [x] 2B 端到端語音（模型歸「設定 → 模型設定」的 `realtime` 類型管、OpenRouter `google/gemini-4-live` Realtime WebSocket 薄轉接、AI／使用者逐字稿即時更新、雙向 24kHz PCM16＋回音消除＋插話打斷、不設靜音自動掛斷須使用者指示才關、轉交主對話 Agent 與看螢幕／免費搜尋、寫回主對話紀錄）（2026-12-25）
 - [x] 2C 本機喚醒詞（`axondeck-studio kws` 動態載入 `sherpa-onnx-c-api.dll`＋Zipformer zh-en 3M chunk-8 按需下載、固定門檻 0.15、可選實體或虛擬麥克風，僅 Live 通話時暫停）＋排程提醒 Edge TTS 語音唸出（通話中改由 Live 口頭插播）＋全 App 工具橋接（`axondeck_settings`、`axondeck_local_si`、`axondeck_imagegen` Miroxen 本機生圖生影片、`axondeck_transcribe`、`axondeck_tts`、`axondeck_translate`、`axondeck_system`、`axondeck_usage`、`axondeck_navigate`）＋實體螢幕即時發光框選 `highlight_screen`＋Live×Agent 雙向協同（共享螢幕脈絡與 `answer_agent` 口頭確認）（2026-12-26）
-- [x] 2D 多螢幕扭頭／眼神跟隨（Windows：`axondeck-studio gaze` 用既有 232 KB `yunet.onnx` 5 臉部關鍵點＋虹膜中心偏移、10 Hz CPU 單緒低耗運作，戴眼鏡反光自動退回純頭向；零校準依螢幕幾何即可用，Axon 設定頁另附「每塊螢幕看 1 秒」螢幕亮邊導引快速校準與鏡頭選擇；懸浮視窗頂欄按鈕與設定雙向同步、關窗 3.5 秒自動釋放鏡頭、手動拖曳後暫停 4 秒防回彈；Mac／Linux 隱藏開關保留標題列拖曳）（2026-12-26）
+- [x] 2D 多螢幕扭頭／眼神跟隨（`axondeck-studio gaze` 用既有 232 KB `yunet.onnx` 5 臉部關鍵點＋虹膜中心偏移、10 Hz CPU 單緒低耗運作，戴眼鏡反光自動退回純頭向；零校準依螢幕幾何即可用，Axon 設定頁另附「每塊螢幕看 1 秒」螢幕亮邊導引快速校準與鏡頭選擇；懸浮視窗頂欄按鈕與設定雙向同步、關窗 3.5 秒自動釋放鏡頭、手動拖曳後暫停 4 秒防回彈）（2026-12-26）
 - [x] 3 Computer Use（自家 Rust `axondeck-probe cua` 原生引擎：前景跨螢幕多 DPI 批次連招＋發光滑鼠游標光環／點擊波紋／螢幕亮邊／頂部即時動作 HUD＋動真滑鼠／Esc／停止鈕毫秒級中止；背景非侵入多開並行：`cua_browser` 最多 4 條隱藏瀏覽器槽附 PiP 觀看＋`cua_desktop` 背景視窗 `PrintWindow` 截圖與 UIA `Invoke`/`SetValue`/`PostMessage`；零常駐開銷）（2026-12-26）
 - [x] 4 手勢正式版＋同頁互動練習場＋三處共用同一顆鏡頭（`hands` 頁正式版雙欄版面：即時鏡頭舞台含指尖高亮／浮動動作膠囊、同頁 5 關互動練習場涵蓋點擊／拖曳／滾動／右鍵／提起與語音、精簡設定與即時手勢指示燈；`native/axondeck-studio/src/camera/hub.rs` 透過 `Local\` 共享記憶體＋命名互斥鎖讓虛擬鏡頭、手勢滑鼠、多螢幕扭頭跟隨三處同時共用同一顆實體鏡頭並支援 Producer 離場自動無縫交棒，全部關閉立刻釋放鏡頭）（2026-12-26）
 
-手勢（4）先做 Windows，讀鏡頭那支 Mac／Linux 要另寫；1～3 已移植到三平台（2026-12-26），差別如下：
+全部移植到三平台（2026-12-27），差別如下：
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
@@ -349,6 +350,10 @@
 | 背景視窗截圖 | PrintWindow | desktopCapturer（要「螢幕錄製」權限） | X11 Composite |
 | 看不見的桌面 | CreateDesktop | 沒有，改用背景視窗 | Xvfb（要裝 `xvfb`） |
 | 提示不被自己拍到 | 內容保護 | 拍之前先變透明 | 拍之前先收起來 |
+| 讀鏡頭 | Media Foundation | AVFoundation（要「相機」權限；不能鎖快門，暗房會比較糊） | V4L2（帳號要在 `video` 群組） |
+| 好幾個功能共用鏡頭 | 共享記憶體 | 系統本來就准 | 共享記憶體 |
+| 算模型 | DirectML／處理器 | 處理器 | 處理器 |
+| 手勢滑鼠、扭頭跟隨 | ✓ | ✓ | X11；Wayland 不行 |
 | 喚醒詞收音 | WASAPI | AudioQueue | `parec`（PipeWire／PulseAudio） |
 | 指令 | PowerShell | bash | bash |
 

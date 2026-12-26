@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::sync::mpsc::{Sender, channel};
 use std::thread;
 use std::time::Duration;
 
@@ -104,6 +105,12 @@ pub(crate) fn watching() -> bool {
 
 pub(crate) fn aborted() -> bool {
     ABORTED.load(Ordering::SeqCst)
+}
+
+/// 做到一半的連招立刻停手
+fn stop_now() {
+    WATCHING.store(false, Ordering::SeqCst);
+    ABORTED.store(true, Ordering::SeqCst);
 }
 
 fn trigger_abort(reason: &str) {
@@ -685,7 +692,7 @@ fn connect_uia() -> Result<IUIAutomation, String> {
     })
 }
 
-fn collect_uia_elements(auto: &IUIAutomation, hwnd: HWND) -> Result<(RECT, Vec<(IUIAutomationElement, &'static str, RECT, String)>), String> {
+fn collect_uia_elements(auto: &IUIAutomation, hwnd: HWND) -> Result<(RECT, Vec<Element>), String> {
     let frame = window_rect(hwnd);
     if frame.right <= frame.left || frame.bottom <= frame.top {
         return Err("window has empty bounds".into());
@@ -793,10 +800,28 @@ fn invoke_soon(button: IUIAutomationInvokePattern) -> Result<(), String> {
     told.recv_timeout(Duration::from_millis(350)).unwrap_or(Ok(()))
 }
 
+type Element = (IUIAutomationElement, &'static str, RECT, String);
+
+/// 沒指定編號時要打在哪：游標所在的那格，再來是唯一的編輯區，再來是唯一的欄位。
+/// 有好幾格就不猜，猜錯會把字打進網址列或別的欄位；一格都沒有回 `None`（自繪的視窗，直接把字送過去）
+fn typing_target(list: &[Element]) -> Result<Option<&Element>, String> {
+    let fields: Vec<&Element> = list.iter().filter(|(_, kind, ..)| matches!(*kind, "document" | "edit")).collect();
+    if let Some(focused) = fields.iter().find(|(el, ..)| unsafe { el.CurrentHasKeyboardFocus() }.is_ok_and(|on| on.as_bool())) {
+        return Ok(Some(*focused));
+    }
+    for wanted in ["document", "edit"] {
+        let mut same = fields.iter().filter(|(_, kind, ..)| *kind == wanted);
+        if let (Some(only), None) = (same.next(), same.next()) {
+            return Ok(Some(*only));
+        }
+    }
+    if fields.is_empty() { Ok(None) } else { Err("這個視窗有好幾個輸入欄位，請用 index 指定要打在哪一格".into()) }
+}
+
 fn run_win_action_with_list(
     hwnd: HWND,
     req: &Value,
-    cached_list: &mut Option<Vec<(IUIAutomationElement, &'static str, RECT, String)>>,
+    cached_list: &mut Option<Vec<Element>>,
 ) -> Result<Value, String> {
     let action = req["action"].as_str().unwrap_or("");
     match action {
@@ -859,12 +884,11 @@ fn run_win_action_with_list(
             }
             if let Some(list) = cached_list.as_ref() {
                 let target_idx = req["index"].as_u64().map(|n| n as usize);
-                let picked = if let Some(idx) = target_idx {
-                    list.get(idx.saturating_sub(1))
-                } else {
-                    list.iter().find(|(_, kind, _, _)| *kind == "document" || *kind == "edit")
+                let picked = match target_idx {
+                    Some(idx) => Some(list.get(idx.wrapping_sub(1)).ok_or("element index out of range")?),
+                    None => typing_target(list)?,
                 };
-                if let Some((el, _kind, _r, name)) = picked {
+                if let Some((el, _kind, r, name)) = picked {
                     unsafe {
                         if let Ok(vp) = el.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId) {
                             let ro = vp.CurrentIsReadOnly().map(|b| b.as_bool()).unwrap_or(false);
@@ -881,6 +905,10 @@ fn run_win_action_with_list(
                                 }
                             }
                         }
+                    }
+                    // 不能直接填：先點進指定的那一格，字才不會跑到別格
+                    if target_idx.is_some() {
+                        post_click(hwnd, (r.left + r.right) / 2, (r.top + r.bottom) / 2, false)?;
                     }
                 }
             }
@@ -915,6 +943,14 @@ pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
     run_win_action_with_list(hwnd, req, &mut cached)
 }
 
+/// 連招中途失敗要講前面做到哪，不然模型會整串重做，字就打了兩次。`step`＝模型寫的第幾步（一步可能拆成好幾個動作）
+fn step_failed(act: &Value, done: usize, error: String) -> String {
+    match act["step"].as_u64().unwrap_or(done as u64 + 1) {
+        _ if done == 0 || error == "ABORTED" => error,
+        step => format!("第 {step} 步失敗（在它前面的都已經做了，不要重做）：{error}"),
+    }
+}
+
 fn win_batch(req: &Value) -> Result<Value, String> {
     let raw_hwnd = req["hwnd"].as_i64().ok_or("missing hwnd")? as isize;
     let hwnd = HWND(raw_hwnd as *mut _);
@@ -925,7 +961,8 @@ fn win_batch(req: &Value) -> Result<Value, String> {
     let mut cached = None;
     let mut results = Vec::with_capacity(list.len());
     for act in list {
-        results.push(run_win_action_with_list(hwnd, act, &mut cached)?);
+        let done = results.len();
+        results.push(run_win_action_with_list(hwnd, act, &mut cached).map_err(|error| step_failed(act, done, error))?);
     }
     Ok(json!({ "hwnd": raw_hwnd, "results": results }))
 }
@@ -940,22 +977,21 @@ fn handle(req: &Value) -> Result<Value, String> {
             Ok(json!({ "armed": true }))
         }
         "disarm" => {
-            WATCHING.store(false, Ordering::SeqCst);
+            // 收到時已經停過一次，但那時 arm 可能還沒做完，又被它打開
+            stop_now();
             release_all_inputs();
             Ok(json!({ "armed": false }))
         }
         "batch" => {
             let list = req["actions"].as_array().ok_or("batch requires actions array")?;
-            let mut done = 0usize;
-            for act in list {
-                if let Err(err) = run_fg_action(act) {
+            for (done, act) in list.iter().enumerate() {
+                if let Err(error) = run_fg_action(act) {
                     release_all_inputs();
-                    return Err(err);
+                    return Err(step_failed(act, done, error));
                 }
-                done += 1;
             }
             let (cx, cy) = cursor_pos();
-            Ok(json!({ "done": done, "cursor": { "x": cx, "y": cy } }))
+            Ok(json!({ "done": list.len(), "cursor": { "x": cx, "y": cy } }))
         }
         "look" => cua_look::look(req),
         "list_windows" => Ok(list_windows()),
@@ -981,12 +1017,25 @@ fn handle(req: &Value) -> Result<Value, String> {
         "desktop_action" => cua_desktop::action(req["desktop"].as_str().unwrap_or("desk1"), req.clone()),
         "desktop_list" => Ok(cua_desktop::list()),
         "desktop_close" => cua_desktop::close(req["desktop"].as_str().unwrap_or("desk1")),
-        "cursor" => {
-            let (x, y) = cursor_pos();
-            Ok(json!({ "x": x, "y": y }))
-        }
         op => Err(format!("unknown op: {op}")),
     }
+}
+
+/// 一行一筆收指令，直到 quit 或 stdin 關掉。喊停（disarm、quit）不能排在連招後面，收到就先停手
+fn listen(tell: &Sender<Value>) {
+    for line in std::io::stdin().lock().lines().map_while(Result::ok).filter(|line| !line.trim().is_empty()) {
+        let Ok(req) = serde_json::from_str::<Value>(&line) else {
+            emit(&json!({ "id": 0, "ok": false, "error": "invalid json" }));
+            continue;
+        };
+        if req["op"] == "disarm" {
+            stop_now();
+        }
+        if req["op"] == "quit" || tell.send(req).is_err() {
+            break;
+        }
+    }
+    stop_now();
 }
 
 pub fn run() -> i32 {
@@ -996,19 +1045,9 @@ pub fn run() -> i32 {
     }
     spawn_hooks();
     emit(&json!({ "type": "ready" }));
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let Ok(req) = serde_json::from_str::<Value>(trimmed) else {
-            emit(&json!({ "id": 0, "ok": false, "error": "invalid json" }));
-            continue;
-        };
-        if req["op"].as_str() == Some("quit") {
-            break;
-        }
+    let (tell, asked) = channel();
+    thread::spawn(move || listen(&tell));
+    for req in asked {
         let id = req["id"].as_u64().unwrap_or(0);
         match handle(&req) {
             Ok(data) => emit(&json!({ "id": id, "ok": true, "data": data })),

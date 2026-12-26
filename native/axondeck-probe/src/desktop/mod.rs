@@ -13,6 +13,8 @@ mod os;
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 mod os;
+pub mod pointer;
+mod real;
 
 use std::io::{BufRead, Write};
 use std::sync::Mutex;
@@ -209,10 +211,11 @@ fn handle(desk: &mut Desk, req: &Value) -> Result<Value, String> {
         "win_shot" => win_shot(desk, req),
         "win_elements" => win_elements(desk, req),
         "win_action" => actions::in_window(desk, req),
-        "cursor" => {
-            let (x, y) = desk.cursor()?;
-            Ok(json!({ "x": x, "y": y }))
-        }
+        // 最前面的視窗在哪：新視窗可能開在別塊螢幕，主程式要跟過去拍
+        "front" => Ok(desk.windows()?.into_iter().find(|window| !window.minimized).map_or(Value::Null, |window| {
+            let (x, y) = window.rect.middle();
+            json!({ "title": window.title, "x": x, "y": y })
+        })),
         op => os::extra(desk, op, req),
     }
 }

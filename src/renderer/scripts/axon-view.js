@@ -45,6 +45,7 @@ const LABELS = {
   show_image: ({ path }) => ['放圖片', baseName(path)],
   find_in_image: ({ things }) => ['在圖上找位置', [things].flat().filter(Boolean).join('、')],
   look_at_screen: ({ window }) => ['看畫面', window || '剛剛在用的視窗'],
+  highlight_screen: ({ marks }) => ['在螢幕上框出來', (marks || []).map((m) => m.text).filter(Boolean).join('、') || `${(marks || []).length || 1} 個位置`],
   remember: ({ action, text }) => [MEMORY_LABELS[action] || '記住', text],
   channel_note: ({ action, text }) => [MEMORY_LABELS[action] ? `頻道筆記：${MEMORY_LABELS[action]}` : '記下頻道筆記', text],
   list_channels: () => ['查看所有頻道狀態', ''],
@@ -65,7 +66,15 @@ const LABELS = {
   axondeck_translate: ({ pdf_path: pdfPath, text }) => [pdfPath ? 'PDF 翻譯' : '翻譯', pdfPath ? baseName(pdfPath) : firstLine(text)],
   axondeck_system: ({ scope }) => ['查看系統狀態', scope || 'overview'],
   axondeck_usage: ({ scope }) => ['查看額度與花費', scope || 'quota'],
+  axondeck_imagegen: ({ action, type, prompt }) => [action === 'generate' ? (type === 'video' ? '本機生成影片' : '本機生成圖片') : `本機生圖：${action || 'status'}`, firstLine(prompt)],
   axondeck_navigate: ({ page, url, folder }) => ['操作 App 畫面', page || url || baseName(folder)],
+  cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${action || 'observe'}`, url ? hostOf(url) : (sid || '')],
+  cua_desktop: ({ action, summary, command, desktop }) => {
+    if (action === 'fg_act') return ['前景操控電腦', summary || '執行桌面操作']
+    if (action === 'fg_stop') return ['結束前景操控', '']
+    if (String(action || '').startsWith('desktop_')) return [`隱藏桌面：${action.replace(/^desktop_/, '')}`, command || desktop || '']
+    return [`背景操控視窗：${action || ''}`, summary || '']
+  },
   use_mcp: ({ server }) => ['打開擴充工具', server],
   tool_search: () => ['找工具', '']
 }

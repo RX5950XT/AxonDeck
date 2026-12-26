@@ -1,0 +1,325 @@
+'use strict'
+
+/**
+ * 背景多開並行瀏覽器槽（Electron 隱藏 BrowserWindow 池）：
+ * - 支援多個頻道／任務同時在背景開各自獨立的網頁槽（最多 4 條並行），完全不碰使用者真滑鼠與前景視窗
+ * - 優先讀取 DOM 互動元件編號樹（15ms 級、省 token），需要看版面才截圖
+ * - 支援一鍵切換「子母畫面（PiP）」小窗即時偷看背景 AI 在做什麼
+ * - 閒置 5 分鐘自動釋放，零常駐記憶體開銷
+ */
+
+const { BrowserWindow, screen } = require('electron')
+const { fail } = require('../user-error')
+
+const MAX_SESSIONS = 4
+const IDLE_MS = 5 * 60_000
+const VIEW_W = 1280
+const VIEW_H = 800
+const PIP_W = 540
+const PIP_H = 340
+const MAX_ELEMENTS = 160
+const MAX_EXTRACT = 8000
+
+const ALLOWED_URL = /^https?:\/\//i
+
+/** 在背景頁面裡安全掃描可見互動元件，給每個元件編上連續 id（不修改頁面內容） */
+const SCAN_SCRIPT = `(() => {
+  const sel = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[contenteditable="true"]';
+  const nodes = Array.from(document.querySelectorAll(sel));
+  const out = [];
+  let idx = 0;
+  for (const el of nodes) {
+    if (out.length >= ${MAX_ELEMENTS}) break;
+    const r = el.getBoundingClientRect();
+    if (r.width < 6 || r.height < 6) continue;
+    if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) continue;
+    const st = getComputedStyle(el);
+    if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) continue;
+    idx += 1;
+    el.dataset.axonCuaId = String(idx);
+    const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+    const tag = el.tagName.toLowerCase();
+    const type = tag === 'input' ? (el.getAttribute('type') || 'text') : '';
+    const val = (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password' ? String(el.value || '').slice(0, 60) : '';
+    out.push({
+      id: idx,
+      tag: type ? tag + ':' + type : tag,
+      label,
+      ...(val ? { value: val } : {}),
+      cx: Math.round(r.left + r.width / 2),
+      cy: Math.round(r.top + r.height / 2)
+    });
+  }
+  return {
+    url: location.href,
+    title: document.title || '',
+    scrollY: Math.round(window.scrollY),
+    maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
+    elements: out
+  };
+})()`
+
+const EXTRACT_SCRIPT = `(() => ({
+  url: location.href,
+  title: document.title || '',
+  text: (document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, ${MAX_EXTRACT})
+}))()`
+
+/** @param {{ onChange?: () => void }} [deps] */
+function createCuaBrowserPool({ onChange } = {}) {
+  /** @type {Map<string, { id: string, win: BrowserWindow, label: string, status: string, lastUsed: number, timer: any }>} */
+  const pool = new Map()
+  let pipOpen = false
+
+  function notify() {
+    onChange?.()
+  }
+
+  function pipBounds(slotIndex) {
+    const d = screen.getPrimaryDisplay()
+    const area = d.workArea || d.bounds
+    const gap = 12
+    const x = Math.round(area.x + area.width - PIP_W - gap)
+    const y = Math.round(area.y + area.height - PIP_H - gap - slotIndex * (PIP_H + 8))
+    return { x, y: Math.max(area.y + 64, y), width: PIP_W, height: PIP_H }
+  }
+
+  function applyPipLayout() {
+    let idx = 0
+    for (const s of pool.values()) {
+      if (s.win.isDestroyed()) continue
+      if (pipOpen) {
+        s.win.setBounds(pipBounds(idx++))
+        s.win.setAlwaysOnTop(true, 'floating')
+        s.win.showInactive()
+      } else {
+        s.win.hide()
+        s.win.setBounds({ x: -3200, y: -3200, width: VIEW_W, height: VIEW_H })
+      }
+    }
+    notify()
+  }
+
+  function touch(session, statusText) {
+    session.lastUsed = Date.now()
+    if (statusText) session.status = statusText
+    clearTimeout(session.timer)
+    session.timer = setTimeout(() => close(session.id), IDLE_MS)
+    notify()
+  }
+
+  function open(rawId = 'default', label = '') {
+    const id = String(rawId || 'default').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'default'
+    const existing = pool.get(id)
+    if (existing && !existing.win.isDestroyed()) {
+      touch(existing)
+      return existing
+    }
+    if (pool.size >= MAX_SESSIONS) {
+      throw fail('POOL_FULL', `背景瀏覽器最多同時開 ${MAX_SESSIONS} 個工作槽，請先關閉不需要的 session。`)
+    }
+    const win = new BrowserWindow({
+      x: -3200,
+      y: -3200,
+      width: VIEW_W,
+      height: VIEW_H,
+      show: false,
+      frame: true,
+      title: `Axon 背景瀏覽器 · ${label || id}`,
+      skipTaskbar: true,
+      focusable: false,
+      webPreferences: {
+        partition: 'persist:axon-cua',
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        backgroundThrottling: false
+      }
+    })
+    win.setMenu(null)
+    if (process.platform === 'win32') win.setContentProtection(true)
+    win.webContents.setAudioMuted(true)
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      if (ALLOWED_URL.test(url)) win.loadURL(url).catch(() => {})
+      return { action: 'deny' }
+    })
+    win.webContents.on('will-navigate', (event, url) => {
+      if (!ALLOWED_URL.test(url) && url !== 'about:blank') event.preventDefault()
+    })
+    const session = { id, win, label: label || id, status: '待命中', lastUsed: Date.now(), timer: null }
+    win.on('closed', () => {
+      clearTimeout(session.timer)
+      pool.delete(id)
+      notify()
+    })
+    pool.set(id, session)
+    if (pipOpen) applyPipLayout()
+    touch(session, '已建立背景瀏覽器')
+    return session
+  }
+
+  async function goto(session, rawUrl) {
+    const url = String(rawUrl || '').trim()
+    if (!ALLOWED_URL.test(url)) throw fail('BAD_URL', '網址必須以 http:// 或 https:// 開頭')
+    touch(session, `前往 ${url.replace(/^https?:\/\//i, '').slice(0, 40)}`)
+    const done = new Promise((resolve) => {
+      const finish = () => { clearTimeout(t); resolve() }
+      const t = setTimeout(finish, 12_000)
+      session.win.webContents.once('did-stop-loading', finish)
+      session.win.webContents.once('did-fail-load', finish)
+    })
+    await session.win.loadURL(url).catch(() => {})
+    await done
+    await new Promise((r) => setTimeout(r, 250))
+  }
+
+  async function locateId(session, id) {
+    const safeId = Number(id)
+    if (!Number.isInteger(safeId) || safeId < 1) throw fail('BAD_ID', `無效的元件編號：${id}`)
+    const pos = await session.win.webContents.executeJavaScript(`(() => {
+      const el = document.querySelector('[data-axon-cua-id="${safeId}"]');
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      const r = el.getBoundingClientRect();
+      return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), tag: el.tagName.toLowerCase() };
+    })()`)
+    if (!pos) throw fail('NO_ELEMENT', `找不到元件 #${safeId}，請先重新 observe 取得最新編號。`)
+    return pos
+  }
+
+  async function sendClick(wc, x, y) {
+    wc.sendInputEvent({ type: 'mouseMove', x, y })
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+    await new Promise((r) => setTimeout(r, 25))
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+  }
+
+  async function runOne(session, act) {
+    const wc = session.win.webContents
+    const op = String(act?.op || '')
+    if (op === 'goto') return goto(session, act.url)
+    if (op === 'click') {
+      const pt = act.id ? await locateId(session, act.id) : { cx: Math.round(Number(act.x) || 0), cy: Math.round(Number(act.y) || 0) }
+      touch(session, act.id ? `點擊元件 #${act.id}` : `點擊 (${pt.cx}, ${pt.cy})`)
+      await sendClick(wc, pt.cx, pt.cy)
+      await new Promise((r) => setTimeout(r, 200))
+      return
+    }
+    if (op === 'type') {
+      if (act.id) {
+        const pt = await locateId(session, act.id)
+        await sendClick(wc, pt.cx, pt.cy)
+        await new Promise((r) => setTimeout(r, 60))
+      }
+      if (act.clear) {
+        wc.selectAll()
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Backspace' })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Backspace' })
+      }
+      const text = String(act.text || '')
+      touch(session, `輸入「${text.slice(0, 18)}」`)
+      if (text) await wc.insertText(text)
+      if (act.submit) {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
+        await new Promise((r) => setTimeout(r, 300))
+      }
+      return
+    }
+    if (op === 'key') {
+      const keyCode = String(act.key || 'Return')
+      touch(session, `按下 ${keyCode}`)
+      wc.sendInputEvent({ type: 'keyDown', keyCode })
+      await new Promise((r) => setTimeout(r, 25))
+      wc.sendInputEvent({ type: 'keyUp', keyCode })
+      await new Promise((r) => setTimeout(r, 120))
+      return
+    }
+    if (op === 'scroll') {
+      const dy = Math.round(Number(act.dy) || 500)
+      touch(session, dy > 0 ? '向下捲動頁面' : '向上捲動頁面')
+      await wc.executeJavaScript(`window.scrollBy(0, ${dy})`)
+      await new Promise((r) => setTimeout(r, 180))
+      return
+    }
+    if (op === 'back') {
+      if (wc.navigationHistory?.canGoBack?.()) wc.navigationHistory.goBack()
+      await new Promise((r) => setTimeout(r, 250))
+      return
+    }
+    if (op === 'wait') {
+      await new Promise((r) => setTimeout(r, Math.max(50, Math.min(5000, Number(act.ms) || 400))))
+      return
+    }
+    throw fail('BAD_ACTION', `不支援的背景瀏覽器動作：${op}`)
+  }
+
+  async function observe(id = 'default', { withImage = false } = {}) {
+    const session = open(id)
+    touch(session, '讀取網頁元件')
+    const dom = await session.win.webContents.executeJavaScript(SCAN_SCRIPT)
+    let imageData = ''
+    if (withImage) {
+      const img = await session.win.webContents.capturePage()
+      if (!img.isEmpty()) {
+        const resized = img.getSize().width > 1024 ? img.resize({ width: 1024, quality: 'good' }) : img
+        imageData = resized.toJPEG(72).toString('base64')
+      }
+    }
+    return { sessionId: session.id, ...dom, ...(imageData ? { imageData } : {}) }
+  }
+
+  async function extract(id = 'default') {
+    const session = open(id)
+    touch(session, '擷取網頁文字')
+    const data = await session.win.webContents.executeJavaScript(EXTRACT_SCRIPT)
+    return { sessionId: session.id, ...data }
+  }
+
+  async function act(id = 'default', actions = [], { withImage = false } = {}) {
+    const session = open(id)
+    const list = Array.isArray(actions) ? actions.slice(0, 12) : []
+    for (const step of list) {
+      if (session.win.isDestroyed()) throw fail('CLOSED', '背景瀏覽器已被關閉')
+      await runOne(session, step)
+    }
+    return observe(session.id, { withImage })
+  }
+
+  function close(id) {
+    const s = pool.get(id)
+    if (!s) return false
+    clearTimeout(s.timer)
+    pool.delete(id)
+    if (!s.win.isDestroyed()) {
+      try { s.win.destroy() } catch { /* ignore */ }
+    }
+    notify()
+    return true
+  }
+
+  function closeAll() {
+    for (const id of [...pool.keys()]) close(id)
+    pipOpen = false
+    notify()
+  }
+
+  function togglePip() {
+    pipOpen = !pipOpen
+    applyPipLayout()
+    return pipOpen
+  }
+
+  function list() {
+    return [...pool.values()].map((s) => ({
+      id: s.id,
+      label: s.label,
+      status: s.status,
+      url: s.win.isDestroyed() ? '' : s.win.webContents.getURL()
+    }))
+  }
+
+  return { open, observe, extract, act, close, closeAll, togglePip, isPipOpen: () => pipOpen, list, count: () => pool.size }
+}
+
+module.exports = { createCuaBrowserPool, MAX_SESSIONS }

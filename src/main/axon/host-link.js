@@ -27,7 +27,7 @@ function createHostLink({ agentDir, onEvent, onRpc, onCrash, isBusy }) {
   async function onMessage(from, data) {
     if (data.event) return onEvent(data)
     if (data.rpc) {
-      const reply = await onRpc(data).then((result) => ({ result }), (error) => {
+      const reply = await Promise.resolve().then(() => onRpc(data)).then((result) => ({ result }), (error) => {
         if (!error?.userMessage) console.error('[axon]', data.method, error?.message || error)
         return { error: error?.userMessage || '做不到，電腦那邊出錯了' }
       })

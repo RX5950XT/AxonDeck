@@ -31,6 +31,10 @@ mod agy;
 #[cfg(windows)]
 mod apps;
 #[cfg(windows)]
+mod cua;
+#[cfg(windows)]
+mod cua_desktop;
+#[cfg(windows)]
 mod drives;
 mod claude_hook;
 #[cfg(windows)]
@@ -171,6 +175,8 @@ fn main() {
         Some("hook") => std::process::exit(hook::run(&args[2..])),
         #[cfg(windows)]
         Some("pointer") => std::process::exit(pointer::run()),
+        #[cfg(windows)]
+        Some("cua") => std::process::exit(cua::run()),
         Some("claude-hook") => std::process::exit(claude_hook::run()),
         Some("statusline") => std::process::exit(statusline::run()),
         Some("vad") => std::process::exit(vad::run()),

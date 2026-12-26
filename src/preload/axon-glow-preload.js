@@ -35,3 +35,25 @@ ipcRenderer.on('axonGlow:marks', (_event, marks) => {
     layer.append(box)
   })
 })
+
+ipcRenderer.on('axonGlow:cursor', (_event, payload) => {
+  const el = document.getElementById('cuaCursor')
+  if (!el) return
+  if (!payload || payload.visible === false) {
+    el.classList.remove('is-on')
+    return
+  }
+  const x = Math.round(Number(payload.x) || 0)
+  const y = Math.round(Number(payload.y) || 0)
+  el.style.transform = `translate3d(${x}px, ${y}px, 0)`
+  el.classList.add('is-on')
+  const act = String(payload.action || '')
+  if (act === 'click' || act === 'double_click' || act === 'right_click' || act === 'drag') {
+    const rip = document.createElement('div')
+    rip.className = act === 'right_click' ? 'cua-ripple is-right' : 'cua-ripple'
+    rip.style.left = `${x}px`
+    rip.style.top = `${y}px`
+    document.body.append(rip)
+    setTimeout(() => rip.remove(), 540)
+  }
+})

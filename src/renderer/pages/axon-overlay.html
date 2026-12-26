@@ -703,10 +703,15 @@
         const IMAGE_NAME_RE = /^p\d+\.(?:jpg|jpeg|png|webp|gif)$/i
         const LABELS = {
           read: '看檔案', write: '寫檔案', edit: '改檔案', powershell: '執行指令', bash: '執行指令',
-          web_search: '搜尋網路', web_fetch: '讀網頁', look_at_screen: '看畫面', remember: '記住',
+          web_search: '搜尋網路', web_fetch: '讀網頁', look_at_screen: '看畫面', highlight_screen: '在螢幕上框出來', remember: '記住',
           channel_note: '記下筆記', list_channels: '查看頻道', read_channel: '讀頻道', send_to_channel: '傳訊息到頻道',
           schedule: '排程', find_images: '找照片', make_image: '畫圖', read_document: '讀文件', show_file: '交付檔案',
-          ask_agent: '交給主對話處理', agent_status: '查看背景進度', steer_agent: '補充指示', stop_agent: '停止背景工作', stop_watching_screen: '停止看畫面', end_voice: '結束語音'
+          axondeck_settings: '讀寫 App 設定', axondeck_local_si: '控制 Local SI', axondeck_transcribe: '音訊轉文字',
+          axondeck_tts: '語音朗讀', axondeck_translate: 'App 翻譯', axondeck_system: '查看系統狀態',
+          axondeck_usage: '查看額度與花費', axondeck_imagegen: '本機生圖／生影片', axondeck_navigate: '操作 App 畫面',
+          cua_browser: '背景操控網頁', cua_desktop: '操控電腦桌面',
+          ask_agent: '交給主對話處理', agent_status: '查看背景進度', steer_agent: '補充指示', answer_agent: '轉達回覆',
+          stop_agent: '停止背景工作', stop_watching_screen: '停止看畫面', end_voice: '結束語音'
         }
 
         const shown = new Map()

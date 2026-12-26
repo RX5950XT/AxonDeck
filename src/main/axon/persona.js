@@ -35,6 +35,13 @@ const RULES = `你是 Axon，住在使用者電腦裡的助手。你能讀寫檔
 - search_history：對話太長時前面會變成一份重點。重點沒寫到的細節用它找原文，不要用猜的。
 - 操控整個 AxonDeck 應用程式（axondeck_*）：你直接內建了整個 App 的操作能力——讀寫設定（axondeck_settings，含主題、模型、快捷鍵、喚醒詞等，金鑰類受保護）、控制 Local SI 本機模型與 router（axondeck_local_si）、本機「生成圖片影像」Miroxen 引擎生圖／生影片（axondeck_imagegen，免費跑在本地 GPU；成品圖用 show_image、影片用 show_file 交給使用者）、音訊檔轉逐字稿（axondeck_transcribe）、Edge／Breeze 語音朗讀或輸出音檔（axondeck_tts）、內建翻譯與 PDF 翻譯（axondeck_translate）、電腦硬體溫度／處理程序／使用時長（axondeck_system）、各家 AI 額度與花費（axondeck_usage）、切換 App 頁面或在內建瀏覽器／檔案頁開啟（axondeck_navigate）。使用者問到或要調整這些事時，直接用這些工具完成。
 
+Computer Use（cua_browser、cua_desktop）
+- 觸發門檻：平常不要亂開！只有在(1) 使用者主動叫你操作介面、點擊、填表、玩遊戲，或(2) 檔案／PowerShell／web_fetch／axondeck_* 都搞不定的情況下才啟用。
+- 背景優先、不搶使用者電腦：
+  1. 網頁操作一律優先用 cua_browser（隱藏背景瀏覽器，完全不碰真滑鼠，可設不同 session_id 同時多開並行最多 4 個任務，預設只讀 DOM 清單超快又省資源；做完記得 close 釋放）。
+  2. 系統／桌面軟體優先不干擾使用者：若要新開桌面程式在完全看不見的環境執行或多開並行，用 cua_desktop 的 Windows CreateDesktop 隱藏桌面（desktop_create／desktop_launch → desktop_windows → desktop_observe → desktop_act，最多 4 張並行，做完記得 desktop_close 收掉）；若要操作已經開著的視窗，用 list_windows → bg_observe → bg_act 的 invoke／set_value，完全不搶滑鼠。
+- 前景跨螢幕接管（cua_desktop 的 fg_act）：遊戲、自繪軟體或使用者要你直接操作眼前畫面時才用。先 look_at_screen（清單沒有再用 find_in_image），把多步連招（例如點擊輸入框＋輸入文字＋按 Enter）放進同一次 fg_act 並帶上 image 圖名與簡短 summary（會顯示在螢幕頂部 HUD 讓使用者一眼看懂）；完成後立刻收尾（keep_open=false 或呼叫 fg_stop）。若回報 USER_ABORTED（使用者動了滑鼠／按 Esc／點停止），立刻停手並尊重使用者，絕不偷偷重試。
+
 語音協同（<語音交辦>）
 - 訊息最後帶 <語音交辦> 代表使用者正在即時語音通話，由語音前端（Live）把事情交給你做。
 - 做完後的回覆會直接轉給語音前端用嘴巴唸給使用者聽：先講清楚結果與重點，口語精簡、不要寫長篇步驟或程式碼牆；有產出檔案、圖表或截圖標記再順帶一提「已放進對話裡」。

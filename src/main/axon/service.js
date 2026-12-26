@@ -94,9 +94,18 @@ function createAxonService(deps) {
   let activeHotkey = ''
   /** @type {ReturnType<typeof import('./screen-glow').createScreenGlow> | null} */
   let glow = null
+  /** @type {ReturnType<typeof import('./cua').createCua> | null} */
+  let cua = null
   /** @type {ReturnType<typeof import('./overlay').createOverlay> | null} */
   let overlay = null
   const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow())
+  const getCua = () => (cua ||= require('./cua').createCua({
+    getGlow,
+    getTheme: deps.getTheme,
+    onAbort: (reason) => {
+      if (voice.isActive()) voice.notifyAgentDone(`使用者已手動中止 Computer Use（${reason === 'mouse' ? '移動了真滑鼠' : reason === 'esc' ? '按了 Esc' : '按了停止鈕'}）。`, true)
+    }
+  }))
   const getOverlay = () => (overlay ||= require('./overlay').createOverlay({
     getTheme: deps.getTheme,
     onVisibility: (visible) => { overlayVisible = visible },
@@ -135,13 +144,17 @@ function createAxonService(deps) {
       else if (voiceOwner === 'overlay') overlay?.sendVoice(withMeta)
       return
     }
+    let hideOverlayAfter = false
     if (payload.type === 'status' && payload.status === 'idle') {
+      const wasOverlay = voiceOwner === 'overlay'
       voiceOwner = ''
       screenWatch.stop({ silent: true })
       wakeWord.setPaused(false)
+      if (wasOverlay && payload.reason === 'user_voice') hideOverlayAfter = true
     }
     pageVoiceEmit(withMeta)
     overlay?.sendVoice(withMeta)
+    if (hideOverlayAfter) overlay?.hide()
   }
   /** 點通知要打開的對話；頁面拿走就清掉 */
   let wanted = ''
@@ -211,6 +224,7 @@ function createAxonService(deps) {
     const doneItems = [...live.get(id).values()]
     const unsent = doneItems.filter((item) => item.waiting).map(({ key, text, quotes, files, images }) => ({ key, text, quotes: quotes || [], files, images }))
     live.delete(id)
+    if (cua?.isForegroundActive()) cua.releaseForeground()
     emit({ type: 'settled', id, unsent })
     if (id === voiceThreadId && voice.isActive()) {
       const rawText = doneItems.filter((item) => item.type === 'text' && item.text).map((item) => item.text).join('\n\n')
@@ -249,7 +263,7 @@ function createAxonService(deps) {
       const onLook = settings.screenGlow === false ? undefined : (display) => getGlow().flash(display)
       return deps.look(args.window, { onLook })
     },
-    highlightScreen: ({ args }) => {
+    highlightScreen: async ({ args }) => {
       const ms = Math.max(3000, Math.min(20000, (Number(args?.seconds) || 8) * 1000))
       return getGlow().mark(args?.rect, args?.marks, ms)
     },
@@ -274,7 +288,51 @@ function createAxonService(deps) {
     appSystem: ({ args }) => appBridge.system(args),
     appUsage: ({ args }) => appBridge.usage(args),
     appImagegen: ({ args }) => appBridge.imagegen(args),
-    appNavigate: ({ args }) => appBridge.navigate(args)
+    appNavigate: ({ args }) => appBridge.navigate(args),
+    cuaBrowser: async ({ threadId, args }) => {
+      const pool = getCua().browsers
+      const sid = String(args?.session_id || threadId || 'default')
+      const action = String(args?.action || 'observe')
+      if (action === 'list') return { sessions: pool.list() }
+      if (action === 'close') return { ok: true, closed: pool.close(sid) }
+      if (action === 'open') {
+        pool.open(sid, sid)
+        if (args?.url) return pool.act(sid, [{ op: 'goto', url: args.url }], { withImage: Boolean(args?.with_image) })
+        return pool.observe(sid, { withImage: Boolean(args?.with_image) })
+      }
+      if (action === 'extract') return pool.extract(sid)
+      if (action === 'act') return pool.act(sid, args?.actions || [], { withImage: Boolean(args?.with_image) })
+      return pool.observe(sid, { withImage: Boolean(args?.with_image) })
+    },
+    cuaDesktop: async ({ threadId, args }) => {
+      const eng = getCua()
+      const action = String(args?.action || '')
+      if (action.startsWith('desktop_')) {
+        return eng.hiddenDesktop({
+          action,
+          desktop: String(args?.desktop || threadId || 'desk1'),
+          command: String(args?.command || ''),
+          args: String(args?.args || ''),
+          hwnd: args?.hwnd,
+          actions: args?.actions || [],
+          withImage: args?.with_image !== false
+        })
+      }
+      if (action === 'list_windows') return { windows: await eng.listWindows() }
+      if (action === 'bg_observe') return eng.observeWindow(args?.hwnd, { withImage: args?.with_image !== false })
+      if (action === 'bg_act') return eng.actWindow(args?.hwnd, args?.actions || [])
+      if (action === 'fg_stop') { eng.releaseForeground(); return { ok: true, stopped: true } }
+      if (action === 'fg_act') {
+        return eng.runForeground({
+          actions: args?.actions || [],
+          rect: args?.rect || null,
+          displayName: args?.screen || '',
+          summary: args?.summary || '',
+          keepArmed: Boolean(args?.keep_open)
+        })
+      }
+      throw fail('BAD_ACTION', `不支援的 cua_desktop 動作：${action}`)
+    }
   }
 
   const publicAsk = ({ id, kind, title, detail, options }) => ({ id, kind, title, detail, options })
@@ -740,7 +798,10 @@ function createAxonService(deps) {
     state,
     open,
     send,
-    stop: async (id) => { if (live.has(id) && host.running()) await host.request('stop', { threadId: id }) },
+    stop: async (id) => {
+      if (cua?.isForegroundActive()) cua.releaseForeground()
+      if (live.has(id) && host.running()) await host.request('stop', { threadId: id })
+    },
     answer,
     createChannel: async (input) => {
       const channelId = await library.createChannel(input)
@@ -772,7 +833,7 @@ function createAxonService(deps) {
     removeBookmark: async (id) => library.removeBookmark(id),
     openOverlay: (mode = 'type') => { getOverlay().show(mode); return true },
     closeOverlay: () => { overlay?.hide(); return true },
-    setTheme: (theme) => { overlay?.setTheme(theme) },
+    setTheme: (theme) => { overlay?.setTheme(theme); cua?.setTheme(theme) },
     testGlow: () => { getGlow().flash(null); return true },
     overlayState,
     overlaySnip,
@@ -821,6 +882,7 @@ function createAxonService(deps) {
       if (activeHotkey && deps.unregisterHotkey) deps.unregisterHotkey(activeHotkey)
       activeHotkey = ''
       wakeWord.shutdown()
+      cua?.shutdown()
       screenWatch.stop({ silent: true })
       voice.stop('shutdown')
       glow?.destroy()

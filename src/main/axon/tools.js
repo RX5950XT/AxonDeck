@@ -92,7 +92,7 @@ function createTools({ search, searchHistory, rpc, saveShot, readShot }) {
       if (!resolved.length) throw new Error('指定的編號超出截圖位置清單範圍，請確認編號後再試。')
       const sec = Math.max(3, Math.min(20, Number(seconds) || 8))
       await rpc('highlightScreen', { rect: about.rect, marks: resolved, seconds: sec }, signal)
-      return text(`已直接在使用者螢幕上框出 ${resolved.length} 個目標，會發光停留 ${sec} 秒（不擋滑鼠點擊）。`)
+      return text(`已成功在使用者螢幕上亮出 ${resolved.length} 個發光框（停留 ${sec} 秒後自動消失，不擋滑鼠點擊）。此動作已完成且發光框因防截圖保護不會出現在截圖中，請直接簡短回覆使用者已框出來，不需要再次截圖確認。`)
     }
   }, {
     name: 'remember',
@@ -297,6 +297,120 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
     }, []),
     async execute(_id, args) {
       return text(await rpc('appNavigate', args))
+    }
+  }, {
+    name: 'cua_browser',
+    label: '背景網頁操控（可多開並行）',
+    description: '在隱藏的背景瀏覽器工作槽操控網頁，完全不碰使用者的真滑鼠與視窗，支援多頻道／多 session 同時並行（最多 4 個）。優先用於網站操作、填表、點擊動態頁面、擷取內容；預設只讀輕量 DOM 元件清單（15ms 級、省資源），需要看視覺版面再設 with_image=true。',
+    parameters: params({
+      action: { type: 'string', enum: ['open', 'act', 'observe', 'extract', 'list', 'close'] },
+      session_id: string('選填：工作槽代號（例如 web1、web2，多開並行時用不同代號；留空預設使用目前對話代號）'),
+      url: string('open 時選填：要開啟的 http(s) 網址'),
+      actions: {
+        type: 'array',
+        maxItems: 12,
+        description: 'act 時必填：一次送出多步連招，每步 op 為 goto／click／type／key／scroll／back／wait',
+        items: {
+          type: 'object',
+          properties: {
+            op: { type: 'string', enum: ['goto', 'click', 'type', 'key', 'scroll', 'back', 'wait'] },
+            url: string('goto 用'),
+            id: { type: 'integer', minimum: 1, description: 'click／type 用：observe 回傳的元件編號' },
+            x: { type: 'number' },
+            y: { type: 'number' },
+            text: string('type 用：支援中英文'),
+            clear: { type: 'boolean', description: 'type 前是否先全選清空' },
+            submit: { type: 'boolean', description: 'type 完是否立刻按 Enter' },
+            key: string('key 用：Return／Escape／Tab／Backspace／ArrowDown 等'),
+            dy: { type: 'number', description: 'scroll 垂直像素（正值往下）' },
+            ms: { type: 'integer', minimum: 50, maximum: 5000 }
+          },
+          required: ['op'],
+          additionalProperties: false
+        }
+      },
+      with_image: { type: 'boolean', description: '是否附帶網頁截圖，預設 false（省資源）' }
+    }, ['action']),
+    async execute(_id, args, signal) {
+      const res = await rpc('cuaBrowser', args, signal)
+      if (res && typeof res === 'object' && res.imageData) {
+        const { imageData, ...meta } = res
+        return { content: [{ type: 'text', text: JSON.stringify(meta, null, 2) }, { type: 'image', data: imageData, mimeType: 'image/jpeg' }], details: {} }
+      }
+      return text(typeof res === 'string' ? res : JSON.stringify(res, null, 2))
+    }
+  }, {
+    name: 'cua_desktop',
+    label: '桌面 Computer Use（隱藏桌面多開／背景視窗／前景跨螢幕）',
+    description: '操控 Windows 桌面系統軟體（只在使用者主動要求操作／玩遊戲，或檔案／PowerShell／App 橋接工具都做不到時才啟用）。支援三種模式：(1) Windows CreateDesktop 隱藏桌面多開（desktop_create／desktop_launch／desktop_windows／desktop_observe／desktop_act／desktop_list／desktop_close）：把系統軟體啟動在最多 4 張看不見的隱藏桌面裡並行運作，完全不跳上使用者螢幕、不動實體滑鼠，做完記得 desktop_close 釋放；(2) 背景視窗直控（list_windows／bg_observe／bg_act）：直接操控已開著的視窗而不搶滑鼠焦點；(3) 前景跨螢幕模式（fg_act／fg_stop）：支援所有螢幕與多 DPI、批次連招，啟動期間游標發光、螢幕亮邊且頂部顯示即時狀態條，使用者一動真滑鼠或按 Esc 立刻中止。',
+    parameters: params({
+      action: { type: 'string', enum: ['desktop_create', 'desktop_launch', 'desktop_windows', 'desktop_observe', 'desktop_act', 'desktop_list', 'desktop_close', 'list_windows', 'bg_observe', 'bg_act', 'fg_act', 'fg_stop'] },
+      desktop: string('隱藏桌面代號（例如 desk1、desk2，多開並行時用不同代號，最多 4 張）'),
+      command: string('desktop_launch 必填：要啟動在隱藏桌面裡的程式名稱或完整路徑（例如 notepad.exe、calc.exe）'),
+      args: string('desktop_launch 選填：啟動參數'),
+      hwnd: { type: 'integer', description: 'bg_observe／bg_act／desktop_observe／desktop_act 必填：視窗代號' },
+      with_image: { type: 'boolean', description: 'observe 是否附帶 PrintWindow 截圖，預設 true' },
+      image: string('fg_act 選填：剛用 look_at_screen 或 find_in_image 取得的截圖圖名（如 p4.jpg），填入後動作可直接用 id 精準點擊按鈕中心並自動對應螢幕座標'),
+      screen: string('fg_act 未填 image 時選填：指定螢幕名稱（如 螢幕1、螢幕2）'),
+      summary: string('fg_act 強烈建議填寫：簡短說明這一步在做什麼（例如「點擊 YouTube 並搜尋」），會即時顯示在螢幕頂部 HUD 讓使用者一眼看懂'),
+      keep_open: { type: 'boolean', description: 'fg_act 做完是否保持發光游標與 HUD 開著（緊接著還要做下一步時填 true；最後一步填 false 或呼叫 fg_stop）' },
+      actions: {
+        type: 'array',
+        maxItems: 16,
+        description: 'desktop_act、bg_act 或 fg_act 的批次動作陣列',
+        items: {
+          type: 'object',
+          properties: {
+            op: { type: 'string', enum: ['click', 'double_click', 'right_click', 'middle_click', 'drag', 'scroll', 'type', 'key', 'move', 'wait'], description: 'fg_act 動作類型' },
+            action: { type: 'string', enum: ['invoke', 'set_value', 'click', 'rclick', 'type', 'key'], description: 'bg_act／desktop_act 動作類型（優先 invoke／set_value）' },
+            id: { type: 'integer', minimum: 1, description: 'fg_act 搭配 image 時的按鈕編號' },
+            index: { type: 'integer', minimum: 1, description: 'bg_act／desktop_act 搭配 observe 的元件編號' },
+            x: { type: 'number', description: '0..1000 相對橫座標' },
+            y: { type: 'number', description: '0..1000 相對縱座標' },
+            x1: { type: 'number' },
+            y1: { type: 'number' },
+            x2: { type: 'number' },
+            y2: { type: 'number' },
+            dy: { type: 'integer', description: '滾輪格數（正值往上、負值往下）' },
+            dx: { type: 'integer' },
+            text: string('輸入文字（支援中文 Unicode）'),
+            combo: string('按鍵或組合鍵，例如 Enter、Ctrl+C、Alt+Tab、F5'),
+            label: string('動作簡短標籤'),
+            ms: { type: 'integer', minimum: 20, maximum: 5000 }
+          },
+          additionalProperties: false
+        }
+      }
+    }, ['action']),
+    async execute(_id, args, signal) {
+      const payload = { ...args }
+      if (args.action === 'fg_act' && args.image && readShot) {
+        const { about } = await readShot(args.image).catch(() => { throw new Error(`找不到截圖 ${args.image}`) })
+        if (!about?.rect) throw new Error(`${args.image} 缺少螢幕座標，請先呼叫 look_at_screen。`)
+        const items = Array.isArray(about.items) ? about.items : []
+        payload.rect = about.rect
+        payload.actions = (args.actions || []).map((a) => {
+          if (!a.id) return a
+          const box = items[Number(a.id) - 1]?.box
+          if (!Array.isArray(box) || box.length !== 4) throw new Error(`截圖 ${args.image} 找不到編號 ${a.id}`)
+          return { ...a, x: Math.round((box[0] + box[2]) / 2), y: Math.round((box[1] + box[3]) / 2) }
+        })
+      }
+      const res = await rpc('cuaDesktop', payload, signal)
+      if ((args.action === 'bg_observe' || args.action === 'desktop_observe') && res?.jpegBase64) {
+        const name = await saveShot(Buffer.from(res.jpegBase64, 'base64'), (res.items || []).map(({ box }) => ({ box })), res.rect || null)
+        const lines = (res.items || []).map((it) => `${it.id} ${it.kind} ${it.name || '（無名稱）'}`).join('\n')
+        const prefix = args.action === 'desktop_observe' ? `隱藏桌面「${res.desktop}」視窗` : '背景視窗'
+        const actHint = args.action === 'desktop_observe' ? 'desktop_act' : 'bg_act'
+        return {
+          content: [
+            { type: 'text', text: `${prefix}「${res.title}」(hwnd=${res.hwnd})，圖名 ${name}。\n互動元件（可用 ${actHint} 的 invoke／set_value 填 index 直接操作，不搶滑鼠）：\n${lines || `（沒有 UIA 元件，可用 ${actHint} click 搭配相對座標或改用 fg_act）`}` },
+            { type: 'image', data: res.jpegBase64, mimeType: 'image/jpeg' }
+          ],
+          details: {}
+        }
+      }
+      return text(typeof res === 'string' ? res : JSON.stringify(res, null, 2))
     }
   }]
 }

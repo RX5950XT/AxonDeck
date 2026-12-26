@@ -21,6 +21,7 @@ function createScreenGlow() {
   let ready = false
   let pendingMode = 'off'
   let pendingMarks = []
+  let pendingCursor = null
   let currentKey = ''
   let hideTimer = null
   let marksTimer = null
@@ -38,7 +39,7 @@ function createScreenGlow() {
   }
 
   function hideIfIdle() {
-    if (pendingMode !== 'off' || pendingMarks.length) return
+    if (pendingMode !== 'off' || pendingMarks.length || pendingCursor) return
     if (win && !win.isDestroyed()) win.hide()
   }
 
@@ -100,6 +101,7 @@ function createScreenGlow() {
       if (!win || win.isDestroyed()) return
       if (pendingMode !== 'off') win.webContents.send('axonGlow:mode', pendingMode)
       if (pendingMarks.length) win.webContents.send('axonGlow:marks', pendingMarks)
+      if (pendingCursor) win.webContents.send('axonGlow:cursor', pendingCursor)
     })
     win.on('closed', () => {
       win = null
@@ -198,6 +200,26 @@ function createScreenGlow() {
     return true
   }
 
+  /** 顯示跟隨 AI 滑鼠游標的發光光環與點擊波紋（輸入為實體像素座標，自動跨螢幕跟隨並換算 DPI） */
+  function showCursor(physX, physY, action = 'move') {
+    const dip = typeof screen.screenToDipPoint === 'function'
+      ? screen.screenToDipPoint({ x: Math.round(physX), y: Math.round(physY) })
+      : { x: Math.round(physX), y: Math.round(physY) }
+    const display = screen.getDisplayNearestPoint(dip)
+    const bounds = resolveBounds(display)
+    const local = { visible: true, x: Math.round(dip.x - bounds.x), y: Math.round(dip.y - bounds.y), action }
+    pendingCursor = local
+    const w = ensureWindow(bounds)
+    if (!w.isVisible()) w.showInactive()
+    if (ready) w.webContents.send('axonGlow:cursor', local)
+  }
+
+  function clearCursor() {
+    pendingCursor = null
+    if (win && !win.isDestroyed() && ready) win.webContents.send('axonGlow:cursor', { visible: false })
+    hideIfIdle()
+  }
+
   function clearMarks() {
     clearMarksTimer()
     pendingMarks = []
@@ -217,13 +239,14 @@ function createScreenGlow() {
     clearMarksTimer()
     pendingMode = 'off'
     pendingMarks = []
+    pendingCursor = null
     currentKey = ''
     if (win && !win.isDestroyed()) win.destroy()
     win = null
     ready = false
   }
 
-  return { flash, hold, mark, clearMarks, stop, destroy }
+  return { flash, hold, mark, clearMarks, showCursor, clearCursor, stop, destroy }
 }
 
 module.exports = { createScreenGlow }

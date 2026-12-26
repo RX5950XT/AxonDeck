@@ -639,6 +639,16 @@
   backdrop-filter: blur(12px);
 }
 
+.chat-menu.is-compact {
+  min-width: 0;
+  width: max-content;
+}
+
+.chat-menu.is-compact .chat-menu-item {
+  padding: 6px 14px;
+  white-space: nowrap;
+}
+
 .chat-menu-item {
   padding: 7px 10px;
   border: none;

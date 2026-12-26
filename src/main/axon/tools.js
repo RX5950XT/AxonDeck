@@ -14,9 +14,9 @@ function listItems(items) {
 }
 
 /** @param {{ search: any, searchHistory: (query: string) => Promise<any[]>, rpc: (method: string, args: object, signal?: AbortSignal) => Promise<any>,
- *   saveShot: (bytes: Buffer, items: Array<{ box: number[] }>) => Promise<string>, daily?: boolean }} deps */
-function createTools({ search, searchHistory, rpc, saveShot, daily = false }) {
-  const base = [{
+ *   saveShot: (bytes: Buffer, items: Array<{ box: number[] }>) => Promise<string> }} deps */
+function createTools({ search, searchHistory, rpc, saveShot }) {
+  return [{
     name: 'web_search',
     label: '搜尋網路',
     description: '搜尋網路，回傳標題、網址、日期與摘要。一次查一件事；查不到再換關鍵字或換英文。',
@@ -51,8 +51,8 @@ function createTools({ search, searchHistory, rpc, saveShot, daily = false }) {
   }, {
     name: 'look_at_screen',
     label: '看畫面',
-    description: '看一眼使用者的畫面，回傳一張圖。沒給 window 就看使用者剛剛在用的那個視窗；要看別的就給視窗標題的一部分，或「螢幕」看整個螢幕。只有使用者問到畫面時才用。',
-    parameters: params({ window: string('視窗標題的一部分，或「螢幕」；留空＝剛剛在用的視窗') }, []),
+    description: '看一眼使用者的畫面，回傳一張圖。留空或填「螢幕」「螢幕2」會看整塊螢幕（不只限單一程式）；若只想看某個應用程式，給視窗標題的一部分即可。只有使用者問到畫面時才用。',
+    parameters: params({ window: string('留空或「螢幕」「螢幕2」看整塊螢幕；或填視窗標題的一部分看單一視窗') }, []),
     async execute(_id, { window = '' }, signal) {
       const shot = await rpc('look', { window }, signal)
       const name = await saveShot(Buffer.from(shot.full || shot.data, 'base64'), shot.items.map(({ box }) => ({ box })))
@@ -112,55 +112,37 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
     async execute(_id, { action, text: line, old = '' }) {
       return text(await rpc('channelNote', { action, text: line, old }))
     }
+  }, {
+    name: 'list_channels',
+    label: '查看所有頻道',
+    description: '列出「主對話」與所有頻道的名稱、分類、實際資料夾路徑、目前狀態（閒置／做事中／等你回答）與各自的工作紀錄摘要。',
+    parameters: params({}, []),
+    async execute() {
+      return text(await rpc('listChannels', {}))
+    }
+  }, {
+    name: 'read_channel',
+    label: '讀取對話／頻道',
+    description: '讀取「主對話」（填「主對話」或 daily）或任意其他頻道的即時狀態、實際資料夾路徑與檔案清單、專屬記憶／工作紀錄，以及近期對話或關鍵字歷史搜尋。',
+    parameters: params({
+      channel: string('目標名稱或 id（填「主對話」或頻道名稱／id）'),
+      query: string('選填：要搜尋該對話歷史紀錄的關鍵字；不填就看最近幾輪對話')
+    }, ['channel']),
+    async execute(_id, { channel, query = '' }) {
+      return text(await rpc('readChannel', { channel, query }))
+    }
+  }, {
+    name: 'send_to_channel',
+    label: '傳訊息到頻道',
+    description: '從目前對話直接發訊息或派送任務到「主對話」（填「主對話」或 daily）或任意其他頻道。對方會立刻接手處理（忙的時候會排隊插話）。適用於使用者指示轉交，或你感知到這件事明顯屬於某頻道的專屬用途時主動丟過去。',
+    parameters: params({
+      channel: string('目標名稱或 id（填「主對話」或頻道名稱／id）'),
+      message: string('要送過去的完整訊息、背景與任務說明')
+    }),
+    async execute(_id, { channel, message }) {
+      return text(await rpc('sendToChannel', { channel, message }))
+    }
   }]
-
-  if (daily) {
-    base.push({
-      name: 'list_channels',
-      label: '查看頻道狀態',
-      description: '列出所有頻道的名稱、分類、資料夾路徑、目前狀態（閒置／做事中／等你回答）與各頻道工作紀錄摘要。',
-      parameters: params({}, []),
-      async execute() {
-        return text(await rpc('listChannels', {}))
-      }
-    }, {
-      name: 'read_channel',
-      label: '讀取頻道內容',
-      description: '讀取指定頻道的即時狀態、專屬記憶／工作紀錄、資料夾檔案清單，以及近期對話或依關鍵字搜尋它的歷史紀錄。',
-      parameters: params({
-        channel: string('頻道名稱或 id'),
-        query: string('選填：要搜尋該頻道歷史對話的關鍵字；不填就看最近幾輪對話')
-      }, ['channel']),
-      async execute(_id, { channel, query = '' }) {
-        return text(await rpc('readChannel', { channel, query }))
-      }
-    }, {
-      name: 'send_to_channel',
-      label: '傳訊息到頻道',
-      description: '從主對話直接把訊息或任務送進指定頻道執行。那個頻道會立刻接手處理（若正在忙會自動排隊插話）。請把任務背景與要做的事寫完整。',
-      parameters: params({
-        channel: string('目標頻道的名稱或 id'),
-        message: string('要送到那個頻道的完整訊息或任務說明')
-      }),
-      async execute(_id, { channel, message }) {
-        return text(await rpc('sendToChannel', { channel, message }))
-      }
-    })
-  } else {
-    base.push({
-      name: 'read_main',
-      label: '讀取主對話內容',
-      description: '讀取「主對話」的目前狀態（閒置／做事中／等你回答）、工作紀錄、資料夾檔案清單，以及主對話最近的對話或依關鍵字搜尋主對話歷史。只能讀主對話，不能讀其他頻道。',
-      parameters: params({
-        query: string('選填：要搜尋主對話歷史的關鍵字；不填就看主對話最近幾輪對話')
-      }, []),
-      async execute(_id, { query = '' }) {
-        return text(await rpc('readMain', { query }))
-      }
-    })
-  }
-
-  return base
 }
 
 module.exports = { createTools, text, params, string }

@@ -739,7 +739,10 @@ function loadAxon() {
     unregisterHotkey: (accelerator) => {
       try { globalShortcut.unregister(accelerator) } catch { /* ignore */ }
     },
-    getTheme: () => (['light', 'nailong', 'deepseek'].includes(store?.get('theme', 'dark')) ? 'light' : 'dark'),
+    getTheme: () => {
+      const t = store?.get('theme', 'dark')
+      return THEME_VALUES.has(t) ? t : 'dark'
+    },
     focusMainApp: () => {
       if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore()
@@ -748,11 +751,20 @@ function loadAxon() {
       }
       pageWindows.navigate({ page: 'axon' }).then(() => showPageWindow('axon')).catch(() => console.warn('[axon] 開不了頁面'))
     },
+    focusModelSettings: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
+      }
+      pageWindows.navigate({ page: 'settings', subtab: 'cloud' }).then(() => showPageWindow('settings')).catch(() => console.warn('[axon] 開不了設定頁'))
+    },
     pickFolder: async () => {
       const picked = await dialog.showOpenDialog(mainWindow, { title: '選擇頻道資料夾', properties: ['openDirectory', 'createDirectory'] })
       return picked.filePaths?.[0] || ''
     },
     openPath: (dir) => shell.openPath(dir),
+    openExternal: (url) => { void shell.openExternal(url) },
     // 舊格式的 doc／ppt／xls：用電腦裡的 Office 或 LibreOffice 轉成讀得到字的
     convert: async (file) => {
       const office = require('./workspace/office-convert')
@@ -1730,6 +1742,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.setBackgroundColor(THEME_BACKGROUNDS[t])
     }
+    axonMod?.setTheme(t)
     return true
   }
   if (key === 'termTheme') {
@@ -2968,6 +2981,7 @@ registerAxonIpc({
   ipcMain,
   service: {
     setEmitter: (...args) => loadAxon().setEmitter(...args),
+    setVoiceEmitter: (...args) => loadAxon().setVoiceEmitter(...args),
     setViewing: (...args) => loadAxon().setViewing(...args),
     state: (...args) => loadAxon().state(...args),
     open: (...args) => loadAxon().open(...args),
@@ -2976,7 +2990,6 @@ registerAxonIpc({
     answer: (...args) => loadAxon().answer(...args),
     createChannel: (...args) => loadAxon().createChannel(...args),
     updateChannel: (...args) => loadAxon().updateChannel(...args),
-    pickChannelFolder: (...args) => loadAxon().pickChannelFolder(...args),
     removeChannel: (...args) => loadAxon().removeChannel(...args),
     createCategory: (...args) => loadAxon().createCategory(...args),
     renameCategory: (...args) => loadAxon().renameCategory(...args),
@@ -2987,8 +3000,15 @@ registerAxonIpc({
     closeOverlay: (...args) => loadAxon().closeOverlay(...args),
     testGlow: (...args) => loadAxon().testGlow(...args),
     overlayState: (...args) => loadAxon().overlayState(...args),
+    overlaySnip: (...args) => loadAxon().overlaySnip(...args),
+    openExternalUrl: (...args) => loadAxon().openExternalUrl(...args),
+    voiceStart: (...args) => loadAxon().voiceStart(...args),
+    voiceStop: (...args) => loadAxon().voiceStop(...args),
+    voiceAudio: (...args) => loadAxon().voiceAudio(...args),
+    openModelSettingsFromOverlay: (...args) => loadAxon().openModelSettingsFromOverlay(...args),
     overlayOwns: (...args) => loadAxon().overlayOwns(...args),
     overlayInteractive: (...args) => loadAxon().overlayInteractive(...args),
+    overlayDragDisplay: (...args) => loadAxon().overlayDragDisplay(...args),
     openMainFromOverlay: (...args) => loadAxon().openMainFromOverlay(...args),
     openFolder: (...args) => loadAxon().openFolder(...args),
     openPlace: (...args) => loadAxon().openPlace(...args),

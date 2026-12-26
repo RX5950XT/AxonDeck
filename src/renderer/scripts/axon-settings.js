@@ -9,6 +9,23 @@ const $ = (id) => document.getElementById(id)
 const KEYS = [['exa', 'axonKeyExa'], ['tavily', 'axonKeyTavily'], ['firecrawl', 'axonKeyFirecrawl']]
 const TAB_KEY = 'axonSettingsTab'
 const MAX_MEMORY_CHARS = 6000
+const VOICE_PREVIEW_FILES = import.meta.glob('../assets/voice-previews/*.ogg', { eager: true, import: 'default' })
+const VOICE_PREVIEW_URLS = Object.fromEntries(
+  Object.entries(VOICE_PREVIEW_FILES).map(([file, url]) => [file.split('/').pop().replace(/\.ogg$/i, '').toLowerCase(), url])
+)
+const VOICE_PRESETS = Object.freeze([
+  ['', '自動（模型預設）'],
+  ['Aoede', 'Aoede（明亮自然）'],
+  ['Kore', 'Kore（沉穩清晰）'],
+  ['Puck', 'Puck（活潑親切）'],
+  ['Charon', 'Charon（低沉穩重）'],
+  ['Fenrir', 'Fenrir（有力渾厚）'],
+  ['Zephyr', 'Zephyr（柔和輕快）'],
+  ['Leda', 'Leda（溫潤知性）'],
+  ['Orus', 'Orus（俐落專業）'],
+  ['marin', 'Marin（通用自然）'],
+  ['alloy', 'Alloy（中性清晰）']
+])
 
 function switchRow({ name, description, on }, onChange) {
   const row = el('label', 'axon-switch')
@@ -38,6 +55,37 @@ export function initAxonSettings({ api, call, onSaved }) {
   let saveTimer = 0
   let recordingHotkey = false
   let currentHotkey = ''
+  /** @type {HTMLAudioElement | null} */
+  let previewAudio = null
+
+  function stopVoicePreview() {
+    if (previewAudio) {
+      previewAudio.pause()
+      previewAudio.currentTime = 0
+      previewAudio = null
+    }
+    const btn = $('axonVoicePreview')
+    if (btn) btn.textContent = '試聽'
+  }
+
+  function previewUrlFor(voiceName) {
+    const key = (voiceName || 'aoede').toLowerCase()
+    return VOICE_PREVIEW_URLS[key] || VOICE_PREVIEW_URLS.aoede || ''
+  }
+
+  function toggleVoicePreview() {
+    if (previewAudio) { stopVoicePreview(); return }
+    const voice = $('axonVoiceName')?.value || ''
+    const url = previewUrlFor(voice)
+    if (!url) { showToast('這個聲線還沒有試聽範例', 'error'); return }
+    const audio = new Audio(url)
+    previewAudio = audio
+    const btn = $('axonVoicePreview')
+    if (btn) btn.textContent = '停止'
+    audio.addEventListener('ended', stopVoicePreview)
+    audio.addEventListener('error', () => { stopVoicePreview(); showToast('試聽播放失敗', 'error') })
+    void audio.play().catch(() => { stopVoicePreview(); showToast('無法播放試聽音檔', 'error') })
+  }
 
   const attempt = async (promise) => {
     try { return await call(promise) } catch (error) { showToast(error.message, 'error'); return undefined }
@@ -143,13 +191,27 @@ export function initAxonSettings({ api, call, onSaved }) {
     })
   }
 
-  function showImageModels({ imageModels, settings }) {
-    const box = $('axonImageModel')
-    const many = new Set(imageModels.map((row) => row.group)).size > 1
-    box.replaceChildren(...imageModels.map(({ value, id, group }) => new Option(many ? `${id}（${group}）` : id, value)))
-    if (!imageModels.length) box.append(new Option('尚未在模型設定加入生圖模型', ''))
-    box.value = settings.imageModel
-    box.disabled = !imageModels.length
+  function showModelSelect(id, rows, value, emptyLabel) {
+    const box = $(id)
+    const many = new Set(rows.map((row) => row.group)).size > 1
+    box.replaceChildren(...rows.map(({ value: v, id: modelId, group }) => new Option(many ? `${modelId}（${group}）` : modelId, v)))
+    if (!rows.length) box.append(new Option(emptyLabel, ''))
+    box.value = value
+    box.disabled = !rows.length
+  }
+
+  function showExtraModels({ imageModels, voiceModels, settings }) {
+    showModelSelect('axonVoiceModel', voiceModels || [], settings.voiceModel || '', '尚未在模型設定加入即時語音模型')
+    showModelSelect('axonImageModel', imageModels || [], settings.imageModel || '', '尚未在模型設定加入生圖模型')
+    const voiceBox = $('axonVoiceName')
+    if (voiceBox) {
+      const available = VOICE_PRESETS.filter(([v]) => !v || Boolean(VOICE_PREVIEW_URLS[v.toLowerCase()]))
+      voiceBox.replaceChildren(...available.map(([value, label]) => new Option(label, value)))
+      voiceBox.value = available.some(([v]) => v === (settings.voiceName || '')) ? (settings.voiceName || '') : ''
+      voiceBox.disabled = !(voiceModels || []).length
+    }
+    const previewBtn = $('axonVoicePreview')
+    if (previewBtn) previewBtn.disabled = !Object.keys(VOICE_PREVIEW_URLS).length
     syncCustomSelects()
   }
 
@@ -233,6 +295,10 @@ export function initAxonSettings({ api, call, onSaved }) {
   $('axonMemoryFile').addEventListener('click', async () => { if (await saveMemory()) void attempt(api.openPlace('memory')) })
   $('axonRecords').addEventListener('click', () => void attempt(api.openPlace('records')))
   $('axonGoModelSettings').addEventListener('click', () => openSettingsPage('cloud'))
+  $('axonGoVoiceModelSettings').addEventListener('click', () => openSettingsPage('cloud'))
+  $('axonVoiceModel').addEventListener('change', () => void save({ voiceModel: $('axonVoiceModel').value }))
+  $('axonVoiceName').addEventListener('change', () => { stopVoicePreview(); void save({ voiceName: $('axonVoiceName').value }) })
+  $('axonVoicePreview').addEventListener('click', toggleVoicePreview)
   $('axonImageModel').addEventListener('change', () => void save({ imageModel: $('axonImageModel').value }))
   $('axonMcpFilter').addEventListener('input', renderMcp)
   $('axonSkillsFilter').addEventListener('input', renderSkills)
@@ -261,7 +327,7 @@ export function initAxonSettings({ api, call, onSaved }) {
     if (!data) return false
     showMemory(data.memory)
     $('axonMemoryFile').textContent = data.memoryFile
-    showImageModels(state)
+    showExtraModels(state)
     showOverlaySettings(state.settings)
     mcpRows = data.mcp
     skillRows = data.skills
@@ -277,8 +343,8 @@ export function initAxonSettings({ api, call, onSaved }) {
 
   return {
     load,
-    flush: async () => { stopHotkeyRecord(); return saveMemory() },
-    syncState: (state) => { showImageModels(state); showOverlaySettings(state.settings) },
+    flush: async () => { stopHotkeyRecord(); stopVoicePreview(); return saveMemory() },
+    syncState: (state) => { showExtraModels(state); showOverlaySettings(state.settings) },
     onMemory
   }
 }

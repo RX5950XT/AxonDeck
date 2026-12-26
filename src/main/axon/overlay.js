@@ -2,6 +2,7 @@
 
 /**
  * Axon 懸浮視窗（固定綁定主對話）：
+ * - 固定在螢幕底部中央（不可自由拖動），單螢幕穩穩不動，多螢幕跟隨滑鼠或扭頭切換到對應螢幕底部中央
  * - 固定尺寸透明視窗（不開 resizable，避開 Windows transparent × resizable 殘影地雷）
  * - 卡片靠底擺放，上方透明區域滑鼠穿透，移進卡片才接管滑鼠
  * - Windows 開啟 setContentProtection(true)，Axon 看螢幕時不會拍到懸浮視窗自己
@@ -10,8 +11,8 @@
 const { BrowserWindow, screen } = require('electron')
 const path = require('path')
 
-const SIZE = Object.freeze({ width: 520, height: 540 })
-const MARGIN_BOTTOM = 32
+const SIZE = Object.freeze({ width: 540, height: 620 })
+const MARGIN_BOTTOM = 24
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-overlay.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-overlay-preload.js')
 
@@ -23,44 +24,72 @@ function createOverlay(opts = {}) {
   let win = null
   let ready = false
   let pendingShow = null
-  /** 使用者手動拖過的位置；沒拖過就跟著滑鼠所在螢幕底部居中 */
-  let customPos = null
-  let placing = false
+  let currentDisplayId = null
+  let pinnedDisplayId = null
+  let dragTimer = null
 
-  function defaultBounds() {
-    const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  function resolveDisplay(display) {
+    if (display) return display
+    const all = screen.getAllDisplays()
+    if (pinnedDisplayId != null) {
+      const kept = all.find((d) => d.id === pinnedDisplayId)
+      if (kept) return kept
+      pinnedDisplayId = null
+    }
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+  }
+
+  function boundsFor(display) {
+    const target = resolveDisplay(display)
+    const { workArea } = target
     return {
-      x: Math.round(workArea.x + (workArea.width - SIZE.width) / 2),
-      y: Math.round(workArea.y + workArea.height - SIZE.height - MARGIN_BOTTOM),
-      width: SIZE.width,
-      height: SIZE.height
+      displayId: target.id,
+      bounds: {
+        x: Math.round(workArea.x + (workArea.width - SIZE.width) / 2),
+        y: Math.round(workArea.y + workArea.height - SIZE.height - MARGIN_BOTTOM),
+        width: SIZE.width,
+        height: SIZE.height
+      }
     }
   }
 
-  function validCustomPos(pos) {
-    if (!pos) return false
-    return screen.getAllDisplays().some(({ workArea }) => (
-      pos.x + SIZE.width > workArea.x + 60 &&
-      pos.x < workArea.x + workArea.width - 60 &&
-      pos.y + SIZE.height > workArea.y + 80 &&
-      pos.y < workArea.y + workArea.height - 40
-    ))
+  function placeOn(display) {
+    if (!win || win.isDestroyed()) return
+    const { displayId, bounds } = boundsFor(display)
+    currentDisplayId = displayId
+    const cur = win.getBounds()
+    if (Math.abs(cur.x - bounds.x) <= 1 && Math.abs(cur.y - bounds.y) <= 1) return
+    win.setBounds(bounds)
+    // 跨不同 DPI 螢幕時補設一次，避免 Windows 縮放跳動
+    win.setBounds(bounds)
   }
 
-  function place() {
-    if (!win || win.isDestroyed()) return
-    const bounds = validCustomPos(customPos)
-      ? { x: customPos.x, y: customPos.y, width: SIZE.width, height: SIZE.height }
-      : defaultBounds()
-    placing = true
-    win.setBounds(bounds)
-    setTimeout(() => { placing = false }, 50)
+  function stopDragTimer() {
+    if (!dragTimer) return
+    clearInterval(dragTimer)
+    dragTimer = null
+  }
+
+  /** 多螢幕拖曳標題列：位置仍固定在螢幕底部中央，滑鼠移進另一塊螢幕立刻磁吸過去並記住 */
+  function dragDisplay(active) {
+    if (!active) { stopDragTimer(); return }
+    if (!win || win.isDestroyed() || screen.getAllDisplays().length <= 1) return
+    stopDragTimer()
+    dragTimer = setInterval(() => {
+      if (!win || win.isDestroyed() || !win.isVisible()) { stopDragTimer(); return }
+      const target = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+      if (target && target.id !== currentDisplayId) {
+        pinnedDisplayId = target.id
+        placeOn(target)
+      }
+    }, 30)
   }
 
   function ensureWindow() {
     if (win && !win.isDestroyed()) return win
     ready = false
-    const bounds = defaultBounds()
+    const { displayId, bounds } = boundsFor(null)
+    currentDisplayId = displayId
     win = new BrowserWindow({
       ...bounds,
       show: false,
@@ -68,7 +97,7 @@ function createOverlay(opts = {}) {
       transparent: true,
       backgroundColor: '#00000000',
       resizable: false,
-      movable: true,
+      movable: false,
       minimizable: false,
       maximizable: false,
       fullscreenable: false,
@@ -94,17 +123,15 @@ function createOverlay(opts = {}) {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (event) => event.preventDefault())
 
-    win.on('moved', () => {
-      if (placing || !win || win.isDestroyed()) return
-      const { x, y } = win.getBounds()
-      customPos = { x, y }
-    })
-    win.on('hide', () => opts.onVisibility?.(false))
+    win.on('hide', () => { stopDragTimer(); opts.onVisibility?.(false); opts.onHide?.() })
     win.on('show', () => opts.onVisibility?.(true))
     win.on('closed', () => {
+      stopDragTimer()
       win = null
       ready = false
+      currentDisplayId = null
       opts.onVisibility?.(false)
+      opts.onHide?.()
     })
     win.webContents.once('did-finish-load', () => {
       ready = true
@@ -118,9 +145,9 @@ function createOverlay(opts = {}) {
     return win
   }
 
-  function show(mode = 'type') {
+  function show(mode = 'type', display = null) {
     const w = ensureWindow()
-    place()
+    placeOn(display)
     const payload = { mode, theme: opts.getTheme?.() || 'dark' }
     if (!w.isVisible()) {
       w.setIgnoreMouseEvents(false)
@@ -129,6 +156,14 @@ function createOverlay(opts = {}) {
     w.focus()
     if (ready) w.webContents.send('axonOverlay:show', payload)
     else pendingShow = payload
+  }
+
+  /** 多螢幕扭頭跟隨用：視窗開著時平滑換到目標螢幕的底部中央 */
+  function moveToDisplay(display) {
+    if (!display || !win || win.isDestroyed() || !win.isVisible()) return
+    if (currentDisplayId === display.id) return
+    pinnedDisplayId = display.id
+    placeOn(display)
   }
 
   function hide() {
@@ -146,9 +181,19 @@ function createOverlay(opts = {}) {
     win.setIgnoreMouseEvents(!on, { forward: true })
   }
 
+  function setTheme(theme) {
+    if (!win || win.isDestroyed() || !ready) return
+    win.webContents.send('axonOverlay:theme', String(theme || 'dark'))
+  }
+
   function sendEvent(payload) {
     if (!win || win.isDestroyed() || !ready) return
     win.webContents.send('axon:event', payload)
+  }
+
+  function sendVoice(payload) {
+    if (!win || win.isDestroyed() || !ready) return
+    win.webContents.send('axonOverlay:voice', payload)
   }
 
   function owns(event) {
@@ -160,12 +205,14 @@ function createOverlay(opts = {}) {
   }
 
   function destroy() {
+    stopDragTimer()
     if (win && !win.isDestroyed()) win.destroy()
     win = null
     ready = false
+    currentDisplayId = null
   }
 
-  return { show, hide, toggle, setInteractive, sendEvent, owns, isVisible, destroy }
+  return { show, hide, toggle, moveToDisplay, dragDisplay, setInteractive, setTheme, sendEvent, sendVoice, owns, isVisible, destroy }
 }
 
 module.exports = { createOverlay, SIZE }

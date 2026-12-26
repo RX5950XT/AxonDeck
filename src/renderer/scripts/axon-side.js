@@ -51,7 +51,6 @@ function badge(id, { busy, asking }) {
  *   createChannel: (name: string, categoryId: string) => void,
  *   renameChannel: (id: string, name: string) => void,
  *   moveChannel: (id: string, categoryId: string, beforeId?: string) => void,
- *   pickFolder: (channel: any) => void,
  *   removeChannel: (channel: any) => void,
  *   createCategory: (name: string) => void,
  *   renameCategory: (id: string, name: string) => void,
@@ -114,18 +113,6 @@ export function createSide({ dailyRow, dailyOpen, dailyFolder, headEl, box, on }
     })
   }
 
-  function moveItems(channel, categories) {
-    const items = []
-    if (channel.categoryId) {
-      items.push({ label: '移出分類（未分類）', onSelect: () => on.moveChannel(channel.id, '', '') })
-    }
-    for (const cat of categories) {
-      if (cat.id === channel.categoryId) continue
-      items.push({ label: `移到「${cat.name}」`, onSelect: () => on.moveChannel(channel.id, cat.id, '') })
-    }
-    return items
-  }
-
   function bindChannelDrag(row, channel) {
     row.draggable = true
     row.addEventListener('dragstart', (event) => {
@@ -184,17 +171,12 @@ export function createSide({ dailyRow, dailyOpen, dailyFolder, headEl, box, on }
       if (next) on.renameChannel(channel.id, next)
     }
 
-    const folderBtn = iconButton('folder', `打開資料夾：${channel.dir}`, () => on.openFolder(channel.id), 'axon-row-action')
+    const folderBtn = iconButton('folder', `在檔案頁打開：${channel.dir}`, () => on.openFolder(channel.id), 'axon-row-action')
     const moreBtn = iconButton('more', `「${channel.name}」的選項`, (button) => {
-      const moves = moveItems(channel, view.categories)
       openChatMenu(button, [
         { label: '改名', onSelect: () => void rename() },
-        { label: '更換資料夾…', onSelect: () => on.pickFolder(channel) },
-        { label: '打開資料夾', onSelect: () => on.openFolder(channel.id) },
-        ...(moves.length ? [{ separator: true }, ...moves] : []),
-        { separator: true },
-        { label: '刪除頻道', danger: true, disabled: view.busy.has(channel.id), onSelect: () => on.removeChannel(channel) }
-      ])
+        { label: '刪除', danger: true, disabled: view.busy.has(channel.id), onSelect: () => on.removeChannel(channel) }
+      ], null, { compact: true })
     }, 'axon-row-action')
 
     row.append(open, folderBtn, moreBtn)
@@ -247,9 +229,9 @@ export function createSide({ dailyRow, dailyOpen, dailyFolder, headEl, box, on }
       toggle,
       iconButton('plus', `在「${category.name}」新增頻道`, () => void promptNewChannel(category.id), 'axon-cat-action'),
       iconButton('more', `「${category.name}」的選項`, (button) => openChatMenu(button, [
-        { label: '分類改名', onSelect: () => void rename() },
-        { label: '刪除分類', danger: true, onSelect: () => on.removeCategory(category) }
-      ]), 'axon-cat-action')
+        { label: '改名', onSelect: () => void rename() },
+        { label: '刪除', danger: true, onSelect: () => on.removeCategory(category) }
+      ], null, { compact: true }), 'axon-cat-action')
     )
     block.append(head)
 
@@ -345,7 +327,7 @@ export function createSide({ dailyRow, dailyOpen, dailyFolder, headEl, box, on }
     dailyRow.classList.toggle('is-current', isDaily)
     if (isDaily) dailyOpen.setAttribute('aria-current', 'true')
     else dailyOpen.removeAttribute('aria-current')
-    dailyFolder.title = `打開資料夾：${view.mainDir || ''}`
+    dailyFolder.title = `在檔案頁打開：${view.mainDir || ''}`
     dailyOpen.querySelector('.chat-status')?.remove()
     const mark = badge(DAILY, view)
     if (mark) dailyOpen.append(mark)

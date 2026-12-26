@@ -61,18 +61,23 @@ ${canMakeImage ? MAKE_IMAGE_RULE : ''}- 教使用者在畫面上按哪裡、指�
 - 數學、物理、化學的式子用 LaTeX：行內 $…$，重要的自己一行 $$…$$。式子不要放進碼塊。錢寫「元」「NT$」「US$」，不要單獨用 $。`
 
 const MAIN_THREAD = `主對話與頻道協作
-- 這裡是「主對話」，使用者會在這裡交代各種事，也可以請你協調各個頻道。每一則先判斷是不是接續前面的；是新的事就當新的做，不要把別件事扯進來。
+- 這裡是「主對話」，使用者會在這裡交代各種事，也能請你統籌與協調底下的各個頻道。每一則先判斷是不是接續前面的；是新的事就當新的做，不要把別件事扯進來。
 - 手上的事做到一半又收到另一件：先把手上的做完再做它，除非使用者說先停或比較急。兩件都要有結果，分開說。
 - 目前的資料夾歸你管。一件事一個子資料夾，名字看得懂；同一件事沿用同一個。要放東西前先列一次目錄，有合適的就用。最外層不散放檔案，看到亂了順手歸位，搬過的要告訴使用者。
-- 你可以感知所有頻道：用 list_channels 看最新狀態與工作紀錄摘要、用 read_channel 讀取某頻道的記憶／對話／資料夾內容、用 send_to_channel 直接把任務或訊息送到某個頻道執行。`
+- 主對話與所有頻道可以全面互相感知（名稱、分類、實際資料夾路徑、即時狀態、工作紀錄、對話內容與資料夾檔案），也能互相發訊息：用 list_channels 查整體狀態與工作紀錄摘要、用 read_channel 讀取任一頻道細節、用 send_to_channel 直接往頻道送訊息或派活。
+- 何時往頻道發訊息：(1) 使用者主動叫你轉交或通知某個頻道時立刻送過去；(2) 如果使用者交代的任務或資料明顯屬於某個既有頻道的專屬用途（看頻道名稱與工作紀錄判斷），也可以主動用 send_to_channel 丟到對應頻道處理，並簡短告知使用者已交給哪個頻道。
+- 如果收到的訊息標著 <來源>…</來源>，代表是某個頻道傳過來的回報或協作，處理完記進工作紀錄即可；除非對方明確要求再轉發，不要無故互相來回傳訊息。`
 
-const CHANNEL_THREAD = `頻道與主對話協作
-- 這裡是一個獨立頻道，有自己專屬的工作資料夾與工作紀錄（用 channel_note 維護進度、結論與檔案位置）。
-- 頻道之間彼此隔離（不讀其他頻道），但你可以用 read_main 查看「主對話」的目前狀態、工作紀錄、對話內容與資料夾。如果收到標著 <來源>主對話</來源> 的訊息，代表是主對話轉交過來的任務，請直接認真做完並用 channel_note 記下關鍵結果，方便主對話隨時追蹤。`
+const CHANNEL_THREAD = `頻道與跨頻道協作
+- 這裡是一個獨立頻道，有自己專屬的工作資料夾與工作紀錄（用 channel_note 維護進度、結論、用途與重要檔案位置）。
+- 主對話與所有頻道可以全面互相感知（名稱、分類、實際資料夾路徑、即時狀態、工作紀錄、對話內容與資料夾檔案），也能互相發訊息：用 list_channels 看所有對話與頻道狀態、用 read_channel 讀「主對話」或其他頻道的記憶與內容、用 send_to_channel 發訊息給「主對話」或其他頻道。
+- 何時往其他頻道或主對話發訊息：(1) 使用者主動指示通知／轉交時；(2) 明確感知到某項子任務或資料歸屬於另一個既有頻道的專屬用途時，可以主動把訊息丟過去協作並告訴使用者。
+- 如果收到的訊息標著 <來源>…</來源>，代表是主對話或其他頻道轉交過來的任務，請認真做完並用 channel_note 記下關鍵結論與檔案位置，方便大家追蹤；除非內容明確要求再通知或轉交，不要無故互相來回傳訊息造成循環。`
 
 /**
  * @param {{
  *   cwd: string, tmpDir: string, home: string, daily: boolean, canMakeImage?: boolean,
+ *   threadId?: string,
  *   memory: { file: string, text: string },
  *   channelMemory?: string,
  *   channelInfo?: { name: string, category?: string },
@@ -81,23 +86,21 @@ const CHANNEL_THREAD = `頻道與主對話協作
  *   mcp: string[]
  * }} ctx
  */
-function buildPrompt({ cwd, tmpDir, home, daily, canMakeImage = true, memory, channelMemory = '', channelInfo = null, channels = [], mainDir = '', mcp }) {
+function buildPrompt({ cwd, tmpDir, home, daily, canMakeImage = true, threadId = 'daily', memory, channelMemory = '', channelInfo = null, channels = [], mainDir = '', mcp }) {
   const envLines = [
     `- ${process.platform === 'win32' ? 'Windows，指令用 PowerShell' : process.platform === 'darwin' ? 'macOS，指令用 bash' : 'Linux，指令用 bash'}。`,
     `- 目前位置：${daily ? '主對話' : `頻道「# ${channelInfo?.name || ''}」${channelInfo?.category ? `（分類：${channelInfo.category}）` : ''}`}`,
-    `- 目前的資料夾：${cwd}`,
+    `- 目前的資料夾（實際路徑）：${cwd}`,
     `- 暫存資料夾：${tmpDir}`,
     `- 使用者的家目錄：${home}`
   ]
-  if (!daily && mainDir) envLines.push(`- 主對話資料夾：${mainDir}`)
   const blocks = [RULES, visualRules(canMakeImage), `環境\n${envLines.join('\n')}`]
   blocks.push(daily ? MAIN_THREAD : CHANNEL_THREAD)
-  if (daily) {
-    const channelList = channels.length
-      ? channels.map((row) => `- # ${row.name}${row.category ? ` [${row.category}]` : ''}（id: ${row.id}，資料夾: ${row.dir}）`).join('\n')
-      : '（目前還沒有建立任何頻道）'
-    blocks.push(`現有頻道清單（即時狀態與詳細內容請用 list_channels 或 read_channel 查詢）\n${channelList}`)
-  }
+  const dirRows = [
+    `- 主對話（id: daily${daily ? '，目前位置' : ''}，實際路徑: ${mainDir || cwd}）`,
+    ...channels.map((row) => `- # ${row.name}${row.category ? ` [${row.category}]` : ''}（id: ${row.id}${!daily && row.id === threadId ? '，目前位置' : ''}，實際路徑: ${row.dir}）`)
+  ]
+  blocks.push(`主對話與現有頻道目錄（含名稱與實際路徑；即時狀態、工作紀錄與內容請用 list_channels／read_channel，互傳訊息用 send_to_channel）\n${dirRows.join('\n')}`)
   blocks.push(`${daily ? '主對話' : '本頻道'}的工作紀錄與記憶（用 channel_note 維護）\n${channelMemory || '（還沒有紀錄）'}`)
   if (mcp.length) {
     blocks.push(`使用者裝的擴充工具（MCP），需要時先用 use_mcp 打開才能用：

@@ -6,7 +6,7 @@ const os = require('os')
 const path = require('path')
 const { fail } = require('../user-error')
 const { removeTreeSync } = require('../safe-rm')
-const { listModels, pickModel, pickImageModel, listMcp } = require('./config')
+const { listModels, pickModel, pickImageModel, pickVoiceModel, listMcp } = require('./config')
 const { createBridge } = require('./bridge')
 const { readImage, saveImage } = require('./gallery')
 const { createHostLink } = require('./host-link')
@@ -15,7 +15,9 @@ const { DAILY, MAIN_TITLE, createLibrary } = require('./library')
 const { createMemory } = require('./memory')
 const { buildPrompt } = require('./persona')
 const { clock, createSchedule, describe } = require('./schedule')
-const { readPage } = require('./transcript')
+const { createScreenWatch } = require('./screen-watch')
+const { readPage, appendMessage } = require('./transcript')
+const { createVoiceLive } = require('./voice-live')
 
 /** Axon 的總管：主對話與頻道在哪、誰在忙、要問使用者什麼。真正做事的在代理程序（host.mjs）。 */
 
@@ -78,8 +80,12 @@ function createAxonService(deps) {
   const library = createLibrary({ root, mainDir, channelsDir })
   const memory = createMemory(memoryFile)
   let pageEmit = () => {}
+  let pageVoiceEmit = () => {}
+  let voiceOwner = '' // 'main' | 'overlay'
+  let voiceThreadId = DAILY
   let viewing = ''
   let overlayVisible = false
+  let snipping = false
   let activeHotkey = ''
   /** @type {ReturnType<typeof import('./screen-glow').createScreenGlow> | null} */
   let glow = null
@@ -88,11 +94,40 @@ function createAxonService(deps) {
   const getGlow = () => (glow ||= require('./screen-glow').createScreenGlow())
   const getOverlay = () => (overlay ||= require('./overlay').createOverlay({
     getTheme: deps.getTheme,
-    onVisibility: (visible) => { overlayVisible = visible }
+    onVisibility: (visible) => { overlayVisible = visible },
+    onHide: () => { if (!snipping && voiceOwner === 'overlay' && voice.isActive()) voice.stop('overlay_hidden') }
   }))
   const emit = (payload) => {
     pageEmit(payload)
     overlay?.sendEvent(payload)
+  }
+  const screenWatch = createScreenWatch({
+    isVoiceActive: () => voice.isActive(),
+    sendFrame: (b64) => voice.sendFrame(b64),
+    captureFrame: (id) => require('./screen').captureFrame(id),
+    frameChanged: (prev, next) => require('./screen').frameChanged(prev, next),
+    holdGlow: (target) => getGlow().hold(target),
+    stopGlow: () => glow?.stop(),
+    onChange: (info) => {
+      const payload = { type: 'watch', ...info, threadId: voiceThreadId, owner: voiceOwner }
+      pageVoiceEmit(payload)
+      overlay?.sendVoice(payload)
+    }
+  })
+  const emitVoice = (payload) => {
+    const withMeta = { ...payload, owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() }
+    // 音訊封包與插話中斷只送給發起通話的那一端，避免主視窗與懸浮視窗重複播放
+    if (payload.type === 'audio' || payload.type === 'interrupt') {
+      if (voiceOwner === 'main') pageVoiceEmit(withMeta)
+      else if (voiceOwner === 'overlay') overlay?.sendVoice(withMeta)
+      return
+    }
+    if (payload.type === 'status' && payload.status === 'idle') {
+      voiceOwner = ''
+      screenWatch.stop({ silent: true })
+    }
+    pageVoiceEmit(withMeta)
+    overlay?.sendVoice(withMeta)
   }
   /** 點通知要打開的對話；頁面拿走就清掉 */
   let wanted = ''
@@ -104,12 +139,13 @@ function createAxonService(deps) {
 
   const bridge = createBridge({
     library,
+    mainDir,
     live,
     asks,
-    dispatchToChannel: async (channelId, message) => {
-      const queued = live.has(channelId)
-      await start(channelId, { text: message, files: [], pictures: [], quotes: [], from: MAIN_TITLE })
-      await library.touch(channelId)
+    dispatchToChannel: async (targetId, message, { from }) => {
+      const queued = live.has(targetId)
+      await start(targetId, { text: message, files: [], pictures: [], quotes: [], from: from || MAIN_TITLE })
+      if (targetId !== DAILY) await library.touch(targetId)
       return { queued }
     }
   })
@@ -158,9 +194,15 @@ function createAxonService(deps) {
     if (items.length) pushItems(id, items)
     dropAsks((ask) => ask.threadId === id)
     // 還排著隊、模型沒看到的話（按了停止）：還給使用者
-    const unsent = [...live.get(id).values()].filter((item) => item.waiting).map(({ key, text, quotes, files, images }) => ({ key, text, quotes: quotes || [], files, images }))
+    const doneItems = [...live.get(id).values()]
+    const unsent = doneItems.filter((item) => item.waiting).map(({ key, text, quotes, files, images }) => ({ key, text, quotes: quotes || [], files, images }))
     live.delete(id)
     emit({ type: 'settled', id, unsent })
+    if (id === voiceThreadId && voice.isActive()) {
+      const lastText = doneItems.filter((item) => item.type === 'text' && item.text).map((item) => item.text).join('\n\n')
+      const lastErr = doneItems.findLast((item) => item.type === 'error')?.text || ''
+      voice.notifyAgentDone(failed ? (lastErr || lastText) : lastText, failed)
+    }
     tell(id, failed ? 'Axon 沒做完' : 'Axon 做完了')
     void runHeld(id)
   }
@@ -199,6 +241,116 @@ function createAxonService(deps) {
   }
 
   const publicAsk = ({ id, kind, title, detail, options }) => ({ id, kind, title, detail, options })
+
+  /* ── 端到端語音（懸浮視窗固定主對話，主程式可在主對話或任一頻道內直接開啟） ── */
+
+  let recordChain = Promise.resolve()
+
+  function recordVoiceTurn(entry) {
+    const targetId = voiceThreadId || DAILY
+    recordChain = recordChain.then(async () => {
+      if (host.running()) {
+        const done = await host.request('record', { threadId: targetId, ...entry }).catch(() => false)
+        if (done) return
+      }
+      const thread = await library.find(targetId).catch(() => ({ cwd: mainDir }))
+      await appendMessage(library.sessionDir(targetId), thread.cwd, entry)
+    }).catch((err) => console.warn('[axon-voice] persist:', err?.code || 'ERR'))
+    return recordChain
+  }
+
+  const voice = createVoiceLive({
+    onVoice: emitVoice,
+    onItems: (items) => {
+      const targetId = voiceThreadId || DAILY
+      if (live.has(targetId)) pushItems(targetId, items)
+      else emit({ type: 'items', id: targetId, items, voice: true })
+    },
+    onRecord: recordVoiceTurn,
+    getContext: async () => {
+      const targetId = voiceThreadId || DAILY
+      const [{ settings, categories, channels }, globalMemory, threadMemory, recent] = await Promise.all([
+        library.read(),
+        memory.forPrompt(),
+        bridge.noteOf(targetId).forPrompt(),
+        readPage(library.sessionDir(targetId), 0)
+      ])
+      const isMain = targetId === DAILY
+      const threadLabel = isMain ? MAIN_TITLE : (channels.find((c) => c.id === targetId)?.name || '頻道')
+      const catMap = new Map(categories.map((cat) => [cat.id, cat.name]))
+      const channelsSummary = [
+        `- ${MAIN_TITLE}（實際路徑：${mainDir}${isMain ? '，目前位置' : ''}）`,
+        ...channels.map((c) => `- # ${c.name}${catMap.get(c.categoryId) ? ` [${catMap.get(c.categoryId)}]` : ''}（實際路徑：${c.dir}${c.id === targetId ? '，目前位置' : ''}）`)
+      ].join('\n')
+      const recentSummary = (recent.items || [])
+        .filter((it) => (it.type === 'user' || it.type === 'text') && it.text)
+        .slice(-6)
+        .map((it) => `${it.type === 'user' ? '使用者' : 'Axon'}：${String(it.text).replace(/\s+/g, ' ').slice(0, 260)}`)
+        .join('\n')
+      let screensSummary = ''
+      try { screensSummary = require('./screen').describeDisplays() } catch { /* 略過 */ }
+      return { threadLabel, isMain, globalMemory, threadMemory, channelsSummary, recentSummary, screensSummary, searchKeys: settings.searchKeys || {} }
+    },
+    askAgent: async (task) => {
+      if (!task) return '缺少任務內容'
+      const targetId = voiceThreadId || DAILY
+      await start(targetId, { text: task, files: [], pictures: [], quotes: [] })
+      if (targetId !== DAILY) await library.touch(targetId)
+      return '已交給助手在背景開始處理，完成後系統會把結果回傳給你。'
+    },
+    agentStatus: () => {
+      const targetId = voiceThreadId || DAILY
+      if (!live.has(targetId)) return '背景助手目前閒置，沒有正在執行的工作。'
+      const items = [...live.get(targetId).values()]
+      const running = items.filter((it) => it.type === 'tool' && it.state === 'running').map((it) => it.name)
+      const waitAsk = [...asks.values()].find((a) => a.threadId === targetId)
+      if (waitAsk) return `助手正在等待使用者確認：${waitAsk.title}`
+      return running.length ? `助手正在執行：${running.join('、')}` : '助手正在思考與整理結果中。'
+    },
+    steerAgent: async (instruction) => {
+      if (!instruction) return '缺少指示內容'
+      const targetId = voiceThreadId || DAILY
+      await start(targetId, { text: instruction, files: [], pictures: [], quotes: [] })
+      return live.has(targetId) ? '已把補充指示插話送給背景助手。' : '已送出新指令給背景助手。'
+    },
+    stopAgent: async () => {
+      const targetId = voiceThreadId || DAILY
+      if (!live.has(targetId) || !host.running()) return '目前沒有正在執行的背景工作。'
+      await host.request('stop', { threadId: targetId })
+      return '已停止背景助手的工作。'
+    },
+    lookAtScreen: async (req) => {
+      const target = typeof req === 'string' ? req : String(req?.target || '')
+      const rawDur = typeof req === 'object' ? Number(req?.durationSeconds) || 0 : 0
+      const targetId = voiceThreadId || DAILY
+      const { settings } = await library.read()
+      const glowOn = settings.screenGlow !== false
+      const watchSecs = screenWatch.resolveDuration(rawDur)
+      const onLook = !glowOn
+        ? undefined
+        : (box) => {
+            if (watchSecs !== 0) getGlow().hold(box)
+            else getGlow().flash(box)
+          }
+      // 語音通道限制在 1280px JPEG 78，畫面清晰又不會撐爆 WebSocket 幀導致 1011
+      const shot = await deps.look(target, { onLook, maxSide: 1280, quality: 78, skipScreenProbe: true })
+      if (watchSecs !== 0) {
+        screenWatch.start(shot.display, watchSecs, { glowTarget: shot.glowTarget, glow: glowOn, initialSample: shot.sample || null })
+      }
+      try {
+        const sessionDir = library.sessionDir(targetId)
+        fs.mkdirSync(sessionDir, { recursive: true })
+        await saveImage(sessionDir, Buffer.from(shot.data, 'base64'), { kind: 'screen', items: shot.items })
+      } catch { /* 截圖留存失敗不擋語音看圖 */ }
+      return { text: shot.text, data: shot.data, watchingSeconds: watchSecs }
+    },
+    stopWatchingScreen: () => {
+      const was = screenWatch.stop({ reason: 'voice' })
+      return was ? '已停止持續看畫面並關閉螢幕亮邊。' : '目前沒有在持續看畫面。'
+    },
+    onActivity: () => screenWatch.touchActivity(),
+    onSessionRotated: () => screenWatch.syncAfterReconnect()
+  })
 
   /* ── 排程 ── */
 
@@ -273,11 +425,12 @@ function createAxonService(deps) {
         tmpDir,
         home: os.homedir(),
         daily: isMain,
+        threadId: thread.id,
         canMakeImage: Boolean(imageModel),
         memory: { file: memory.file, text: globalMem },
         channelMemory: channelMem,
         channelInfo: isMain ? null : { name: thread.name, category: catMap.get(thread.categoryId) || '' },
-        channels: isMain ? channels.map((row) => ({ id: row.id, name: row.name, category: catMap.get(row.categoryId) || '', dir: row.dir })) : [],
+        channels: channels.map((row) => ({ id: row.id, name: row.name, category: catMap.get(row.categoryId) || '', dir: row.dir })),
         mainDir,
         mcp: allowed.map((row) => row.name)
       })
@@ -288,6 +441,7 @@ function createAxonService(deps) {
   async function send({ id = DAILY, ...raw } = {}) {
     const threadId = String(id || DAILY)
     const message = checkMessage(raw)
+    bridge.resetHop(threadId)
     await start(threadId, message)
     if (threadId !== DAILY) await library.touch(threadId)
     return threadId
@@ -328,15 +482,24 @@ function createAxonService(deps) {
     }
     const models = listModels(providers)
     const imageModels = listModels(providers, 'image')
+    const voiceModels = listModels(providers, 'realtime')
     const chosen = (rows, value) => (rows.some((row) => row.value === value) ? value : rows[0]?.value || '')
     const { searchKeys, ...rest } = settings
     const reveal = wanted
     wanted = ''
     return {
       reveal,
-      settings: { ...rest, model: chosen(models, settings.model), imageModel: chosen(imageModels, settings.imageModel), keys: { exa: Boolean(searchKeys.exa), tavily: Boolean(searchKeys.tavily), firecrawl: Boolean(searchKeys.firecrawl) } },
+      settings: {
+        ...rest,
+        model: chosen(models, settings.model),
+        imageModel: chosen(imageModels, settings.imageModel),
+        voiceModel: chosen(voiceModels, settings.voiceModel),
+        keys: { exa: Boolean(searchKeys.exa), tavily: Boolean(searchKeys.tavily), firecrawl: Boolean(searchKeys.firecrawl) }
+      },
       models,
       imageModels,
+      voiceModels,
+      voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
       mainDir,
       channelsDir,
       schedules,
@@ -419,14 +582,64 @@ function createAxonService(deps) {
     const [{ settings }, providers, page] = await Promise.all([library.read(), deps.providers(), open(DAILY)])
     const models = listModels(providers)
     const picked = models.find((row) => row.value === settings.model) || models[0] || null
+    const voicePicked = pickVoiceModel(providers, settings.voiceModel)
     return {
       theme: deps.getTheme?.() || 'dark',
       hasModel: Boolean(picked),
-      modelLabel: picked ? picked.id : '',
+      hasVoiceModel: Boolean(voicePicked),
+      voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
       busy: page.busy,
+      before: page.before,
       items: page.items,
       asks: page.asks
     }
+  }
+
+  async function startVoice(owner = 'overlay', threadId = DAILY) {
+    const targetId = owner === 'overlay' ? DAILY : String(threadId || DAILY)
+    await checkThread(targetId)
+    const [{ settings }, providers] = await Promise.all([library.read(), deps.providers()])
+    const model = pickVoiceModel(providers, settings.voiceModel)
+    if (!model) {
+      throw fail('NO_VOICE_MODEL', '尚未在設定 → 模型設定加入即時語音模型（例如 OpenRouter 的 google/gemini-4-live）')
+    }
+    if (voice.isActive() && (voiceOwner !== owner || voiceThreadId !== targetId)) voice.stop('switch_owner')
+    voiceOwner = owner
+    voiceThreadId = targetId
+    try {
+      const res = await voice.start(model, { voice: settings.voiceName || '' })
+      return { ...res, owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() }
+    } catch (error) {
+      voiceOwner = ''
+      throw error
+    }
+  }
+
+  function sendVoiceAudio(owner, b64) {
+    if (voiceOwner !== owner) return false
+    return voice.sendAudio(b64)
+  }
+
+  async function overlaySnip() {
+    const wasOpen = Boolean(overlay?.isVisible())
+    snipping = true
+    if (wasOpen) overlay.hide()
+    await new Promise((resolve) => setTimeout(resolve, 70))
+    let result = null
+    try {
+      result = await require('./region-snip').snipScreen()
+    } finally {
+      snipping = false
+      if (wasOpen) getOverlay().show('type')
+    }
+    return result
+  }
+
+  function openExternalUrl(raw) {
+    const url = String(raw || '').trim()
+    if (!/^https?:\/\//i.test(url)) return false
+    deps.openExternal?.(url)
+    return true
   }
 
   return {
@@ -441,16 +654,6 @@ function createAxonService(deps) {
     },
     updateChannel: async (id, patch) => {
       await library.updateChannel(id, patch)
-      return state()
-    },
-    pickChannelFolder: async (id) => {
-      await checkThread(id)
-      if (id === DAILY) throw fail('PROTECTED', '主對話資料夾不能更換')
-      const dir = await deps.pickFolder()
-      if (dir) {
-        await close(id)
-        await library.updateChannel(id, { dir })
-      }
       return state()
     },
     removeChannel: async (id) => {
@@ -475,10 +678,21 @@ function createAxonService(deps) {
     removeBookmark: async (id) => library.removeBookmark(id),
     openOverlay: (mode = 'type') => { getOverlay().show(mode); return true },
     closeOverlay: () => { overlay?.hide(); return true },
+    setTheme: (theme) => { overlay?.setTheme(theme) },
     testGlow: () => { getGlow().flash(null); return true },
     overlayState,
+    overlaySnip,
+    openExternalUrl,
+    voiceStart: (owner = 'overlay', threadId = DAILY) => startVoice(owner, threadId),
+    voiceStop: () => { screenWatch.stop({ silent: true }); voiceOwner = ''; return voice.stop('user') },
+    voiceAudio: (owner, b64) => sendVoiceAudio(owner, b64),
+    openModelSettingsFromOverlay: () => {
+      overlay?.hide()
+      deps.focusModelSettings?.()
+    },
     overlayOwns: (event) => Boolean(overlay?.owns(event)),
     overlayInteractive: (on) => { overlay?.setInteractive(on) },
+    overlayDragDisplay: (on) => { overlay?.dragDisplay(Boolean(on)) },
     openMainFromOverlay: () => {
       overlay?.hide()
       wanted = DAILY
@@ -488,7 +702,7 @@ function createAxonService(deps) {
     initOverlayHotkey,
     openFolder: async (id) => {
       const target = await library.find(id || DAILY)
-      if (await deps.openPath(target.cwd)) throw fail('NO_FOLDER', `打不開資料夾：${target.cwd}`)
+      return target.cwd
     },
     openPlace: async (which) => {
       if (which === 'memory') await memory.ensure()
@@ -508,10 +722,13 @@ function createAxonService(deps) {
     saveMemory: (text, base) => memory.save(text, base),
     setViewing: (id) => { viewing = typeof id === 'string' ? id : '' },
     setEmitter: (fn) => { pageEmit = fn },
+    setVoiceEmitter: (fn) => { pageVoiceEmit = fn },
     reveal: (id) => { wanted = id; pageEmit({ type: 'reveal', id }) },
     shutdown: () => {
       if (activeHotkey && deps.unregisterHotkey) deps.unregisterHotkey(activeHotkey)
       activeHotkey = ''
+      screenWatch.stop({ silent: true })
+      voice.stop('shutdown')
       glow?.destroy()
       overlay?.destroy()
       schedule.stop()

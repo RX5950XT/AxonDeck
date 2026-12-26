@@ -48,9 +48,12 @@ const LABELS = {
   remember: ({ action, text }) => [MEMORY_LABELS[action] || '記住', text],
   channel_note: ({ action, text }) => [MEMORY_LABELS[action] ? `頻道筆記：${MEMORY_LABELS[action]}` : '記下頻道筆記', text],
   list_channels: () => ['查看所有頻道狀態', ''],
-  read_channel: ({ channel, query }) => ['讀取頻道內容', query ? `${channel}（${query}）` : channel],
+  read_channel: ({ channel, query }) => ['讀取對話／頻道', query ? `${channel}（${query}）` : channel],
   read_main: ({ query }) => ['讀取主對話內容', query || '近期對話與狀態'],
-  send_to_channel: ({ channel, message }) => [`傳訊息到 # ${channel}`, firstLine(message)],
+  send_to_channel: ({ channel, message }) => {
+    const label = /^(?:daily|main|主對話)$/i.test(String(channel || '').trim()) ? '主對話' : `# ${channel}`
+    return [`傳訊息到 ${label}`, firstLine(message)]
+  },
   schedule: ({ action, text }) => [SCHEDULE_LABELS[action] || '排程', text],
   read_document: ({ path, pages }) => ['讀文件', `${baseName(path)}${pages ? `，第 ${pages} 頁` : ''}`],
   show_file: ({ paths }) => ['交付檔案', [paths].flat().filter(Boolean).map(baseName).join('、')],

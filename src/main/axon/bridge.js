@@ -8,18 +8,23 @@ const { createMemory } = require('./memory')
 const { readPage } = require('./transcript')
 
 /**
- * 主對話 ↔ 頻道的雙向感知橋接（星狀拓撲）：
- * - 每個對話（主對話與各頻道）有獨立的工作紀錄檔 `<sessionDir>/memory.md`
- * - 主對話可列出全部頻道、讀取任意頻道內容、並直接送訊息到頻道
- * - 頻道可讀取主對話，但不可跨讀其他頻道
+ * 主對話與所有頻道的全面雙向感知與協作橋接：
+ * - 每個對話（主對話與各頻道）有獨立的工作紀錄檔 `<sessionDir>/memory.md` 與實體資料夾
+ * - 主對話與所有頻道皆可互相感知名稱、分類、實際路徑、即時狀態、工作紀錄、對話內容與資料夾檔案
+ * - 主對話與各頻道皆可透過 send_to_channel 互相發送訊息／派送任務，並以 hop 上限防止無窮轉發迴圈
  */
 
 const MAX_DIR_ENTRIES = 40
 const RECENT_TURNS = 6
 const TURN_TEXT_LIMIT = 600
 const PREVIEW_LIMIT = 180
+const MAX_HOPS = 2
 
 const cleanName = (raw) => String(raw || '').replace(/^#\s*/, '').trim().toLowerCase()
+const IS_MAIN_QUERY = (raw) => {
+  const s = cleanName(raw)
+  return s === DAILY || s === 'main' || s === cleanName(MAIN_TITLE)
+}
 
 function clip(text, limit = TURN_TEXT_LIMIT) {
   const s = String(text || '').trim()
@@ -55,32 +60,37 @@ function summarizeItems(items) {
   return turns.slice(-RECENT_TURNS)
 }
 
-function resolveChannel(channels, query) {
+function resolveTarget(channels, mainDir, query) {
   const raw = String(query || '').trim()
-  if (!raw) return { error: '請提供頻道名稱或 id。' }
+  if (!raw) return { error: '請提供目標名稱或 id（可填「主對話」或頻道名稱）。' }
+  if (IS_MAIN_QUERY(raw)) return { target: { id: DAILY, name: MAIN_TITLE, dir: mainDir, isMain: true } }
   const byId = channels.find((row) => row.id === raw)
-  if (byId) return { channel: byId }
+  if (byId) return { target: { ...byId, isMain: false } }
   const needle = cleanName(raw)
   const exact = channels.filter((row) => cleanName(row.name) === needle)
-  if (exact.length === 1) return { channel: exact[0] }
+  if (exact.length === 1) return { target: { ...exact[0], isMain: false } }
   if (exact.length > 1) return { error: `有多個叫「${raw}」的頻道，請改用 id：${exact.map((r) => `${r.name} (${r.id})`).join('、')}` }
   const partial = channels.filter((row) => cleanName(row.name).includes(needle))
-  if (partial.length === 1) return { channel: partial[0] }
+  if (partial.length === 1) return { target: { ...partial[0], isMain: false } }
   if (partial.length > 1) return { error: `找到多個相近頻道，請寫完整一點：${partial.map((r) => `# ${r.name}`).join('、')}` }
-  return { error: `找不到頻道「${raw}」。現有頻道：${channels.map((r) => `# ${r.name}`).join('、') || '（無）'}` }
+  const existing = [MAIN_TITLE, ...channels.map((r) => `# ${r.name}`)].join('、')
+  return { error: `找不到「${raw}」。現有對話與頻道：${existing}` }
 }
 
 /**
  * @param {{
  *   library: any,
+ *   mainDir: string,
  *   live: Map<string, Map<string, any>>,
  *   asks: Map<string, any>,
- *   dispatchToChannel: (channelId: string, message: string) => Promise<{ queued: boolean }>
+ *   dispatchToChannel: (targetId: string, message: string, meta: { from: string, hop: number }) => Promise<{ queued: boolean }>
  * }} deps
  */
-function createBridge({ library, live, asks, dispatchToChannel }) {
+function createBridge({ library, mainDir, live, asks, dispatchToChannel }) {
   /** @type {Map<string, ReturnType<typeof createMemory>>} */
   const notes = new Map()
+  /** 追蹤每個對話目前這輪是不是來自跨頻道轉交的深度，防止互相無窮轉發 */
+  const hops = new Map()
 
   function noteOf(id) {
     let mem = notes.get(id)
@@ -91,7 +101,8 @@ function createBridge({ library, live, asks, dispatchToChannel }) {
     return mem
   }
 
-  const dropNote = (id) => { notes.delete(id) }
+  const dropNote = (id) => { notes.delete(id); hops.delete(id) }
+  const resetHop = (id) => { hops.delete(id) }
 
   function statusOf(id) {
     if ([...asks.values()].some((ask) => ask.threadId === id)) return '等你回答'
@@ -143,42 +154,60 @@ function createBridge({ library, live, asks, dispatchToChannel }) {
     return lines.join('\n')
   }
 
+  async function labelOf(id) {
+    if (id === DAILY) return MAIN_TITLE
+    const { channels } = await library.read()
+    const hit = channels.find((row) => row.id === id)
+    return hit ? `# ${hit.name}` : '其他頻道'
+  }
+
   async function listChannels(callerId) {
-    if (callerId !== DAILY) return '只有主對話可以查看所有頻道清單。'
     const { categories, channels } = await library.read()
-    if (!channels.length) return '目前還沒有建立任何頻道。'
     const catMap = new Map(categories.map((cat) => [cat.id, cat.name]))
-    const rows = await Promise.all(channels.map(async (ch) => {
+    const mainNote = (await noteOf(DAILY).read().catch(() => '')).replace(/\s+/g, ' ').trim()
+    const mainMark = callerId === DAILY ? '｜目前位置' : ''
+    const mainPreview = mainNote ? `\n  工作紀錄：${clip(mainNote, PREVIEW_LIMIT)}` : ''
+    const rows = [
+      `- ${MAIN_TITLE}（狀態：${statusOf(DAILY)}｜id: ${DAILY}${mainMark}）\n  實際路徑：${mainDir}${mainPreview}`
+    ]
+    const chRows = await Promise.all(channels.map(async (ch) => {
       const note = (await noteOf(ch.id).read().catch(() => '')).replace(/\s+/g, ' ').trim()
       const cat = catMap.get(ch.categoryId) || '未分類'
+      const here = ch.id === callerId ? '｜目前位置' : ''
       const preview = note ? `\n  工作紀錄：${clip(note, PREVIEW_LIMIT)}` : ''
-      return `- # ${ch.name}（分類：${cat}｜狀態：${statusOf(ch.id)}｜id: ${ch.id}）\n  資料夾：${ch.dir}${preview}`
+      return `- # ${ch.name}（分類：${cat}｜狀態：${statusOf(ch.id)}｜id: ${ch.id}${here}）\n  實際路徑：${ch.dir}${preview}`
     }))
-    return rows.join('\n')
+    return [...rows, ...chRows].join('\n')
   }
 
   async function readChannel(callerId, { channel, query = '' } = {}) {
-    if (callerId !== DAILY) return '頻道之間彼此隔離，不能讀取其他頻道；若要看主對話請用 read_main。'
     const { channels } = await library.read()
-    const found = resolveChannel(channels, channel)
+    const found = resolveTarget(channels, mainDir, channel)
     if (found.error) return found.error
-    return inspect(found.channel.id, query)
+    if (found.target.id === callerId) return '這就是你目前所在的對話，直接檢視目前上下文或用 search_history 即可。'
+    return inspect(found.target.id, query)
   }
 
   async function readMain(callerId, { query = '' } = {}) {
-    if (callerId === DAILY) return '你目前就在主對話裡。'
-    return inspect(DAILY, query)
+    return readChannel(callerId, { channel: DAILY, query })
   }
 
   async function sendToChannel(callerId, { channel, message } = {}) {
-    if (callerId !== DAILY) return '只有主對話可以直接往頻道送訊息。'
     const cleanMsg = String(message || '').trim()
     if (!cleanMsg) return '訊息內容不能是空的。'
     const { channels } = await library.read()
-    const found = resolveChannel(channels, channel)
+    const found = resolveTarget(channels, mainDir, channel)
     if (found.error) return found.error
-    const { queued } = await dispatchToChannel(found.channel.id, cleanMsg)
-    return `已把訊息送進頻道「# ${found.channel.name}」（${queued ? '對方正在忙，已排入插話佇列' : '已開始處理'}）。稍後可用 read_channel 查看它的進度或結果。`
+    if (found.target.id === callerId) return '不能把訊息發給自己目前所在的這個對話。'
+    const nextHop = (hops.get(callerId) || 0) + 1
+    if (nextHop > MAX_HOPS) {
+      return `已達連續跨頻道轉交次數上限（最多 ${MAX_HOPS} 層），為避免無窮互傳已擋下。請先在目前對話整理結果回報使用者。`
+    }
+    const from = await labelOf(callerId)
+    hops.set(found.target.id, nextHop)
+    const { queued } = await dispatchToChannel(found.target.id, cleanMsg, { from, hop: nextHop })
+    const targetName = found.target.isMain ? MAIN_TITLE : `# ${found.target.name}`
+    return `已把訊息送進「${targetName}」（實際路徑：${found.target.dir}；${queued ? '對方正在忙，已排入插話佇列' : '已開始處理'}）。稍後可用 read_channel 查看它的進度或結果。`
   }
 
   async function applyNote(callerId, args) {
@@ -188,7 +217,7 @@ function createBridge({ library, live, asks, dispatchToChannel }) {
     return `${reply}\n目前本對話工作紀錄：\n${text || '（空的）'}`
   }
 
-  return { noteOf, dropNote, statusOf, listChannels, readChannel, readMain, sendToChannel, applyNote }
+  return { noteOf, dropNote, resetHop, statusOf, listChannels, readChannel, readMain, sendToChannel, applyNote }
 }
 
 module.exports = { createBridge }

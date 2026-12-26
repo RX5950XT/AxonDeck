@@ -2,41 +2,137 @@
 <html lang="zh-TW">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
-    <title>Axon 懸浮視窗</title>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' blob:; worker-src blob:; img-src data:" />
+    <title>Axon</title>
     <style>
-      :root {
-        --bg: rgba(20, 23, 30, 0.94);
-        --bg-elevated: rgba(30, 35, 45, 0.92);
-        --surface: rgba(255, 255, 255, 0.06);
-        --surface-hover: rgba(255, 255, 255, 0.11);
-        --border: rgba(255, 255, 255, 0.14);
-        --border-subtle: rgba(255, 255, 255, 0.08);
-        --text: #f3f5f8;
-        --text-2: #a3adb9;
-        --text-3: #6e7885;
-        --accent: #38bdf8;
-        --accent-soft: rgba(56, 189, 248, 0.16);
-        --warning: #f59e0b;
-        --danger: #f87171;
-        --success: #34d399;
-        --shadow: 0 20px 48px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.28);
+      /* 完整對齊 App 六套主題：dark / black / light / christmas / deepseek / nailong；不加截斷陰影 */
+      :root,
+      body[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: rgba(24, 29, 31, 0.96);
+        --surface: rgba(244, 241, 232, 0.06);
+        --surface-hover: rgba(244, 241, 232, 0.11);
+        --code-bg: rgba(12, 15, 17, 0.72);
+        --border: rgba(244, 241, 232, 0.2);
+        --border-subtle: rgba(244, 241, 232, 0.09);
+        --text: #f4f1e8;
+        --text-2: #c5c4bd;
+        --text-3: #8e9492;
+        --accent: #78a3b5;
+        --accent-soft: rgba(120, 163, 181, 0.18);
+        --btn-primary-bg: #78a3b5;
+        --btn-primary-text: #0d1012;
+        --btn-primary-border: transparent;
+        --warning: #e0a83d;
+        --danger: #e86960;
+        --success: #59c889;
+        --radius: 14px;
         --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       }
-      body[data-theme='light'] {
-        --bg: rgba(249, 250, 252, 0.96);
-        --bg-elevated: rgba(255, 255, 255, 0.98);
-        --surface: rgba(15, 23, 42, 0.05);
-        --surface-hover: rgba(15, 23, 42, 0.09);
-        --border: rgba(15, 23, 42, 0.13);
-        --border-subtle: rgba(15, 23, 42, 0.08);
-        --text: #111827;
-        --text-2: #4b5563;
-        --text-3: #9ca3af;
-        --accent: #0284c7;
-        --accent-soft: rgba(2, 132, 199, 0.12);
-        --shadow: 0 18px 40px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+
+      body[data-theme='black'] {
+        color-scheme: dark;
+        --bg: rgba(10, 10, 11, 0.98);
+        --surface: rgba(255, 255, 255, 0.055);
+        --surface-hover: rgba(255, 255, 255, 0.1);
+        --code-bg: rgba(255, 255, 255, 0.045);
+        --border: rgba(255, 255, 255, 0.18);
+        --border-subtle: rgba(255, 255, 255, 0.08);
+        --text: #ececec;
+        --text-2: #b4b4b4;
+        --text-3: #7f7f7f;
+        --accent: #78a3b5;
+        --accent-soft: rgba(120, 163, 181, 0.18);
+        --btn-primary-bg: #78a3b5;
+        --btn-primary-text: #000000;
+        --btn-primary-border: transparent;
       }
+
+      body[data-theme='light'] {
+        color-scheme: light;
+        --bg: rgba(250, 250, 247, 0.98);
+        --surface: rgba(30, 37, 40, 0.055);
+        --surface-hover: rgba(30, 37, 40, 0.095);
+        --code-bg: rgba(30, 37, 40, 0.05);
+        --border: rgba(30, 37, 40, 0.2);
+        --border-subtle: rgba(30, 37, 40, 0.09);
+        --text: #1e2528;
+        --text-2: #4f5b5e;
+        --text-3: #6c787b;
+        --accent: #3d6a7d;
+        --accent-soft: rgba(61, 106, 125, 0.13);
+        --btn-primary-bg: #3d6a7d;
+        --btn-primary-text: #ffffff;
+        --btn-primary-border: transparent;
+        --warning: #8a5a08;
+        --danger: #a33d38;
+        --success: #1b7048;
+      }
+
+      body[data-theme='christmas'] {
+        color-scheme: dark;
+        --bg: linear-gradient(165deg, rgba(20, 39, 32, 0.97) 0%, rgba(14, 28, 22, 0.98) 100%);
+        --surface: rgba(255, 246, 228, 0.065);
+        --surface-hover: rgba(255, 246, 228, 0.11);
+        --code-bg: rgba(8, 18, 14, 0.7);
+        --border: rgba(255, 240, 214, 0.24);
+        --border-subtle: rgba(255, 240, 214, 0.11);
+        --text: #fbf6ec;
+        --text-2: #d6cfbf;
+        --text-3: #9aa898;
+        --accent: #e8bb62;
+        --accent-soft: rgba(232, 187, 98, 0.18);
+        --btn-primary-bg: #e8bb62;
+        --btn-primary-text: #10201a;
+        --btn-primary-border: transparent;
+        --warning: #f0b84a;
+        --danger: #f2716b;
+        --success: #6fd39a;
+      }
+
+      body[data-theme='deepseek'] {
+        color-scheme: light;
+        --bg: linear-gradient(165deg, rgba(255, 255, 255, 0.98) 0%, rgba(241, 245, 255, 0.98) 100%);
+        --surface: rgba(30, 45, 110, 0.055);
+        --surface-hover: rgba(30, 45, 110, 0.1);
+        --code-bg: rgba(30, 45, 110, 0.055);
+        --border: rgba(40, 60, 150, 0.22);
+        --border-subtle: rgba(40, 60, 150, 0.1);
+        --text: #17204a;
+        --text-2: #424d7c;
+        --text-3: #6a75a8;
+        --accent: #3f5ef0;
+        --accent-soft: rgba(63, 94, 240, 0.12);
+        --btn-primary-bg: linear-gradient(135deg, #2e4bd8 0%, #3f5ef0 55%, #5b86ff 100%);
+        --btn-primary-text: #ffffff;
+        --btn-primary-border: #2e4bd8;
+        --warning: #8a5a08;
+        --danger: #b23a4a;
+        --success: #1b7a4f;
+      }
+
+      body[data-theme='nailong'] {
+        color-scheme: light;
+        --bg: linear-gradient(165deg, rgba(255, 253, 246, 0.98) 0%, rgba(255, 245, 214, 0.98) 100%);
+        --surface: rgba(150, 100, 10, 0.07);
+        --surface-hover: rgba(214, 150, 10, 0.16);
+        --code-bg: rgba(150, 100, 10, 0.065);
+        --border: rgba(180, 126, 20, 0.3);
+        --border-subtle: rgba(150, 100, 20, 0.14);
+        --text: #3a2810;
+        --text-2: #67502c;
+        --text-3: #8b7247;
+        --accent: #2a7438;
+        --accent-soft: rgba(249, 200, 50, 0.34);
+        --btn-primary-bg: linear-gradient(180deg, #ffdc6b 0%, #f7c33a 100%);
+        --btn-primary-text: #3a2810;
+        --btn-primary-border: #e0a51a;
+        --warning: #8a5606;
+        --danger: #b5382c;
+        --success: #24703a;
+        --radius: 20px;
+      }
+
       * { box-sizing: border-box; }
       html, body {
         width: 100%;
@@ -44,14 +140,14 @@
         margin: 0;
         overflow: hidden;
         background: transparent;
-        font-family: 'Segoe UI', 'Microsoft JhengHei UI', system-ui, sans-serif;
+        font-family: 'Segoe UI', 'Microsoft JhengHei', 'Noto Sans TC', system-ui, sans-serif;
         color: var(--text);
         user-select: none;
       }
       .stage {
         width: 100%;
         height: 100%;
-        padding: 16px 18px 18px;
+        padding: 6px 8px 4px;
         display: flex;
         flex-direction: column;
         justify-content: flex-end;
@@ -61,24 +157,25 @@
         flex-direction: column;
         max-height: 100%;
         border: 1px solid var(--border);
-        border-radius: 16px;
+        border-radius: var(--radius);
         background: var(--bg);
-        box-shadow: var(--shadow);
+        box-shadow: none;
         overflow: hidden;
         transition: border-color 150ms var(--ease-out);
       }
       .card.is-dragover {
         border-color: var(--accent);
-        box-shadow: var(--shadow), 0 0 0 2px var(--accent-soft);
       }
       .head {
         display: flex;
         align-items: center;
         gap: 8px;
-        padding: 9px 10px 9px 14px;
+        padding: 7px 9px 7px 13px;
         border-bottom: 1px solid var(--border-subtle);
-        -webkit-app-region: drag;
+        flex: none;
+        cursor: grab;
       }
+      .head.is-dragging { cursor: grabbing; }
       .brand {
         display: flex;
         align-items: center;
@@ -86,16 +183,8 @@
         min-width: 0;
         flex: 1;
       }
-      .brand svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+      .brand svg { width: 15px; height: 15px; color: var(--accent); flex: none; }
       .brand-title { font-size: 13px; font-weight: 600; letter-spacing: 0.01em; }
-      .pill {
-        padding: 1px 7px;
-        border-radius: 999px;
-        background: var(--surface);
-        color: var(--text-2);
-        font-size: 11px;
-        font-weight: 500;
-      }
       .dot {
         width: 7px;
         height: 7px;
@@ -108,8 +197,7 @@
       .head-actions {
         display: flex;
         align-items: center;
-        gap: 3px;
-        -webkit-app-region: no-drag;
+        gap: 2px;
       }
       .icon-btn {
         display: inline-flex;
@@ -126,31 +214,156 @@
         transition: background-color 130ms var(--ease-out), color 130ms var(--ease-out), transform 110ms var(--ease-out);
       }
       .icon-btn:hover { background: var(--surface-hover); color: var(--text); }
-      .icon-btn:active { transform: scale(0.95); }
-      .icon-btn.is-active { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+      .icon-btn:active { transform: scale(0.94); }
+      .icon-btn.is-active { background: var(--accent-soft); color: var(--accent); }
       .icon-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
+      /* 對話區：順暢滑動＋細捲軸＋富文本排版 */
       .feed {
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        max-height: 290px;
-        padding: 10px 14px;
+        flex: 0 1 auto;
+        min-height: 0;
+        gap: 10px;
+        max-height: 410px;
+        padding: 12px 14px;
         overflow-y: auto;
+        overscroll-behavior: contain;
         border-bottom: 1px solid var(--border-subtle);
         user-select: text;
       }
       .feed[hidden] { display: none; }
-      .msg { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
+      .feed::-webkit-scrollbar { width: 6px; }
+      .feed::-webkit-scrollbar-track { background: transparent; }
+      .feed::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+      .feed-earlier {
+        align-self: center;
+        padding: 4px 12px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-2);
+        font: inherit;
+        font-size: 11.5px;
+        cursor: pointer;
+        transition: background-color 130ms var(--ease-out), color 130ms var(--ease-out);
+      }
+      .feed-earlier:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+      .feed-earlier:disabled { opacity: 0.55; cursor: default; }
+      .feed-earlier[hidden] { display: none; }
+      .msg { font-size: 13.5px; line-height: 1.65; overflow-wrap: anywhere; }
       .msg-user {
         align-self: flex-end;
-        max-width: 86%;
-        padding: 6px 11px;
+        max-width: 88%;
+        padding: 7px 11px;
         border-radius: 12px 12px 4px 12px;
         background: var(--accent-soft);
         color: var(--text);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        white-space: pre-wrap;
       }
-      .msg-ai { color: var(--text); }
+      .msg-user-imgs { display: flex; flex-wrap: wrap; gap: 6px; }
+      .msg-user-imgs img { max-width: 160px; max-height: 110px; border-radius: 8px; object-fit: cover; display: block; }
+      .msg-user-quotes { display: flex; flex-direction: column; gap: 4px; }
+      .msg-user-quote {
+        margin: 0;
+        padding: 4px 8px;
+        border-left: 2.5px solid var(--accent);
+        background: var(--surface);
+        border-radius: 0 6px 6px 0;
+        font-size: 12px;
+        color: var(--text-2);
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .msg-user-files { display: flex; flex-wrap: wrap; gap: 4px; }
+      .msg-file-tag {
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: var(--surface);
+        font-size: 11.5px;
+        color: var(--text-2);
+      }
+
+      /* 富文本回答 */
+      .msg-ai { color: var(--text); display: flex; flex-direction: column; gap: 6px; }
+      .msg-ai p { margin: 0; white-space: pre-wrap; }
+      .msg-ai h1, .msg-ai h2, .msg-ai h3, .msg-ai h4 { margin: 4px 0 0; font-weight: 700; line-height: 1.4; }
+      .msg-ai h1 { font-size: 16px; }
+      .msg-ai h2 { font-size: 15px; }
+      .msg-ai h3, .msg-ai h4 { font-size: 14px; }
+      .msg-ai ul, .msg-ai ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+      .msg-ai li { line-height: 1.6; }
+      .msg-ai blockquote {
+        margin: 0;
+        padding: 4px 10px;
+        border-left: 3px solid var(--accent);
+        color: var(--text-2);
+        background: var(--surface);
+        border-radius: 0 6px 6px 0;
+      }
+      .msg-ai hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 4px 0; }
+      .msg-ai code {
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--code-bg);
+        font-family: 'Cascadia Code', Consolas, monospace;
+        font-size: 12.5px;
+      }
+      .msg-ai a { color: var(--accent); text-decoration: none; cursor: pointer; }
+      .msg-ai a:hover { text-decoration: underline; }
+      .md-code-box {
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        background: var(--code-bg);
+        overflow: hidden;
+      }
+      .md-code-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 4px 10px;
+        border-bottom: 1px solid var(--border-subtle);
+        font-size: 11px;
+        color: var(--text-3);
+      }
+      .md-code-copy {
+        border: 0;
+        background: none;
+        color: var(--text-2);
+        font: inherit;
+        font-size: 11px;
+        cursor: pointer;
+        padding: 1px 6px;
+        border-radius: 5px;
+      }
+      .md-code-copy:hover { background: var(--surface-hover); color: var(--text); }
+      .md-code-box pre {
+        margin: 0;
+        padding: 8px 10px;
+        overflow-x: auto;
+        font-family: 'Cascadia Code', Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.55;
+        white-space: pre;
+      }
+      .md-table-wrap { overflow-x: auto; }
+      .msg-ai table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+      .msg-ai th, .msg-ai td { padding: 5px 8px; border: 1px solid var(--border-subtle); text-align: left; }
+      .msg-ai th { background: var(--surface); font-weight: 600; }
+      .md-visual-note {
+        padding: 6px 10px;
+        border: 1px dashed var(--border);
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--text-2);
+      }
+      .md-photo { max-width: 100%; max-height: 220px; border-radius: 8px; display: block; margin-top: 2px; }
+
       .msg-step {
         display: flex;
         align-items: center;
@@ -171,23 +384,111 @@
       .msg-error {
         padding: 7px 10px;
         border-radius: 8px;
-        background: rgba(248, 113, 113, 0.14);
+        background: color-mix(in srgb, var(--danger) 14%, transparent);
         color: var(--danger);
         font-size: 12.5px;
       }
       .msg-working { font-size: 12.5px; color: var(--text-2); animation: pulse 1.5s ease-in-out infinite; }
+      .msg-ai.is-streaming > :last-child::after {
+        content: '';
+        display: inline-block;
+        width: 6px;
+        height: 13px;
+        margin-left: 4px;
+        vertical-align: -2px;
+        border-radius: 2px;
+        background: var(--accent);
+        animation: pulse 0.9s ease-in-out infinite;
+      }
+
+      /* 即時語音通話條（無自動靜音掛斷，只有使用者指示才結束） */
+      .voice-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 12px;
+        border-bottom: 1px solid var(--border-subtle);
+        background: var(--accent-soft);
+        flex: none;
+      }
+      .voice-bar[hidden] { display: none; }
+      .voice-waves {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        height: 18px;
+        flex: none;
+      }
+      .voice-wave {
+        width: 3px;
+        height: 16px;
+        border-radius: 999px;
+        background: var(--accent);
+        transform: scaleY(0.24);
+        transform-origin: center;
+        transition: transform 90ms var(--ease-out);
+      }
+      .voice-bar.is-speaking .voice-wave { background: var(--success); }
+      .voice-bar.is-working .voice-wave { background: var(--warning); }
+      .voice-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .voice-status {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .voice-hint {
+        font-size: 11px;
+        color: var(--text-2);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .voice-watch-tag {
+        padding: 3px 9px;
+        border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 600;
+        flex: none;
+      }
+      .voice-watch-tag[hidden] { display: none; }
+
+      .notice-action {
+        border: 0;
+        padding: 0 4px;
+        margin-left: 6px;
+        background: none;
+        color: var(--accent);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        text-decoration: underline;
+        cursor: pointer;
+      }
 
       .ask {
         padding: 10px 14px;
         border-bottom: 1px solid var(--border-subtle);
-        background: rgba(245, 158, 11, 0.08);
+        background: color-mix(in srgb, var(--warning) 10%, transparent);
+        flex: none;
       }
       .ask[hidden] { display: none; }
       .ask-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.5; }
       .ask-detail {
         margin: 6px 0 0;
         padding: 6px 8px;
-        max-height: 90px;
+        max-height: 82px;
         overflow: auto;
         border-radius: 6px;
         background: var(--surface);
@@ -198,13 +499,13 @@
       }
       .ask-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
-      .composer { padding: 10px 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+      .composer { padding: 9px 11px 10px; display: flex; flex-direction: column; gap: 7px; flex: none; }
       .chips { display: flex; flex-wrap: wrap; gap: 6px; }
       .chips[hidden] { display: none; }
       .chip {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
+        gap: 6px;
         padding: 3px 8px;
         border: 1px solid var(--border);
         border-radius: 8px;
@@ -212,7 +513,7 @@
         font-size: 12px;
         max-width: 100%;
       }
-      .chip img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; }
+      .chip img { width: 26px; height: 26px; object-fit: cover; border-radius: 5px; }
       .chip-x {
         border: 0;
         background: none;
@@ -227,8 +528,8 @@
       textarea {
         width: 100%;
         min-height: 24px;
-        max-height: 110px;
-        padding: 2px 2px;
+        max-height: 104px;
+        padding: 2px;
         border: 0;
         outline: none;
         resize: none;
@@ -245,78 +546,101 @@
         align-items: center;
         gap: 6px;
       }
-      .bar-meta {
+      .bar-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .bar-notice {
         flex: 1;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: 11.5px;
-        color: var(--text-3);
-      }
-      .toast {
-        font-size: 11.5px;
         color: var(--accent);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        padding-left: 4px;
+      }
+      .bar-notice.is-warn { color: var(--warning); }
+      .bar-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
       }
       .btn {
-        height: 30px;
-        padding: 0 12px;
+        height: 34px;
+        padding: 0 14px;
         border: 1px solid var(--border);
-        border-radius: 9px;
+        border-radius: 10px;
         background: var(--surface);
         color: var(--text);
         font: inherit;
-        font-size: 12.5px;
+        font-size: 13px;
         font-weight: 500;
         cursor: pointer;
-        transition: background-color 130ms var(--ease-out), transform 110ms var(--ease-out), opacity 130ms var(--ease-out);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        transition: background-color 130ms var(--ease-out), border-color 130ms var(--ease-out), transform 110ms var(--ease-out), opacity 130ms var(--ease-out);
       }
       .btn:hover:not(:disabled) { background: var(--surface-hover); }
-      .btn:active:not(:disabled) { transform: scale(0.97); }
-      .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+      .btn:active:not(:disabled) { transform: scale(0.96); }
+      .btn:disabled { opacity: 0.42; cursor: not-allowed; }
       .btn-primary {
-        border-color: transparent;
-        background: var(--accent);
-        color: #06131c;
+        border-color: var(--btn-primary-border);
+        background: var(--btn-primary-bg);
+        color: var(--btn-primary-text);
         font-weight: 600;
       }
-      body[data-theme='light'] .btn-primary { color: #ffffff; }
-      .btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+      .btn-primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--btn-primary-bg); }
+      .btn-tool {
+        width: 40px;
+        padding: 0;
+        color: var(--text-2);
+      }
+      .btn-tool:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+      .btn-tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+      .btn-voice { color: var(--text); }
+      .btn-voice.is-live {
+        border-color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 18%, transparent);
+        color: var(--danger);
+      }
+      .btn-voice.is-live:hover:not(:disabled) {
+        border-color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 28%, transparent);
+        color: var(--danger);
+      }
 
       @keyframes pulse { 50% { opacity: 0.4; } }
       @media (prefers-reduced-motion: reduce) {
-        .dot.is-running, .msg-step.is-running .msg-step-dot, .msg-working { animation: none; }
-        .icon-btn, .btn, .card { transition: none; }
+        .dot.is-running, .msg-step.is-running .msg-step-dot, .msg-working, .msg-ai.is-streaming > :last-child::after { animation: none; }
+        .icon-btn, .btn, .card, .voice-wave { transition: none; }
       }
     </style>
   </head>
   <body data-theme="dark">
     <div class="stage">
       <div id="card" class="card">
-        <header class="head">
+        <header id="dragHead" class="head" title="多螢幕時可按住此處拖到另一塊螢幕">
           <div class="brand">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M7.5 12.5a3.5 3.5 0 1 1 3.5 3.5 3.5 3.5 0 0 1-3.5-3.5Z" />
               <path d="M8.6 10 5 6M12.2 9.2 13.5 4.5M7.6 13.6 3 15m10.5 0 5 4.5M18.5 19.5h3M18.5 19.5V22" />
             </svg>
             <span class="brand-title">Axon</span>
-            <span class="pill">主對話</span>
             <span id="statusDot" class="dot" aria-hidden="true"></span>
           </div>
           <div class="head-actions">
-            <button type="button" id="btnLook" class="icon-btn" title="看目前畫面並提問" aria-label="看目前畫面並提問">
-              <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+            <button type="button" id="btnToggleFeed" class="icon-btn" title="展開／收合對話紀錄" aria-label="展開或收合對話紀錄" hidden>
+              <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
             </button>
-            <button type="button" id="btnVoice" class="icon-btn" title="語音對話（階段 B 開放）" aria-label="語音對話">
-              <svg viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z" /></svg>
-            </button>
-            <button type="button" id="btnGaze" class="icon-btn" title="眼動跟隨（階段 D 開放）" aria-label="眼動跟隨">
+            <button type="button" id="btnGaze" class="icon-btn" title="多螢幕扭頭跟隨（階段 D 開放）" aria-label="多螢幕扭頭跟隨">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /></svg>
             </button>
-            <button type="button" id="btnOpenMain" class="icon-btn" title="切換回 AxonDeck 主視窗" aria-label="切換回 AxonDeck 主視窗">
+            <button type="button" id="btnOpenMain" class="icon-btn" title="切回主視窗" aria-label="切回主視窗">
               <svg viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
             </button>
             <button type="button" id="btnHide" class="icon-btn" title="收起（Esc）" aria-label="收起">
@@ -325,18 +649,43 @@
           </div>
         </header>
 
-        <div id="feed" class="feed" hidden></div>
+        <div id="feed" class="feed" hidden>
+          <button type="button" id="btnEarlier" class="feed-earlier" hidden>載入更早的對話</button>
+        </div>
         <div id="askBox" class="ask" hidden></div>
+        <div id="voiceBar" class="voice-bar" hidden>
+          <div class="voice-waves" aria-hidden="true">
+            <span class="voice-wave"></span>
+            <span class="voice-wave"></span>
+            <span class="voice-wave"></span>
+            <span class="voice-wave"></span>
+          </div>
+          <div class="voice-meta">
+            <span id="voiceStatus" class="voice-status">連線中…</span>
+            <span id="voiceHint" class="voice-hint">再按一次麥克風或說結束即可關閉</span>
+          </div>
+          <span id="voiceWatchTag" class="voice-watch-tag" hidden>持續看畫面中</span>
+        </div>
 
         <div class="composer">
           <div id="chips" class="chips" hidden></div>
           <textarea id="input" rows="1" placeholder="交代 Axon 做事…（可拖檔案、貼圖片）"></textarea>
           <div class="bar">
-            <button type="button" id="btnAttach" class="icon-btn" title="附加檔案" aria-label="附加檔案">
-              <svg viewBox="0 0 24 24"><path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg>
-            </button>
-            <span id="meta" class="bar-meta"></span>
-            <button type="button" id="btnSend" class="btn btn-primary">送出</button>
+            <div class="bar-left">
+              <button type="button" id="btnAttach" class="btn btn-tool" title="附加檔案" aria-label="附加檔案">
+                <svg viewBox="0 0 24 24"><path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg>
+              </button>
+              <button type="button" id="btnSnip" class="btn btn-tool" title="框選畫面並帶入輸入框" aria-label="框選畫面">
+                <svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+              </button>
+            </div>
+            <span id="notice" class="bar-notice"></span>
+            <div class="bar-right">
+              <button type="button" id="btnVoice" class="btn btn-tool btn-voice" title="開始端到端語音對話" aria-label="語音對話">
+                <svg id="voiceIcon" viewBox="0 0 24 24"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z" /></svg>
+              </button>
+              <button type="button" id="btnSend" class="btn btn-primary">送出</button>
+            </div>
           </div>
           <input type="file" id="fileInput" multiple hidden />
         </div>
@@ -348,24 +697,392 @@
         const api = window.axonOverlay
         const $ = (id) => document.getElementById(id)
         const DAILY = 'daily'
-        const MAX_ITEMS = 14
         const MAX_EDGE = 1600
+        const SNIP_PROMPT = '看一下這張截圖，'
+        const THEMES = new Set(['dark', 'black', 'light', 'christmas', 'deepseek', 'nailong'])
+        const IMAGE_NAME_RE = /^p\d+\.(?:jpg|jpeg|png|webp|gif)$/i
         const LABELS = {
           read: '看檔案', write: '寫檔案', edit: '改檔案', powershell: '執行指令', bash: '執行指令',
           web_search: '搜尋網路', web_fetch: '讀網頁', look_at_screen: '看畫面', remember: '記住',
           channel_note: '記下筆記', list_channels: '查看頻道', read_channel: '讀頻道', send_to_channel: '傳訊息到頻道',
-          schedule: '排程', find_images: '找照片', make_image: '畫圖', read_document: '讀文件', show_file: '交付檔案'
+          schedule: '排程', find_images: '找照片', make_image: '畫圖', read_document: '讀文件', show_file: '交付檔案',
+          ask_agent: '交給主對話處理', agent_status: '查看背景進度', steer_agent: '補充指示', stop_agent: '停止背景工作', stop_watching_screen: '停止看畫面', end_voice: '結束語音'
         }
 
-        const items = new Map()
+        const shown = new Map()
+        const imgCache = new Map()
+        let before = 0
+        let loadingEarlier = false
         let busy = false
         let hasModel = false
-        let modelLabel = ''
+        let hasVoiceModel = false
+        let voiceStatus = 'idle'
+        let voiceOwner = ''
+        let voiceWatching = false
+        let voiceWatchMode = 'none'
+        let voiceCostDollars = 0
+        let voiceRotation = false
+        let voiceTool = ''
+        const voiceCostText = () => (voiceCostDollars > 0 ? ` · 本次約 $${voiceCostDollars < 0.01 ? voiceCostDollars.toFixed(4) : voiceCostDollars.toFixed(3)}` : '')
+        let voiceStarting = false
+        let voiceUserStopped = false
+        let streamingVoiceKey = ''
         let sending = false
         let currentAsk = null
         let attached = []
         let toastTimer = 0
-        let feedOpen = false
+        let feedOpen = true
+        let pinned = true
+        let lastScrollTop = 0
+
+        /* ── 雙向 24kHz PCM16 語音音訊管線（回音消除＋零縫隙播放＋即時插話打斷） ── */
+
+        const TARGET_RATE = 24000
+        const CHUNK_SAMPLES = 2400 // 100ms @ 24kHz
+        let micStream = null
+        let recCtx = null
+        let recSource = null
+        let recNode = null
+        let recBlobUrl = ''
+        let playCtx = null
+        let nextPlayTime = 0
+        const playingSources = new Set()
+        let pcmCarry = new Int16Array(0)
+        const waveBars = [...document.querySelectorAll('.voice-wave')]
+
+        function setWaveLevel(level) {
+          const clamped = Math.max(0, Math.min(1, level))
+          const weights = [0.65, 1, 0.85, 0.55]
+          waveBars.forEach((bar, i) => {
+            const scale = Math.max(0.22, Math.min(1, 0.22 + clamped * weights[i]))
+            bar.style.transform = `scaleY(${scale.toFixed(3)})`
+          })
+        }
+
+        function resampleTo24k(input, fromRate) {
+          if (fromRate === TARGET_RATE) return input
+          const ratio = fromRate / TARGET_RATE
+          const outLen = Math.max(1, Math.round(input.length / ratio))
+          const out = new Float32Array(outLen)
+          for (let i = 0; i < outLen; i += 1) {
+            const pos = i * ratio
+            const idx = Math.floor(pos)
+            const frac = pos - idx
+            const a = input[idx] || 0
+            const b = input[Math.min(idx + 1, input.length - 1)] || 0
+            out[i] = a + (b - a) * frac
+          }
+          return out
+        }
+
+        function floatToInt16(floats) {
+          const out = new Int16Array(floats.length)
+          for (let i = 0; i < floats.length; i += 1) {
+            const s = Math.max(-1, Math.min(1, floats[i]))
+            out[i] = s < 0 ? s * 0x8000 : s * 0x7fff
+          }
+          return out
+        }
+
+        function bytesToBase64(bytes) {
+          let bin = ''
+          const step = 0x8000
+          for (let i = 0; i < bytes.length; i += step) {
+            bin += String.fromCharCode(...bytes.subarray(i, i + step))
+          }
+          return btoa(bin)
+        }
+
+        function pushMicSamples(floats, sampleRate) {
+          // 一定要等 session.updated 進入 listening/speaking/working 才送音訊，避免剛連上搶跑被上游踢斷
+          if (voiceOwner !== 'overlay' || voiceStatus === 'idle' || voiceStatus === 'connecting' || voiceStatus === 'reconnecting') return
+          let sumSq = 0
+          for (let i = 0; i < floats.length; i += 1) sumSq += floats[i] * floats[i]
+          const rms = Math.sqrt(sumSq / Math.max(1, floats.length))
+          if (voiceStatus === 'listening') setWaveLevel(Math.min(1, rms * 6.5))
+          const resampled = resampleTo24k(floats, sampleRate)
+          const pcm = floatToInt16(resampled)
+          const merged = new Int16Array(pcmCarry.length + pcm.length)
+          merged.set(pcmCarry, 0)
+          merged.set(pcm, pcmCarry.length)
+          let offset = 0
+          while (merged.length - offset >= CHUNK_SAMPLES) {
+            const slice = merged.subarray(offset, offset + CHUNK_SAMPLES)
+            const u8 = new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)
+            api.voiceAudio(bytesToBase64(u8))
+            offset += CHUNK_SAMPLES
+          }
+          pcmCarry = merged.slice(offset)
+        }
+
+        async function startMicCapture() {
+          if (micStream) return
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1
+            }
+          })
+          recCtx = new AudioContext({ sampleRate: TARGET_RATE })
+          if (recCtx.state === 'suspended') await recCtx.resume()
+          recSource = recCtx.createMediaStreamSource(micStream)
+          pcmCarry = new Int16Array(0)
+          const rate = recCtx.sampleRate
+
+          if (recCtx.audioWorklet) {
+            try {
+              const code = `class AxonPcmProc extends AudioWorkletProcessor { process(inputs) { const ch = inputs[0]?.[0]; if (ch && ch.length) this.port.postMessage(ch.slice()); return true } } registerProcessor('axon-pcm-proc', AxonPcmProc)`
+              recBlobUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }))
+              await recCtx.audioWorklet.addModule(recBlobUrl)
+              const node = new AudioWorkletNode(recCtx, 'axon-pcm-proc')
+              node.port.onmessage = (ev) => pushMicSamples(ev.data, rate)
+              recSource.connect(node)
+              recNode = node
+              return
+            } catch { /* AudioWorklet 失敗時退回 ScriptProcessorNode */ }
+          }
+          const sp = recCtx.createScriptProcessor(2048, 1, 1)
+          sp.onaudioprocess = (ev) => pushMicSamples(ev.inputBuffer.getChannelData(0), rate)
+          recSource.connect(sp)
+          sp.connect(recCtx.destination)
+          recNode = sp
+        }
+
+        function stopMicCapture() {
+          pcmCarry = new Int16Array(0)
+          try { recNode?.disconnect() } catch { /* ignore */ }
+          try { recSource?.disconnect() } catch { /* ignore */ }
+          if (recBlobUrl) { URL.revokeObjectURL(recBlobUrl); recBlobUrl = '' }
+          if (micStream) {
+            for (const track of micStream.getTracks()) track.stop()
+            micStream = null
+          }
+          if (recCtx) { void recCtx.close().catch(() => {}); recCtx = null }
+          recSource = null
+          recNode = null
+          setWaveLevel(0)
+        }
+
+        function stopAudioPlayback() {
+          for (const src of playingSources) {
+            try { src.stop() } catch { /* ignore */ }
+          }
+          playingSources.clear()
+          nextPlayTime = 0
+        }
+
+        function playPcmBase64(b64) {
+          if (!b64) return
+          if (!playCtx) playCtx = new AudioContext({ sampleRate: TARGET_RATE })
+          if (playCtx.state === 'suspended') void playCtx.resume()
+          const raw = atob(b64)
+          const len = Math.floor(raw.length / 2)
+          if (!len) return
+          const bytes = new Uint8Array(len * 2)
+          for (let i = 0; i < bytes.length; i += 1) bytes[i] = raw.charCodeAt(i)
+          const int16 = new Int16Array(bytes.buffer)
+          const floats = new Float32Array(len)
+          let sumSq = 0
+          for (let i = 0; i < len; i += 1) {
+            const v = int16[i] / 0x8000
+            floats[i] = v
+            sumSq += v * v
+          }
+          setWaveLevel(Math.min(1, Math.sqrt(sumSq / len) * 5.2))
+          const buf = playCtx.createBuffer(1, len, TARGET_RATE)
+          buf.copyToChannel(floats, 0)
+          const src = playCtx.createBufferSource()
+          src.buffer = buf
+          src.connect(playCtx.destination)
+          const now = playCtx.currentTime
+          if (nextPlayTime < now + 0.015) nextPlayTime = now + 0.025
+          src.start(nextPlayTime)
+          nextPlayTime += buf.duration
+          playingSources.add(src)
+          src.onended = () => {
+            playingSources.delete(src)
+            if (!playingSources.size && voiceStatus === 'listening') setWaveLevel(0)
+          }
+        }
+
+        function renderVoiceUi() {
+          const active = voiceStatus !== 'idle'
+          const bar = $('voiceBar')
+          const btn = $('btnVoice')
+          const watchTag = $('voiceWatchTag')
+          const statusEl = $('voiceStatus')
+          const hintEl = $('voiceHint')
+          bar.hidden = !active
+          bar.classList.toggle('is-speaking', voiceStatus === 'speaking')
+          bar.classList.toggle('is-working', voiceStatus === 'working' || voiceStatus === 'reconnecting')
+          btn.classList.toggle('is-live', active)
+          btn.disabled = voiceStarting
+          watchTag.hidden = !active || !voiceWatching
+          watchTag.title = voiceWatchMode === 'continuous'
+            ? '持續看畫面中（畫面有變動才更新；完全沒對話且畫面靜止 5 分鐘自動關閉）'
+            : '持續看畫面中（畫面有變動才更新；到時間自動關閉）'
+          btn.title = active
+            ? '結束語音對話'
+            : hasVoiceModel
+              ? '開始端到端語音對話'
+              : '尚未設定即時語音模型（點此查看設定）'
+          const cost = voiceCostText()
+          if (voiceStatus === 'connecting') {
+            statusEl.textContent = '正在連線端到端語音…'
+            hintEl.textContent = '連上後就能直接開口說話'
+          } else if (voiceStatus === 'reconnecting') {
+            statusEl.textContent = voiceRotation ? '整理對話記憶，無縫接續中…' : '連線抖動，正在自動重新連線…'
+            hintEl.textContent = voiceRotation ? `幫你省流量，馬上接回${cost}` : `不用重按，稍等一下就好${cost}`
+          } else if (voiceStatus === 'speaking') {
+            statusEl.textContent = 'Axon 正在說話…'
+            hintEl.textContent = `${voiceWatching ? '持續看畫面中 · 隨時開口即可插話打斷' : '逐字稿即時更新中，隨時開口即可插話打斷'}${cost}`
+          } else if (voiceStatus === 'working') {
+            const label = LABELS[voiceTool] || voiceTool || '處理中'
+            statusEl.textContent = `正在${label}…`
+            hintEl.textContent = `完成後會直接用語音回報${cost}`
+          } else if (voiceStatus === 'listening') {
+            statusEl.textContent = voiceOwner === 'main' ? '主視窗語音通話中…' : '聆聽中，請說…'
+            hintEl.textContent = `${voiceWatching ? '持續看畫面中（變動才更新）· 靜音不傳音訊' : '靜音自動省流量，可以慢慢想 · 再按麥克風或說結束即關閉'}${cost}`
+          }
+          renderStatus()
+        }
+
+        async function startVoiceSession() {
+          if (voiceStarting || voiceStatus !== 'idle') return
+          if (!hasVoiceModel) {
+            setNoticeWithAction('尚未在模型設定加入即時語音模型', '前往模型設定', () => api.openModelSettings())
+            return
+          }
+          voiceStarting = true
+          voiceUserStopped = false
+          voiceOwner = 'overlay'
+          voiceWatching = false
+          voiceWatchMode = 'none'
+          voiceCostDollars = 0
+          voiceRotation = false
+          voiceStatus = 'connecting'
+          voiceTool = ''
+          renderVoiceUi()
+          try {
+            await startMicCapture()
+            if (voiceUserStopped) return
+            const res = await api.voiceStart()
+            if (!res?.ok) throw new Error(res?.error?.message || '無法開啟即時語音')
+            if (voiceUserStopped || res.data?.cancelled) {
+              stopMicCapture()
+              stopAudioPlayback()
+              voiceOwner = ''
+              voiceStatus = 'idle'
+              return
+            }
+            feedOpen = true
+            syncFeedVisibility()
+          } catch (err) {
+            stopMicCapture()
+            stopAudioPlayback()
+            voiceOwner = ''
+            voiceWatching = false
+            voiceStatus = 'idle'
+            if (!voiceUserStopped) {
+              const msg = err?.name === 'NotAllowedError'
+                ? '沒有麥克風權限，請在系統設定允許 AxonDeck 使用麥克風'
+                : err?.name === 'NotFoundError'
+                  ? '找不到可用的麥克風裝置'
+                  : (err?.message || '無法啟動語音對話')
+              setNotice(msg, true)
+            }
+          } finally {
+            voiceStarting = false
+            renderVoiceUi()
+          }
+        }
+
+        async function stopVoiceSession() {
+          voiceUserStopped = true
+          stopMicCapture()
+          stopAudioPlayback()
+          streamingVoiceKey = ''
+          voiceOwner = ''
+          voiceWatching = false
+          voiceWatchMode = 'none'
+          voiceCostDollars = 0
+          voiceRotation = false
+          voiceStatus = 'idle'
+          voiceTool = ''
+          renderVoiceUi()
+          await api.voiceStop().catch(() => {})
+        }
+
+        function onVoiceEvent(ev) {
+          if (!ev) return
+          if (ev.type === 'audio') {
+            playPcmBase64(ev.data)
+            return
+          }
+          if (ev.type === 'interrupt') {
+            stopAudioPlayback()
+            return
+          }
+          if (ev.type === 'cost') {
+            if (Number.isFinite(Number(ev.costDollars))) {
+              voiceCostDollars = Number(ev.costDollars)
+              renderVoiceUi()
+            }
+            return
+          }
+          if (ev.type === 'watch') {
+            voiceWatching = Boolean(ev.watching)
+            voiceWatchMode = ev.mode || (voiceWatching ? 'timed' : 'none')
+            if (!voiceWatching && ev.reason === 'idle') setNotice('長時間未對話且畫面無變化，已自動停止持續看畫面')
+            renderVoiceUi()
+            return
+          }
+          if (ev.type === 'transcript') {
+            feedOpen = true
+            if (ev.role === 'assistant') {
+              const prevKey = streamingVoiceKey
+              streamingVoiceKey = ev.done ? '' : (ev.key || '')
+              if (prevKey && prevKey !== streamingVoiceKey) {
+                shown.get(prevKey)?.node?.classList.remove('is-streaming')
+              }
+              if (ev.key && shown.has(ev.key)) {
+                shown.get(ev.key).node?.classList.toggle('is-streaming', !ev.done)
+              }
+            }
+            if (pinned && feedOpen) toBottom()
+            return
+          }
+          if (ev.type === 'status') {
+            voiceStatus = ev.status || 'idle'
+            voiceOwner = ev.owner || ''
+            if (typeof ev.watching === 'boolean') voiceWatching = ev.watching
+            if (ev.watchMode) voiceWatchMode = ev.watchMode
+            if (Number.isFinite(Number(ev.costDollars))) voiceCostDollars = Number(ev.costDollars)
+            voiceRotation = voiceStatus === 'reconnecting' && Boolean(ev.rotation)
+            voiceTool = ev.tool || ''
+            if (voiceStatus === 'idle' || voiceOwner !== 'overlay') {
+              stopMicCapture()
+              stopAudioPlayback()
+              if (voiceStatus === 'idle') {
+                voiceWatching = false
+                voiceWatchMode = 'none'
+                voiceCostDollars = 0
+                voiceRotation = false
+                if (streamingVoiceKey) {
+                  shown.get(streamingVoiceKey)?.node?.classList.remove('is-streaming')
+                  streamingVoiceKey = ''
+                }
+              }
+            }
+            renderVoiceUi()
+            return
+          }
+          if (ev.type === 'error' && ev.message && !voiceUserStopped) {
+            setNotice(ev.message, true)
+          }
+        }
 
         function el(tag, cls = '', text = '') {
           const n = document.createElement(tag)
@@ -374,15 +1091,343 @@
           return n
         }
 
-        function flashMeta(text) {
-          const m = $('meta')
-          m.textContent = text
-          m.className = 'toast'
+        function baseName(file) {
+          return String(file || '').split(/[\\/]/).filter(Boolean).pop() || ''
+        }
+
+        function applyTheme(name) {
+          document.body.dataset.theme = THEMES.has(name) ? name : 'dark'
+        }
+
+        function setNotice(text, warn = false, persist = false) {
+          const n = $('notice')
+          n.textContent = text
+          n.className = warn ? 'bar-notice is-warn' : 'bar-notice'
+          clearTimeout(toastTimer)
+          if (text && !persist) {
+            toastTimer = setTimeout(() => {
+              n.textContent = hasModel ? '' : '請先在設定新增模型'
+              n.className = hasModel ? 'bar-notice' : 'bar-notice is-warn'
+            }, 2600)
+          }
+        }
+
+        function setNoticeWithAction(text, label, onClick) {
+          const n = $('notice')
+          n.className = 'bar-notice is-warn'
+          n.replaceChildren(document.createTextNode(text))
+          const btn = el('button', 'notice-action', label)
+          btn.type = 'button'
+          btn.addEventListener('click', onClick)
+          n.append(btn)
           clearTimeout(toastTimer)
           toastTimer = setTimeout(() => {
-            m.className = 'bar-meta'
-            m.textContent = modelLabel || '請先在設定新增模型'
-          }, 2200)
+            n.textContent = hasModel ? '' : '請先在設定新增模型'
+            n.className = hasModel ? 'bar-notice' : 'bar-notice is-warn'
+          }, 5500)
+        }
+
+        /* ── 安全富文本（零 innerHTML） ── */
+
+        function loadGalleryPhoto(name, imgEl) {
+          if (imgCache.has(name)) { imgEl.src = imgCache.get(name); return }
+          api.image(name).then((res) => {
+            if (!res?.ok || !res.data?.url) return
+            imgCache.set(name, res.data.url)
+            imgEl.src = res.data.url
+          }).catch(() => {})
+        }
+
+        function renderInline(text) {
+          const frag = document.createDocumentFragment()
+          const re = /(`[^`\n]+`)|(!\[([^\]\n]*)\]\(([^)\n]+)\))|(\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\))|(\*\*([^*\n]+)\*\*)|(\*([^*\n]+)\*)|(~~([^~\n]+)~~)|(https?:\/\/[^\s<>"')\]]+)/g
+          let last = 0
+          let m
+          while ((m = re.exec(text)) !== null) {
+            if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)))
+            if (m[1]) {
+              frag.append(el('code', '', m[1].slice(1, -1)))
+            } else if (m[2]) {
+              const alt = m[3] || '圖片'
+              const src = m[4].trim()
+              if (IMAGE_NAME_RE.test(src)) {
+                const img = el('img', 'md-photo')
+                img.alt = alt
+                loadGalleryPhoto(src, img)
+                frag.append(img)
+              } else {
+                frag.append(document.createTextNode(alt))
+              }
+            } else if (m[5]) {
+              const a = el('a', '', m[6])
+              const href = m[7]
+              a.addEventListener('click', (e) => { e.preventDefault(); void api.openExternal(href) })
+              frag.append(a)
+            } else if (m[8]) {
+              frag.append(el('strong', '', m[9]))
+            } else if (m[10]) {
+              frag.append(el('em', '', m[11]))
+            } else if (m[12]) {
+              frag.append(el('del', '', m[13]))
+            } else if (m[14]) {
+              const url = m[14]
+              const a = el('a', '', url)
+              a.addEventListener('click', (e) => { e.preventDefault(); void api.openExternal(url) })
+              frag.append(a)
+            }
+            last = re.lastIndex
+          }
+          if (last < text.length) frag.append(document.createTextNode(text.slice(last)))
+          return frag
+        }
+
+        function buildCodeBlock(lang, codeText) {
+          if (lang === 'visual') {
+            return el('div', 'md-visual-note', '互動圖表已同步至主對話，點右上角切回主視窗檢視')
+          }
+          const box = el('div', 'md-code-box')
+          const bar = el('div', 'md-code-bar')
+          bar.append(el('span', '', lang || 'code'))
+          const copy = el('button', 'md-code-copy', '複製')
+          copy.type = 'button'
+          copy.addEventListener('click', () => {
+            navigator.clipboard.writeText(codeText).then(() => {
+              copy.textContent = '已複製'
+              setTimeout(() => { copy.textContent = '複製' }, 1400)
+            }).catch(() => {})
+          })
+          bar.append(copy)
+          box.append(bar, el('pre', '', codeText))
+          return box
+        }
+
+        function buildTable(lines) {
+          const splitRow = (line) => line.replace(/^\s*\||\|\s*$/g, '').split('|').map((c) => c.trim())
+          const wrap = el('div', 'md-table-wrap')
+          const table = el('table')
+          const thead = el('thead')
+          const hr = el('tr')
+          for (const cell of splitRow(lines[0])) {
+            const th = el('th')
+            th.append(renderInline(cell))
+            hr.append(th)
+          }
+          thead.append(hr)
+          const tbody = el('tbody')
+          for (let i = 2; i < lines.length; i += 1) {
+            const tr = el('tr')
+            for (const cell of splitRow(lines[i])) {
+              const td = el('td')
+              td.append(renderInline(cell))
+              tr.append(td)
+            }
+            tbody.append(tr)
+          }
+          table.append(thead, tbody)
+          wrap.append(table)
+          return wrap
+        }
+
+        function renderMarkdownDom(raw) {
+          const frag = document.createDocumentFragment()
+          const cleaned = String(raw || '').replace(/<x-marks\b[^>]*>[\s\S]*?<\/x-marks>/g, '').replace(/\r\n?/g, '\n')
+          const lines = cleaned.split('\n')
+          let i = 0
+          while (i < lines.length) {
+            const line = lines[i]
+            const fence = line.match(/^\s*```(\w*)\s*$/)
+            if (fence) {
+              const lang = fence[1].toLowerCase()
+              const buf = []
+              i += 1
+              while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { buf.push(lines[i]); i += 1 }
+              if (i < lines.length) i += 1
+              frag.append(buildCodeBlock(lang, buf.join('\n')))
+              continue
+            }
+            if (!line.trim()) { i += 1; continue }
+            if (/^\s*([-*_])\1{2,}\s*$/.test(line)) { frag.append(el('hr')); i += 1; continue }
+            const heading = line.match(/^\s*(#{1,4})\s+(.+)$/)
+            if (heading) {
+              const h = el(`h${heading[1].length}`)
+              h.append(renderInline(heading[2].trim()))
+              frag.append(h)
+              i += 1
+              continue
+            }
+            if (line.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+              const tbl = [line, lines[i + 1]]
+              i += 2
+              while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { tbl.push(lines[i]); i += 1 }
+              frag.append(buildTable(tbl))
+              continue
+            }
+            if (/^\s*>\s?/.test(line)) {
+              const qLines = []
+              while (i < lines.length && /^\s*>\s?/.test(lines[i])) { qLines.push(lines[i].replace(/^\s*>\s?/, '')); i += 1 }
+              const bq = el('blockquote')
+              bq.append(renderInline(qLines.join('\n')))
+              frag.append(bq)
+              continue
+            }
+            if (/^\s*[-*+]\s+/.test(line)) {
+              const ul = el('ul')
+              while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+                const li = el('li')
+                li.append(renderInline(lines[i].replace(/^\s*[-*+]\s+/, '')))
+                ul.append(li)
+                i += 1
+              }
+              frag.append(ul)
+              continue
+            }
+            if (/^\s*\d+\.\s+/.test(line)) {
+              const ol = el('ol')
+              while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                const li = el('li')
+                li.append(renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')))
+                ol.append(li)
+                i += 1
+              }
+              frag.append(ol)
+              continue
+            }
+            const para = []
+            while (i < lines.length && lines[i].trim() && !/^\s*(?:```|#{1,4}\s|>\s?|[-*+]\s|\d+\.\s|[-*_]{3,}\s*$)/.test(lines[i])) {
+              para.push(lines[i])
+              i += 1
+            }
+            const p = el('p')
+            p.append(renderInline(para.join('\n')))
+            frag.append(p)
+          }
+          return frag
+        }
+
+        /* ── 增量渲染對話項目（捲動順滑、不閃爍） ── */
+
+        function drawable(it) {
+          return it && (it.type === 'user' || it.type === 'text' || (it.type === 'tool' && it.name) || it.type === 'error')
+        }
+
+        function buildNode(it) {
+          let node
+          if (it.type === 'user') {
+            node = el('div', 'msg msg-user')
+            if (it.images?.length) {
+              const imgs = el('div', 'msg-user-imgs')
+              for (const url of it.images) {
+                const img = el('img')
+                img.src = url
+                img.alt = '圖片'
+                imgs.append(img)
+              }
+              node.append(imgs)
+            }
+            if (it.quotes?.length) {
+              const qs = el('div', 'msg-user-quotes')
+              for (const q of it.quotes) qs.append(el('blockquote', 'msg-user-quote', q))
+              node.append(qs)
+            }
+            if (it.text) node.append(el('div', '', it.text))
+            if (it.files?.length) {
+              const fs = el('div', 'msg-user-files')
+              for (const f of it.files) fs.append(el('span', 'msg-file-tag', baseName(f)))
+              node.append(fs)
+            }
+          } else if (it.type === 'text') {
+            node = el('div', `msg msg-ai${streamingVoiceKey && it.key === streamingVoiceKey ? ' is-streaming' : ''}`)
+            node.append(renderMarkdownDom(it.text))
+          } else if (it.type === 'error') {
+            node = el('div', 'msg msg-error', it.text)
+          } else {
+            node = el('div', `msg-step is-${it.state || 'running'}`)
+            node.append(el('span', 'msg-step-dot'), el('span', '', LABELS[it.name] || it.name || '處理中'))
+          }
+          node.dataset.key = it.key
+          return node
+        }
+
+        function syncEarlierBtn() {
+          const btn = $('btnEarlier')
+          btn.hidden = !before
+          btn.disabled = loadingEarlier
+          btn.textContent = loadingEarlier ? '載入中…' : '載入更早的對話'
+        }
+
+        function syncFeedVisibility() {
+          const box = $('feed')
+          const hasAny = shown.size > 0
+          const toggle = $('btnToggleFeed')
+          toggle.hidden = !hasAny
+          toggle.classList.toggle('is-active', feedOpen)
+          toggle.style.transform = feedOpen ? '' : 'rotate(180deg)'
+          box.hidden = !hasAny || !feedOpen
+          syncEarlierBtn()
+        }
+
+        function renderWorking() {
+          const box = $('feed')
+          const old = box.querySelector('.msg-working')
+          const list = [...shown.values()].map((r) => r.item)
+          const quiet = busy && !currentAsk && list.at(-1)?.type !== 'text' && !list.some((it) => it.state === 'running')
+          if (!quiet) { old?.remove(); return }
+          box.append(old || el('div', 'msg-working', '思考中…'))
+        }
+
+        function toBottom() {
+          const box = $('feed')
+          pinned = true
+          box.scrollTop = box.scrollHeight
+        }
+
+        function upsertItem(incoming) {
+          if (incoming.replaces && shown.has(incoming.replaces)) {
+            shown.get(incoming.replaces).node?.remove()
+            shown.delete(incoming.replaces)
+          }
+          const existing = shown.get(incoming.key)
+          const merged = { ...existing?.item, ...incoming }
+          if (!drawable(merged)) {
+            shown.set(incoming.key, { item: merged, node: existing?.node || null })
+            return
+          }
+          const nextNode = buildNode(merged)
+          if (existing?.node) existing.node.replaceWith(nextNode)
+          else $('feed').append(nextNode)
+          shown.set(incoming.key, { item: merged, node: nextNode })
+        }
+
+        async function loadEarlier() {
+          if (!before || loadingEarlier) return
+          loadingEarlier = true
+          syncEarlierBtn()
+          const box = $('feed')
+          const earlierBtn = $('btnEarlier')
+          try {
+            const res = await api.loadEarlier(before)
+            if (!res?.ok) return
+            before = res.data.before || 0
+            const prevHeight = box.scrollHeight
+            const prevTop = box.scrollTop
+            const oldEntries = [...shown.entries()]
+            shown.clear()
+            const prependNodes = []
+            for (const it of res.data.items || []) {
+              if (oldEntries.some(([k]) => k === it.key)) continue
+              const node = drawable(it) ? buildNode(it) : null
+              shown.set(it.key, { item: it, node })
+              if (node) prependNodes.push(node)
+            }
+            for (const [k, row] of oldEntries) shown.set(k, row)
+            if (prependNodes.length) {
+              earlierBtn.after(...prependNodes)
+              box.scrollTop = prevTop + (box.scrollHeight - prevHeight)
+            }
+          } finally {
+            loadingEarlier = false
+            syncEarlierBtn()
+          }
         }
 
         function syncInteractive() {
@@ -394,10 +1439,7 @@
             api.setInteractive(on)
           }
           card.addEventListener('pointerenter', () => set(true))
-          card.addEventListener('pointerleave', () => {
-            if (!document.activeElement || !card.contains(document.activeElement)) set(false)
-            else set(false)
-          })
+          card.addEventListener('pointerleave', () => set(false))
           window.addEventListener('focus', () => set(true))
         }
 
@@ -405,7 +1447,7 @@
           const dot = $('statusDot')
           dot.className = 'dot'
           if (currentAsk) dot.classList.add('is-waiting')
-          else if (busy) dot.classList.add('is-running')
+          else if (busy || voiceStatus !== 'idle') dot.classList.add('is-running')
         }
 
         function hasContent() {
@@ -423,36 +1465,8 @@
         function resizeInput() {
           const input = $('input')
           input.style.height = 'auto'
-          input.style.height = `${Math.min(input.scrollHeight, 110)}px`
+          input.style.height = `${Math.min(input.scrollHeight, 104)}px`
           renderSend()
-        }
-
-        function cleanAnswer(raw) {
-          return String(raw || '')
-            .replace(/```visual[\s\S]*?(?:```|$)/g, '（圖表已同步至主對話，點右上角切回檢視）')
-            .trim()
-        }
-
-        function renderFeed() {
-          const box = $('feed')
-          const list = [...items.values()].filter((it) => it.type === 'user' || it.type === 'text' || it.type === 'tool' || it.type === 'error').slice(-MAX_ITEMS)
-          if (!feedOpen || !list.length) {
-            box.hidden = true
-            return
-          }
-          box.hidden = false
-          const nodes = list.map((it) => {
-            if (it.type === 'user') return el('div', 'msg msg-user', it.text || (it.files?.length ? `已附 ${it.files.length} 個檔案` : '圖片'))
-            if (it.type === 'text') return el('div', 'msg msg-ai', cleanAnswer(it.text))
-            if (it.type === 'error') return el('div', 'msg msg-error', it.text)
-            const row = el('div', `msg-step is-${it.state || 'running'}`)
-            row.append(el('span', 'msg-step-dot'), el('span', '', LABELS[it.name] || it.name || '處理中'))
-            return row
-          })
-          const quiet = busy && !currentAsk && list.at(-1)?.type !== 'text' && !list.some((it) => it.state === 'running')
-          if (quiet) nodes.push(el('div', 'msg-working', '思考中…'))
-          box.replaceChildren(...nodes)
-          box.scrollTop = box.scrollHeight
         }
 
         function renderAsk() {
@@ -481,7 +1495,7 @@
           renderAsk()
           renderStatus()
           const res = await api.answer(id, value)
-          if (!res?.ok) flashMeta(res?.error?.message || '回覆失敗')
+          if (!res?.ok) setNotice(res?.error?.message || '回覆失敗', true)
         }
 
         function renderChips() {
@@ -525,15 +1539,40 @@
         }
 
         async function attachFiles(files) {
-          const rows = await Promise.all([...files].map(async (f) => ({
+          const list = [...(files || [])].filter(Boolean)
+          if (!list.length) return
+          const rows = await Promise.all(list.map(async (f) => ({
             path: api.getPathForFile(f),
             url: await shrink(f),
             name: f.name || '貼上的圖片'
           })))
           const usable = rows.filter((r) => r.path || r.url)
+          if (usable.length < rows.length) setNotice('有些檔案讀不到，請先存到電腦再拖進來', true)
           attached = [...attached, ...usable.filter((r) => !r.path || !attached.some((o) => o.path === r.path))]
           renderChips()
           renderSend()
+          $('input').focus()
+        }
+
+        function clipboardFiles(data) {
+          const direct = [...(data?.files || [])]
+          if (direct.length) return direct
+          return [...(data?.items || [])]
+            .filter((item) => item.kind === 'file')
+            .map((item) => item.getAsFile())
+            .filter(Boolean)
+        }
+
+        async function snipAndAttach() {
+          const res = await api.snip()
+          if (!res?.ok || !res.data?.url) return
+          attached = [...attached, { path: '', url: res.data.url, name: `截圖 (${res.data.width}×${res.data.height})` }]
+          renderChips()
+          const input = $('input')
+          if (!input.value.trim()) input.value = SNIP_PROMPT
+          resizeInput()
+          input.focus()
+          input.setSelectionRange(input.value.length, input.value.length)
         }
 
         async function submit() {
@@ -548,6 +1587,7 @@
           }
           sending = true
           feedOpen = true
+          pinned = true
           $('input').value = ''
           attached = []
           renderChips()
@@ -560,7 +1600,7 @@
             })
             if (!res?.ok) throw new Error(res?.error?.message || '送出失敗')
           } catch (err) {
-            flashMeta(err.message)
+            setNotice(err.message, true)
             $('input').value = text
             attached = files
             renderChips()
@@ -575,31 +1615,35 @@
           const res = await api.init()
           if (!res?.ok) return
           const data = res.data
-          document.body.dataset.theme = data.theme === 'light' ? 'light' : 'dark'
+          applyTheme(data.theme)
           hasModel = Boolean(data.hasModel)
-          modelLabel = data.modelLabel || ''
-          $('meta').className = 'bar-meta'
-          $('meta').textContent = modelLabel || '請先在設定 → 模型設定新增模型'
+          hasVoiceModel = Boolean(data.hasVoiceModel)
+          voiceStatus = data.voice?.active ? (data.voice.status || 'listening') : 'idle'
+          voiceOwner = data.voice?.owner || ''
+          voiceWatching = Boolean(data.voice?.watching)
+          voiceWatchMode = data.voice?.watchMode || 'none'
+          voiceCostDollars = Number(data.voice?.costDollars) || 0
+          setNotice(hasModel ? '' : '請先在設定新增模型', !hasModel, !hasModel)
           busy = Boolean(data.busy)
+          before = data.before || 0
           currentAsk = data.asks?.[0] || null
-          items.clear()
-          for (const it of data.items || []) items.set(it.key, it)
-          if (busy || currentAsk) feedOpen = true
-          renderStatus()
+          shown.clear()
+          $('feed').replaceChildren($('btnEarlier'))
+          for (const it of data.items || []) upsertItem(it)
+          syncFeedVisibility()
+          renderWorking()
+          renderVoiceUi()
           renderAsk()
-          renderFeed()
           renderSend()
+          if (feedOpen && shown.size) toBottom()
         }
 
         function onEvent(ev) {
           if (!ev || ev.id !== DAILY) return
           if (ev.type === 'items') {
-            busy = true
+            if (!ev.voice) busy = true
             feedOpen = true
-            for (const it of ev.items || []) {
-              if (it.replaces) items.delete(it.replaces)
-              items.set(it.key, { ...items.get(it.key), ...it })
-            }
+            for (const it of ev.items || []) upsertItem(it)
           } else if (ev.type === 'ask') {
             currentAsk = ev.ask
             feedOpen = true
@@ -609,11 +1653,35 @@
             busy = false
             currentAsk = null
           }
+          syncFeedVisibility()
+          renderWorking()
           renderStatus()
           renderAsk()
-          renderFeed()
           renderSend()
+          if (pinned && feedOpen) toBottom()
         }
+
+        $('btnEarlier').addEventListener('click', () => { pinned = false; void loadEarlier() })
+        $('feed').addEventListener('wheel', (e) => {
+          if (e.deltaY < 0 && $('feed').scrollTop <= 2 && before && !loadingEarlier) {
+            pinned = false
+            void loadEarlier()
+          }
+        }, { passive: true })
+        $('feed').addEventListener('scroll', () => {
+          const box = $('feed')
+          const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60
+          if (nearBottom) pinned = true
+          else if (box.scrollTop < lastScrollTop) pinned = false
+          lastScrollTop = box.scrollTop
+          if (box.scrollTop < 120 && before) void loadEarlier()
+        }, { passive: true })
+
+        $('btnToggleFeed').addEventListener('click', () => {
+          feedOpen = !feedOpen
+          syncFeedVisibility()
+          if (feedOpen) toBottom()
+        })
 
         $('input').addEventListener('input', resizeInput)
         $('input').addEventListener('keydown', (e) => {
@@ -622,16 +1690,29 @@
           e.preventDefault()
           void submit()
         })
-        $('input').addEventListener('paste', (e) => {
-          const files = [...(e.clipboardData?.files || [])]
+        window.addEventListener('paste', (e) => {
+          const files = clipboardFiles(e.clipboardData)
           if (!files.length) return
           e.preventDefault()
           void attachFiles(files)
         })
         const card = $('card')
+        window.addEventListener('dragover', (e) => {
+          if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault()
+        })
+        window.addEventListener('drop', (e) => {
+          if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault()
+        })
+        card.addEventListener('dragenter', (e) => {
+          if (![...(e.dataTransfer?.types || [])].includes('Files')) return
+          e.preventDefault()
+          api.setInteractive(true)
+          card.classList.add('is-dragover')
+        })
         card.addEventListener('dragover', (e) => {
           if (![...(e.dataTransfer?.types || [])].includes('Files')) return
           e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
           card.classList.add('is-dragover')
         })
         card.addEventListener('dragleave', (e) => { if (!card.contains(e.relatedTarget)) card.classList.remove('is-dragover') })
@@ -644,32 +1725,48 @@
 
         $('btnAttach').addEventListener('click', () => $('fileInput').click())
         $('fileInput').addEventListener('change', () => { void attachFiles($('fileInput').files); $('fileInput').value = '' })
+        $('btnSnip').addEventListener('click', () => void snipAndAttach())
         $('btnSend').addEventListener('click', () => {
           if (busy && !hasContent()) void api.stop()
           else void submit()
         })
-        $('btnLook').addEventListener('click', () => {
-          const cur = $('input').value.trim()
-          if (cur) {
-            $('input').value = `看一下我目前的畫面，${cur}`
-            resizeInput()
-            void submit()
-          } else {
-            $('input').value = '看一下我目前的畫面，'
-            resizeInput()
-            $('input').focus()
-          }
+        /* ── 多螢幕標題列拖曳：位置固定在螢幕底部中央，拉到另一塊螢幕自動磁吸過去 ── */
+        const dragHead = $('dragHead')
+        let draggingDisplay = false
+        function endDisplayDrag() {
+          if (!draggingDisplay) return
+          draggingDisplay = false
+          dragHead.classList.remove('is-dragging')
+          api.dragDisplay(false)
+        }
+        dragHead.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || e.target.closest('button')) return
+          draggingDisplay = true
+          dragHead.classList.add('is-dragging')
+          try { dragHead.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+          api.dragDisplay(true)
         })
-        $('btnVoice').addEventListener('click', () => flashMeta('端到端語音（Gemini 4 Live）將在階段 B 開放'))
-        $('btnGaze').addEventListener('click', () => flashMeta('眼動＋扭頭跟隨將在階段 D 開放'))
+        dragHead.addEventListener('pointerup', endDisplayDrag)
+        dragHead.addEventListener('pointercancel', endDisplayDrag)
+        window.addEventListener('blur', endDisplayDrag)
+
+        $('btnVoice').addEventListener('click', () => {
+          if (voiceStatus !== 'idle') void stopVoiceSession()
+          else void startVoiceSession()
+        })
+        $('btnGaze').addEventListener('click', () => setNotice('多螢幕扭頭跟隨（階段 D）即將開放'))
         $('btnOpenMain').addEventListener('click', () => api.openMain())
         $('btnHide').addEventListener('click', () => api.hide())
         window.addEventListener('keydown', (e) => { if (e.key === 'Escape') api.hide() })
 
         api.onEvent(onEvent)
+        api.onVoice(onVoiceEvent)
+        api.onTheme(applyTheme)
         api.onShow((payload) => {
-          if (payload?.theme) document.body.dataset.theme = payload.theme === 'light' ? 'light' : 'dark'
-          void hydrate()
+          if (payload?.theme) applyTheme(payload.theme)
+          void hydrate().then(() => {
+            if (payload?.mode === 'voice' && voiceStatus === 'idle') void startVoiceSession()
+          })
           setTimeout(() => $('input').focus(), 20)
         })
         syncInteractive()

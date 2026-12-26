@@ -12,13 +12,14 @@ const path = require('path')
 
 const PAGE = path.join(__dirname, '../../renderer/pages/axon-glow.html')
 const PRELOAD = path.join(__dirname, '../../preload/axon-glow-preload.js')
-const FLASH_MS = 1400
+const FLASH_MS = 2200
 
 function createScreenGlow() {
   /** @type {BrowserWindow | null} */
   let win = null
   let ready = false
   let pendingMode = ''
+  let currentKey = ''
   let hideTimer = null
 
   function clearTimer() {
@@ -27,12 +28,23 @@ function createScreenGlow() {
     hideTimer = null
   }
 
+  function boundsKey(b) {
+    return `${b.x},${b.y},${b.width},${b.height}`
+  }
+
   function ensureWindow(bounds) {
+    const key = boundsKey(bounds)
+    // Windows 透明無框固定視窗跨螢幕／跨 DPI 時 setBounds 容易被系統卡住或偏移；位置或大小不同直接重建最穩
     if (win && !win.isDestroyed()) {
-      win.setBounds(bounds)
-      return win
+      if (currentKey === key) return win
+      const old = win
+      win = null
+      ready = false
+      currentKey = ''
+      try { old.destroy() } catch { /* ignore */ }
     }
     ready = false
+    currentKey = key
     win = new BrowserWindow({
       x: bounds.x,
       y: bounds.y,
@@ -78,26 +90,49 @@ function createScreenGlow() {
     win.on('closed', () => {
       win = null
       ready = false
+      currentKey = ''
       clearTimer()
     })
     win.loadFile(PAGE).catch(() => {})
     return win
   }
 
-  function showMode(display, mode) {
-    const target = display || screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-    const bounds = {
-      x: Math.round(target.bounds.x),
-      y: Math.round(target.bounds.y),
-      width: Math.round(target.bounds.width),
-      height: Math.round(target.bounds.height)
+  function resolveBounds(target) {
+    // 支援傳入精準矩形（視窗區域）或整塊螢幕 Display
+    if (target && target.bounds && typeof target.bounds.width === 'number' && target.bounds.width > 20 && target.bounds.height > 20) {
+      return {
+        x: Math.round(target.bounds.x),
+        y: Math.round(target.bounds.y),
+        width: Math.round(target.bounds.width),
+        height: Math.round(target.bounds.height)
+      }
     }
+    if (target && typeof target.x === 'number' && typeof target.y === 'number' && typeof target.width === 'number' && target.width > 20 && target.height > 20) {
+      return {
+        x: Math.round(target.x),
+        y: Math.round(target.y),
+        width: Math.round(target.width),
+        height: Math.round(target.height)
+      }
+    }
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+    return {
+      x: Math.round(display.bounds.x),
+      y: Math.round(display.bounds.y),
+      width: Math.round(display.bounds.width),
+      height: Math.round(display.bounds.height)
+    }
+  }
+
+  function showMode(target, mode) {
+    const bounds = resolveBounds(target)
     const w = ensureWindow(bounds)
     pendingMode = mode
     if (!w.isVisible()) w.showInactive()
+    w.setBounds(bounds)
     if (ready) {
       w.webContents.send('axonGlow:mode', 'off')
-      setTimeout(() => { if (win && !win.isDestroyed() && pendingMode === mode) win.webContents.send('axonGlow:mode', mode) }, 20)
+      setTimeout(() => { if (win && !win.isDestroyed() && pendingMode === mode) win.webContents.send('axonGlow:mode', mode) }, 24)
     }
   }
 
@@ -123,6 +158,7 @@ function createScreenGlow() {
   function destroy() {
     clearTimer()
     pendingMode = ''
+    currentKey = ''
     if (win && !win.isDestroyed()) win.destroy()
     win = null
     ready = false

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:" />
+    <title>框選畫面</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        cursor: crosshair;
+        user-select: none;
+        background: #000;
+        font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .hint {
+        position: fixed;
+        top: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 7px 14px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 999px;
+        background: rgba(15, 20, 26, 0.86);
+        color: #f4f6f8;
+        font-size: 13px;
+        pointer-events: none;
+        transition: opacity 120ms ease-out;
+      }
+      .hint.is-hidden { opacity: 0; }
+      .dim {
+        position: fixed;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: rgba(15, 20, 26, 0.88);
+        color: #f4f6f8;
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+      }
+      .dim[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <div id="hint" class="hint">拖曳框選要給 Axon 看的區域 · Esc 或右鍵取消</div>
+    <div id="dim" class="dim" hidden></div>
+
+    <script>
+      (() => {
+        const api = window.axonSnip
+        const canvas = document.getElementById('canvas')
+        const ctx = canvas.getContext('2d')
+        const hint = document.getElementById('hint')
+        const dim = document.getElementById('dim')
+        const dpr = window.devicePixelRatio || 1
+
+        let displayId = ''
+        let img = null
+        let dragging = false
+        let startX = 0
+        let startY = 0
+        let curX = 0
+        let curY = 0
+
+        function resize() {
+          canvas.width = Math.max(1, Math.round(window.innerWidth * dpr))
+          canvas.height = Math.max(1, Math.round(window.innerHeight * dpr))
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+          draw()
+        }
+
+        function currentRect() {
+          const x = Math.min(startX, curX)
+          const y = Math.min(startY, curY)
+          const w = Math.abs(curX - startX)
+          const h = Math.abs(curY - startY)
+          return { x, y, width: w, height: h }
+        }
+
+        function draw() {
+          const w = window.innerWidth
+          const h = window.innerHeight
+          ctx.clearRect(0, 0, w, h)
+          if (img) ctx.drawImage(img, 0, 0, w, h)
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.34)'
+          ctx.fillRect(0, 0, w, h)
+          if (!dragging) { dim.hidden = true; return }
+          const r = currentRect()
+          if (r.width < 2 || r.height < 2) { dim.hidden = true; return }
+          if (img) {
+            ctx.save()
+            ctx.beginPath()
+            ctx.rect(r.x, r.y, r.width, r.height)
+            ctx.clip()
+            ctx.drawImage(img, 0, 0, w, h)
+            ctx.restore()
+          }
+          ctx.strokeStyle = '#38bdf8'
+          ctx.lineWidth = 2
+          ctx.strokeRect(r.x + 1, r.y + 1, Math.max(0, r.width - 2), Math.max(0, r.height - 2))
+
+          dim.hidden = false
+          dim.textContent = `${Math.round(r.width)} × ${Math.round(r.height)}`
+          const top = r.y > 30 ? r.y - 26 : r.y + r.height + 6
+          dim.style.left = `${Math.max(6, Math.min(r.x, w - 90))}px`
+          dim.style.top = `${Math.max(6, Math.min(top, h - 26))}px`
+        }
+
+        window.addEventListener('pointerdown', (e) => {
+          if (e.button === 2) { api.cancel(); return }
+          if (e.button !== 0) return
+          dragging = true
+          startX = curX = e.clientX
+          startY = curY = e.clientY
+          hint.classList.add('is-hidden')
+          draw()
+        })
+
+        window.addEventListener('pointermove', (e) => {
+          if (!dragging) return
+          curX = e.clientX
+          curY = e.clientY
+          draw()
+        })
+
+        window.addEventListener('pointerup', (e) => {
+          if (!dragging || e.button !== 0) return
+          dragging = false
+          curX = e.clientX
+          curY = e.clientY
+          const r = currentRect()
+          if (r.width < 12 || r.height < 12) { api.cancel(); return }
+          api.commit({
+            displayId,
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+            viewW: window.innerWidth,
+            viewH: window.innerHeight
+          })
+        })
+
+        window.addEventListener('contextmenu', (e) => { e.preventDefault(); api.cancel() })
+        window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); api.cancel() } })
+        window.addEventListener('resize', resize)
+
+        api.onInit((payload) => {
+          displayId = String(payload?.displayId || '')
+          const loaded = new Image()
+          loaded.onload = () => { img = loaded; resize() }
+          loaded.src = payload?.image || ''
+        })
+        resize()
+      })()
+    </script>
+  </body>
+</html>

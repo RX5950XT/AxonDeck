@@ -33,6 +33,15 @@ function pickModel(providers, chosen) {
 }
 
 const pickImageModel = (providers, chosen) => pick(providers, chosen, 'image')
+const pickVoiceModel = (providers, chosen) => pick(providers, chosen, 'realtime')
+
+/** 從模型設定的供應商網址推導 Realtime WebSocket 端點（OpenRouter 走 alpha realtime，其餘走標準 /realtime） */
+function realtimeUrlOf({ baseUrl, id, openRouter }) {
+  const query = `model=${encodeURIComponent(id)}`
+  if (openRouter) return `wss://openrouter.ai/api/alpha/realtime?${query}`
+  const wsBase = String(baseUrl || '').replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:').replace(/\/+$/, '')
+  return /\/realtime$/i.test(wsBase) ? `${wsBase}?${query}` : `${wsBase}/realtime?${query}`
+}
 
 /** 五家 AI CLI 設好的 MCP 合成一份（同名只留第一個）；sse 是舊連線方式，Pi 不支援 */
 async function listMcp({ homes, list }) {
@@ -47,4 +56,4 @@ async function listMcp({ homes, list }) {
   return [...rows].map(([name, config]) => ({ name, config }))
 }
 
-module.exports = { listModels, pickModel, pickImageModel, listMcp }
+module.exports = { listModels, pickModel, pickImageModel, pickVoiceModel, realtimeUrlOf, listMcp }

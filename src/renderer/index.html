@@ -1461,6 +1461,19 @@
                   </div>
                   <div id="axonMessages" class="chat-messages axon-messages" role="log" aria-label="對話內容" tabindex="-1"></div>
                   <div id="axonAsk" class="axon-ask" role="region" aria-live="assertive" aria-label="Axon 要問你" hidden></div>
+                  <div id="axonVoiceBar" class="axon-voice-bar" role="status" aria-live="polite" hidden>
+                    <div class="axon-voice-waves" aria-hidden="true">
+                      <span class="axon-voice-wave"></span>
+                      <span class="axon-voice-wave"></span>
+                      <span class="axon-voice-wave"></span>
+                      <span class="axon-voice-wave"></span>
+                    </div>
+                    <div class="axon-voice-meta">
+                      <span id="axonVoiceStatus" class="axon-voice-status">連線中…</span>
+                      <span id="axonVoiceHint" class="axon-voice-hint">再按一次麥克風或說結束即可關閉</span>
+                    </div>
+                    <span id="axonVoiceWatchTag" class="axon-voice-watch-tag" hidden>持續看畫面中</span>
+                  </div>
                   <div class="chat-composer" id="axonComposer">
                     <div id="axonQuotes" class="axon-quotes" aria-label="已引用追問的段落" hidden></div>
                     <div id="axonAttachments" class="axon-chips" hidden></div>
@@ -1472,7 +1485,9 @@
                         <span id="axonModelThink" class="axon-model-think"></span>
                       </button>
                       <span class="composer-spacer"></span>
-                      <span class="composer-hint">Enter 送出 · Shift+Enter 換行</span>
+                      <button type="button" id="axonVoiceBtn" class="composer-btn axon-voice-btn" title="開始端到端語音對話" aria-label="開始端到端語音對話">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z" /></svg>
+                      </button>
                       <button type="button" id="axonSend" class="btn btn-primary chat-send-btn">送出</button>
                     </div>
                     <input type="file" id="axonFile" multiple hidden />
@@ -1522,6 +1537,23 @@
                         <div class="axon-set-card-foot">
                           <button type="button" id="axonMemoryFile" class="axon-folder" title="打開記憶檔案"></button>
                           <span id="axonMemoryStatus" class="axon-save-hint"></span>
+                        </div>
+                      </section>
+                      <section class="axon-set-card">
+                        <div class="axon-set-card-head">
+                          <div>
+                            <h2><label for="axonVoiceModel">端到端語音模型</label></h2>
+                            <p>直接對應設定 → 模型設定裡用途標成「即時語音」的模型（例如 OpenRouter 的 <code>google/gemini-4-live</code>）。語音對話只在你主動指示或按停止時才會結束。</p>
+                          </div>
+                        </div>
+                        <div class="axon-set-row">
+                          <select id="axonVoiceModel" class="select"></select>
+                          <button type="button" id="axonGoVoiceModelSettings" class="btn btn-secondary btn-sm">前往模型設定</button>
+                        </div>
+                        <div class="axon-set-subrow">
+                          <label for="axonVoiceName" class="axon-set-sublabel">語音聲線</label>
+                          <select id="axonVoiceName" class="select"></select>
+                          <button type="button" id="axonVoicePreview" class="btn btn-secondary btn-sm">試聽</button>
                         </div>
                       </section>
                       <section class="axon-set-card">

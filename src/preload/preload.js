@@ -779,7 +779,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     answer: (askId, value) => ipcRenderer.invoke('axon:answer', askId, value),
     createChannel: (input) => ipcRenderer.invoke('axon:createChannel', input),
     updateChannel: (id, patch) => ipcRenderer.invoke('axon:updateChannel', id, patch),
-    pickChannelFolder: (id) => ipcRenderer.invoke('axon:pickChannelFolder', id),
     removeChannel: (id) => ipcRenderer.invoke('axon:removeChannel', id),
     createCategory: (name) => ipcRenderer.invoke('axon:createCategory', name),
     renameCategory: (id, name) => ipcRenderer.invoke('axon:renameCategory', id, name),
@@ -796,11 +795,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     resources: () => ipcRenderer.invoke('axon:resources'),
     saveMemory: (text, base) => ipcRenderer.invoke('axon:saveMemory', text, base),
     viewing: (id) => ipcRenderer.invoke('axon:viewing', id || ''),
+    voiceStart: (threadId) => ipcRenderer.invoke('axon:voiceStart', threadId || 'daily'),
+    voiceStop: () => ipcRenderer.invoke('axon:voiceStop'),
+    voiceAudio: (b64) => ipcRenderer.send('axon:voiceAudio', b64),
     /** @param {(payload: any) => void} callback */
     onEvent: (callback) => {
       const handler = (_event, payload) => callback(payload)
       ipcRenderer.on('axon:event', handler)
       return () => ipcRenderer.removeListener('axon:event', handler)
+    },
+    /** @param {(payload: any) => void} callback */
+    onVoice: (callback) => {
+      const handler = (_event, payload) => callback(payload)
+      ipcRenderer.on('axon:voice', handler)
+      return () => ipcRenderer.removeListener('axon:voice', handler)
     }
   },
 

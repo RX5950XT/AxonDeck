@@ -24,14 +24,15 @@ export function closeChatMenu() {
  * @param {HTMLElement} anchor 關閉（Escape）時把焦點還給它
  * @param {MenuItem[]} items
  * @param {{ x: number, y: number } | null} [point] 省略則貼在 anchor
+ * @param {{ compact?: boolean }} [opts]
  */
-export function openChatMenu(anchor, items, point) {
+export function openChatMenu(anchor, items, point, opts = {}) {
   const toggleOff = open?.anchor === anchor && point == null
   closeChatMenu()
   if (toggleOff) return
 
   const el = document.createElement('div')
-  el.className = 'chat-menu'
+  el.className = opts.compact ? 'chat-menu is-compact' : 'chat-menu'
   el.setAttribute('role', 'menu')
   for (const item of items) el.appendChild(buildItem(item))
   document.body.appendChild(el)

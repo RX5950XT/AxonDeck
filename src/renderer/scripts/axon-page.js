@@ -3,7 +3,7 @@
  * 做事的程式在 main 那邊（`src/main/axon/`），離開這一頁照樣繼續做；這裡只管畫面。
  */
 import '../styles/axon.css'
-import { electronAPI, openSettingsPage, showToast } from './app.js'
+import { electronAPI, openInFilesPage, openSettingsPage, showToast } from './app.js'
 import { askConfirm } from './app-dialog.js'
 import { initBookmarks } from './axon-bookmarks.js'
 import { viewFile } from './axon-files.js'
@@ -13,6 +13,7 @@ import { initQuotes } from './axon-quotes.js'
 import { initSchedules } from './axon-schedules.js'
 import { initAxonSettings } from './axon-settings.js'
 import { createSide } from './axon-side.js'
+import { initAxonVoice } from './axon-voice-audio.js'
 import { baseName, buildItem, el, paintBookmarkButton, replaceItem } from './axon-view.js'
 import { openImageViewer } from './image-viewer.js'
 import { registerRetireGuard } from './page-windows.js'
@@ -56,6 +57,7 @@ let schedules = null
 let modelPicker = null
 let quotes = null
 let bookmarks = null
+let voice = null
 
 async function call(promise) {
   const result = await promise
@@ -365,7 +367,7 @@ function onEvent(event) {
   if (event.type === 'schedules') { state.schedules = event.rows; schedules.render(event.rows); return }
   if (event.type === 'ask') asking.add(event.id)
   if (event.type === 'answered') asking.delete(event.id)
-  const started = event.type === 'items' && !busy.has(event.id)
+  const started = event.type === 'items' && !event.voice && !busy.has(event.id)
   if (started) busy.add(event.id)
   if (event.type === 'settled') { busy.delete(event.id); asking.delete(event.id) }
   if (event.id === current) {
@@ -612,6 +614,7 @@ function applyState(next) {
   next.busy.forEach((id) => busy.add(id))
   next.asking.forEach((id) => asking.add(id))
   renderModels()
+  voice?.syncState(next)
   renderAll()
   schedules.render(next.schedules, (id) => next.channels.find((row) => row.id === id)?.name || '主對話')
 }
@@ -670,12 +673,11 @@ function init() {
       createChannel: (name, categoryId) => void createChannel(name, categoryId),
       renameChannel: (id, name) => void change(api.updateChannel(id, { name })),
       moveChannel: (id, categoryId, beforeId) => void change(api.updateChannel(id, { categoryId, ...(beforeId !== undefined ? { beforeId } : {}) })),
-      pickFolder: (channel) => void change(api.pickChannelFolder(channel.id)),
       removeChannel: (channel) => void removeChannel(channel),
       createCategory: (name) => void createCategory(name),
       renameCategory: (id, name) => void change(api.renameCategory(id, name)),
       removeCategory: (category) => void removeCategory(category),
-      openFolder: (id) => void call(api.openFolder(id)).catch((error) => showToast(error.message, 'error'))
+      openFolder: (id) => void call(api.openFolder(id)).then((dir) => openInFilesPage(dir, 'dir')).catch((error) => showToast(error.message, 'error'))
     }
   })
   quotes = initQuotes({
@@ -729,8 +731,27 @@ function init() {
   messages().addEventListener('click', (event) => { if (event.target.closest('summary')) pinned = false })
   grown.observe(messages())
   messages().addEventListener('click', onCodeCopy)
+  voice = initAxonVoice({
+    api,
+    call,
+    barEl: $('axonVoiceBar'),
+    statusEl: $('axonVoiceStatus'),
+    hintEl: $('axonVoiceHint'),
+    btnEl: /** @type {HTMLButtonElement} */ ($('axonVoiceBtn')),
+    watchTagEl: $('axonVoiceWatchTag'),
+    getThreadId: () => current || DAILY,
+    getThreadLabel: (id) => (id === DAILY ? '主對話' : `# ${state?.channels.find((row) => row.id === id)?.name || '頻道'}`),
+    onBeforeStart: async () => {
+      if (viewMode !== 'chat') await setView('chat')
+    },
+    onNeedModel: () => {
+      showToast('請先到設定 → 模型設定加入即時語音模型（例如 google/gemini-4-live）', 'error')
+      openSettingsPage('cloud')
+    },
+    onError: (msg) => showToast(msg, 'error')
+  })
   api.onEvent((event) => { if (state) onEvent(event) })
-  registerRetireGuard(() => !hasContent() && !drafts.size)
+  registerRetireGuard(() => !hasContent() && !drafts.size && !voice?.isActive())
 }
 
 /** 程式碼框右上角的複製鈕（markdown.js 畫的） */

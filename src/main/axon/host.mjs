@@ -176,8 +176,7 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     api.on('session_before_compact', (event) => writeDigest(event, { runtime, model, cwd }))
     const tools = createTools({
       search, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
-      saveShot: (bytes, items) => saveImage(sessionDir, bytes, { kind: 'screen', items }),
-      daily: Boolean(config.daily)
+      saveShot: (bytes, items) => saveImage(sessionDir, bytes, { kind: 'screen', items })
     })
     const imageTools = createImageTools({
       dir: sessionDir, cwd, finder: createImageSearch({ webSearch: search }), maker: config.imageModel,
@@ -311,6 +310,27 @@ const OPS = {
   },
   async close({ threadId }) {
     await close(threadId)
+    return true
+  },
+  async record({ threadId, role, text, timestamp, modelId }) {
+    const thread = threads.get(threadId)
+    if (!thread) return false
+    const ts = Number(timestamp) || Date.now()
+    const clean = String(text || '').trim()
+    if (!clean) return false
+    const message = role === 'user'
+      ? { role: 'user', content: [{ type: 'text', text: clean }], timestamp: ts }
+      : {
+          role: 'assistant',
+          content: [{ type: 'text', text: clean }],
+          api: 'openai-completions',
+          provider: 'axon-voice',
+          model: String(modelId || 'realtime'),
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          stopReason: 'stop',
+          timestamp: ts
+        }
+    thread.session.sessionManager.appendMessage(message)
     return true
   }
 }

@@ -1,5 +1,5 @@
 # AxonDeck todo
-最後更新：2026-12-25
+最後更新：2026-12-26
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
@@ -52,7 +52,7 @@
 - 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻、收音與鏡頭；Linux 不開放超頻、虛擬鏡頭，OCR 要自編。合併時抓到四處 Linux 移植把 Mac 一起擋掉（安裝分頁、使用時長、Office 轉檔、預設程式查詢），新寫平台判斷照 AGENTS 寫三分支。
 
 ## 待辦
-- [ ] 新頁「Axon」：規劃與施工順序看 `docs/axon-page.md`。第 1 步（打字版 Agent，`src/main/axon/`、renderer `axon-*.js`；含「日常」記憶與 15 萬 token 自動整理、回答裡的圖、找照片／生圖／圈螢幕／算式、讀文件、交付檔案卡片、排程；記憶在 `文件\Axon\記憶.md`）2026-12-25 做好、未提交；下一步是第 2 步：懸浮視窗＋快捷鍵＋看畫面時螢幕亮邊，再來才是語音。Mac／Linux 走 bash、未驗。「手勢滑鼠」（`src/main/hands/`＋`axondeck-studio hands`）先到這裡；「錄我的手」已拿掉；發行前要測跟「收音與鏡頭」共用鏡頭。
+- [ ] 新頁「Axon」：規劃與施工順序看 `docs/axon-page.md`。已完成 1（主對話＋Discord 頻道／分類、全面互相感知與互發訊息含實際路徑與 2 層防迴圈、多段追問、收藏、獨立排程與設定頁、免核准安全關卡）、2A（固定底部懸浮視窗、六套主題、多螢幕拖曳切換、框選截圖、跨檔回看、快捷鍵、看畫面亮邊）與 2B（端到端語音：`realtime` 歸模型設定管、主頁全頻道＋懸浮視窗主對話、7 聲線試聽、本機靜音過濾、像素門檻＋三模式持續看畫面／無對話且無畫面變化 5 分鐘自動停、即時花費與長通話靜音空檔自動輪換）；下一步 2C 本機喚醒詞＋2D 多螢幕扭頭跟隨。Mac／Linux 走 bash、未驗。「手勢滑鼠」發行前測與 `studio` 共用鏡頭。
 ### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast；未發版）
 - 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。
 - 架構：`native/axondeck-studio`（Rust）`mic`／`camera` 各一支程序，stdin/stdout 一行一個 JSON，stdin 斷就自己結束；`src/main/studio/` 管下載（`<userData>/studio`）、設定（`studio.json`）、監督、安裝。沒程式在用就放掉實體裝置與模型；去背失敗時整格不送，絕不外流原背景。

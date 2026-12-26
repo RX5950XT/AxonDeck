@@ -19,10 +19,12 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
     if (page === sender) return
     page = sender
     service.setEmitter((payload) => { if (!sender.isDestroyed()) sender.send('axon:event', payload) })
+    service.setVoiceEmitter((payload) => { if (!sender.isDestroyed()) sender.send('axon:voice', payload) })
     const release = () => {
       if (page !== sender) return
       page = null
       service.setEmitter(() => {})
+      service.setVoiceEmitter(() => {})
       service.setViewing('')
     }
     sender.once('destroyed', release)
@@ -36,7 +38,6 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axon:answer', (event, askId, value) => invoke(event, () => service.answer(String(askId), value)))
   ipcMain.handle('axon:createChannel', (event, input) => invoke(event, () => service.createChannel(input)))
   ipcMain.handle('axon:updateChannel', (event, id, patch) => invoke(event, () => service.updateChannel(String(id), patch)))
-  ipcMain.handle('axon:pickChannelFolder', (event, id) => invoke(event, () => service.pickChannelFolder(String(id))))
   ipcMain.handle('axon:removeChannel', (event, id) => invoke(event, () => service.removeChannel(String(id))))
   ipcMain.handle('axon:createCategory', (event, name) => invoke(event, () => service.createCategory(String(name))))
   ipcMain.handle('axon:renameCategory', (event, id, name) => invoke(event, () => service.renameCategory(String(id), String(name))))
@@ -53,15 +54,27 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axon:resources', (event) => invoke(event, () => service.resources()))
   ipcMain.handle('axon:saveMemory', (event, text, base) => invoke(event, () => service.saveMemory(text, base)))
   ipcMain.handle('axon:viewing', (event, id) => invoke(event, () => service.setViewing(id)))
+  ipcMain.handle('axon:voiceStart', (event, threadId) => invoke(event, () => service.voiceStart('main', threadId ? String(threadId) : 'daily')))
+  ipcMain.handle('axon:voiceStop', (event) => invoke(event, () => service.voiceStop()))
+  ipcMain.on('axon:voiceAudio', (event, b64) => { if (isMainSender(event)) service.voiceAudio('main', b64) })
 
   /* ── 懸浮視窗專用（固定綁定主對話 daily） ── */
   ipcMain.handle('axonOverlay:init', (event) => overlayInvoke(event, () => service.overlayState()))
+  ipcMain.handle('axonOverlay:loadEarlier', (event, before) => overlayInvoke(event, () => service.open('daily', before)))
+  ipcMain.handle('axonOverlay:image', (event, name) => overlayInvoke(event, () => service.image('daily', String(name))))
+  ipcMain.handle('axonOverlay:snip', (event) => overlayInvoke(event, () => service.overlaySnip()))
+  ipcMain.handle('axonOverlay:openExternal', (event, url) => overlayInvoke(event, () => service.openExternalUrl(String(url))))
   ipcMain.handle('axonOverlay:send', (event, message) => overlayInvoke(event, () => service.send({ ...message, id: 'daily' })))
   ipcMain.handle('axonOverlay:stop', (event) => overlayInvoke(event, () => service.stop('daily')))
   ipcMain.handle('axonOverlay:answer', (event, askId, value) => overlayInvoke(event, () => service.answer(String(askId), value)))
+  ipcMain.handle('axonOverlay:voiceStart', (event) => overlayInvoke(event, () => service.voiceStart('overlay', 'daily')))
+  ipcMain.handle('axonOverlay:voiceStop', (event) => overlayInvoke(event, () => service.voiceStop()))
+  ipcMain.on('axonOverlay:voiceAudio', (event, b64) => { if (service.overlayOwns(event)) service.voiceAudio('overlay', b64) })
   ipcMain.on('axonOverlay:hide', (event) => { if (service.overlayOwns(event)) service.closeOverlay() })
   ipcMain.on('axonOverlay:openMain', (event) => { if (service.overlayOwns(event)) service.openMainFromOverlay() })
+  ipcMain.on('axonOverlay:openModelSettings', (event) => { if (service.overlayOwns(event)) service.openModelSettingsFromOverlay() })
   ipcMain.on('axonOverlay:interactive', (event, on) => { if (service.overlayOwns(event)) service.overlayInteractive(Boolean(on)) })
+  ipcMain.on('axonOverlay:dragDisplay', (event, on) => { if (service.overlayOwns(event)) service.overlayDragDisplay(Boolean(on)) })
 }
 
 module.exports = { registerAxonIpc }

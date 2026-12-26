@@ -16,7 +16,7 @@ const { removeTreeSync } = require('../safe-rm')
 const DAILY = 'daily'
 const MAIN_TITLE = '主對話'
 const THINKING = ['off', 'low', 'high']
-const DEFAULTS = Object.freeze({ model: '', imageModel: '', thinking: 'low', overlayHotkey: '', screenGlow: true, offMcp: [], offSkills: [], searchKeys: {} })
+const DEFAULTS = Object.freeze({ model: '', imageModel: '', voiceModel: '', voiceName: '', thinking: 'low', overlayHotkey: '', screenGlow: true, offMcp: [], offSkills: [], searchKeys: {} })
 const HOTKEY_RE = /^[A-Za-z0-9+_`[\];',./=-]{0,60}$/
 const MAX_TITLE = 60
 const MAX_DIR_SLUG = 48
@@ -56,6 +56,8 @@ function cleanPatch(patch, current) {
   const next = { ...current }
   if (typeof patch.model === 'string' && patch.model.length <= 300) next.model = patch.model
   if (typeof patch.imageModel === 'string' && patch.imageModel.length <= 300) next.imageModel = patch.imageModel
+  if (typeof patch.voiceModel === 'string' && patch.voiceModel.length <= 300) next.voiceModel = patch.voiceModel
+  if (typeof patch.voiceName === 'string' && /^[A-Za-z0-9_-]{0,48}$/.test(patch.voiceName.trim())) next.voiceName = patch.voiceName.trim()
   if (THINKING.includes(patch.thinking)) next.thinking = patch.thinking
   if (typeof patch.overlayHotkey === 'string' && HOTKEY_RE.test(patch.overlayHotkey.trim())) next.overlayHotkey = patch.overlayHotkey.trim()
   if (typeof patch.screenGlow === 'boolean') next.screenGlow = patch.screenGlow

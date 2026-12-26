@@ -8,6 +8,8 @@
   background: rgba(8, 10, 14, 0.94);
   color: #f2f4f8;
   outline: none;
+  /* 蓋過外殼 .header 的視窗拖曳區，避免右上角按鈕（「在檔案頁看」等）被標題列吃掉點擊 */
+  -webkit-app-region: no-drag;
 }
 
 .ex-preview-bar {

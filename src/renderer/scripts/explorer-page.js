@@ -4551,11 +4551,15 @@ async function consumePendingOpen() {
   row?.scrollIntoView({ block: 'nearest' })
 }
 
+let refreshSeq = 0
+
 export async function refreshExplorerPage() {
   bindOnce()
+  const seq = ++refreshSeq
   const job = pendingOpen
   try {
     const boot = await call(electronAPI.explorer.bootstrap(), '打不開檔案總管')
+    if (seq !== refreshSeq) return
     view = boot.view === 'grid' ? 'grid' : 'list'
     tile = TILE_SIZES.includes(Number(boot.tile)) ? Number(boot.tile) : DEFAULT_TILE
     sortBy = BROWSE_SORT_KEYS.has(boot.sort) ? boot.sort : 'name'
@@ -4586,9 +4590,11 @@ export async function refreshExplorerPage() {
     }
     showView(view)
     paintSidebar(places, disks)
-    if (!tabs.length && !job) await newTab(boot.lastPath || THIS_PC)
-    else if (!job) await loadDir(cwd, { silent: true, keepSelection: true, fallbackHome: true })
-    if (dualPane && !job) {
+    const hasPending = Boolean(job || pendingOpen)
+    if (!tabs.length && !hasPending) await newTab(boot.lastPath || THIS_PC)
+    else if (!hasPending) await loadDir(cwd, { silent: true, keepSelection: true, fallbackHome: true })
+    if (seq !== refreshSeq) return
+    if (dualPane && !hasPending) {
       const restored = restoreSecondPaneState()
       ensureSecondTabs()
       paintSecondTabs()
@@ -4599,7 +4605,8 @@ export async function refreshExplorerPage() {
   } catch {
     // toast 已顯示
   }
-  if (job) await consumePendingOpen()
+  if (seq !== refreshSeq) return
+  if (job || pendingOpen) await consumePendingOpen()
   void ensureUffs()
 }
 

@@ -1,24 +1,21 @@
 //! AxonDeck 收音與鏡頭引擎。每個子命令一個程序，彼此獨立：
 //! `mic`（降噪 → 虛擬麥克風）、`camera`（去背／自動置中 → 虛擬鏡頭）、`hands`（鏡頭 → 手的 21 點，手勢滑鼠用）、`devices`（列裝置）、
-//! `kws`（Axon 喚醒詞）、
+//! `gaze`（鏡頭 → 臉朝哪裡，扭頭跟隨用）、`kws`（Axon 喚醒詞）、
 //! `guard-defaults`（裝虛擬麥克風時護住預設喇叭）、`name-cable`（替它改名）、`install-vcam`／`uninstall-vcam`（提權執行一次）。
-//! Linux 只有麥克風與喚醒詞：`install-cable` 在 PulseAudio／PipeWire 建虛擬麥克風，其餘鏡頭相關的子命令不存在。
-//! macOS 只有喚醒詞：`kws`、`devices`。
+//! Linux 沒有虛擬鏡頭（`camera`、`install-vcam`…）；`install-cable` 在 PulseAudio／PipeWire 建虛擬麥克風。
+//! macOS 沒有降噪、虛擬麥克風與虛擬鏡頭。
 
-#[cfg(windows)]
+#[cfg_attr(not(windows), path = "camera/shared.rs")]
 mod camera;
 #[cfg_attr(target_os = "linux", path = "devices_linux.rs")]
 #[cfg_attr(target_os = "macos", path = "devices_darwin.rs")]
 mod devices;
 mod engine_io;
-#[cfg(windows)]
 mod gaze;
-#[cfg(windows)]
 mod hands;
 mod kws;
 #[cfg(not(target_os = "macos"))]
 mod mic;
-#[cfg(not(target_os = "macos"))]
 mod runtime;
 
 use std::path::PathBuf;
@@ -36,9 +33,7 @@ fn run() -> Result<()> {
         Some("mic") => mic::run(&option("--runtime")?, &option("--model")?),
         #[cfg(windows)]
         Some("camera") => camera::run(&option("--runtime")?, &option("--models")?),
-        #[cfg(windows)]
         Some("hands") => hands::run(&option("--runtime")?, &option("--models")?),
-        #[cfg(windows)]
         Some("gaze") => gaze::run(&option("--runtime")?, &option("--model")?),
         Some("kws") => kws::run(&option("--lib")?, &option("--model-dir")?, &option("--keywords-file")?),
         Some("devices") => devices::run(),

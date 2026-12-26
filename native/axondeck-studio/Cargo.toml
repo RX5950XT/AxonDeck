@@ -6,32 +6,43 @@ name = "axondeck-studio"
 version = "0.1.0"
 edition = "2024"
 
-# 麥克風降噪與虛擬鏡頭引擎：兩個子命令各一個程序（mic／camera），由 main 的 studio/ 監督。
-# Windows 全都有；Linux 只有麥克風與喚醒詞；macOS 只有喚醒詞
-# （兩者都是 `cargo build -p axondeck-studio`，鏡頭與 vcam 不編）。
+# 每個子命令一個程序，由 main 監督（見 src/main.rs）。Windows 全都有；Linux 沒有虛擬鏡頭；
+# macOS 只有喚醒詞、手勢滑鼠與扭頭跟隨（後兩個平台都是 `cargo build -p axondeck-studio`，vcam 不編）。
 [dependencies]
 anyhow = "1.0.104"
+base64 = "0.22.1"
+jpeg-encoder = "0.7.1"
 # 喚醒詞引擎（sherpa-onnx）也是下載來才載入
 libloading = "0.9.1"
 serde_json = "1.0.151"
 
+# load-dynamic：onnxruntime 由 main 下載到使用者資料夾，不打進安裝檔。api-＊ 要跟下載的版本一致（studio/assets.js）
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-# load-dynamic：onnxruntime 由 main 下載到使用者資料夾，不打進安裝檔
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "half", "api-24"] }
 realfft = "3.5.0"
 serde = { version = "1.0.229", features = ["derive"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.189"
+zune-jpeg = "0.5.19"
+
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6.2", default-features = false }
+dispatch2 = { version = "0.3.1", default-features = false, features = ["std", "objc2"] }
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
 objc2-audio-toolbox = { version = "0.3.2", default-features = false, features = ["std", "AudioQueue", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureSession", "AVCaptureSessionPreset", "AVCaptureVideoDataOutput", "AVMediaFormat", "dispatch2", "objc2-core-media"] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware", "objc2-core-audio-types"] }
 objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFRunLoop", "CFCGTypes"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std", "CMSampleBuffer", "objc2-core-video"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSString", "NSValue"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-17"] }
 
 [target.'cfg(windows)'.dependencies]
 axondeck-vcam-shared = { path = "shared" }
-base64 = "0.22.1"
 half = "2.7.1"
-jpeg-encoder = "0.7.1"
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [

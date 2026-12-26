@@ -1,4 +1,4 @@
-//! ONNX Runtime 從使用者資料夾動態載入（Windows 是 DirectML 版，Linux 是官方 CPU 版）。
+//! ONNX Runtime 從使用者資料夾動態載入（Windows 是 DirectML 版，macOS／Linux 是官方 CPU 版）。
 
 use std::path::Path;
 
@@ -11,15 +11,15 @@ use std::sync::Arc;
 
 #[cfg(windows)]
 const LIBRARY: &str = "onnxruntime.dll";
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 const LIBRARY: &str = "libonnxruntime.so";
+#[cfg(target_os = "macos")]
+const LIBRARY: &str = "libonnxruntime.dylib";
 
 pub struct Runtime {
     env: Arc<Environment>,
 }
 
-/// Linux 只有麥克風（CPU），顯示卡那支用不到
-#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Device {
     Cpu { threads: usize },

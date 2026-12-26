@@ -1,4 +1,4 @@
-//! `devices`（macOS）：只有麥克風，給喚醒詞挑；降噪、鏡頭與虛擬裝置在 macOS 不支援，回空值讓頁面照 Windows 的格式讀。
+//! `devices`（macOS）：麥克風（喚醒詞用）與鏡頭（手勢滑鼠、扭頭跟隨用）；降噪與虛擬裝置在 macOS 不支援，回空值讓頁面照 Windows 的格式讀。
 
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
@@ -87,10 +87,11 @@ pub fn pick_input(wanted: &str) -> Result<Endpoint> {
 
 pub fn run() -> Result<()> {
     let microphones: Vec<Value> = list_inputs()?.iter().map(|e| json!({ "id": e.id, "name": e.name })).collect();
+    let cameras: Vec<Value> = crate::camera::source::list().unwrap_or_default().iter().map(|d| json!({ "id": d.id, "name": d.name })).collect();
     crate::engine_io::emit(json!({
         "type": "devices",
         "microphones": microphones,
-        "cameras": [],
+        "cameras": cameras,
         "gpus": [],
         "cable": null,
         "cableId": null,

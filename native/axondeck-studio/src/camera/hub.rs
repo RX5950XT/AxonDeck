@@ -1,23 +1,21 @@
 //! 三處共用同一顆實體鏡頭（虛擬鏡頭 `camera`、手勢滑鼠 `hands`、扭頭跟隨 `gaze`）：
-//! 依實體鏡頭 canonical id 建立同帳號的 `Local\` 共享記憶體與互斥鎖。
-//! 第一個開鏡頭的進程自動成為 Producer（獨佔開啟 MediaFoundation 並寫入每張最新畫面）；
+//! 依實體鏡頭 canonical id 建立同帳號的共享記憶體與互斥鎖（作業系統的部分在 `share`；macOS 不需要，見 hub_darwin.rs）。
+//! 第一個開鏡頭的進程自動成為 Producer（獨佔開啟鏡頭並寫入每張最新畫面）；
 //! 其餘同時開啟同一顆鏡頭的進程自動成為 Subscriber（直接從共享記憶體無鎖讀取，絕不撞 CAMERA_BUSY）。
 //! Producer 結束或當掉時，等待中的 Subscriber 會立刻接棒成為新 Producer；所有進程都關閉後實體鏡頭立刻熄燈。
+
+#[cfg_attr(windows, path = "hub_share_windows.rs")]
+#[cfg_attr(target_os = "linux", path = "hub_share_linux.rs")]
+mod share;
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, PAGE_READWRITE, UnmapViewOfFile,
-};
-use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
-use windows::core::{HSTRING, Interface};
+use anyhow::{Result, bail};
 
 use super::image::Image;
-use super::source::{Camera, resolve_id};
+use super::source::{Camera, Shutter, resolve_id};
+use share::{Memory, OwnerLock, now_ms};
 
 const MAGIC: u32 = u32::from_le_bytes(*b"AXch");
 const VERSION: u32 = 1;
@@ -31,11 +29,7 @@ const POLL_STEP: Duration = Duration::from_millis(4);
 const READ_WAIT: Duration = Duration::from_millis(3000);
 const BASE_SHARED_WIDTH: u32 = 1280;
 
-fn now_ms() -> u64 {
-    unsafe { GetTickCount64() }
-}
-
-/// FNV-1a 64-bit：把裝置路徑轉成合法的 Windows kernel object 名稱尾碼
+/// FNV-1a 64-bit：把裝置代號轉成能當名稱的尾碼
 fn hash_id(text: &str) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for b in text.as_bytes() {
@@ -62,51 +56,31 @@ struct HubHeader {
 
 const _: () = assert!(size_of::<HubHeader>() <= HEADER_BYTES);
 
-struct Mapping {
-    handle: HANDLE,
-    view: MEMORY_MAPPED_VIEW_ADDRESS,
-}
+struct Mapping(Memory);
 
 impl Mapping {
-    fn open(name: &str) -> Result<Self> {
-        unsafe {
-            let handle = CreateFileMappingW(
-                INVALID_HANDLE_VALUE,
-                None,
-                PAGE_READWRITE,
-                0,
-                MAPPING_BYTES as u32,
-                &HSTRING::from(name),
-            )
-            .context("CreateFileMappingW for camera hub")?;
-            let view = MapViewOfFile(handle, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, MAPPING_BYTES);
-            if view.Value.is_null() {
-                let err = windows::core::Error::from_thread();
-                let _ = CloseHandle(handle);
-                return Err(err).context("MapViewOfFile for camera hub");
-            }
-            let mapping = Self { handle, view };
-            let header = mapping.header();
-            if header.magic.load(Ordering::Acquire) != MAGIC || header.version.load(Ordering::Relaxed) != VERSION {
-                header.requested_width.store(BASE_SHARED_WIDTH, Ordering::Relaxed);
-                header.vcam_holders.store(0, Ordering::Relaxed);
-                header.seq.store(0, Ordering::Relaxed);
-                header.width.store(0, Ordering::Relaxed);
-                header.height.store(0, Ordering::Relaxed);
-                header.producer_tick.store(0, Ordering::Relaxed);
-                header.version.store(VERSION, Ordering::Relaxed);
-                header.magic.store(MAGIC, Ordering::Release);
-            }
-            Ok(mapping)
+    fn open(tag: &str) -> Result<Self> {
+        let mapping = Self(Memory::open(tag, MAPPING_BYTES)?);
+        let header = mapping.header();
+        if header.magic.load(Ordering::Acquire) != MAGIC || header.version.load(Ordering::Relaxed) != VERSION {
+            header.requested_width.store(BASE_SHARED_WIDTH, Ordering::Relaxed);
+            header.vcam_holders.store(0, Ordering::Relaxed);
+            header.seq.store(0, Ordering::Relaxed);
+            header.width.store(0, Ordering::Relaxed);
+            header.height.store(0, Ordering::Relaxed);
+            header.producer_tick.store(0, Ordering::Relaxed);
+            header.version.store(VERSION, Ordering::Relaxed);
+            header.magic.store(MAGIC, Ordering::Release);
         }
+        Ok(mapping)
     }
 
     fn header(&self) -> &HubHeader {
-        unsafe { &*(self.view.Value as *const HubHeader) }
+        unsafe { &*self.0.ptr().cast::<HubHeader>() }
     }
 
     fn data(&self) -> *mut u8 {
-        unsafe { (self.view.Value as *mut u8).add(HEADER_BYTES) }
+        unsafe { self.0.ptr().add(HEADER_BYTES) }
     }
 
     fn write_frame(&self, frame: &Image) {
@@ -152,58 +126,6 @@ impl Mapping {
     }
 }
 
-impl Drop for Mapping {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = UnmapViewOfFile(self.view);
-            let _ = CloseHandle(self.handle);
-        }
-    }
-}
-
-struct OwnerLock {
-    handle: HANDLE,
-    owned: bool,
-}
-
-impl OwnerLock {
-    fn open(name: &str) -> Result<Self> {
-        let handle = unsafe { CreateMutexW(None, false, &HSTRING::from(name)) }.context("CreateMutexW for camera hub")?;
-        Ok(Self { handle, owned: false })
-    }
-
-    fn try_acquire(&mut self) -> bool {
-        if self.owned {
-            return true;
-        }
-        let wait = unsafe { WaitForSingleObject(self.handle, 0) };
-        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
-            self.owned = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn release(&mut self) {
-        if self.owned {
-            unsafe {
-                let _ = ReleaseMutex(self.handle);
-            }
-            self.owned = false;
-        }
-    }
-}
-
-impl Drop for OwnerLock {
-    fn drop(&mut self) {
-        self.release();
-        unsafe {
-            let _ = CloseHandle(self.handle);
-        }
-    }
-}
-
 /// 支援三處共享的實體鏡頭。API 與 `source::Camera` 幾乎一致，透明取代即可共用。
 pub struct SharedCamera {
     device_id: String,
@@ -221,8 +143,8 @@ impl SharedCamera {
     pub fn open(wanted: &str, wanted_width: u32, is_vcam: bool) -> Result<Self> {
         let device_id = resolve_id(wanted)?;
         let tag = format!("{:016x}", hash_id(&device_id));
-        let mapping = Mapping::open(&format!(r"Local\AxonDeckCamHub_{tag}"))?;
-        let mut lock = OwnerLock::open(&format!(r"Local\AxonDeckCamOwner_{tag}"))?;
+        let mapping = Mapping::open(&tag)?;
+        let mut lock = OwnerLock::open(&tag)?;
         let target_w = wanted_width.clamp(640, MAX_WIDTH as u32);
         let header = mapping.header();
         header.requested_width.fetch_max(target_w.max(BASE_SHARED_WIDTH), Ordering::Relaxed);
@@ -257,11 +179,11 @@ impl SharedCamera {
     }
 
     /// 只有身為 Producer 且目前沒有虛擬鏡頭在用時才提供曝光控制（保護視訊畫面不被調暗）
-    pub fn control<T: Interface>(&self) -> Option<T> {
+    pub fn shutter(&self) -> Option<Shutter> {
         if self.vcam_active() {
             return None;
         }
-        self.producer.as_ref()?.control()
+        self.producer.as_ref()?.shutter()
     }
 
     pub fn is_producer(&self) -> bool {

@@ -13,9 +13,9 @@ use anyhow::{Result, bail};
 use ort::session::Session;
 use ort::value::TensorRef;
 
-use super::lens::Shot;
 use super::pose::{HAGRID, JOINTS, Joints, OPENMMLAB, POSE_SIDE, Pose, planar, soften};
 use crate::camera::image::{Crop, Image};
+use crate::camera::lens::Shot;
 use crate::runtime::{Device, Runtime};
 
 const DETECT_SIDE: usize = 320;

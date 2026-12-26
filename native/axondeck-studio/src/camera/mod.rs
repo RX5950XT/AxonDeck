@@ -5,7 +5,10 @@ pub mod face;
 pub mod frame_follow;
 pub mod hub;
 pub mod image;
+pub mod lens;
+pub mod light;
 pub mod matte;
+mod pick;
 pub mod source;
 pub mod vcam;
 

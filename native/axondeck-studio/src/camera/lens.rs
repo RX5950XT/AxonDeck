@@ -7,12 +7,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::Error;
 
+use super::hub::SharedCamera;
+use super::image::Image;
 use super::light::Exposure;
-use crate::camera::hub::SharedCamera;
-use crate::camera::image::Image;
-use crate::camera::source::{MfRuntime, id_of, list};
-
-const WIDTH: u32 = 1280;
+use super::source::{MfRuntime, reason};
 
 pub struct Shot {
     pub image: Image,
@@ -37,11 +35,12 @@ pub struct Lens {
 }
 
 impl Lens {
-    pub fn open(label: String) -> Self {
+    /// `steady`＝固定拍得快（手勢滑鼠），不然照鏡頭自己的設定拍
+    pub fn open(label: String, width: u32, steady: bool) -> Self {
         let shared = Arc::<Shared>::default();
         let theirs = shared.clone();
         let reader = std::thread::spawn(move || {
-            if let Err(problem) = read(&label, &theirs) {
+            if let Err(problem) = read(&label, width, steady, &theirs) {
                 theirs.put(Err(problem));
             }
         });
@@ -77,41 +76,33 @@ impl Shared {
     }
 }
 
-fn read(label: &str, shared: &Shared) -> Result<(), Problem> {
+fn read(label: &str, width: u32, steady: bool, shared: &Shared) -> Result<(), Problem> {
     let refused = |error: Error| (reason(&error), error);
     let _media = MfRuntime::start().map_err(refused)?;
-    let wanted = if label.is_empty() { None } else { id_of(label) }.unwrap_or_default();
-    let mut camera = SharedCamera::open(&wanted, WIDTH, false).map_err(refused)?;
-    let mut exposure = Exposure::open(&camera);
+    let mut camera = SharedCamera::open(label, width, false).map_err(refused)?;
+    // 外層＝試過了沒：不給調的鏡頭只問一次
+    let mut exposure: Option<Option<Exposure>> = None;
     let mut started = false;
     while !shared.stop.load(Ordering::Relaxed) {
         let mut image = Image::default();
         camera.read(&mut image).map_err(|error| if started { ("CAMERA_LOST", error) } else { refused(error) })?;
         started = true;
         shared.put(Ok(Arc::new(Shot { image, at: Instant::now() })));
+        if !steady {
+            continue;
+        }
         if camera.vcam_active() {
             // 虛擬鏡頭正在使用同一顆鏡頭時還原手動曝光，避免視訊畫面被壓暗
-            drop(exposure.take());
+            exposure = None;
             continue;
         }
         if exposure.is_none() && camera.is_producer() {
-            exposure = Exposure::open(&camera);
+            exposure = Some(Exposure::open(&camera));
         }
         let step = shared.light.swap(0, Ordering::Relaxed);
-        if let Some(exposure) = exposure.as_mut().filter(|_| step != 0) {
+        if let Some(Some(exposure)) = exposure.as_mut().filter(|_| step != 0) {
             exposure.step(step);
         }
     }
     Ok(())
-}
-
-fn reason(error: &Error) -> &'static str {
-    const ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
-    if error.chain().filter_map(|e| e.downcast_ref::<windows::core::Error>()).any(|e| e.code().0 == ACCESS_DENIED) {
-        "CAMERA_DENIED"
-    } else if list().is_ok_and(|devices| devices.is_empty()) {
-        "CAMERA_NONE"
-    } else {
-        "CAMERA_BUSY"
-    }
 }

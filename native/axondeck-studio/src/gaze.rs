@@ -1,23 +1,19 @@
-//! Axon 多螢幕扭頭／眼神跟隨引擎（Windows）：
+//! Axon 多螢幕扭頭／眼神跟隨引擎：
 //! 讀實體鏡頭（640px、只取最新一張）→ 每秒約 10 次跑 YuNet（232 KB，CPU 單緒）取 5 臉部關鍵點
 //! → 計算抗頭部歪斜的水平轉向（yaw）與俯仰（pitch），再從雙眼區塊估算虹膜偏移（戴眼鏡反光時自動降權退回純頭向）。
 //! 畫面不存檔、不上傳，只往 stdout 送一行一個 JSON 角度數值；stdin 斷線立即釋放鏡頭並結束。
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TryRecvError;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use anyhow::{Error, Result};
+use anyhow::Result;
 use ort::session::Session;
 use ort::value::TensorRef;
 use serde_json::json;
 
-use crate::camera::hub::SharedCamera;
 use crate::camera::image::{Crop, Image};
-use crate::camera::source::{MfRuntime, list};
+use crate::camera::lens::Lens;
 use crate::engine_io::{commands, emit, emit_error};
 use crate::runtime::{Device, Runtime};
 
@@ -28,105 +24,6 @@ const MIN_SCORE: f32 = 0.42;
 const MIN_EYE_DIST_PX: f32 = 12.0;
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(50);
 const LISTEN_WAIT: Duration = Duration::from_millis(60);
-
-type Problem = (&'static str, Error);
-
-#[derive(Default)]
-struct FrameSlot {
-    latest: Mutex<Option<Result<Image, Problem>>>,
-    arrived: Condvar,
-    stop: AtomicBool,
-}
-
-impl FrameSlot {
-    fn put(&self, item: Result<Image, Problem>) {
-        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(item);
-        self.arrived.notify_one();
-    }
-}
-
-struct GazeCamera {
-    slot: Arc<FrameSlot>,
-    reader: Option<JoinHandle<()>>,
-}
-
-impl GazeCamera {
-    fn open(wanted: String) -> Self {
-        let slot = Arc::<FrameSlot>::default();
-        let theirs = slot.clone();
-        let reader = std::thread::spawn(move || {
-            if let Err(problem) = capture_loop(&wanted, &theirs) {
-                theirs.put(Err(problem));
-            }
-        });
-        Self { slot, reader: Some(reader) }
-    }
-
-    fn take_latest(&self, wait: Duration) -> Result<Option<Image>, Problem> {
-        let guard = self.slot.latest.lock().unwrap_or_else(PoisonError::into_inner);
-        let (mut guard, _) = self
-            .slot
-            .arrived
-            .wait_timeout_while(guard, wait, |v| v.is_none())
-            .unwrap_or_else(PoisonError::into_inner);
-        guard.take().transpose()
-    }
-}
-
-impl Drop for GazeCamera {
-    fn drop(&mut self) {
-        self.slot.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.reader.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-fn camera_reason(error: &Error) -> &'static str {
-    const ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
-    if error
-        .chain()
-        .filter_map(|e| e.downcast_ref::<windows::core::Error>())
-        .any(|e| e.code().0 == ACCESS_DENIED)
-    {
-        "CAMERA_DENIED"
-    } else if list().is_ok_and(|devices| devices.is_empty()) {
-        "CAMERA_NONE"
-    } else {
-        "CAMERA_BUSY"
-    }
-}
-
-fn resolve_camera_id(wanted: &str) -> String {
-    if wanted.is_empty() {
-        return String::new();
-    }
-    let Ok(devices) = list() else { return wanted.to_owned() };
-    if let Some(exact) = devices.iter().find(|d| d.id == wanted || d.name == wanted) {
-        return exact.id.clone();
-    }
-    if let Some(prefix) = devices.iter().find(|d| wanted.starts_with(&d.name)) {
-        return prefix.id.clone();
-    }
-    String::new()
-}
-
-fn capture_loop(wanted: &str, slot: &FrameSlot) -> Result<(), Problem> {
-    let refused = |error: Error| (camera_reason(&error), error);
-    let _media = MfRuntime::start().map_err(refused)?;
-    let cam_id = resolve_camera_id(wanted);
-    let mut camera = SharedCamera::open(&cam_id, CAPTURE_WIDTH, false).map_err(refused)?;
-    let mut started = false;
-    while !slot.stop.load(Ordering::Relaxed) {
-        let mut frame = Image::default();
-        camera
-            .read(&mut frame)
-            .map_err(|error| if started { ("CAMERA_LOST", error) } else { refused(error) })?;
-        started = true;
-        slot.put(Ok(frame));
-    }
-    Ok(())
-}
 
 struct FaceLandmarks {
     score: f32,
@@ -340,7 +237,7 @@ pub fn run(runtime_dir: &Path, model_path: &Path) -> Result<()> {
     let mut session = runtime.session(model_path, Device::Cpu { threads: 1 })?;
     let inbox = commands();
     let mut input = vec![0f32; 3 * SIDE * SIDE];
-    let mut camera: Option<GazeCamera> = None;
+    let mut camera: Option<Lens> = None;
     let mut last_eval = Instant::now() - SAMPLE_INTERVAL;
     emit(json!({ "type": "ready" }));
 
@@ -355,7 +252,7 @@ pub fn run(runtime_dir: &Path, model_path: &Path) -> Result<()> {
                 Some("camera") => {
                     drop(camera.take());
                     let wanted = value["id"].as_str().unwrap_or_default().to_owned();
-                    camera = Some(GazeCamera::open(wanted));
+                    camera = Some(Lens::open(wanted, CAPTURE_WIDTH, false));
                     last_eval = Instant::now() - SAMPLE_INTERVAL;
                 }
                 Some("stop") => {
@@ -372,8 +269,8 @@ pub fn run(runtime_dir: &Path, model_path: &Path) -> Result<()> {
             std::thread::sleep(wait.min(Duration::from_millis(25)));
             continue;
         }
-        let frame = match active.take_latest(LISTEN_WAIT) {
-            Ok(Some(frame)) => frame,
+        let frame = match active.next(LISTEN_WAIT) {
+            Ok(Some(shot)) => shot,
             Ok(None) => continue,
             Err((code, error)) => {
                 drop(camera.take());
@@ -382,8 +279,8 @@ pub fn run(runtime_dir: &Path, model_path: &Path) -> Result<()> {
             }
         };
         last_eval = Instant::now();
-        match detect_primary_face(&mut session, &frame, &mut input) {
-            Ok(Some(face)) => emit(compute_gaze(&frame, &face)),
+        match detect_primary_face(&mut session, &frame.image, &mut input) {
+            Ok(Some(face)) => emit(compute_gaze(&frame.image, &face)),
             Ok(None) => emit(json!({ "type": "gaze", "face": false })),
             Err(error) => {
                 emit_error("VISION_FAILED", &error);

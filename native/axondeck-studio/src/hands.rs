@@ -1,9 +1,7 @@
-//! 手勢滑鼠的眼睛：鏡頭（`lens`、`light`）→ 每隻手 21 個關節（`eyes`），一張一行送給主程序。
+//! 手勢滑鼠的眼睛：鏡頭（`camera::lens`、`camera::light`）→ 每隻手 21 個關節（`eyes`），一張一行送給主程序。
 //! 座標已左右鏡射（手往右，數字變大），單位是畫面高。畫面不外流；不存檔，頁面開著才送小張預覽。
 
 mod eyes;
-mod lens;
-mod light;
 mod pose;
 
 use std::fmt::Write as _;
@@ -16,13 +14,14 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::camera::image::{Crop, Image};
+use crate::camera::lens::Lens;
+use crate::camera::light::{self, Meter};
 use crate::engine_io::{commands, emit, emit_error};
 use crate::runtime::Runtime;
 use eyes::Eyes;
-use lens::Lens;
-use light::Meter;
 use pose::Joints;
 
+const CAPTURE_WIDTH: u32 = 1280;
 const PREVIEW_WIDTH: usize = 480;
 const PREVIEW_MEAN: f32 = 105.0;
 /// 跟上一張差這麼多＝真的在動，不是雜點
@@ -114,7 +113,7 @@ pub fn run(runtime_dir: &Path, models: &Path) -> Result<()> {
                         // 先放掉舊的：同一顆重開時才不會說被佔用
                         drop(lens.take());
                         meter = Meter::new();
-                        lens = Some(Lens::open(command["label"].as_str().unwrap_or_default().to_owned()));
+                        lens = Some(Lens::open(command["label"].as_str().unwrap_or_default().to_owned(), CAPTURE_WIDTH, true));
                     }
                     Some("watch") => watching = command["on"] == true,
                     other => eprintln!("unknown command {other:?}"),

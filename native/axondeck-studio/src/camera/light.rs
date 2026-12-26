@@ -5,23 +5,16 @@
 
 use std::time::{Duration, Instant};
 
-use windows::Win32::Media::DirectShow::{CameraControl_Exposure, CameraControl_Flags_Auto, CameraControl_Flags_Manual, IAMCameraControl};
+use super::hub::SharedCamera;
+use super::image::Image;
+use super::source::Shutter;
 
-use crate::camera::hub::SharedCamera;
-use crate::camera::image::Image;
-
-const EXPOSURE: i32 = CameraControl_Exposure.0;
-const AUTO: i32 = CameraControl_Flags_Auto.0;
-const MANUAL: i32 = CameraControl_Flags_Manual.0;
 /// 曝光的單位是 2 的次方秒：平常 -6＝1/64 秒；真的太暗才到 -5＝1/32 秒，再久一秒就拍不到 30 張
 const USUAL: i32 = -6;
 const LONGEST: i32 = -5;
 
 pub struct Exposure {
-    control: IAMCameraControl,
-    /// 原本的設定：數值、自動或手動
-    before: (i32, i32),
-    shortest: i32,
+    shutter: Shutter,
     /// None＝鏡頭自己決定
     now: Option<i32>,
 }
@@ -29,18 +22,12 @@ pub struct Exposure {
 impl Exposure {
     /// 鏡頭不給調就回 None，照它原本的樣子拍。
     pub fn open(camera: &SharedCamera) -> Option<Self> {
-        let control: IAMCameraControl = camera.control()?;
-        let (mut value, mut mode) = (0, 0);
-        let (mut shortest, mut longest, mut step, mut usual, mut modes) = (0, 0, 0, 0, 0);
-        unsafe {
-            control.Get(EXPOSURE, &mut value, &mut mode).ok()?;
-            control.GetRange(EXPOSURE, &mut shortest, &mut longest, &mut step, &mut usual, &mut modes).ok()?;
-        }
-        eprintln!("[hands] exposure {shortest}..{longest} modes {modes}, was {value} mode {mode}");
-        if modes & MANUAL == 0 || !(shortest..=longest).contains(&LONGEST) {
+        let shutter = camera.shutter()?;
+        let (shortest, longest) = shutter.range();
+        if !(shortest..=longest).contains(&LONGEST) {
             return None;
         }
-        let mut exposure = Self { control, before: (value, mode), shortest, now: None };
+        let mut exposure = Self { shutter, now: None };
         exposure.set(Some(USUAL.max(shortest)));
         Some(exposure)
     }
@@ -48,7 +35,7 @@ impl Exposure {
     /// 1＝拍亮一格、-1＝拍暗一格。最亮就是 1/32 秒；已經最短還是太亮，才交給鏡頭自己決定。
     pub fn step(&mut self, by: i32) {
         match self.now {
-            Some(now) if by < 0 => self.set(Some(now - 1).filter(|next| *next >= self.shortest)),
+            Some(now) if by < 0 => self.set(Some(now - 1).filter(|next| *next >= self.shutter.range().0)),
             Some(now) if now < LONGEST => self.set(Some(now + 1)),
             Some(_) => {}
             None if by > 0 => self.set(Some(LONGEST)),
@@ -57,8 +44,8 @@ impl Exposure {
     }
 
     fn set(&mut self, next: Option<i32>) {
-        let done = unsafe { self.control.Set(EXPOSURE, next.unwrap_or(LONGEST), if next.is_some() { MANUAL } else { AUTO }) };
-        eprintln!("[hands] exposure {:?} -> {next:?} ({done:?})", self.now);
+        let done = next.map_or_else(|| self.shutter.auto(LONGEST), |value| self.shutter.fix(value));
+        eprintln!("[camera] exposure {:?} -> {next:?} ({done:?})", self.now);
         if done.is_ok() {
             self.now = next;
         }
@@ -67,7 +54,7 @@ impl Exposure {
 
 impl Drop for Exposure {
     fn drop(&mut self) {
-        let _ = unsafe { self.control.Set(EXPOSURE, self.before.0, self.before.1) };
+        self.shutter.restore();
     }
 }
 

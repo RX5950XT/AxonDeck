@@ -335,7 +335,12 @@ async function run() {
           settled = true
           resolve({ exited: true, code, signal })
         })
-        setTimeout(() => {
+        // 至少看 6 秒有沒有閃退；雲端 Intel 機器忽快忽慢，視窗還沒出來就多等，最多 30 秒
+        const startedAt = Date.now()
+        const timer = setInterval(() => {
+          const waited = Date.now() - startedAt
+          if (!settled && (waited < 6000 || (waited < 30000 && !stdout.includes('window created')))) return
+          clearInterval(timer)
           if (settled) return
           stopping = true
           try { child.kill('SIGTERM') } catch { /* ignore */ }
@@ -346,17 +351,17 @@ async function run() {
               resolve({ exited: false, code: 0, signal: null })
             }
           }, 1500)
-        }, 6000)
+        }, 250)
       })
 
       if (result.exited) {
-        throw new Error(`AxonDeck.app 啟動後 6 秒內異常退出（code=${result.code}, signal=${result.signal}）\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
+        throw new Error(`AxonDeck.app 啟動後異常退出（code=${result.code}, signal=${result.signal}）\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
       }
       assert.ok(stdout.includes('[boot]') && stdout.includes('window created'), `AxonDeck.app 未完成主視窗初始化：\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
       if (/Uncaught Exception|SyntaxError|ReferenceError|Cannot find module/i.test(stderr + stdout)) {
         throw new Error(`AxonDeck.app 啟動過程出現 JS 例外：\nSTDOUT:\n${stdout}\nSTDERR:\n${stderr}`)
       }
-      console.log('  [app-boot] AxonDeck.app 真實啟動 6 秒無崩潰、無主程序 JS 例外：\n' + stdout.trim().split('\n').map((l) => '    ' + l).join('\n'))
+      console.log('  [app-boot] AxonDeck.app 真實啟動無崩潰、無主程序 JS 例外：\n' + stdout.trim().split('\n').map((l) => '    ' + l).join('\n'))
     })
 
     await step('10. Axon Computer Use（列視窗與真實操作）', () => checkCua(path.join(ROOT, 'resources', 'probe', 'axondeck-probe'), tmp))

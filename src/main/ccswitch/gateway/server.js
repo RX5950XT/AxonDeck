@@ -251,6 +251,8 @@ async function acceptRequest(req, res) {
     sendJson(res, 200, { ok: true, uptimeMs: startedAt ? Date.now() - startedAt : 0 })
     return null
   }
+  // 舊版網址帶供應商代號；更新前就開著的 Claude Code 還會打過來
+  if (/^\/[^/]+\/v1\/messages$/.test(pathname)) return refuse(400, 'AxonDeck 已更新，請重開 Claude Code；重開還是一樣，就到設定頁「模型設定」重新選轉接模型')
   const listing = pathname === '/v1/models'
   if (!listing && pathname !== '/v1/messages') return refuse(404, '沒有這個端點')
   if (req.method !== (listing ? 'GET' : 'POST')) return refuse(405, `只接受 ${listing ? 'GET' : 'POST'}`)

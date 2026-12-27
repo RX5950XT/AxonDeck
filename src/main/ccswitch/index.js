@@ -168,11 +168,11 @@ async function saveClaudeModels(raw) {
   return claudeSource()
 }
 
-/** 模型設定改過（改名、刪模型）：正在用的話把 settings.json 對齊；一顆都不剩就先不動，畫面會提示 */
+/** 模型設定改過（改名、刪模型）：正在用的話把 settings.json 對齊；選過的都不在了就先不動，畫面會提示 */
 async function syncClaudeModels() {
   if (await activeSource() !== 'models') return
-  const { list } = await providers.readSelection()
-  if (list.length) await applyModels()
+  const { selection, list } = await providers.readSelection()
+  if (list.length && !selection.lost) await applyModels()
 }
 
 /** App 啟動時呼叫：Claude Code 正在用模型設定就把閘道開起來，不然重開 App 之後會連不上 */

@@ -10,12 +10,13 @@ const RESTART_NOTE = '開著的 Claude Code 要重開才生效'
 const HINTS = Object.freeze({
   official: '關著時用 Claude 官方訂閱；帳號在額度條的「Claude Code」切換。',
   models: '在 Claude Code 打 /model 就能換成上面任何一個模型。AxonDeck 要開著，關掉後 Claude Code 會連不上。',
+  lost: '之前選的模型已經不在「模型設定」裡，Claude Code 會連不上。按「管理模型」重新選轉接模型。',
   external: 'settings.json 目前指向其他工具設的位址，打開就換成模型轉接。'
 })
 
 /** 頁面共用的小工具，由 ccswitch-page.js 傳進來 @type {any} */
 let ui = null
-/** @type {{ active: 'official' | 'models' | 'external', gatewayRunning: boolean, providers: Array<{ id: string, name: string, models: string[] }> } | null} */
+/** @type {{ active: 'official' | 'models' | 'external', gatewayRunning: boolean, selection: any, providers: Array<{ id: string, name: string, models: string[] }> } | null} */
 let source = null
 
 const byId = (id) => document.getElementById(id)
@@ -51,7 +52,7 @@ function render() {
   byId('ccRelayCard').classList.toggle('is-active', active === 'models')
   byId('ccModelsMeta').textContent = providers.map((item) => `${item.name} ${item.models.length}`).join('、')
     || '還沒有可以用的模型，按「管理模型」加入'
-  byId('ccRelayHint').textContent = HINTS[active]
+  byId('ccRelayHint').textContent = HINTS[active === 'models' && source.selection.lost ? 'lost' : active]
   byId('ccOfficialBtn').classList.toggle('hidden', active !== 'external')
   relaySwitch().checked = active === 'models'
   // 沒有模型時不能開，但開著的要關得掉

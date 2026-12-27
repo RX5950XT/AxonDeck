@@ -68,6 +68,7 @@ async function sources() {
 
 /**
  * 三格的選擇；指到已經不在模型設定裡的供應商或模型就當成沒選。
+ * `lost`＝有選過但一顆都不剩：這時不可自動換成別家（會把內容與費用送到使用者沒選的地方），等他重選。
  * @param {unknown} raw
  * @param {ReturnType<typeof toSources>} list
  */
@@ -77,13 +78,14 @@ function sanitizeSelection(raw, list) {
     const model = raw?.[key]?.model
     return [key, source?.models.includes(model) ? { providerId: source.id, model } : null]
   }))
-  return { ...slots, context1m: raw?.context1m === true }
+  const lost = SLOT_KEYS.some((key) => raw?.[key]) && !SLOT_KEYS.some((key) => slots[key])
+  return { ...slots, context1m: raw?.context1m === true, lost }
 }
 
-/** 沒選的格子借別格的，全都沒選就用清單第一顆 @param {ReturnType<typeof sanitizeSelection>} selection @param {ReturnType<typeof toSources>} list @param {string} key */
+/** 沒選的格子借別格的，從來沒選過就用清單第一顆 @param {ReturnType<typeof sanitizeSelection>} selection @param {ReturnType<typeof toSources>} list @param {string} key */
 function slotOf(selection, list, key) {
   return [key, ...SLOTS[key].borrow].map((name) => selection[name]).find(Boolean)
-    || (list.length ? { providerId: list[0].id, model: list[0].models[0] } : null)
+    || (list.length && !selection.lost ? { providerId: list[0].id, model: list[0].models[0] } : null)
 }
 
 /** 閘道 `/v1/models` 的內容 */
@@ -123,6 +125,7 @@ function saveSelection(raw) {
  */
 function envFor(selection, list, gateway) {
   if (!list.length) throw fail('MISSING_MODEL', '設定頁「模型設定」還沒有可以用的對話模型')
+  if (selection.lost) throw fail('MODEL_GONE', '之前選的模型已經不在「模型設定」裡，請到設定頁重新選 Claude Code 的轉接模型')
   const suffix = selection.context1m ? '[1m]' : ''
   const models = Object.fromEntries(SLOT_KEYS.map((key) => {
     const slot = slotOf(selection, list, key)

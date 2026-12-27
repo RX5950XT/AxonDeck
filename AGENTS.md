@@ -214,7 +214,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 
 ### CC Proxy／AGY反代
-- Claude Code 只有兩個來源：官方訂閱，或打開抽屜的「模型轉接」改用「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。
+- Claude Code 只有兩個來源：官方訂閱，或打開抽屜的「模型轉接」改用「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。 選過的模型全不在了（`selection.lost`）一律停手請使用者重選，**不可自動退到清單第一家**（內容與費用會送到他沒選的地方）；只有從來沒選過才用第一顆。
 - AGY 模型映射要先查即時型錄（`catalog.snapshot`）：靜態前綴規則會把 `claude-opus-5-5` 之類帳號裡真的有的新 ID 改寫回 `claude-opus-4-6-thinking`（別人帳號上已下架 → 報錯）。
 - 改 `~/.claude/settings.json` 只動我們管的 `env` 鍵，切換先清前一家；壞檔拋錯；寫入前備份＋原子替換。MCP 在 `~/.claude.json`，只改 `mcpServers`。
 - 網址、金鑰、模型只存在 `cloudProviders`（內建四家與轉送協議在 `src/shared/cloud-builtins.mjs`；設定頁是 `cloud-providers-setting.js`，一列一家、點開才編輯，反向代理唯讀），Claude 完全跟著它：閘道 `/v1/models` 回整份對話模型，Claude Code 靠 `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` 列進 `/model`（只收名字含 claude 的，所以一律加 `claude/` 前綴，`matchModel` 再拿掉）；抽屜不放模型選單，三格對應在設定頁。用途與出現位置在 `cloud-model-types.mjs`，新功能讀 `cloudProviders` 要補 `MODEL_PLACES`。`providers.resolveModel()` 是閘道路由唯一推導點。模型設定存檔後要呼叫 `syncClaudeModels`。舊供應商由 `ccswitch/migrate.js` 搬一次，舊資料不刪。

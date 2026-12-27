@@ -20,6 +20,7 @@ const OLD_DEFAULTS = Object.freeze({
 })
 /** 舊版自訂供應商選的格式 → 閘道講的協議；沒存過就是當時的預設 Anthropic */
 const WIRES = Object.freeze({ openai_chat: 'chat', openai_responses: 'responses' })
+const ONE_M = /\[1m\]$/i
 const text = (value) => (typeof value === 'string' ? value.trim() : '')
 
 /** 舊清單的一筆 → `withDefaults` 要的形狀，加上三格各選了什麼 @param {any} item */
@@ -27,11 +28,12 @@ function legacyOf(item) {
   const preset = text(item?.presetId)
   const custom = preset === 'custom'
   const apiKey = text(item?.apiKey)
-  const slots = Object.fromEntries(providers.SLOT_KEYS.map((key) => [key,
-    text(item?.[`${key}Model`]) || text(item?.model) || (apiKey && OLD_DEFAULTS[preset]?.[key]) || '']))
+  const named = providers.SLOT_KEYS.map((key) => [key, text(item?.[`${key}Model`]) || text(item?.model) || (apiKey && OLD_DEFAULTS[preset]?.[key]) || ''])
+  // 有人自己在名字後面打 `[1m]`：那是給 Claude Code 看的記號，不是模型名
+  const slots = Object.fromEntries(named.map(([key, model]) => [key, model.replace(ONE_M, '')]))
   const base = text(item?.baseUrl).replace(/\/+$/, '')
   return { rowId: text(item?.id), preset, id: custom ? text(item.id) : preset, name: text(item?.name),
-    apiUrl: custom ? base : '', wire: WIRES[item?.apiFormat] || 'anthropic', xApiKey: item?.authField === 'ANTHROPIC_API_KEY', apiKey, slots, context1m: item?.context1m === true,
+    apiUrl: custom ? base : '', wire: WIRES[item?.apiFormat] || 'anthropic', xApiKey: item?.authField === 'ANTHROPIC_API_KEY', apiKey, slots, context1m: item?.context1m === true || named.some(([, model]) => ONE_M.test(model)),
     models: [...new Set(Object.values(slots).filter(Boolean))] }
 }
 
@@ -45,7 +47,7 @@ function legacyList(raw, currentId) {
 function findCloud(row, list) {
   if (row.preset === 'agy') return list.find((p) => p.id === cloud.AGY_ID)
   if (row.preset === 'custom') return list.find((p) => p.apiUrl === row.apiUrl && p.apiKey === row.apiKey)
-  return list.find((p) => cloud.builtinOf(p.apiUrl)?.id === row.preset)
+  return list.find((p) => cloud.builtinOf(p.apiUrl)?.id === row.preset && p.apiKey === row.apiKey)
 }
 
 /** @param {ReturnType<typeof legacyOf>} row @param {Array<object>} list */
@@ -56,15 +58,28 @@ function selectionFrom(row, list) {
   // 反向代理那筆留空＝由反代挑最新的 Claude；現在三格都要指名，照等級名字找一顆
   const pick = (key) => row.slots[key] || chat.find((id) => id.includes(key)) || chat[0]
   const raw = Object.fromEntries(providers.SLOT_KEYS.map((key) => [key, { providerId: target.id, model: pick(key) }]))
-  return providers.sanitizeSelection({ ...raw, context1m: row.context1m }, providers.toSources(list))
+  const selection = providers.sanitizeSelection({ ...raw, context1m: row.context1m }, providers.toSources(list))
+  return selection.lost ? null : selection
 }
 
-/** settings.json 現在是不是真的指著舊的那一家 @param {ReturnType<typeof legacyOf>} row @param {string[]} localKeys 閘道與反代的金鑰 */
-function wasActive(row, localKeys) {
+/** settings.json 現在用的是不是這幾把金鑰之一 @param {string[]} keys */
+function isLive(keys) {
   const { baseUrl, env } = claudeSettings.readManagedEnv()
-  if (!baseUrl) return false
-  const live = [env.ANTHROPIC_AUTH_TOKEN, env.ANTHROPIC_API_KEY].filter(Boolean)
-  return [row.apiKey, ...localKeys].some((key) => key && live.includes(key))
+  return Boolean(baseUrl) && keys.some((key) => key && [env.ANTHROPIC_AUTH_TOKEN, env.ANTHROPIC_API_KEY].includes(key))
+}
+
+/** 舊的那一家換成三格的選擇 @param {object} store @param {object} cc @param {ReturnType<typeof legacyOf>} row @param {boolean} current @param {Array<object>} list */
+function moveSelection(store, cc, row, current, list) {
+  const gatewayKey = cc.get('gatewayKey', '')
+  const selection = selectionFrom(row, list)
+  if (selection) {
+    cc.set('claudeModels', selection)
+    // 正在用舊供應商的話，閘道起來後要把 settings.json 換成新的寫法
+    if (current && isLive([row.apiKey, gatewayKey, store.get('agyApiKey', '')])) cc.set('claudePending', true)
+  } else if (current && isLive([gatewayKey])) {
+    // 對不到模型（舊的那家沒填）又原本走閘道：記成「選過但不在了」，等使用者重選。直連的不動，照原本的設定繼續用
+    cc.set('claudeModels', { opus: { providerId: row.id, model: row.slots.opus } })
+  }
 }
 
 /**
@@ -80,12 +95,9 @@ async function run(store, save) {
   save(list)
   const usable = legacy.filter((row) => row.preset !== 'official')
   const row = usable.find((item) => item.rowId === currentId) || usable.find((item) => item.apiKey)
-  const selection = row && selectionFrom(row, list)
-  if (selection && !cc.has('claudeModels')) {
-    cc.set('claudeModels', selection)
-    // 正在用舊供應商的話，閘道起來後要把 settings.json 換成新的寫法
-    if (row.rowId === currentId && wasActive(row, [cc.get('gatewayKey', ''), store.get('agyApiKey', '')])) cc.set('claudePending', true)
-  }
+  if (row && !cc.has('claudeModels')) moveSelection(store, cc, row, row.rowId === currentId, list)
+  // 舊版 App 內登入留下的權杖，已經沒有功能會用
+  cc.delete('oauthAccounts')
   store.set(DONE_KEY, true)
 }
 

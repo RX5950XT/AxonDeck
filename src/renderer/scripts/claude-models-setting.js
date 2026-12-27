@@ -45,6 +45,7 @@ function render() {
   byId('claudeModelsCount').textContent = total
     ? `打開「供應商」裡的模型轉接後，Claude Code 的 Opus、Sonnet、Haiku 會換成這裡選的模型；上面 ${total} 個聊天模型也都能用 /model 選。`
     : '還沒有可以用的模型：上面任一家填好 API Key、加入模型就會出現。'
+  if (source.selection.lost) byId('claudeModelsStatus').textContent = '之前選的模型已經不在了，請重新選；選好之前 Claude Code 不會自動換成別家。'
   for (const [key, id] of SLOTS) fill(/** @type {HTMLSelectElement} */ (byId(id)), refOf(source.selection[key]))
   const context1m = /** @type {HTMLInputElement} */ (byId('claudeContext1mCheck'))
   context1m.checked = source.selection.context1m
@@ -66,7 +67,7 @@ function fill(select, value) {
     group.append(...item.models.map((model) => option(`${item.id}/${model}`, model, `${model} · ${item.name}`)))
     return group
   })
-  select.replaceChildren(option('', source.auto ? `自動（${source.auto}）` : '自動'), ...groups)
+  select.replaceChildren(option('', source.selection.lost ? '請重新選' : source.auto ? `自動（${source.auto}）` : '自動'), ...groups)
   select.value = value
 }
 

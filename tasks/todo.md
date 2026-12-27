@@ -5,10 +5,10 @@
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v1.98.5（2026-12-24）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v2.0.0（2026-12-27）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
 - 十三頁 `data-page`（含 `axon`、`hands`、`studio`）：`chat`（SI：Agent／Chat，主區 `setChatPaneMode('chat'|'workspace'|'web'|'telegram'|'tools')`；對話參數為貼著按鈕的浮動彈窗 `.chat-params-popover`，改了自動存）、`browser`、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、三顆入口 `#quotaDock`（供應商／用量統計／合併後的 Port·資源，無手動同步與 Port 重整鈕，皆自動更新）搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／子代理（`cc-agents.js`）／外掛（`cc-plugins.js`）／Skills／規則檔（可一鍵同步到各家，`skills.syncRules`）／Hooks（唯讀，`cc-loaded.js`）是「AI 設定」（`tools` 主畫面，分頁一次看一種，外框、篩選與每列長相在 `cc-tools-view.js` 的 `itemRow`）、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
 - 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
-- GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。2026-12-18：背景頁滿 1 分鐘放掉畫面＋外殼被蓋住不畫，各頁逛過後停在設定頁實測 306→82 MB；agy 背景更新器跳黑視窗已關；agy 輸入框卡 `Read loop` 雜訊會自動重畫清掉（三者都還沒發版）。
+- GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。2026-12-18：背景頁滿 1 分鐘放掉畫面＋外殼被蓋住不畫，各頁逛過後停在設定頁實測 306→82 MB；agy 背景更新器跳黑視窗已關；agy 輸入框卡 `Read loop` 雜訊會自動重畫清掉。
 - 2026-12-22 終端機通知改「送出一次最多講一次」；側欄／分頁狀態改用 AI CLI 自己報的（五家在 Windows 實測，v1.98.2；要重開終端機宿主才全部生效，規則見 AGENTS 終端機段）。
 
 ### 跨模組架構
@@ -53,7 +53,7 @@
 
 ## 待辦
 - [x] 新頁「Axon」與「手勢滑鼠」：規劃見 `docs/axon-page.md`。已完成 1（主對話＋Discord 頻道／分類、全面互通與互發訊息、可互溝子代理 `subagents.mjs`、追問、收藏、獨立排程／設定頁、免核准安全關卡）、2A（懸浮視窗、六套主題、多螢幕切換、框選截圖、跨檔回看、快捷鍵、亮邊）、2B（端到端語音、靜音過濾＋25s 心跳防 `idle_timeout`、三模式持續看畫面、即時花費與無縫輪換）、2C（本機喚醒詞、排程 Edge TTS、全 App 橋接含 Local SI 與 Miroxen、實體螢幕發光框選、Live×Agent 雙向協同）、2D（三平台多螢幕扭頭跟隨與快速校準）、3（三平台 Computer Use；2026-12-26 再提速：做完自動等載入並附按鈕編號、`url` 直接開使用者的瀏覽器、`focus` 切視窗、隱藏桌面啟動即回畫面；2026-12-27 使用者一碰滑鼠鍵盤 AI 就停手、等他開口才續做，Mac／Linux 也會看網頁載入好了沒；Wayland 問不到「誰在最前面、多久沒動」所以背景操作不等人；前景真人操作與 Mac 實機待試）與 4（三平台手勢滑鼠＋同頁 5 關互動練習場＋三處共用同一顆鏡頭 `camera/hub.rs`）。手勢與扭頭在 Linux 用真的 AxonDeck＋假 V4L2 鏡頭（真人照片）走過：游標會動、懸浮視窗會換螢幕、鎖定會放掉鏡頭；Mac 靠 `ci-macos` 第 12 步，真鏡頭與手感待實機。Linux 在 WSL＋Xvfb 用真的 Electron 走過（Wayland 真桌面未驗）；macOS 實機看 `ci-macos`。
-### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast；未發版）
+### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast）
 - 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。
 - 架構：`native/axondeck-studio`（Rust）`mic`／`camera` 各一支程序，stdin/stdout 一行一個 JSON，stdin 斷就自己結束；`src/main/studio/` 管下載（`<userData>/studio`）、設定（`studio.json`）、監督、安裝。沒程式在用就放掉實體裝置與模型；去背失敗時整格不送，絕不外流原背景。
 - 地雷：虛擬鏡頭共用記憶體 `Global\AxonDeckVirtualCamera` 只有 Frame Server 建得起來，自己載 DLL 測會「存取被拒」屬正常；裝 VB-CABLE 會搶預設喇叭，`guard-defaults` 負責還原；裝完由 `name-cable` 改名「AxonDeck 麥克風」（使用者原本就有的不改）；鏡頭在暗處會自己降到 5–8 張／秒，不是引擎慢。

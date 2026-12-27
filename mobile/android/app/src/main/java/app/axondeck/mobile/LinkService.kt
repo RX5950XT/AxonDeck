@@ -65,7 +65,7 @@ class LinkService : Service() {
     /** 新的配對碼電腦不收：退回原本那台 */
     private fun giveUp() {
         App.instance.vault.abandon()
-        Ui.event("native:pairFailed", "這張配對碼過期或用過了，在電腦上按「配對手機」再出一張。")
+        Ui.event("native:pairFailed", "這張配對碼過期或用過了，在電腦上按「配對新手機」再出一張。")
         if (App.instance.vault.computer() == null) { Ui.state("off"); stopSelf() } else start(this, again = true)
     }
 

@@ -4,7 +4,7 @@ import { askInput, button, el, toast } from './ui.js'
 import mark from './mark.svg?raw'
 
 const TEXT = {
-  off: ['接上你的電腦', '在電腦的 AxonDeck 打開「設定 → 手機連線」，按「配對手機」，再掃出現的方塊碼。'],
+  off: ['接上你的電腦', '在電腦的 AxonDeck 打開「設定 → 手機連線」，按「配對新手機」，再掃出現的方塊碼。'],
   refused: ['要重新配對', '電腦不認得這支手機了，可能是在電腦上移除了它。重新掃一次就好。']
 }
 

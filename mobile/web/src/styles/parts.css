@@ -91,8 +91,10 @@ button.row:active, label.row:active { background: var(--surface-subtle); }
 .skeleton span:nth-child(3n) { width: 54%; }
 @keyframes pulse-soft { 50% { opacity: 0.45; } }
 
-.toast { position: fixed; z-index: 80; left: 50%; bottom: calc(84px + var(--safe-bottom)); width: max-content; max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 22px; background: var(--text-primary); color: var(--app-bg); font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; transform: translateX(-50%); animation: rise 0.22s var(--ease); }
+.toast { position: fixed; z-index: 80; pointer-events: none; left: 50%; bottom: calc(84px + var(--safe-bottom)); width: max-content; max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 22px; background: var(--text-primary); color: var(--app-bg); font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; transform: translateX(-50%); animation: rise 0.22s var(--ease); }
 .toast.is-bad { background: var(--danger); color: #fff; }
+/* 配對畫面的按鈕在最下面，提示改放上面才不會蓋住 */
+.is-pairing .toast { top: calc(24px + var(--safe-top)); bottom: auto; }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, 10px); } }
 
 .viewer { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; overflow: auto; background: #000; touch-action: pan-x pan-y pinch-zoom; }

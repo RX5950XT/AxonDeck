@@ -211,6 +211,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 自動打字前要確認 CLI 真的在（`programAlive`）又沒停在選單（信任資料夾、登入）：CLI 沒開起來時，那句話會被殼層當指令執行（`launch.js`）。
 - 同一段 Claude 對話不能兩邊同時開：接續前先問 `claudeInUse`（`~/.claude/sessions/<pid>.json`）。猜「這顆終端機是哪段對話」也要排除別的程序登記的。
 - 手機配對先存成 `next`，收到電腦的 `welcome` 才換掉舊的；Android 重開 App 會重送舊的配對連結，用過的要擋。
+- Android 正式版會瘦身，靠名稱叫起的類別可能被刪掉（v2.1.0 第一版 APK 一按掃碼就當掉）：發行前要拿**正式簽章的 APK** 在真機按過「掃描配對」，用網址或貼上配對碼測不到。
 - 補送等候中的終端機輸出前要先清掉 `early`，否則無限迴圈吃光記憶體；`LinkService` 的 `Ui` 畫面與通道要認擁有者：Activity 重開時舊的比新的晚收，會把新的拆掉。
 - 側欄橫滑：`touch-action` 只算到最近的捲動容器，每一層都要 `pan-y`。隱藏中的輸入框量不到高度，用 CSS `field-sizing`。
 

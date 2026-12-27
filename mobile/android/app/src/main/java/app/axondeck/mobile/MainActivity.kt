@@ -37,6 +37,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import androidx.webkit.WebViewCompat
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -169,7 +170,12 @@ class MainActivity : ComponentActivity() {
             if (!isMainFrame) return@addWebMessageListener
             val json = message.data ?: return@addWebMessageListener
             // 給電腦的整串轉過去；給手機的（call）才拆開
-            if (json.startsWith("{\"i\":")) LinkService.send(json) else handle(JSONObject(json), reply)
+            if (json.startsWith("{\"i\":")) return@addWebMessageListener LinkService.send(json)
+            // 手機做不到某件事時說一聲就好，不能整個 App 關掉
+            try { handle(JSONObject(json), reply) } catch (error: Exception) {
+                android.util.Log.e("AxonDeck", "手機功能失敗", error)
+                android.widget.Toast.makeText(this, "手機沒做成（${error.javaClass.simpleName}）", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
         ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -277,12 +283,22 @@ class MainActivity : ComponentActivity() {
     private fun scan() {
         GmsBarcodeScanning.getClient(this, GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()).startScan()
             .addOnSuccessListener { it.rawValue?.let(::pair) }
-            .addOnFailureListener { Ui.event("native:pairFailed", "相機掃描打不開，改用貼上配對碼。") }
+            .addOnFailureListener { error ->
+                when ((error as? MlKitException)?.errorCode) {
+                    // 掃碼畫面按系統的返回，套件回的是 INTERNAL 而不是 CANCELLED
+                    MlKitException.CODE_SCANNER_CANCELLED, MlKitException.INTERNAL -> android.util.Log.i("AxonDeck", "掃碼沒有結果：${error.message}")
+                    MlKitException.CODE_SCANNER_UNAVAILABLE -> Ui.event("native:pairFailed", "手機正在下載掃碼功能，等一下再按一次。")
+                    else -> {
+                        android.util.Log.w("AxonDeck", "掃碼打不開", error)
+                        Ui.event("native:pairFailed", "相機掃描打不開，改用貼上配對碼。")
+                    }
+                }
+            }
     }
 
     /** 配對連結可能是別的 App 或網頁丟來的：接上陌生電腦等於把手機功能交出去，一定要本人點頭 */
     private fun askPair(code: String) {
-        android.app.AlertDialog.Builder(this).setTitle("跟這台電腦配對？").setMessage("只有剛剛在自己的電腦上按了「配對手機」才按配對。配對後，那台電腦就能傳訊息給這支手機，也能用你打開的手機功能。")
+        android.app.AlertDialog.Builder(this).setTitle("跟這台電腦配對？").setMessage("只有剛剛在自己的電腦上按了「配對新手機」才按配對。配對後，那台電腦就能傳訊息給這支手機，也能用你打開的手機功能。")
             .setPositiveButton("配對") { _, _ -> pair(code) }.setNegativeButton("取消", null).show()
     }
 

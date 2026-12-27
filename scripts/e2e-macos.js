@@ -38,9 +38,9 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const READ_ONLY_IPC = [
   'screenTranslate.status', 'pdfTranslate.status', 'appInstaller.status', 'cloudTts.status', 'breeze.status',
   'engine.status', 'models.status', 'tts.listVoices', 'system.getStartup', 'system.gpuCapability', 'update.status',
-  'usage.load', 'usage.claudeAccounts', 'agy.status', 'terminal.catalog', 'terminal.list', 'terminal.hostState',
+  'usage.load', 'agy.status', 'terminal.catalog', 'terminal.list', 'terminal.hostState',
   'workspace.listProjects', 'workspace.listPorts', 'workspace.extensionShortcuts', 'ccswitch.catalog',
-  'ccswitch.listProviders', 'ccswitch.gatewayStatus', 'ccswitch.mcpHomes', 'ccswitch.skillHomes', 'ccswitch.listAccounts',
+  'ccswitch.claudeSource', 'ccswitch.openCodeConfig', 'ccswitch.mcpHomes', 'ccswitch.skillHomes',
   'sysmon.status', 'sysmon.appResources', 'sysmon.inventory', 'sysmon.stressStatus', 'sysmon.fanList', 'sysmon.ocStatus',
   'screentime.status', 'hfmodels.list', 'hfmodels.hardware', 'hfmodels.tokenStatus', 'hfmodels.runtimeStatus',
   'hfmodels.device', 'hfmodels.dashboard', 'sttArchive.recordings', 'sttArchive.transcripts', 'sttArchive.fileTranscripts',

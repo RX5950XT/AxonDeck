@@ -197,7 +197,8 @@ async function main() {
         hasSettings: !!document.getElementById('quotaDrawerSettings'),
         noDiagnostics: !document.getElementById('usageDiagnosticsDialog') && !document.getElementById('quotaDiagnosticsBtn'),
         statsInBar: !!document.querySelector('#quotaBar #quotaDrawerStats #cuKpis'),
-        providersInBar: !!document.querySelector('#quotaBar #quotaDrawerProviders #ccProviderList'),
+        providersInBar: !!document.querySelector('#quotaBar #quotaDrawerProviders #ccRelayCard') &&
+          !!document.querySelector('#quotaBar #quotaDrawerProviders #ocProviderList'),
         noCcPage: !document.getElementById('page-ccswitch'),
         accounts: usageState.data.accounts.length,
         barSettings: !!usageState.data.settings.bar
@@ -368,7 +369,7 @@ async function main() {
           noSeparateTranslate: !document.getElementById('apiUrlInput'),
           // 語音轉文字併入同一份供應商，不再有第二份端點欄位
           noSeparateAsr: !document.getElementById('asrApiUrlInput'),
-          hasCloudChat: !!document.getElementById('chatApiUrlInput'),
+          hasCloudChat: !!document.getElementById('cloudProviderList'),
           hasTtsRate: !!document.querySelector('#page-translate #ttsRateInput'),
           hasTtsPreview: document.querySelectorAll('#page-translate .tts-preview-btn').length === 4,
           noTtsInSettings: !document.querySelector('#page-settings #ttsRateInput')
@@ -494,16 +495,17 @@ async function main() {
       await new Promise((r) => setTimeout(r, 300))
       document.querySelector('#settingsNav [data-section="cloud"]')?.click()
       const section = document.getElementById('set-cloud')
+      section.querySelector('[data-id="smoke_prov"] .cloud-provider-head')?.click()
       return {
-        hasApiUrl: !!document.getElementById('chatApiUrlInput'),
-        hasApiKey: !!document.getElementById('chatApiKeyInput'),
+        hasApiUrl: !!document.getElementById('cloudField-apiUrl'),
+        hasApiKey: !!document.getElementById('cloudField-apiKey'),
         // 系統提示已搬到聊天頁，設定頁不該再有這個欄位
         noPromptField: !document.getElementById('chatSystemPromptInput'),
-        modelRows: document.querySelectorAll('#chatModelList .chat-model-row').length,
-        hasAddBtn: !!document.getElementById('chatAddModelBtn'),
+        modelRows: document.querySelectorAll('#cloudProviderList .cloud-model-row').length,
+        hasAddBtn: !!section.querySelector('.cloud-model-tools [data-action="scan"]'),
         titled: section?.querySelector('.settings-section-title')?.textContent === '模型設定',
         separateFromTranslate:
-          document.getElementById('chatApiUrlInput') !== document.getElementById('apiUrlInput')
+          !document.getElementById('apiUrlInput')
       }
     })()`)
     ok(

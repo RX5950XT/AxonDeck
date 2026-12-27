@@ -61,7 +61,7 @@ const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image'
 
 function isImageModel(id) {
   // 限定 gemini：gpt-image-1 這類客戶端名字也含 -image，不能當成上游模型透傳
-  return typeof id === 'string' && /^gemini-.*-image\b/.test(id)
+  return typeof id === 'string' && /^gemini-(?:.*-image\b|nano-banana)/.test(id)
 }
 
 /** 最強、實測可用的 Gemini；pro 級名字（上游的 pro 都下架了）也導到這裡 */

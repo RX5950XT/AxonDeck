@@ -6,7 +6,7 @@
  *
  * 1. 環境變數（臨時覆蓋、CI／probe 用）
  * 2. OpenCode CLI 的 `auth.json`（**只讀不寫**，跟其他家的 CLI 憑證同一條規矩）
- * 3. AxonDeck 自己的 CC 代理供應商清單（只用 CC 代理頁設定、沒裝 OpenCode CLI 的人）
+ * 3. AxonDeck 設定頁「模型設定」裡同一家的金鑰（沒裝 OpenCode CLI 的人）
  *
  * 三個都拿不到就回空字串，呼叫端顯示「未連線」。
  */
@@ -44,18 +44,13 @@ async function readOpenCodeAuthKey(homeDir, serviceId, env = process.env) {
   return key.length <= 400 ? key : ''
 }
 
-/**
- * CC 代理頁的供應商清單。動態 require：額度同步不該把整包 ccswitch 拉進啟動路徑，
- * 而且沒設定過的人這一步本來就會回空字串。
- * @param {string} presetId
- * @returns {Promise<string>}
- */
-async function readCcSwitchKey(presetId) {
+/** 設定頁「模型設定」裡這一家的金鑰 @param {string} presetId @returns {string} */
+function readModelSettingsKey(presetId) {
   try {
-    const providers = require('../ccswitch/providers')
-    const key = await providers.keyForPreset(presetId)
-    return typeof key === 'string' && key.trim().length <= 400 ? key.trim() : ''
-  } catch {
+    const key = require('../cloud-providers').keyOf(presetId)
+    return key.length <= 400 ? key : ''
+  } catch (error) {
+    console.warn('[usage] 模型設定的金鑰讀取失敗：', error?.code || 'unknown')
     return ''
   }
 }
@@ -69,8 +64,8 @@ async function resolveApiKey({ homeDir, envVar, serviceId, presetId, env = proce
   if (fromEnv) return { key: fromEnv, source: 'env' }
   const fromAuth = await readOpenCodeAuthKey(homeDir, serviceId, env)
   if (fromAuth) return { key: fromAuth, source: 'opencode-auth' }
-  const fromStore = await readCcSwitchKey(presetId)
-  if (fromStore) return { key: fromStore, source: 'ccswitch' }
+  const fromStore = readModelSettingsKey(presetId)
+  if (fromStore) return { key: fromStore, source: 'model-settings' }
   return { key: '', source: '' }
 }
 
@@ -80,7 +75,7 @@ async function resolveApiKey({ homeDir, envVar, serviceId, presetId, env = proce
  *
  * 1. 環境變數（用 CLI 自己認的 `COMMAND_CODE_API_KEY`）
  * 2. `~/.commandcode/auth.json`（**只讀不寫**）
- * 3. AxonDeck 自己的 CC 代理供應商清單
+ * 3. AxonDeck 設定頁「模型設定」裡同一家的金鑰
  *
  * 第三段不能省：**在 Studio 開一把 API key 是官方支援的用法，不是每個人都跑過 `cmd login`**，
  * 只認那個檔案的話，有金鑰的人在 App 裡沒有任何地方填得進去。
@@ -98,8 +93,8 @@ async function resolveCommandCodeKey({ homeDir, env = process.env }) {
   }
   const fromFile = typeof auth?.apiKey === 'string' ? auth.apiKey.trim() : ''
   if (fromFile && fromFile.length <= 400) return { key: fromFile, source: 'commandcode-auth' }
-  const fromStore = await readCcSwitchKey('commandcode')
-  return fromStore ? { key: fromStore, source: 'ccswitch' } : { key: '', source: '' }
+  const fromStore = readModelSettingsKey('commandcode')
+  return fromStore ? { key: fromStore, source: 'model-settings' } : { key: '', source: '' }
 }
 
 module.exports = {

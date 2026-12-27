@@ -123,7 +123,8 @@ function createLogger(lines) {
   }
 }
 
-async function runProviders({ previousAccounts, diagnostics, nowMs }) {
+/** @param {string[]} [only] 只查這幾家（預設全部） */
+async function runProviders({ previousAccounts, diagnostics, nowMs, only = PROVIDER_IDS }) {
   const homeDir = resolveHomeDir()
   const log = createLogger(diagnostics)
   const args = { homeDir, nowMs, log }
@@ -141,9 +142,9 @@ async function runProviders({ previousAccounts, diagnostics, nowMs }) {
     // 順序必須跟 PROVIDER_IDS 一致：下面是拿 index 去對 provider 名字的
     () => syncCommandCode({ ...args, env: process.env })
   ]
-  const results = await Promise.allSettled(jobs.map((job) => job()))
+  const results = await Promise.allSettled(only.map((provider) => jobs[PROVIDER_IDS.indexOf(provider)]()))
   return results.map((result, index) => {
-    const provider = PROVIDER_IDS[index]
+    const provider = only[index]
     let account
     if (result.status === 'fulfilled') {
       account = result.value
@@ -158,7 +159,13 @@ async function runProviders({ previousAccounts, diagnostics, nowMs }) {
   })
 }
 
+/** Claude 帳號每變動一次加一：變動前就開始的那輪同步，查到的 Claude 是舊帳號的，不能蓋回去 */
+let claudeRevision = 0
+
+const isClaude = (account) => account.provider === 'claude-code'
+
 async function performSync() {
+  const revision = claudeRevision
   const previous = await usageStore.loadState()
   const nowMs = Date.now()
   const diagnostics = [...previous.diagnostics]
@@ -167,12 +174,33 @@ async function performSync() {
     diagnostics,
     nowMs
   })
-  return usageStore.updateState((current) => ({
-    accounts: orderAccounts(accounts, current.settings),
-    settings: current.settings,
-    lastSyncedAt: nowMs,
-    diagnostics
-  }))
+  return usageStore.updateState((current) => {
+    const latest = revision !== claudeRevision && current.accounts.find(isClaude)
+    return {
+      accounts: orderAccounts(latest ? accounts.map((account) => (isClaude(account) ? latest : account)) : accounts, current.settings),
+      settings: current.settings,
+      lastSyncedAt: nowMs,
+      diagnostics
+    }
+  })
+}
+
+/** Claude 帳號有變動：只重查 Claude 這一家，不用等其他家。查不到回 null，下一輪同步會補上 */
+async function refreshClaude() {
+  claudeRevision += 1
+  try {
+    const previous = await usageStore.loadState()
+    const diagnostics = [...previous.diagnostics]
+    const [claude] = await runProviders({ previousAccounts: previous.accounts, diagnostics, nowMs: Date.now(), only: ['claude-code'] })
+    return await usageStore.updateState((current) => ({
+      ...current,
+      accounts: orderAccounts([...current.accounts.filter((account) => !isClaude(account)), claude], current.settings),
+      diagnostics
+    }))
+  } catch (error) {
+    console.warn('[usage] Claude 額度重查失敗：', error?.code || 'unknown')
+    return null
+  }
 }
 
 async function load() {
@@ -227,24 +255,20 @@ async function redeemReset(provider, creditId) {
 
 // ===== Claude 多帳號（claude-accounts.js） =====
 
-function listClaudeAccounts() {
-  return claudeAccounts.list({ homeDir: resolveHomeDir() })
-}
-
-/** 切完馬上重同步一次，額度條換成新帳號 */
+/** 三個動作做完都馬上重查，把新的額度狀態一起回給畫面 */
 async function switchClaudeAccount(id) {
   const account = await claudeAccounts.switchTo(id, { homeDir: resolveHomeDir() })
-  await syncInFlight?.catch(() => {})
-  const state = await sync().catch(() => null)
-  return { account, state }
+  return { account, state: await refreshClaude() }
 }
 
-function removeClaudeAccount(id) {
-  return claudeAccounts.remove(id, { homeDir: resolveHomeDir() })
+async function removeClaudeAccount(id) {
+  await claudeAccounts.remove(id, { homeDir: resolveHomeDir() })
+  return { state: await refreshClaude() }
 }
 
-function loginClaudeAccount() {
-  return claudeAccounts.beginLogin({ homeDir: resolveHomeDir() })
+async function loginClaudeAccount() {
+  const account = await claudeAccounts.beginLogin({ homeDir: resolveHomeDir() })
+  return { account, state: await refreshClaude() }
 }
 
 function cancelClaudeLogin() {
@@ -260,7 +284,6 @@ function resetForTests() {
 module.exports = {
   cancelClaudeLogin,
   coalesceSync,
-  listClaudeAccounts,
   loginClaudeAccount,
   load,
   mergeAccountState,

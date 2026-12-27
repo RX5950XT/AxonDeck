@@ -657,11 +657,8 @@ function loadCcSwitch() {
     ccSwitchMod = require('./ccswitch')
     ccSwitchMod.configure({
       userDataPath: app.getPath('userData'),
-      // OAuth 登入要把使用者帶去系統瀏覽器；只放行我們自己組出來的 https 授權網址
-      openExternal: (url) => {
-        if (typeof url === 'string' && url.startsWith('https://')) void shell.openExternal(url)
-      },
-      // AGY 反代可以當成一家供應商：切過去時要讀它的位址／金鑰、必要時把它開起來
+      getCloudProviders: async () => require('./cloud-providers').read(await initStore()),
+      // 選到反向代理的模型時要讀它的位址／金鑰、必要時把它開起來
       getAgy: () => loadAgy(),
       trashItem: (file) => shell.trashItem(file)
     })
@@ -1089,7 +1086,7 @@ function scheduleBackgroundServices() {
           })
           .catch((err) => console.warn('[dictation] autoStart failed:', err?.message || err))
       }
-      // 閘道沒有手動開關了：目前那家要經閘道就跟著 App 一起開，不然 Claude Code 連不上
+      // 閘道沒有手動開關：Claude Code 正在用模型設定就跟著 App 一起開，不然會連不上
       void loadCcSwitch().autoStartGateway()
         .catch((err) => console.warn('[ccswitch] gateway autoStart failed:', err?.code || err?.message))
       if (store.get('agyEnabled') !== true) return { ok: false, error: 'DISABLED' }
@@ -1180,6 +1177,10 @@ async function initStore() {
       // 語音辨識執行緒的選項已移除（一律「自動」）：舊值留著會讓 sherpa 永遠鎖在
       // 使用者當年隨手選的數字，而且畫面上再也沒有地方看得到
       if (store.has('asrThreads')) store.delete('asrThreads')
+      require('./cloud-providers').bind(store)
+      // 搬不成不擋啟動，下次開再試
+      await require('./ccswitch/migrate').run(store, saveCloudProviders)
+        .catch((err) => console.warn('[cloud] 預設供應商加入失敗：', err?.code || err?.message))
       bootLog('store ready')
       return store
     })()
@@ -1325,6 +1326,11 @@ function saveCloudProviders(value) {
   const activeAsr = store.get('asrCloudId', '')
   store.set('asrCloudId', asrClouds.some((p) => p.id === activeAsr) ? activeAsr : (asrClouds[0]?.id || ''))
   modelScope.reconcileAll(store)
+  // Claude Code 正在用這裡的模型：改名、刪模型要跟著改它的設定檔
+  if (ccSwitchMod) {
+    void ccSwitchMod.syncClaudeModels()
+      .catch((err) => console.warn('[ccswitch] Claude Code 設定同步失敗：', err?.code || 'unknown'))
+  }
 }
 
 /**
@@ -2597,7 +2603,6 @@ registerUsageIpc({
     sync: (...args) => loadUsage().sync(...args),
     saveSettings: (...args) => loadUsage().saveSettings(...args),
     redeemReset: (...args) => loadUsage().redeemReset(...args),
-    listClaudeAccounts: () => loadUsage().listClaudeAccounts(),
     switchClaudeAccount: (id) => loadUsage().switchClaudeAccount(id),
     removeClaudeAccount: (id) => loadUsage().removeClaudeAccount(id),
     loginClaudeAccount: () => loadUsage().loginClaudeAccount(),
@@ -2640,14 +2645,8 @@ registerAgyIpc({
     status: async (...args) => (await loadAgy()).status(...args),
     start: async (...args) => (await loadAgy()).start(...args),
     stop: async (...args) => (await loadAgy()).stop(...args),
-    saveSettings: async (...args) => {
-      const agy = await loadAgy()
-      return loadCcSwitch().withAgyResync(() => agy.saveSettings(...args))
-    },
-    regenerateApiKey: async () => {
-      const agy = await loadAgy()
-      return loadCcSwitch().withAgyResync(() => agy.regenerateApiKey())
-    },
+    saveSettings: async (...args) => (await loadAgy()).saveSettings(...args),
+    regenerateApiKey: async (...args) => (await loadAgy()).regenerateApiKey(...args),
     getLogs: async (...args) => (await loadAgy()).getLogs(...args),
     getStats: async (...args) => (await loadAgy()).getStats(...args),
     listModels: async (...args) => (await loadAgy()).listModels(...args),
@@ -3206,15 +3205,15 @@ registerCcSwitchIpc({
   ipcMain,
   service: {
     catalog: (...args) => loadCcSwitch().catalog(...args),
-    listProviders: (...args) => loadCcSwitch().listProviders(...args),
-    createProvider: (...args) => loadCcSwitch().createProvider(...args),
-    updateProvider: (...args) => loadCcSwitch().updateProvider(...args),
-    deleteProvider: (...args) => loadCcSwitch().deleteProvider(...args),
-    reorderProviders: (...args) => loadCcSwitch().reorderProviders(...args),
-    activateProvider: (...args) => loadCcSwitch().activateProvider(...args),
-    testProvider: (...args) => loadCcSwitch().testProvider(...args),
-    scanProviderModels: (...args) => loadCcSwitch().scanProviderModels(...args),
-    gatewayStatus: (...args) => loadCcSwitch().gatewayStatus(...args),
+    claudeSource: (...args) => loadCcSwitch().claudeSource(...args),
+    activateClaude: (...args) => loadCcSwitch().activateClaude(...args),
+    saveClaudeModels: (...args) => loadCcSwitch().saveClaudeModels(...args),
+    testClaudeModels: (...args) => loadCcSwitch().testClaudeModels(...args),
+    openCodeConfig: (...args) => loadCcSwitch().openCodeConfig(...args),
+    saveOpenCodeProvider: (...args) => loadCcSwitch().saveOpenCodeProvider(...args),
+    removeOpenCodeProvider: (...args) => loadCcSwitch().removeOpenCodeProvider(...args),
+    setOpenCodeProviderEnabled: (...args) => loadCcSwitch().setOpenCodeProviderEnabled(...args),
+    setOpenCodeModel: (...args) => loadCcSwitch().setOpenCodeModel(...args),
     mcpHomesList: (...args) => loadCcSwitch().mcpHomesList(...args),
     listMcp: (...args) => loadCcSwitch().listMcp(...args),
     saveMcp: (...args) => loadCcSwitch().saveMcp(...args),
@@ -3243,11 +3242,6 @@ registerCcSwitchIpc({
     removePlugin: (...args) => loadCcSwitch().removePlugin(...args),
     listLoaded: (...args) => loadCcSwitch().listLoaded(...args),
     readLoaded: (...args) => loadCcSwitch().readLoaded(...args),
-    listAccounts: (...args) => loadCcSwitch().listAccounts(...args),
-    beginLogin: (...args) => loadCcSwitch().beginLogin(...args),
-    loginStatus: (...args) => loadCcSwitch().loginStatus(...args),
-    cancelLogin: (...args) => loadCcSwitch().cancelLogin(...args),
-    removeAccount: (...args) => loadCcSwitch().removeAccount(...args),
     checkVersions: (...args) => loadCcSwitch().checkVersions(...args),
     runCliTask: (...args) => loadCcSwitch().runCliTask(...args),
     cliTaskStatus: (...args) => loadCcSwitch().cliTaskStatus(...args)

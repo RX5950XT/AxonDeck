@@ -1546,8 +1546,6 @@ registerRetireGuard(() => !settingsDirty && !settingsSaving)
 function markSettingsDirty(event) {
   const target = event.target instanceof HTMLElement ? event.target : null
   if (!target?.closest('#set-cloud')) return
-  if (event.type === 'click' && !target.closest('#chatAddProviderBtn, #chatDeleteProviderBtn, #chatAddModelBtn, .chat-model-row > .btn-icon')) return
-  if (target.id === 'chatProviderSelect') return
   settingsDirty = true
   settingsRevision += 1
   document.getElementById('cloudSaveStatus').textContent = '正在儲存…'
@@ -1566,7 +1564,7 @@ async function loadSettingsForm({ keepDraft = false } = {}) {
     initThemePicker()
     initSettingsNav()
     const scroll = document.getElementById('settingsScroll')
-    for (const type of ['input', 'change', 'click']) scroll?.addEventListener(type, markSettingsDirty)
+    for (const type of ['input', 'change']) scroll?.addEventListener(type, markSettingsDirty)
     scroll?.addEventListener('focusout', () => { if (settingsDirty) void saveSettings() })
     // 功能頁切走後背景計時器會被節流好幾秒：那顆 450ms 的存檔延到之後才跑，
     // 會拿這頁的舊草稿蓋掉這段期間別處寫進來的供應商（聊天頁掃描、AGY 自動加的那筆）。切走當下就存
@@ -1583,8 +1581,11 @@ async function loadSettingsForm({ keepDraft = false } = {}) {
   await loadStartupSettings()
   await loadTermAppearanceSettings()
   await loadUpdateSettings()
-  if (!keepDraft) await (await loadChatPage()).loadChatSettings()
+  if (!keepDraft) await (await loadCloudSetting()).loadCloudProviders()
+  await (await import('./claude-models-setting.js')).refreshClaudeModels()
 }
+
+const loadCloudSetting = () => import('./cloud-providers-setting.js')
 
 async function saveSettings() {
   if (!settingsDirty || settingsSaving) return
@@ -1592,10 +1593,10 @@ async function saveSettings() {
   const revision = settingsRevision
   const status = document.getElementById('cloudSaveStatus')
   try {
-    const chat = await loadChatPage()
-    const validation = chat.validateChatSettings()
-    if (!validation.ok) { status.textContent = validation.error; return }
-    await chat.saveChatSettings(validation)
+    const cloud = await loadCloudSetting()
+    const problem = cloud.cloudProvidersError()
+    if (problem) { status.textContent = problem; return }
+    await cloud.saveCloudProviders()
     if (revision === settingsRevision) {
       settingsDirty = false
       status.textContent = '已自動儲存'

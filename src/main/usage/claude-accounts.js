@@ -381,7 +381,7 @@ async function usageOf(item, { homeDir, env, nowMs, fetchImpl, authFetchImpl, lo
 }
 
 /**
- * 把各帳號的額度掛到 Claude Code 那張卡上（`profiles`）。存了兩個以上才掛，一個帳號時畫面跟以前一樣。
+ * 把各帳號的額度掛到 Claude Code 那張卡上（`profiles`）。只有使用中那一個時不掛，畫面跟以前一樣。
  * @param {object} account `syncClaude` 的結果（使用中那個帳號）
  * @param {{ homeDir: string, env?: object, nowMs: number, fetchImpl?: Function, authFetchImpl?: Function, log?: Function }} args
  */
@@ -396,7 +396,7 @@ async function withProfiles(account, args) {
     log('claude: account snapshots unavailable')
     return account
   }
-  if (items.length < 2) return account
+  if (items.every((item) => item.id === activeId)) return account
   const profiles = await Promise.all(items.map((item) => (item.id === activeId
     ? {
         id: item.id,

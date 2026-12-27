@@ -213,12 +213,13 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 
 ### CC Proxy／AGY反代
-- 轉換閘道沒有手動開關：`ccswitch/index.js` 的 `activateProvider` 依目標路由自動開（gateway）／關（直連、官方訂閱），開機由 `autoStartGateway` 接續。切到 `agy` 那家時 AGY 沒開就先 `start()`；AGY 只在執行中才自動播種成供應商。
+- Claude Code 只有兩個來源：官方訂閱，或打開抽屜的「模型轉接」改用「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。
 - AGY 模型映射要先查即時型錄（`catalog.snapshot`）：靜態前綴規則會把 `claude-opus-5-5` 之類帳號裡真的有的新 ID 改寫回 `claude-opus-4-6-thinking`（別人帳號上已下架 → 報錯）。
 - 改 `~/.claude/settings.json` 只動我們管的 `env` 鍵，切換先清前一家；壞檔拋錯；寫入前備份＋原子替換。MCP 在 `~/.claude.json`，只改 `mcpServers`。
-- `providers.routeFor()` 是路由唯一推導點；內建供應商不吃自訂 Base URL。Codex Responses 要 `store: false`、不送 `max_output_tokens`／`temperature`。
+- 網址、金鑰、模型只存在 `cloudProviders`（內建四家與轉送協議在 `src/shared/cloud-builtins.mjs`；設定頁是 `cloud-providers-setting.js`，一列一家、點開才編輯，反向代理唯讀），Claude 完全跟著它：閘道 `/v1/models` 回整份對話模型，Claude Code 靠 `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` 列進 `/model`（只收名字含 claude 的，所以一律加 `claude/` 前綴，`matchModel` 再拿掉）；抽屜不放模型選單，三格對應在設定頁。用途與出現位置在 `cloud-model-types.mjs`，新功能讀 `cloudProviders` 要補 `MODEL_PLACES`。`providers.resolveModel()` 是閘道路由唯一推導點。模型設定存檔後要呼叫 `syncClaudeModels`。舊供應商由 `ccswitch/migrate.js` 搬一次，舊資料不刪。
 - 1M 上下文＝模型名加 `[1m]`，閘道仍要 `stripContextMarker`。CLI 更新用各自的 updater。
-- 模型只有 Opus／Sonnet／Haiku 三格（`MODEL_FIELDS`），不再寫 `ANTHROPIC_MODEL`（仍在 `claude-settings.js` 管理清單裡，切換會清掉）；舊檔的 `model` 只拿來補三格。OpenRouter 掃描走 `keepOpenRouterModel`（純文字輸出＋工具＋一年內，排除 `:batch`）。
+- 模型只有 Opus／Sonnet／Haiku 三格（空格沿用別格，全空用第一顆），env 寫 `<供應商>/<模型>`；不再寫 `ANTHROPIC_MODEL`（仍在 `claude-settings.js` 管理清單裡，切換會清掉）。
+- OpenCode 只管它自己的設定檔，不跟「模型設定」互通（使用者決定）。設定檔（`ccswitch/opencode-models.js`）有兩種寫法：舊 `provider`（隱藏＝`status: "deprecated"`、`options`）、新 `providers`（隱藏＝`disabled: true`、`settings`），原本哪種就照哪種寫，不可混用。有 `enabled_providers` 時新供應商不加進去就不會出現。寫檔後先用上次型錄回畫面，CLI 重讀在背景跑（一次要 4 秒）。
 - AGY 送 Claude 模型：工具 schema 不能有 `anyOf`（`gemini.schemaFor` 攤平）、functionCall／functionResponse 要帶 id，少一樣 Claude Code 就整個 400。
 - AGY：憑證只讀；續期靠代跑 `agy models`（`stdio: 'ignore'`，`execFile` 會卡 stdin）；`mustRefresh` 只有 401 能設；端點順序 sandbox → daily → prod；function schema 走白名單並修三種型別錯。
 - Windows 開 agy 一律帶 `AGY_CLI_DISABLE_AUTO_UPDATE=true`（`1` 無效）：它的 `--bg-updater` 會跳出黑視窗，`windowsHide` 管不到孫程序；更新由 `credential.js` 的 `updateCli` 一天藏著跑一次。終端機環境在 `pty.js`／`shell.rs` 兩邊都要帶。
@@ -228,7 +229,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 加錯差十倍：Codex 用 `last_token_usage`；Claude 串流照 `message.id` 去重（resume／fork 會把舊訊息複製進新檔，要跨檔去重）；Grok ticks 一律 1 USD = 1e10；Grok 母 session 的 usage 已含子代理，子代理自己的檔不能再算（例外見 tasks/todo.md）；Codex 舊 session 會被壓成 `.jsonl.zst`。逐行解析只有 Rust（`usage.rs`；Antigravity CLI 是 `agy.rs`），回歸在 `test-code-usage.js`（直接跑 probe，要先 build:probe）。快取讀／寫分開計價；沒單價回 `null` 不是 0；改 `normalizeModel` 要 `RULES_VERSION` +1。
 - `mergeExpectedWindows` 只能由 `usage/index.js` 呼叫，空窗不 merge（會生出假的 100%）。Codex 重置兌換只走官方 `codex app-server`，測試絕不真的兌換。Grok `tier: 1`＝SuperGrok，其他不猜。
 - Claude token 自己續（`usage/claude-auth.js`）：兩把鎖、鎖內重讀、CAS 寫回、原子替換；額度 API 要報 `claude-code/<版本>` UA，429 不重試並冷卻。Grok／Antigravity 靠代跑 CLI 續期並確認 token 真的換了。
-- Claude 多帳號（`usage/claude-accounts.js`）：使用中的帳號以 CLI 檔案為準、每次同步／切換前抄回快照，**快照絕不拿去續期**；只有沒在用的帳號由我們續、寫回自己的 store。續期、抄快照、切換排同一條隊，切換另拿 claude-auth 的兩把鎖。新增帳號在暫存 `CLAUDE_CONFIG_DIR` 跑 `claude auth login --claudeai`。回歸 `test-claude-accounts.js`。
+- Claude 多帳號（`usage/claude-accounts.js`；加、切、重新登入、移除都在額度條的 Claude Code 卡片，`quota-claude-accounts.js`）：使用中的帳號以 CLI 檔案為準、每次同步／切換前抄回快照，**快照絕不拿去續期**；只有沒在用的帳號由我們續、寫回自己的 store。續期、抄快照、切換排同一條隊，切換另拿 claude-auth 的兩把鎖。新增帳號在暫存 `CLAUDE_CONFIG_DIR` 跑 `claude auth login --claudeai`。回歸 `test-claude-accounts.js`。
 ### 系統監控／風扇／效能調整
 - 一律 `Win32_PerfRawData_*`（配 `Timestamp_Sys100NS` 差值）；GPU 引擎 key 含 LUID＋索引；不顯示 Idle。
 - 取樣只走 Rust `axondeck-probe.exe sysmon`，輸出格式是 `metrics.js` 逐格解析的契約，改了跑 `cargo test`。probe 是 GUI 子系統（不掛 conhost）。

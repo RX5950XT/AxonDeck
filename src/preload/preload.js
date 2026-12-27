@@ -266,7 +266,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sync: () => ipcRenderer.invoke('usage:sync'),
     saveSettings: (settings) => ipcRenderer.invoke('usage:saveSettings', settings),
     redeemReset: (provider, creditId) => ipcRenderer.invoke('usage:redeemReset', provider, creditId),
-    claudeAccounts: () => ipcRenderer.invoke('usage:claudeAccounts'),
     claudeSwitch: (id) => ipcRenderer.invoke('usage:claudeSwitch', id),
     claudeRemove: (id) => ipcRenderer.invoke('usage:claudeRemove', id),
     claudeLogin: () => ipcRenderer.invoke('usage:claudeLogin'),
@@ -590,29 +589,29 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ===== Claude Code 工作台 =====
-  // 供應商端點、MCP 檔案路徑、CLI 的 npm 套件名都在 main 的固定表；格式值受白名單限制，
-  // 這裡只送得出 preset key、供應商 id、MCP 定義、工具 key 與格式選擇。
+  // 網址與金鑰、檔案路徑、CLI 的 npm 套件名都由 main 決定；
+  // 例外是 OpenCode 自訂供應商的網址與金鑰：使用者自己填，main 驗過才寫進 opencode.json。
   ccswitch: {
     testMcp: (req) => ipcRenderer.invoke('ccswitch:testMcp', req),
-    /** 預設供應商清單 ＋ MCP 範本（不含任何憑證） */
+    /** MCP 範本 */
     catalog: () => ipcRenderer.invoke('ccswitch:catalog'),
-    listProviders: () => ipcRenderer.invoke('ccswitch:listProviders'),
-    /** @param {{ presetId: string, name?: string, apiKey?: string, model?: string, apiFormat?: string }} req */
-    createProvider: (req) => ipcRenderer.invoke('ccswitch:createProvider', req || {}),
-    /** @param {string} id @param {{ name?: string, apiKey?: string, model?: string, apiFormat?: string }} patch */
-    updateProvider: (id, patch) => ipcRenderer.invoke('ccswitch:updateProvider', id, patch || {}),
-    deleteProvider: (id) => ipcRenderer.invoke('ccswitch:deleteProvider', id),
-    /** @param {string[]} ids 拖曳後的完整順序 */
-    reorderProviders: (ids) => ipcRenderer.invoke('ccswitch:reorderProviders', ids),
-    /** 切換：把這一筆寫進 ~/.claude/settings.json 的 env（閘道需先手動開啟） */
-    activateProvider: (id) => ipcRenderer.invoke('ccswitch:activateProvider', id),
-    /** @param {string} id 用儲存的上游格式測試上游，只回傳狀態摘要 */
-    testProvider: (id) => ipcRenderer.invoke('ccswitch:testProvider', id),
-    /** @param {string} id 從 API 掃這一筆的模型清單；回 { ok, models } / { ok: false, code, error } */
-    scanModels: (id) => ipcRenderer.invoke('ccswitch:scanModels', id),
+    /** Claude Code 現在用官方訂閱還是模型設定、三格選了誰、有哪些模型可選（不含金鑰） */
+    claudeSource: () => ipcRenderer.invoke('ccswitch:claudeSource'),
+    /** @param {'official' | 'models'} source */
+    activateClaude: (source) => ipcRenderer.invoke('ccswitch:activateClaude', source),
+    /** @param {{ opus: object|null, sonnet: object|null, haiku: object|null, context1m: boolean }} selection 每格 `{ providerId, model }` */
+    saveClaudeModels: (selection) => ipcRenderer.invoke('ccswitch:saveClaudeModels', selection),
+    /** 三格的模型各送一句話走完整條路；回 `[{ model, ok, error, ms }]` */
+    testClaudeModels: () => ipcRenderer.invoke('ccswitch:testClaudeModels'),
 
-    /** 本機轉換閘道的狀態（回傳不含任何上游 token） */
-    gatewayStatus: () => ipcRenderer.invoke('ccswitch:gatewayStatus'),
+    /** OpenCode 的供應商與模型（不含金鑰） @param {boolean} [withCatalog] 順便問 CLI 內建型錄，較慢 */
+    openCodeConfig: (withCatalog) => ipcRenderer.invoke('ccswitch:openCodeConfig', withCatalog),
+    /** @param {object} req `{ id, … }` 修改、`{ name, baseUrl, apiKey, models }` 自訂新增 */
+    saveOpenCodeProvider: (req) => ipcRenderer.invoke('ccswitch:saveOpenCodeProvider', req),
+    removeOpenCodeProvider: (id) => ipcRenderer.invoke('ccswitch:removeOpenCodeProvider', id),
+    setOpenCodeProviderEnabled: (id, enabled) => ipcRenderer.invoke('ccswitch:setOpenCodeProviderEnabled', id, enabled),
+    /** @param {string} model `供應商/模型`；空字串＝自動 */
+    setOpenCodeModel: (model) => ipcRenderer.invoke('ccswitch:setOpenCodeModel', model),
 
     mcpHomes: () => ipcRenderer.invoke('ccswitch:mcpHomes'),
     /** @param {string} [home] 不帶視同 claude */
@@ -652,17 +651,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** 這家 AI 還會從別處載入什麼（唯讀）；kind＝skills／agents／mcp／hooks */
     listLoaded: (home, kind) => ipcRenderer.invoke('ccswitch:listLoaded', home, kind),
     readLoaded: (home, kind, id) => ipcRenderer.invoke('ccswitch:readLoaded', home, kind, id),
-
-    /** 在本 App 登入的 ChatGPT／xAI 帳號清單（**不含任何 token**） */
-    listAccounts: () => ipcRenderer.invoke('ccswitch:listAccounts'),
-    /** @param {string} providerKey 開始登入；回「現在該去哪、要輸入什麼碼」，完成與否要輪詢 loginStatus */
-    beginLogin: (providerKey) => ipcRenderer.invoke('ccswitch:beginLogin', providerKey),
-    /** @param {string} providerKey */
-    loginStatus: (providerKey) => ipcRenderer.invoke('ccswitch:loginStatus', providerKey),
-    /** @param {string} providerKey */
-    cancelLogin: (providerKey) => ipcRenderer.invoke('ccswitch:cancelLogin', providerKey),
-    /** @param {string} accountId 刪帳號並把綁著它的供應商解綁 */
-    removeAccount: (accountId) => ipcRenderer.invoke('ccswitch:removeAccount', accountId),
 
     /** 逐一跑 `<工具> --version` 並查 npm registry；離線時仍回本機版本 */
     checkVersions: () => ipcRenderer.invoke('ccswitch:checkVersions'),

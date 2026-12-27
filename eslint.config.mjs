@@ -7,6 +7,11 @@ const unused = ['error', { args: 'none', caughtErrors: 'none', varsIgnorePattern
 
 export default [
   {
+    // 專案不寫分號：行首的 `(`、`[` 會接到上一行變成函式呼叫，執行時才炸
+    files: ['src/**/*.{js,mjs}', 'scripts/**/*.js'],
+    rules: { 'no-unexpected-multiline': 'error' }
+  },
+  {
     // main／preload（CJS）與 scripts：Node 環境
     files: ['src/main/**/*.js', 'src/preload/**/*.js', 'scripts/**/*.js'],
     ignores: ['src/preload/ai-web-shim.js'],

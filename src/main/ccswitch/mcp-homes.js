@@ -788,6 +788,7 @@ function remove(rawHome = 'claude', rawId) {
 module.exports = {
   TEMPLATES: mcp.TEMPLATES,
   configure,
+  mcpFile,
   homes,
   list,
   upsert,

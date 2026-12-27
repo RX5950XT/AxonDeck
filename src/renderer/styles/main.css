@@ -2050,77 +2050,6 @@ option:disabled:checked {
   min-width: 0;
 }
 
-/* 設定頁的模型清單 */
-/* 供應商列：下拉吃滿剩餘寬度，兩顆按鈕維持原寬 */
-.chat-provider-bar {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.chat-provider-bar .input {
-  flex: 1;
-  min-width: 0;
-}
-
-.chat-provider-bar > select,
-.chat-provider-bar > .btn {
-  min-height: 40px;
-}
-
-.chat-model-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.chat-model-actions .btn[disabled],
-.chat-provider-bar .btn[disabled] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.chat-model-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.chat-model-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 190px 40px;
-  gap: 10px;
-  align-items: stretch;
-}
-
-.chat-model-row .input {
-  min-width: 0;
-  height: 40px;
-  min-height: 40px;
-  padding: 8px 12px;
-}
-
-.chat-model-row .btn-icon {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  min-height: 40px;
-  align-self: stretch;
-  padding: 0;
-  border: 1px solid var(--glass-border);
-  background: var(--surface-subtle);
-  font-size: 18px;
-}
-
-.chat-model-row .btn-icon:hover {
-  background: var(--surface-hover);
-}
-
 /* ===== 模型掃描彈窗 ===== */
 
 .chat-scan-body {
@@ -2472,11 +2401,11 @@ option:disabled:checked {
   transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.usage-card.warning .usage-progress-fill {
+:is(.usage-card, .usage-profile).warning .usage-progress-fill {
   background: var(--warning);
 }
 
-.usage-card.limited .usage-progress-fill {
+:is(.usage-card, .usage-profile).limited .usage-progress-fill {
   background: var(--danger);
 }
 
@@ -3748,18 +3677,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .cc-badge.is-warn {
   border-color: var(--warning);
   color: var(--warning);
-}
-
-/* `grid-reorder.js` 掛在跟手的複本上 */
-.reorder-overlay {
-  position: fixed;
-  z-index: 80;
-  margin: 0;
-  pointer-events: none;
-  opacity: 0.98;
-  cursor: grabbing;
-  box-shadow: 0 34px 110px rgba(0, 0, 0, 0.34);
-  transition: none;
 }
 
 .install-progress { width: 100%; height: 6px; accent-color: var(--accent-primary); }
@@ -5366,13 +5283,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   overflow: visible;
 }
 
-/* CC Proxy 模型輸入框的搜尋選單：外觀同 custom-select，打字即篩 */
-.cc-model-menu-empty {
-  padding: 8px 10px;
-  color: var(--text-tertiary);
-  font-size: 12px;
-}
-
 .custom-select-group + .custom-select-group {
   margin-top: 4px;
   padding-top: 4px;
@@ -5488,13 +5398,11 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   font-size: 12px;
 }
 
-.chat-provider-bar > .custom-select,
 .tts-voice-row > .custom-select {
   flex: 1;
   min-width: 0;
 }
 
-.chat-provider-bar > .custom-select .custom-select-trigger,
 .tts-voice-row > .custom-select .custom-select-trigger {
   min-width: 0;
 }
@@ -6748,22 +6656,56 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
   color: var(--warning, #c48a00);
 }
 
-/* 雲端模型：模型名稱與用途對齊，操作不藏在 hover。 */
-.cloud-model-columns { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 10px; margin: 18px 0 8px; color: var(--text-secondary); font-size: 12px; }
-#chatModelList { gap: 0; }
-#chatModelList:empty::after { content: '尚未加入模型。掃描供應商清單，或手動填入模型 ID。'; padding: 24px 0; color: var(--text-secondary); line-height: 1.7; }
-#chatModelList .chat-model-row { padding: 10px 0; border-bottom: 1px solid var(--border-color); }
-#chatModelList .custom-select { width: 100%; min-width: 0; }
-#chatModelList .custom-select-trigger { min-height: 40px; font-size: 13px; }
+/* 模型設定：供應商一列一家，點開才編輯；模型照用途分組 */
+.cloud-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.cloud-group-head .settings-group-title { margin: 0; }
+.cloud-provider-list { margin-inline: -8px; }
+.cloud-provider { border-top: 1px solid var(--border-color); }
+.cloud-provider:first-child { border-top: 0; }
+.cloud-provider-head { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 3px 12px; width: 100%; min-height: 56px; padding: 10px 8px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.cloud-provider-head:hover { background: var(--surface-hover); }
+.cloud-provider-head:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.cloud-provider-name { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-provider-sub { grid-column: 1; overflow: hidden; color: var(--text-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-provider-sub.is-warn { color: var(--warning, #c48a00); }
+.cloud-provider-head > svg { grid-column: 2; grid-row: 1 / span 2; width: 16px; height: 16px; color: var(--text-secondary); transition: transform 180ms var(--ease-out); }
+.cloud-provider.is-open .cloud-provider-head > svg { transform: rotate(180deg); }
+.cloud-provider-body { display: grid; gap: 20px; padding: 8px 8px 20px; }
+.cloud-provider-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; }
+.cloud-provider-fields > .setting-group { margin: 0; }
+.cloud-provider-fields > .setting-group:is(.is-wide, :only-child) { grid-column: 1 / -1; }
+.cloud-provider-fields .input-group .btn { flex: none; }
+.cloud-models { display: grid; gap: 20px; }
+.cloud-models-empty { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.7; }
+.cloud-model-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding-bottom: 6px; }
+.cloud-model-group-title { margin: 0; color: var(--text-primary); font-size: 13px; font-weight: 600; }
+.cloud-model-group-places { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.cloud-model-row { display: grid; grid-template-columns: minmax(0, 1fr) 180px 32px; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--border-light); }
+.cloud-model-row > :only-child { grid-column: 1 / -1; }
+.cloud-model-id { overflow: hidden; color: var(--text-primary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+/* .select 的 min-width 蓋過原生選單的 1px，窄視窗會撐出橫向捲軸 */
+:is(#cloudProviderList, #claudeModelsCard) .custom-select-native { min-width: 0; }
+.cloud-model-row .custom-select { width: 100%; min-width: 0; }
+.cloud-model-row .custom-select-trigger { min-height: 32px; height: 32px; font-size: 12px; }
+.cloud-model-remove { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-secondary); cursor: pointer; }
+.cloud-model-remove:hover { background: var(--surface-hover); color: var(--text-primary); }
+.cloud-model-remove:focus-visible { outline: 2px solid var(--focus-ring-color); }
+.cloud-model-remove svg { width: 14px; height: 14px; }
+.cloud-model-tools { display: flex; align-items: center; gap: 8px; }
+.cloud-model-tools .input { flex: 1; min-width: 0; height: 34px; min-height: 34px; padding: 6px 12px; }
+.cloud-model-tools .btn { flex: none; min-height: 34px; }
+.cloud-provider-actions { display: flex; justify-content: flex-end; }
+.cloud-provider-actions .is-armed { border-color: var(--danger, #d9534f); color: var(--danger, #d9534f); }
 .cloud-model-kind { color: var(--text-secondary); font-size: 12px; flex-shrink: 0; }
+#claudeModelsCard .is-select { width: min(340px, 60%); }
+#claudeModelsCard label.setting-row-text { cursor: pointer; }
 #cloudSaveStatus { min-height: 20px; margin: 8px 0 0; }
 #chatScanList .chat-scan-item { min-height: 44px; }
 @media (max-width: 850px) {
-  #chatModelList .chat-model-row { grid-template-columns: minmax(0, 1fr) 40px; }
-  #chatModelList .chat-model-row > input { grid-column: 1 / -1; }
-  .cloud-model-columns { display: none; }
+  .cloud-provider-fields { grid-template-columns: minmax(0, 1fr); }
   .cloud-model-kind { max-width: 110px; white-space: normal; }
 }
+@media (prefers-reduced-motion: reduce) { .cloud-provider-head > svg { transition: none; } }
 
 /* 設定：基本與外觀共用的「群組＋列」排版——說明在左、控制項在右，分隔線取代卡片套卡片。 */
 .settings-basic-card { display: grid; }

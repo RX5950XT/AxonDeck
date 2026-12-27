@@ -22,34 +22,29 @@ function registerCcSwitchIpc({ ipcMain, service, isMainSender }) {
 
   ipcMain.handle('ccswitch:catalog', (event) => invoke(event, () => service.catalog()))
 
-  ipcMain.handle('ccswitch:listProviders', (event) => (
-    invoke(event, () => service.listProviders())
+  ipcMain.handle('ccswitch:claudeSource', (event) => invoke(event, () => service.claudeSource()))
+  ipcMain.handle('ccswitch:activateClaude', (event, source) => (
+    invoke(event, () => service.activateClaude(source))
   ))
-  ipcMain.handle('ccswitch:createProvider', (event, req) => (
-    invoke(event, () => service.createProvider(req))
+  ipcMain.handle('ccswitch:saveClaudeModels', (event, selection) => (
+    invoke(event, () => service.saveClaudeModels(selection))
   ))
-  ipcMain.handle('ccswitch:updateProvider', (event, id, patch) => (
-    invoke(event, () => service.updateProvider(id, patch))
-  ))
-  ipcMain.handle('ccswitch:deleteProvider', (event, id) => (
-    invoke(event, () => service.deleteProvider(id))
-  ))
-  ipcMain.handle('ccswitch:reorderProviders', (event, ids) => (
-    invoke(event, () => service.reorderProviders(ids))
-  ))
-  ipcMain.handle('ccswitch:activateProvider', (event, id) => (
-    invoke(event, () => service.activateProvider(id))
-  ))
-  ipcMain.handle('ccswitch:testProvider', (event, id) => (
-    invoke(event, () => service.testProvider(id))
-  ))
-  // 回 `{ ok, models }`／`{ ok: false, code, error }`（掃描失敗不是 throw，是值）
-  ipcMain.handle('ccswitch:scanModels', (event, id) => (
-    invoke(event, () => service.scanProviderModels(id))
-  ))
+  ipcMain.handle('ccswitch:testClaudeModels', (event) => invoke(event, () => service.testClaudeModels()))
 
-  ipcMain.handle('ccswitch:gatewayStatus', (event) => (
-    invoke(event, () => service.gatewayStatus())
+  ipcMain.handle('ccswitch:openCodeConfig', (event, withCatalog) => (
+    invoke(event, () => service.openCodeConfig(withCatalog))
+  ))
+  ipcMain.handle('ccswitch:saveOpenCodeProvider', (event, req) => (
+    invoke(event, () => service.saveOpenCodeProvider(req))
+  ))
+  ipcMain.handle('ccswitch:removeOpenCodeProvider', (event, id) => (
+    invoke(event, () => service.removeOpenCodeProvider(id))
+  ))
+  ipcMain.handle('ccswitch:setOpenCodeProviderEnabled', (event, id, enabled) => (
+    invoke(event, () => service.setOpenCodeProviderEnabled(id, enabled))
+  ))
+  ipcMain.handle('ccswitch:setOpenCodeModel', (event, model) => (
+    invoke(event, () => service.setOpenCodeModel(model))
   ))
 
   ipcMain.handle('ccswitch:mcpHomes', (event) => invoke(event, () => service.mcpHomesList()))
@@ -134,22 +129,6 @@ function registerCcSwitchIpc({ ipcMain, service, isMainSender }) {
   ))
   ipcMain.handle('ccswitch:readLoaded', (event, home, kind, id) => (
     invoke(event, () => service.readLoaded(home, kind, id))
-  ))
-
-  ipcMain.handle('ccswitch:listAccounts', (event) => (
-    invoke(event, () => service.listAccounts())
-  ))
-  ipcMain.handle('ccswitch:beginLogin', (event, providerKey) => (
-    invoke(event, () => service.beginLogin(providerKey))
-  ))
-  ipcMain.handle('ccswitch:loginStatus', (event, providerKey) => (
-    invoke(event, () => service.loginStatus(providerKey))
-  ))
-  ipcMain.handle('ccswitch:cancelLogin', (event, providerKey) => (
-    invoke(event, () => service.cancelLogin(providerKey))
-  ))
-  ipcMain.handle('ccswitch:removeAccount', (event, accountId) => (
-    invoke(event, () => service.removeAccount(accountId))
   ))
 
   ipcMain.handle('ccswitch:checkVersions', (event) => (

@@ -3,14 +3,13 @@
 /**
  * Claude Code 工作台的門面（Main Process）。
  *
- * 供應商切換／MCP／CLI 版本三塊各自成模組，這裡只負責串起來與注入依賴，
+ * 模型來源／OpenCode 設定／MCP／CLI 版本各自成模組，這裡只負責串起來與注入依賴，
  * 讓 `ipc.js` 有一個扁平的介面可以逐一列舉（比照 `agy/index.js`）。
  */
 
 const path = require('path')
 const { randomBytes } = require('crypto')
 const claudeSettings = require('./claude-settings')
-const presets = require('./presets')
 const providers = require('./providers')
 const mcp = require('./mcp')
 const mcpHomes = require('./mcp-homes')
@@ -20,26 +19,23 @@ const agents = require('./agents')
 const plugins = require('./plugins')
 const loaded = require('./loaded')
 const cliVersion = require('./cli-version')
+const { fail } = require('../user-error')
 const gateway = require('./gateway/server')
-const gatewayCredential = require('./gateway/credential')
-const oauth = require('./gateway/oauth')
-const modelsScan = require('./models-scan')
+const opencodeModels = require('./opencode-models')
 
-/** 閘道預設監聽埠（0 = 讓系統挑；固定一個比較好填客戶端） */
+/** 閘道預設監聽埠；被別的程式佔走就往後找，找到的記下來 */
 const DEFAULT_GATEWAY_PORT = 8791
+const PORT_TRIES = 10
+const TEST_TIMEOUT_MS = 60_000
 
 let configured = false
-const MODEL_REFRESH_MS = 24 * 60 * 60_000
-const modelScans = new Map()
-const modelAttempts = new Map()
-let modelRefreshTimer = null
-/** main 注入的 AGY 反代載入器（晚載：AGY 會開 SQLite，沒用到不該跟著 CC Proxy 一起載） */
+/** main 注入的 AGY 反代載入器（晚載：AGY 會開 SQLite，沒用到不該跟著一起載） */
 let loadAgy = null
 
 /**
- * @param {{ userDataPath: string, openExternal?: (url: string) => unknown, getAgy?: () => Promise<object>, trashItem?: (file: string) => Promise<void> }} options
+ * @param {{ userDataPath: string, getCloudProviders: () => Promise<Array<object>>, getAgy?: () => Promise<object>, trashItem?: (file: string) => Promise<void> }} options
  */
-function configure({ userDataPath, openExternal, getAgy, trashItem }) {
+function configure({ userDataPath, getCloudProviders, getAgy, trashItem }) {
   if (configured) return
   configured = true
   if (typeof getAgy === 'function') loadAgy = getAgy
@@ -48,22 +44,7 @@ function configure({ userDataPath, openExternal, getAgy, trashItem }) {
   skills.configure({ trashItem })
   mcp.configure(providers.getStore)
   mcpHomes.configure({ getStore: providers.getStore })
-  // 登入要開系統瀏覽器；用注入的而不是在這裡 require electron，模組才 node 直測得動
-  oauth.configure({ getStore: providers.getStore, openExternal })
-}
-
-/**
- * 本機閘道的連線資訊。Codex／Grok／Ollama Cloud 要靠它把 OpenAI 協議轉成 Anthropic。
- *
- * **沒啟動就回 null**，`resolveEnv` 會拋 `GATEWAY_OFFLINE` 明說「請先啟動閘道」，
- * 而不是寫出一個連不上的 Base URL 讓使用者自己去猜。
- *
- * @returns {{ baseUrl: string, apiKey: string } | null}
- */
-function gatewayInfo() {
-  const state = gateway.status()
-  if (!state.running || !gatewayKey) return null
-  return { baseUrl: state.baseUrl, apiKey: gatewayKey }
+  providers.configure({ getCloudProviders, getAgy: readyAgy })
 }
 
 /** @type {string} */
@@ -71,6 +52,7 @@ let gatewayKey = ''
 
 /**
  * 讀（必要時產生）閘道金鑰。**每台機器一把**，存在自己的 store，不進 `STORE_ALLOWLIST`。
+ * settings.json 裡的金鑰是不是這把，就是「Claude Code 現在是不是用我們的模型設定」的唯一判準。
  * @returns {Promise<string>}
  */
 async function ensureGatewayKey() {
@@ -85,278 +67,173 @@ async function ensureGatewayKey() {
   return key
 }
 
+/** 正在啟動反向代理；同時好幾個請求只開一次 @type {Promise<any> | null} */
+let agyStarting = null
+
 /**
- * AGY 反代的位址與金鑰（不碰憑證）。沒注入或載入失敗回 null。
+ * Claude Code 用到反向代理的模型時問它的位址與金鑰；沒開就順手開起來。開不起來回 null。
  * @returns {Promise<{ running: boolean, baseUrl: string, apiKey: string } | null>}
  */
-async function agyInfo() {
+async function readyAgy() {
   if (!loadAgy) return null
   try {
-    return (await loadAgy()).endpoint()
-  } catch {
+    const agy = await loadAgy()
+    if (agy.endpoint().running) return agy.endpoint()
+    const started = await (agyStarting ||= agy.start().finally(() => { agyStarting = null }))
+    if (!started?.ok) console.warn('[ccswitch] 反向代理沒開起來：', started?.error || 'unknown')
+    return agy.endpoint()
+  } catch (error) {
+    console.warn('[ccswitch] 反向代理啟動失敗：', error?.code || 'unknown')
     return null
   }
 }
 
-/**
- * 啟動閘道。由切換供應商自動呼叫（要轉換格式的那幾家），使用者不必手動開。
- * @returns {Promise<object>}
- */
+/** 啟動閘道；埠被佔用就換下一個 @returns {Promise<{ baseUrl: string, apiKey: string }>} */
 async function startGateway() {
-  const store = await providers.getStore()
-  const port = Number(store.get('gatewayPort', DEFAULT_GATEWAY_PORT)) || DEFAULT_GATEWAY_PORT
-  await gateway.start({
-    port,
-    apiKey: await ensureGatewayKey(),
-    // Ollama Cloud 的金鑰是使用者自己填的，由這裡去取；不進 settings.json
-    getProviderKey: (presetId) => providers.keyForPreset(presetId),
-    // Codex／Grok 綁了本 App 的登入帳號就用那組，沒綁才退回讀 CLI 憑證
-    getAccountId: (presetId) => providers.accountForPreset(presetId),
-    // 自訂供應商沒有固定表可查，位址由 main 從 store 取（renderer 與客戶端都指定不了）
-    resolveRoute: (routeKey) => providers.resolveRoute(routeKey)
-  })
-  return gatewayStatus()
-}
-
-/** @returns {Promise<object>} */
-async function stopGateway() {
-  await gateway.stop()
-  return gatewayStatus()
-}
-
-/**
- * 閘道狀態 ＋ 兩家 CLI 憑證在不在。**不回傳任何 token**。
- * @returns {object}
- */
-function gatewayStatus() {
-  const state = gateway.status()
-  return {
-    ...state,
-    // 金鑰只在啟動時給一次，讓頁面能顯示「客戶端要填什麼」
-    apiKey: state.running ? gatewayKey : '',
-    credentials: gatewayCredential.detect()
+  const apiKey = await ensureGatewayKey()
+  if (!gateway.status().running) {
+    const store = await providers.getStore()
+    const first = Number(store.get('gatewayPort', DEFAULT_GATEWAY_PORT)) || DEFAULT_GATEWAY_PORT
+    for (let port = first; ; port++) {
+      try {
+        await gateway.start({ port, apiKey, resolveModel: providers.resolveModel, listModels: providers.listModels })
+        if (port !== first) store.set('gatewayPort', port)
+        break
+      } catch (error) {
+        const taken = error?.code === 'EADDRINUSE' || error?.code === 'EACCES'
+        if (!taken || port >= first + PORT_TRIES) throw fail('GATEWAY_START_FAILED', '本機閘道啟動失敗，連接埠都被佔用了')
+      }
+    }
   }
+  return { baseUrl: gateway.status().baseUrl, apiKey }
 }
 
-// ===== 供應商 =====
+/** @returns {Promise<void>} */
+function stopGateway() {
+  return gateway.stop()
+}
+
+// ===== Claude Code 的模型來源 =====
 
 function catalog() {
+  return { mcpTemplates: mcp.TEMPLATES }
+}
+
+/** settings.json 現在指向誰：`official` 官方訂閱、`models` 模型設定、`external` 別的工具改的 */
+async function activeSource() {
+  const { env, baseUrl } = claudeSettings.readManagedEnv()
+  if (env.ANTHROPIC_AUTH_TOKEN && env.ANTHROPIC_AUTH_TOKEN === await ensureGatewayKey()) return 'models'
+  return baseUrl ? 'external' : 'official'
+}
+
+/** 給畫面的現況；`auto` 是三格都沒選時會用的那顆 */
+async function claudeSource() {
+  const { selection, list } = await providers.readSelection()
   return {
-    presets: presets.catalog(),
-    authFields: providers.AUTH_FIELDS,
-    // 非官方供應商都能選上游格式；Anthropic 直連，其餘經本機閘道轉換
-    apiFormats: providers.API_FORMATS,
-    // 哪幾家可以在本 App 直接登入，以及各自是哪種流程（UI 的文案不同）
-    oauthFlows: Object.values(oauth.FLOWS).map((flow) => ({
-      key: flow.key, label: flow.label, kind: flow.kind
-    })),
-    mcpTemplates: mcp.TEMPLATES,
-    gateway: Boolean(gatewayInfo())
+    active: await activeSource(),
+    gatewayRunning: gateway.status().running,
+    selection,
+    auto: providers.slotOf(selection, list, 'opus')?.model || '',
+    providers: list.map(({ id, name, models }) => ({ id, name, models }))
   }
 }
 
-async function listProviders() {
-  const agy = await agyInfo()
-  const result = await providers.list({ gateway: gatewayInfo() || undefined, agy: agy || undefined })
-  // AGY 那家沒有 /models 可掃（金鑰是本機的），模型下拉直接拿反代的即時型錄
-  if (agy?.running && result.providers.some((item) => item.presetId === 'agy')) {
-    // 型錄過期時會等上游；最多等 3 秒，等不到這次就沿用沒有清單（下拉可手動輸入）
-    const models = await Promise.race([agyModels(), new Promise((resolve) => setTimeout(resolve, 3000, null))])
-    if (models) {
-      result.providers = result.providers.map((item) => (
-        item.presetId === 'agy' ? { ...item, availableModels: models } : item
-      ))
-    }
-  }
-  void refreshProviderModels()
-  if (!modelRefreshTimer) {
-    modelRefreshTimer = setInterval(() => void refreshProviderModels(), MODEL_REFRESH_MS)
-    modelRefreshTimer.unref?.()
-  }
-  return result
-}
-
-/** 每天掃一次；重開 App 沿用上次掃描時間，手動刷新不受此限制。 */
-async function refreshProviderModels() {
-  try {
-    const { providers: items } = await providers.list({ gateway: gatewayInfo() || undefined })
-    await Promise.all(items.map(async ({ id }) => {
-      const provider = await providers.getRaw(id)
-      if (!provider || !modelsScan.resolveScanTarget(provider)) return
-      const previous = modelAttempts.get(id)
-      const lastAttempt = Math.max(provider.modelsCheckedAt || 0,
-        previous?.identity === providers.scanIdentity(provider) ? previous.at : 0)
-      if (Date.now() - lastAttempt < MODEL_REFRESH_MS) return
-      await scanProviderModels(id)
-    }))
-  } catch {
-    console.warn('[ccswitch] 自動更新模型清單失敗')
-  }
-}
-
-/** @param {object} req */
-function createProvider(req) {
-  return providers.create(req)
-}
-
-/** @param {string} id @param {object} patch */
-function updateProvider(id, patch) {
-  return providers.update(id, patch)
-}
-
-/** @param {string} id */
-function deleteProvider(id) {
-  return providers.remove(id)
-}
-
-/** @param {string[]} ids */
-function reorderProviders(ids) {
-  return providers.reorder(ids)
-}
-
-/** 反向代理能對話的模型：Antigravity＋有登入的 Grok／ChatGPT @returns {Promise<string[] | null>} */
-async function agyModels() {
-  try {
-    const { models, grok, gpt } = await (await loadAgy()).listModels()
-    return [
-      ...models.filter((model) => model.chatCapable && !model.deprecated).map((model) => model.id),
-      ...(grok?.models || []).map((model) => model.id),
-      ...(gpt?.models || []).map((model) => model.id)
-    ]
-  } catch {
-    return null
-  }
+/** 把三格寫進 settings.json；內容一樣就不寫 */
+async function applyModels() {
+  const { selection, list } = await providers.readSelection()
+  if (!list.length) throw fail('MISSING_MODEL', '設定頁「模型設定」還沒有可以用的對話模型')
+  const env = claudeSettings.sanitizeEnv(providers.envFor(selection, list, await startGateway()))
+  const live = claudeSettings.readManagedEnv().env
+  const same = Object.keys(live).length === Object.keys(env).length && Object.keys(env).every((key) => live[key] === env[key])
+  if (!same) claudeSettings.applyEnv(env)
 }
 
 /**
- * 切換供應商。閘道跟著目標走：要轉換格式就先開、切到直連（含官方訂閱）就關；
- * 切到 AGY 時反代沒開就先開。開在前、關在後——寫 settings.json 失敗時舊的那家還連得上。
- * @param {string} id
+ * 切換來源。閘道跟著走：開在寫檔前、關在寫檔後，寫失敗時舊的那邊還連得上。
+ * @param {unknown} source
  */
-async function activateProvider(id) {
-  const item = await providers.getRaw(id)
-  const preset = item ? presets.getPreset(item.presetId) : null
-  const needsGateway = Boolean(preset) && providers.routeFor(item, preset) === 'gateway'
-  if (needsGateway && !gateway.status().running) await startGateway()
-  if (preset?.auth === 'agy' && loadAgy && !(await agyInfo())?.running) {
-    const started = await (await loadAgy()).start()
-    if (!started?.ok) {
-      const error = new Error('AGY_START_FAILED')
-      error.code = 'AGY_START_FAILED'
-      error.userMessage = '反向代理啟動失敗，請到設定頁「反向代理」查看'
-      throw error
-    }
-  }
-  const result = await providers.activate(id, {
-    gateway: gatewayInfo() || undefined,
-    agy: (await agyInfo()) || undefined
-  })
-  if (!needsGateway && gateway.status().running) await stopGateway()
-  return result
+async function activateClaude(source) {
+  if (source === 'models') await applyModels()
+  else if (source === 'official') {
+    claudeSettings.applyEnv({})
+    await stopGateway()
+  } else throw fail('UNKNOWN_SOURCE', '不認得的來源')
+  return claudeSource()
 }
 
-/**
- * 反代換金鑰／換埠時用：先記下 Claude Code 現在是不是指著反代，換完再把新的位址與金鑰寫回去。
- * 要在換之前看——換完之後 settings.json 裡的舊位址就對不上，會被當成「外部修改」。
- * @template T
- * @param {() => Promise<T>} change
- * @returns {Promise<T & { claudeSynced?: boolean }>} 沒指著反代就不帶 claudeSynced
- */
-async function withAgyResync(change) {
-  const before = await agyInfo()
-  const { providers: items, activeId } = await providers.list({ agy: before || undefined })
-  const item = items.find((entry) => entry.id === activeId)
-  const result = await change()
-  if (!item || presets.getPreset(item.presetId)?.auth !== 'agy') return result
-  const after = await agyInfo()
-  if (after?.baseUrl === before?.baseUrl && after?.apiKey === before?.apiKey) return result
-  try {
-    // running 給 true：反代停著時也要先寫好，下次開起來才對得上
-    await providers.activate(item.id, { agy: { ...after, running: true } })
-    return { ...result, claudeSynced: true }
-  } catch (error) {
-    console.warn('[ccswitch] AGY 端點重新套用失敗：', error?.code || 'unknown')
-    return { ...result, claudeSynced: false }
-  }
+/** 存三格的選擇；正在用就立刻套用 @param {unknown} raw */
+async function saveClaudeModels(raw) {
+  await providers.saveSelection(raw)
+  await syncClaudeModels()
+  return claudeSource()
 }
 
-/**
- * App 啟動時呼叫：目前選用的那家要經閘道就把閘道開起來，不然重開 App 之後
- * Claude Code 會連不上（閘道不再有手動開關）。
- */
+/** 模型設定改過（改名、刪模型）：正在用的話把 settings.json 對齊；一顆都不剩就先不動，畫面會提示 */
+async function syncClaudeModels() {
+  if (await activeSource() !== 'models') return
+  const { list } = await providers.readSelection()
+  if (list.length) await applyModels()
+}
+
+/** App 啟動時呼叫：Claude Code 正在用模型設定就把閘道開起來，不然重開 App 之後會連不上 */
 async function autoStartGateway() {
-  const { providers: items, currentId } = await providers.list({})
-  if (items.find((item) => item.id === currentId)?.route !== 'gateway') return false
+  const store = await providers.getStore()
+  const pending = store.get('claudePending') === true
+  if (!pending && await activeSource() !== 'models') return
   await startGateway()
-  // 開了才比得出 settings.json 是不是真的指著閘道；被外部改走了就不佔著埠
-  const { activeId } = await providers.list({ gateway: gatewayInfo() || undefined })
-  if (activeId === currentId) return true
-  await stopGateway()
-  return false
+  if (pending) {
+    await applyModels()
+    store.delete('claudePending')
+  } else await syncClaudeModels()
 }
 
-/**
- * 用這一筆目前儲存的上游格式送最小請求；不經本機閘道、不回傳上游 body。
- * @param {string} id
- */
-async function testProvider(id) {
-  const provider = await providers.getRaw(id)
-  if (!provider) {
-    const error = new Error('NOT_FOUND')
-    error.code = 'NOT_FOUND'
-    error.userMessage = '找不到這個供應商'
-    throw error
-  }
-  if (presets.getPreset(provider.presetId)?.auth === 'agy') return testAgy()
-  return modelsScan.testProvider(provider)
-}
-
-/** AGY 那家借反代自己的端到端自我測試，回成跟 `modelsScan.testProvider` 一樣的形狀 */
-async function testAgy() {
-  const agy = await agyInfo()
-  if (!agy?.running) return { responded: false, ok: false, format: 'anthropic', error: '反向代理沒有啟動' }
-  const result = await (await loadAgy()).selfTest()
-  return {
-    responded: Boolean(result?.status),
-    ok: result?.ok === true,
-    status: result?.status || 0,
-    format: 'anthropic',
-    url: agy.baseUrl,
-    error: result?.ok ? '' : (result?.message || '測試失敗')
-  }
-}
-
-/**
- * 從 API 掃這一筆的模型清單（彈窗裡的「從 API 載入模型」）。
- * 只收 providerId，端點與憑證全在 main 決定（跟 `chat:scanModels` 同一條規矩）。
- * @param {string} id
- */
-async function scanProviderModels(id) {
-  const provider = await providers.getRaw(id)
-  if (!provider) {
-    const error = new Error('NOT_FOUND')
-    error.code = 'NOT_FOUND'
-    error.userMessage = '找不到這個供應商'
-    throw error
-  }
-  const identity = providers.scanIdentity(provider)
-  const pending = modelScans.get(id)
-  if (pending?.identity === identity) return pending.promise
-  modelAttempts.set(id, { identity, at: Date.now() })
-  const promise = (async () => {
-    const result = await modelsScan.scanProviderModels(provider)
-    if (!await providers.saveModelScan(provider, result)) {
-      return { ok: false, code: 'STALE', error: '供應商已變更，請重新掃描模型' }
-    }
-    return result
-  })()
-  modelScans.set(id, { identity, promise })
+/** 三格實際會用到的模型各送一句話，走完整條路（閘道 → 供應商） */
+async function testClaudeModels() {
+  const { selection, list } = await providers.readSelection()
+  if (!list.length) throw fail('MISSING_MODEL', '設定頁「模型設定」還沒有可以用的對話模型')
+  const wasRunning = gateway.status().running
+  const { baseUrl, apiKey } = await startGateway()
   try {
-    return await promise
+    const env = providers.envFor(selection, list, { baseUrl, apiKey })
+    const names = [...new Set(Object.entries(env).filter(([key]) => key.endsWith('_MODEL')).map(([, name]) => name))]
+    return await Promise.all(names.map((name) => testModel(baseUrl, apiKey, name)))
   } finally {
-    if (modelScans.get(id)?.promise === promise) modelScans.delete(id)
+    if (!wasRunning && await activeSource() !== 'models') await stopGateway()
   }
 }
+
+/** @param {string} baseUrl @param {string} apiKey @param {string} model */
+async function testModel(baseUrl, apiKey, model) {
+  const startedAt = Date.now()
+  const done = (ok, error = '') => ({ model: model.replace(/\[1m\]$/, ''), ok, error, ms: Date.now() - startedAt })
+  try {
+    const response = await fetch(`${baseUrl}/v1/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model, max_tokens: 64, stream: false, messages: [{ role: 'user', content: 'ping' }] }),
+      signal: AbortSignal.timeout(TEST_TIMEOUT_MS)
+    })
+    const payload = await response.json().catch(() => null)
+    if (response.ok) return done(payload?.type === 'message', payload?.type === 'message' ? '' : '回應看不懂')
+    const message = payload?.error?.message
+    return done(false, typeof message === 'string' ? message.slice(0, 200) : `HTTP ${response.status}`)
+  } catch (error) {
+    return done(false, error?.name === 'TimeoutError' ? '太久沒有回應' : '連線失敗')
+  }
+}
+
+// ===== OpenCode 的模型設定 =====
+
+/** @param {boolean} withCatalog */
+const openCodeConfig = (withCatalog) => opencodeModels.read(withCatalog === true)
+/** @param {object} req */
+const saveOpenCodeProvider = (req) => opencodeModels.saveProvider(req)
+/** @param {string} id */
+const removeOpenCodeProvider = (id) => opencodeModels.removeProvider(id)
+/** @param {string} id @param {boolean} enabled */
+const setOpenCodeProviderEnabled = (id, enabled) => opencodeModels.setProviderEnabled(id, enabled === true)
+/** @param {string} model */
+const setOpenCodeModel = (model) => opencodeModels.setDefaultModel(model)
 
 /** 改完設定，「還會載入什麼」的舊答案就不準了 @template T @param {() => T | Promise<T>} work @returns {Promise<T>} */
 async function changed(work) {
@@ -517,41 +394,6 @@ function readLoaded(home, kind, id) {
   return loaded.read(home, kind, id)
 }
 
-// ===== OAuth 登入 =====
-
-/**
- * 登入帳號清單。**不含任何 token**。
- * @returns {Promise<Array<object>>}
- */
-function listAccounts() {
-  return oauth.list()
-}
-
-/** @param {string} providerKey */
-function beginLogin(providerKey) {
-  return oauth.begin(providerKey)
-}
-
-/** @param {string} providerKey */
-function loginStatus(providerKey) {
-  return oauth.status(providerKey)
-}
-
-/** @param {string} providerKey */
-function cancelLogin(providerKey) {
-  return oauth.cancel(providerKey)
-}
-
-/**
- * 刪掉一個登入帳號，並把綁著它的供應商解綁。
- * @param {string} accountId
- */
-async function removeAccount(accountId) {
-  await oauth.remove(accountId)
-  await providers.unbindAccount(accountId)
-  return true
-}
-
 // ===== CLI 版本 =====
 
 function checkVersions() {
@@ -564,21 +406,21 @@ function cliTaskStatus(key) { return cliVersion.taskStatus(key) }
 
 module.exports = {
   configure,
-  gatewayStatus,
   stopGateway,
-  // 關 App 時收掉還在跑的 MCP 連線測試（stdio 伺服器是子程序）；不能掛在 stopGateway：切供應商也會關閘道
+  // 關 App 時收掉還在跑的 MCP 連線測試（stdio 伺服器是子程序）；不能掛在 stopGateway：切回官方訂閱也會關閘道
   stopMcpChecks: () => mcpCheck.shutdown(),
   autoStartGateway,
   catalog,
-  listProviders,
-  createProvider,
-  updateProvider,
-  deleteProvider,
-  reorderProviders,
-  activateProvider,
-  withAgyResync,
-  testProvider,
-  scanProviderModels,
+  claudeSource,
+  activateClaude,
+  saveClaudeModels,
+  syncClaudeModels,
+  testClaudeModels,
+  openCodeConfig,
+  saveOpenCodeProvider,
+  removeOpenCodeProvider,
+  setOpenCodeProviderEnabled,
+  setOpenCodeModel,
   mcpHomesList,
   listMcp,
   saveMcp,
@@ -607,11 +449,6 @@ module.exports = {
   removePlugin,
   listLoaded,
   readLoaded,
-  listAccounts,
-  beginLogin,
-  loginStatus,
-  cancelLogin,
-  removeAccount,
   checkVersions,
   runCliTask,
   cliTaskStatus

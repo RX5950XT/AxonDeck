@@ -19,6 +19,7 @@ import '../styles/quota-bar.css'
 import { electronAPI, showToast } from './app.js'
 import { askConfirm } from './app-dialog.js'
 import { createListReorder } from './list-reorder.js'
+import { accountFooter, bindClaudeAccounts, profileActions } from './quota-claude-accounts.js'
 
 const PROVIDERS = [
   ['claude-code', 'Claude Code', '#c87955'],
@@ -309,7 +310,7 @@ function planLabel(account, label) {
 
 /** Claude 多帳號：一個帳號一段（email、方案、使用中），底下是它自己的額度 */
 function createProfile(profile, label) {
-  const section = createElement('section', 'usage-profile')
+  const section = createElement('section', `usage-profile ${deriveStatus(profile)}`)
   section.setAttribute('aria-label', profile.email || label)
   const head = createElement('div', 'usage-profile-head')
   head.appendChild(createElement('span', 'usage-profile-email', profile.email || label))
@@ -323,13 +324,14 @@ function createProfile(profile, label) {
     section.appendChild(quotaList)
   }
   if (profile.notes) section.appendChild(createElement('p', profile.windows.length ? 'usage-card-note' : 'usage-empty', profile.notes))
+  if (!profile.active) section.appendChild(profileActions(profile))
   return section
 }
 
 function createCard(account) {
   const meta = PROVIDER_META.get(account.provider) || { label: account.provider, accent: '#818cf8' }
-  const status = deriveStatus(account)
-  const card = createElement('article', `usage-card ${status}`)
+  // 多帳號時顏色跟著各帳號那一段走，不讓使用中那個染到別人
+  const card = createElement('article', `usage-card ${account.profiles?.length ? '' : deriveStatus(account)}`)
   card.dataset.provider = account.provider
   card.style.setProperty('--provider-accent', meta.accent)
 
@@ -354,6 +356,7 @@ function createCard(account) {
   if (account.windows.length && account.accuracy === 'estimated' && account.notes) {
     card.appendChild(createElement('p', 'usage-card-note', account.notes))
   }
+  if (account.provider === 'claude-code') card.appendChild(accountFooter())
   return card
 }
 
@@ -501,7 +504,9 @@ function fillPopover(provider) {
   const pop = byId('quotaPopover')
   const account = state?.accounts.find((item) => item.provider === provider)
   if (!pop || !account) return false
+  const scrolled = pop.firstElementChild?.scrollTop || 0
   pop.replaceChildren(createCard(account))
+  pop.firstElementChild.scrollTop = scrolled
   return true
 }
 
@@ -679,7 +684,7 @@ function setDrawer(name) {
     byId(ids.button)?.setAttribute('aria-expanded', String(key === name))
   }
   // 兩塊都是第一次打開才載模組；用量統計會掃本機記錄，不開就不碰
-  if (name === 'providers') void import('./ccswitch-page.js').then((mod) => mod.refreshProviders())
+  if (name === 'providers') void import('./ccswitch-page.js').then((mod) => mod.refreshProviders({ drawer: true }))
   if (name === 'stats') void import('./code-usage-page.js').then((mod) => mod.refreshCodeUsagePage())
   const monitorOpen = name === 'resources'
   void import('./workspace-page.js').then((mod) => mod.setPortsOpen(monitorOpen))
@@ -864,8 +869,9 @@ async function initQuotaBar() {
   state = initialState()
   bindControls()
   bindDrawer()
+  bindClaudeAccounts({ applyState: applyQuotaState, repaint: render })
   render()
-  // 條上的「供應商」按鈕要顯示目前用哪家：先讀一次清單（不掃模型，很輕）
+  // 條上的「供應商」按鈕要顯示目前用哪家：先讀一次（很輕）
   void import('./ccswitch-page.js').then((mod) => mod.refreshProviders())
   try {
     state = unwrap(await electronAPI.usage.load())
@@ -878,8 +884,8 @@ async function initQuotaBar() {
   void import('./app-resources-bar.js').then((mod) => mod.initResourcesBar(isBarVisible))
 }
 
-/** 切換 Claude 帳號後 main 已經重同步過：直接換上新狀態，不用等下一輪 */
-export function applyQuotaState(next) {
+/** Claude 帳號有變動時 main 已經重查過：直接換上新狀態，不用等下一輪 */
+function applyQuotaState(next) {
   if (!next) return
   state = next
   lastError = ''

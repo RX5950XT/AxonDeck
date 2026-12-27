@@ -848,17 +848,41 @@
                 <div class="quota-bar" id="quotaBar" role="region" aria-label="訂閱額度">
                   <!-- 額度條上方的抽屜：供應商切換／用量統計（原本 CC Proxy 頁），點條左邊兩顆按鈕開關 -->
                   <div id="quotaDrawer" class="quota-drawer" hidden>
-                    <div class="quota-drawer-panel" id="quotaDrawerProviders" role="region" aria-label="Claude Code 供應商" hidden>
+                    <div class="quota-drawer-panel" id="quotaDrawerProviders" role="region" aria-label="Claude Code 與 OpenCode 供應商" hidden>
                       <p id="ccError" class="live-error hidden cc-page-error" role="alert"></p>
                       <p id="ccStatus" class="cc-status hidden cc-page-status" role="status" aria-live="polite"></p>
-                      <section class="cc-panel" aria-label="供應商">
-                        <p id="ccLivePath" class="cc-panel-desc"></p>
-                        <div id="ccGateway" class="cc-gateway">
-                          <span id="ccGatewayDot" class="agy-dot" aria-hidden="true"></span>
-                          <span class="cc-gateway-label">轉換閘道</span>
-                          <span id="ccGatewayText" class="cc-gateway-text" role="status" aria-live="polite"></span>
+                      <section class="cc-panel" aria-labelledby="ccClaudeTitle">
+                        <h2 id="ccClaudeTitle" class="cc-panel-title">Claude Code</h2>
+                        <div id="ccRelayCard" class="cc-tile" role="group" aria-label="模型轉接">
+                          <div class="cc-tile-body">
+                            <span class="cc-tile-name">模型轉接</span>
+                            <span id="ccModelsMeta" class="cc-tile-meta"></span>
+                          </div>
+                          <div class="cc-tile-actions">
+                            <button type="button" id="ccModelsManageBtn" class="btn btn-secondary btn-sm">管理模型</button>
+                            <button type="button" id="ccModelsTestBtn" class="btn btn-secondary btn-sm" title="用 Opus、Sonnet、Haiku 轉接的模型各送一句話，確認真的會通">測試</button>
+                            <input type="checkbox" role="switch" id="ccRelaySwitch" class="switch" aria-label="模型轉接" />
+                          </div>
+                          <div class="cc-tile-extra cc-relay-note">
+                            <p id="ccRelayHint" class="cc-panel-note"></p>
+                            <button type="button" id="ccOfficialBtn" class="btn btn-secondary btn-sm hidden">改回官方訂閱</button>
+                          </div>
+                          <ul id="ccModelsResult" class="cc-tile-extra cc-test-list" role="status" aria-label="測試結果"></ul>
                         </div>
-                        <div id="ccProviderList" class="cc-tiles" role="list"></div>
+                      </section>
+                      <section class="cc-panel" aria-labelledby="ocTitle">
+                        <div class="cc-panel-head">
+                          <h2 id="ocTitle" class="cc-panel-title">OpenCode</h2>
+                          <button type="button" id="ocAddBtn" class="btn btn-secondary btn-sm">＋ 供應商</button>
+                        </div>
+                        <p class="cc-panel-note">OpenCode 自己的供應商與模型，跟「模型設定」分開。</p>
+                        <div class="cc-slots">
+                          <label for="ocModelSelect">預設模型</label><select id="ocModelSelect" class="select"></select>
+                        </div>
+                        <div id="ocProviderList" class="cc-list" role="list" aria-label="OpenCode 供應商"></div>
+                        <p id="ocLoading" class="cc-panel-note" role="status">正在問 OpenCode 有哪些模型…</p>
+                        <p id="ocEmpty" class="cc-panel-note hidden">OpenCode 還沒有供應商，按「＋ 供應商」新增。</p>
+                        <p id="ocPath" class="cc-panel-desc"></p>
                       </section>
                     </div>
                     <div class="quota-drawer-panel cu-root" id="quotaDrawerStats" role="region" aria-label="用量統計" hidden>
@@ -982,7 +1006,7 @@
                   <div class="quota-items" id="quotaItems" role="list" aria-label="各家額度"></div>
                   <!-- 三顆入口：專案模式且右側欄開著時搬進 #wsRightDock，其他時候放在條的右邊（si-layout.js） -->
                   <div class="quota-dash" id="quotaDock" role="group" aria-label="供應商、用量統計、Port 與資源">
-                    <button type="button" id="quotaProviderBtn" class="quota-dash-btn" aria-expanded="false" aria-controls="quotaDrawer" title="切換 Claude Code 供應商">
+                    <button type="button" id="quotaProviderBtn" class="quota-dash-btn" aria-expanded="false" aria-controls="quotaDrawer" title="Claude Code 與 OpenCode 用哪些模型">
                       <span id="quotaGatewayDot" class="agy-dot is-stopped" aria-hidden="true"></span>
                       <span class="quota-dash-label">供應商</span>
                       <span id="quotaProviderName" class="quota-dash-value">—</span>
@@ -3098,59 +3122,44 @@
                   <section class="settings-section" id="set-cloud" data-section="cloud">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">模型設定</h2>
-                      <p class="settings-section-desc">同一組網址與金鑰，依模型用途出現在對應頁面。</p>
+                      <p class="settings-section-desc">所有模型都在這裡設一次，Claude Code、Axon、聊天、翻譯、語音共用。</p>
                       <p id="cloudSaveStatus" class="setting-hint" role="status" aria-live="polite">修改後自動儲存</p>
                     </header>
-                    <div class="settings-card">
-                      <h4 class="settings-subsection-title">供應商</h4>
-                      <p class="setting-hint">新增預設使用 OpenRouter；反向代理啟動時會自動加入「反向代理」，模型跟著反向代理頁的清單。</p>
-                      <div class="setting-group">
-                        <label for="chatProviderSelect">供應商</label>
-                        <div class="chat-provider-bar">
-                          <select id="chatProviderSelect" class="input"></select>
-                          <button type="button" id="chatAddProviderBtn" class="btn btn-secondary btn-sm">＋ 新增</button>
-                          <button type="button" id="chatDeleteProviderBtn" class="btn btn-secondary btn-sm">刪除</button>
+                    <div class="settings-card settings-basic-card">
+                      <section class="settings-group" aria-labelledby="setProvidersTitle">
+                        <div class="cloud-group-head">
+                          <h3 id="setProvidersTitle" class="settings-group-title">供應商</h3>
+                          <button type="button" id="cloudAddProviderBtn" class="btn btn-secondary btn-sm">＋ 供應商</button>
                         </div>
-                        <p id="chatProviderHint" class="setting-hint">以下欄位屬於目前選取的供應商。</p>
-                      </div>
-                      <div class="setting-group">
-                        <label for="chatProviderNameInput">名稱</label>
-                        <input type="text" id="chatProviderNameInput" class="input" placeholder="例如 OpenRouter" maxlength="40" />
-                      </div>
-                      <div class="setting-group">
-                        <label for="chatApiUrlInput">API URL</label>
-                        <input
-                          type="text"
-                          id="chatApiUrlInput"
-                          class="input"
-                          placeholder="https://openrouter.ai/api/v1"
-                        />
-                        <p class="setting-hint">OpenAI 相容服務的根網址，例如 https://openrouter.ai/api/v1</p>
-                      </div>
-                      <div class="setting-group">
-                        <label for="chatApiKeyInput">API Key</label>
-                        <div class="input-group">
-                          <input type="password" id="chatApiKeyInput" class="input" placeholder="sk-..." />
-                          <button type="button" id="toggleChatApiKeyVisibility" class="btn-icon" aria-label="顯示或隱藏 API Key">👁️</button>
+                        <div id="cloudProviderList" class="cloud-provider-list"></div>
+                      </section>
+                      <section id="claudeModelsCard" class="settings-group" aria-labelledby="setClaudeTitle">
+                        <h3 id="setClaudeTitle" class="settings-group-title">轉接模型</h3>
+                        <p id="claudeModelsCount" class="setting-row-desc"></p>
+                        <div class="settings-rows">
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="claudeOpusSelect"><span class="setting-row-title">Opus</span><span class="setting-row-desc">主要對話</span></label>
+                            <span class="setting-row-control is-select"><select id="claudeOpusSelect" class="select"></select></span>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="claudeSonnetSelect"><span class="setting-row-title">Sonnet</span><span class="setting-row-desc">子代理與一般工作</span></label>
+                            <span class="setting-row-control is-select"><select id="claudeSonnetSelect" class="select"></select></span>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="claudeHaikuSelect"><span class="setting-row-title">Haiku</span><span class="setting-row-desc">背景小工作</span></label>
+                            <span class="setting-row-control is-select"><select id="claudeHaikuSelect" class="select"></select></span>
+                          </div>
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">1M 上下文</span>
+                              <span class="setting-row-desc">會用到的模型都支援才開，不支援的模型對話變長會出錯</span>
+                            </span>
+                            <input id="claudeContext1mCheck" class="switch" type="checkbox" />
+                          </label>
                         </div>
-                      </div>
-                      <div class="setting-group">
-                        <label>模型清單</label>
-                        <p class="setting-hint">能辨識的自動選好用途；「待選用途」請手動指定。</p>
-                        <div class="cloud-model-columns" aria-hidden="true"><span>模型 ID</span><span>用途／出現位置</span></div>
-                        <div id="chatModelList" class="chat-model-list"></div>
-                        <div class="chat-model-actions">
-                          <button type="button" id="chatAddModelBtn" class="btn btn-secondary btn-sm">
-                            ＋ 新增模型
-                          </button>
-                          <button type="button" id="chatScanModelsBtn" class="btn btn-secondary btn-sm">
-                            掃描模型
-                          </button>
-                        </div>
-                        <p class="setting-hint">掃描供應商模型，勾選後自動儲存並加入對應頁面的選單。</p>
-                      </div>
+                        <p id="claudeModelsStatus" class="setting-row-desc" role="status" aria-live="polite"></p>
+                      </section>
                     </div>
-
                   </section>
 
                   <!-- 反向代理：Antigravity＋SuperGrok＋ChatGPT 額度 → 同一組 OpenAI／Anthropic／Responses 端點（agy-page.js 自己管輪詢） -->
@@ -3446,95 +3455,45 @@
 
 
 
-      <dialog id="ccProviderDialog" data-page-content="chat settings" class="app-dialog" aria-label="供應商">
+      <dialog id="ocProviderDialog" data-page-content="chat settings" class="app-dialog" aria-labelledby="ocDialogTitle">
         <div class="dialog-head">
-          <h2 id="ccProviderDialogTitle" class="dialog-title">新增供應商</h2>
-          <p id="ccProviderDialogDesc" class="dialog-desc"></p>
+          <h2 id="ocDialogTitle" class="dialog-title">新增 OpenCode 供應商</h2>
         </div>
         <div class="cc-dialog-body">
-          <div class="setting-group" id="ccKeyGroup">
-            <label for="ccKeyInput">API 金鑰</label>
-            <div class="cc-field-row">
-              <input type="password" id="ccKeyInput" class="input" autocomplete="off" spellcheck="false" />
-              <select id="ccAuthFieldSelect" class="select" aria-label="金鑰寫入哪個環境變數"></select>
+          <div id="ocCustomFields" class="oc-fields">
+            <div class="setting-group">
+              <label for="ocNameInput">名稱</label>
+              <input type="text" id="ocNameInput" class="input" maxlength="80" autocomplete="off" />
             </div>
-            <p id="ccKeyHint" class="setting-hint"></p>
+            <div class="setting-group">
+              <label for="ocKeyInput">API Key</label>
+              <input type="password" id="ocKeyInput" class="input" maxlength="600" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="setting-group is-wide">
+              <label for="ocUrlInput">API URL</label>
+              <input type="text" id="ocUrlInput" class="input" maxlength="500" spellcheck="false" autocomplete="off" placeholder="https://api.example.com/v1" />
+            </div>
           </div>
-          <div class="setting-group hidden" id="ccOauthGroup">
-            <label for="ccAccountSelect">登入帳號</label>
-            <div class="cc-field-row">
-              <select id="ccAccountSelect" class="select" aria-label="這一筆要用哪個登入帳號"></select>
-              <button type="button" id="ccLoginBtn" class="btn btn-secondary btn-sm">登入</button>
+          <div id="ocModelGroup" class="setting-group">
+            <label for="ocModelSearch">模型</label>
+            <div id="ocModelTools" class="chat-scan-toolbar">
+              <input type="search" id="ocModelSearch" class="input" placeholder="搜尋模型…" />
+              <button type="button" id="ocShowAllBtn" class="btn btn-secondary btn-sm">全選</button>
+              <button type="button" id="ocHideAllBtn" class="btn btn-secondary btn-sm">全不選</button>
             </div>
-            <p id="ccOauthHint" class="setting-hint"></p>
-            <div class="cc-oauth-wait hidden" id="ccOauthWait">
-              <p class="cc-oauth-step" id="ccOauthStep"></p>
-              <p class="cc-oauth-code hidden" id="ccOauthCode"></p>
-              <div class="cc-oauth-actions">
-                <button type="button" id="ccOauthOpenBtn" class="btn btn-secondary btn-sm">再開一次登入頁</button>
-                <button type="button" id="ccOauthCancelBtn" class="btn btn-secondary btn-sm">取消登入</button>
-              </div>
+            <p id="ocModelCount" class="setting-hint" role="status"></p>
+            <div id="ocModelList" class="chat-scan-list"></div>
+            <div class="chat-scan-toolbar">
+              <input type="text" id="ocNewModelInput" class="input" maxlength="200" spellcheck="false" autocomplete="off" placeholder="清單裡沒有的，輸入模型 ID" aria-label="要加入的模型 ID" />
+              <button type="button" id="ocNewModelBtn" class="btn btn-secondary btn-sm">加入</button>
             </div>
-            <div class="cc-account-list" id="ccAccountList" role="list"></div>
           </div>
-          <div class="setting-group" id="ccBaseUrlGroup">
-            <label for="ccBaseUrlInput">Base URL</label>
-            <input type="text" id="ccBaseUrlInput" class="input" maxlength="200" spellcheck="false" autocomplete="off" />
-            <p id="ccBaseUrlHint" class="setting-hint"></p>
-          </div>
-          <div class="setting-group" id="ccModelGroup">
-            <div class="cc-model-head">
-              <label for="ccOpusInput">模型</label>
-              <div class="cc-model-actions">
-                <button type="button" id="ccScanModelsBtn" class="btn btn-secondary btn-sm">從 API 載入模型</button>
-              </div>
-            </div>
-            <div class="cc-model-grid">
-              <label class="cc-model-cell">
-                <span>Opus</span>
-                <input type="text" id="ccOpusInput" class="input" maxlength="120" spellcheck="false" aria-label="Opus" />
-              </label>
-              <label class="cc-model-cell">
-                <span>Sonnet</span>
-                <input type="text" id="ccSonnetInput" class="input" maxlength="120" spellcheck="false" aria-label="Sonnet" />
-              </label>
-              <label class="cc-model-cell">
-                <span>Haiku</span>
-                <input type="text" id="ccHaikuInput" class="input" maxlength="120" spellcheck="false" aria-label="Haiku" />
-              </label>
-            </div>
-            <p id="ccScanHint" class="setting-hint"></p>
-          </div>
-          <details class="cc-advanced" id="ccAdvanced">
-            <summary>進階設定（名稱、上游格式、1M 上下文）</summary>
-            <div class="cc-advanced-body">
-              <div class="setting-group">
-                <label for="ccNameInput">名稱</label>
-                <input type="text" id="ccNameInput" class="input" maxlength="60" placeholder="例如：工作用 OpenRouter" />
-              </div>
-              <div class="setting-group hidden" id="ccApiFormatGroup">
-                <label for="ccApiFormatSelect">上游格式</label>
-                <select id="ccApiFormatSelect" class="select"></select>
-                <p id="ccApiFormatHint" class="setting-hint"></p>
-              </div>
-              <div class="setting-group">
-                <label class="setting-check">
-                  <input id="ccContext1mCheck" type="checkbox" />
-                  <span>宣告支援 1M 上下文</span>
-                </label>
-                <p class="setting-hint">
-                  上游真的有 1M 上下文才開（模型名會加 <code>[1m]</code>，送上游前會剝掉）。
-                </p>
-              </div>
-            </div>
-          </details>
         </div>
         <p class="live-error hidden cc-dialog-error" role="alert"></p>
         <p class="cc-status hidden cc-dialog-status" role="status" aria-live="polite"></p>
         <div class="dialog-actions">
-          <button type="button" id="ccProviderCancelBtn" class="btn btn-secondary btn-sm">取消</button>
-          <button type="button" id="ccProviderSaveBtn" class="btn btn-secondary btn-sm">儲存</button>
-          <button type="button" id="ccProviderSaveUseBtn" class="btn btn-primary btn-sm">儲存並啟用</button>
+          <button type="button" id="ocCancelBtn" class="btn btn-secondary btn-sm">取消</button>
+          <button type="button" id="ocSaveBtn" class="btn btn-primary btn-sm">儲存</button>
         </div>
       </dialog>
 

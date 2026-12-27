@@ -17,8 +17,6 @@ const os = require('os')
 const path = require('path')
 const { runCliRefresh } = require('../../usage/shared')
 const { fail: credentialError } = require('../../user-error')
-// 讀 JWT payload、不驗簽：來源是本機檔案，只想知道什麼時候過期與帳號是誰
-const { jwtClaims } = require('./oauth')
 
 /** access token 剩不到這麼久就先去換一顆（提前量，不是「已經不能用了」） */
 const STALE_MS = 5 * 60 * 1000
@@ -43,6 +41,17 @@ const inflight = new Map()
 function configure(options = {}) {
   if (typeof options.homeDir === 'string') paths.homeDir = options.homeDir
   if (typeof options.refreshCli === 'function') refreshCli = options.refreshCli
+}
+
+/** 讀 JWT payload、不驗簽：來源是本機檔案，只想知道什麼時候過期與帳號是誰 @param {string} token */
+function jwtClaims(token) {
+  const parts = String(token || '').split('.')
+  if (parts.length !== 3) return {}
+  try {
+    return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+  } catch {
+    return {}
+  }
 }
 
 function homeDir() {
@@ -208,35 +217,11 @@ function writeBackCodex(usedRefresh, fresh) {
  * 同一個 provider 同時只會有一個換 token 的請求在跑（`inflight` 合併）：
  * token 尾聲每個請求都會走到這裡，不合併就會連開一堆續期請求。
  *
- * 帶 `oauthAccountId` 就用「使用者在本 App 登入的那組」（`oauth.js` 管，token 存自己的 store）；
- * 沒帶就退回讀已安裝 CLI 的憑證檔。兩條路都走同一個 `inflight` 合併，
- * 但**快取鍵要分開**——不然切換帳號之後還會拿到上一個人的 token。
- *
  * @param {'codex' | 'grok-build'} provider
- * @param {{ fetchImpl?: Function, force?: boolean, oauthAccountId?: string }} [options]
+ * @param {{ fetchImpl?: Function, force?: boolean }} [options]
  * @returns {Promise<{ token: string, accountId: string }>}
  */
 async function acquire(provider, options = {}) {
-  const oauthAccountId = typeof options.oauthAccountId === 'string' ? options.oauthAccountId : ''
-  if (oauthAccountId) {
-    const oauth = require('./oauth')
-    if (provider === 'grok-build') {
-      const account = (await oauth.readAccounts()).find((item) => item.id === oauthAccountId)
-      const claims = jwtClaims(account?.accessToken)
-      if (account?.provider === provider && !String(claims.scope || '').split(/\s+/).includes('grok-cli:access')) {
-        const cliClaims = jwtClaims(readGrokFile()?.accessToken)
-        if (claims.sub && cliClaims.sub === claims.sub && cliClaims.iss === claims.iss && cliClaims.aud === claims.aud &&
-          String(cliClaims.scope || '').split(/\s+/).includes('grok-cli:access')) {
-          invalidate(provider)
-          const cli = await acquire(provider, { ...options, oauthAccountId: '' })
-          if (jwtClaims(cli.token).sub === claims.sub) return cli
-        }
-        throw credentialError('OAUTH_SCOPE_REQUIRED', 'Grok 舊登入缺少模型存取權限，請重新登入 Grok')
-      }
-    }
-    return oauth.tokenFor(oauthAccountId, options)
-  }
-
   const cached = cache.get(provider)
   if (!options.force && cached && cached.expiresAt - Date.now() > STALE_MS) {
     return { token: cached.token, accountId: cached.accountId }

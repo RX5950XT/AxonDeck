@@ -146,7 +146,7 @@ function toggleSwitch(item) {
       input.disabled = false
     } else if (document.activeElement === document.body) {
       // 清單整份重畫了，把鍵盤焦點放回同一個開關
-      root().querySelector(`.cc-view:not(.hidden) [data-id="${CSS.escape(item.id)}"] .switch`)?.focus({ preventScroll: true })
+      document.querySelector(`:is(.cc-view:not(.hidden), #ocProviderList) [data-id="${CSS.escape(item.id)}"] .switch`)?.focus({ preventScroll: true })
     }
   })
   return input

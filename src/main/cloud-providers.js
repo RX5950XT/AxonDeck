@@ -1,8 +1,8 @@
 'use strict'
 
 const { MODEL_TYPES } = require('../shared/cloud-model-types.mjs')
+const { AGY_ID, BUILTINS, builtinOf } = require('../shared/cloud-builtins.mjs')
 const KEY = 'cloudProviders'
-const AGY_ID = 'builtin_antigravity'
 const AGY_NAME = '反向代理'
 /** 型錄還沒查到前的起始清單；查到後整份換成反代當下可用的模型（`agy/index.js` 的 `syncCloudProvider`） */
 const AGY_MODELS = Object.freeze([{ id: 'gemini-4-hydrogen-medium', type: 'chat' }, { id: 'gemini-3.1-flash-image', type: 'image' }])
@@ -68,8 +68,48 @@ function read(store) {
   for (const p of list.filter((c) => !c.asrMerged)) {
     p.asrId = freeId(p.asrId, (value) => list.some((c) => c !== p && c.asrId === value))
   }
-  if (!list.length && saved === undefined && !store.has('chatProviders') && !store.has('asrClouds')) list.push({ id: 'openrouter', name: 'OpenRouter', apiUrl: 'https://openrouter.ai/api/v1', apiKey: '', models: [] })
+  if (!list.length && saved === undefined && !store.has('chatProviders') && !store.has('asrClouds')) list.push(blank(BUILTINS[0]))
   return sanitize(list)
+}
+
+const blank = ({ id, name, apiUrl }) => ({ id, name, apiUrl, apiKey: '', models: [] })
+
+/**
+ * 把預設的幾家補進清單（main 只在第一次叫，使用者之後刪掉就不再加回來）；已經有的只把名稱大小寫改對。
+ * `legacy` 是舊「Claude Code 供應商」裡同一家的金鑰與選過的模型，有就帶過來。
+ * @param {Array<object>} list
+ * @param {Array<{ id: string, name?: string, apiUrl?: string, apiKey: string, models: string[] }>} [legacy]
+ * @returns {Array<object>}
+ */
+function withDefaults(list, legacy = []) {
+  const custom = legacy.filter((item) => item.apiUrl)
+  const plain = (name) => name.replace(/[\s_-]+/g, '').toLowerCase()
+  const next = [...list]
+  for (const def of [...BUILTINS, ...custom]) {
+    const same = (p) => (def.match ? def.match.test(`${p.apiUrl}/`) : p.apiUrl === def.apiUrl)
+    const old = legacy.find((item) => item.id === def.id && item.apiKey) || legacy.find((item) => item.id === def.id)
+    let at = next.findIndex((p) => same(p) && (!def.match ? p.apiKey === def.apiKey : true))
+    if (at < 0) {
+      if (next.length >= 30) continue
+      const taken = next.some((p) => [p.id, p.chatId, p.asrId].includes(def.id))
+      at = next.push({ ...blank(def), id: taken ? `${def.id}-2` : def.id }) - 1
+    }
+    const p = next[at]
+    const add = (old?.models || []).filter((id) => !p.models.some((m) => m.id === id))
+    next[at] = { ...p, name: plain(p.name) === plain(def.name) ? def.name : p.name, apiKey: p.apiKey || old?.apiKey || '',
+      models: [...p.models, ...add.map((id) => ({ id, type: 'chat' }))].slice(0, 120) }
+  }
+  return next
+}
+
+/** @type {object | null} main 開好的設定檔；額度查詢只需要金鑰，不必自己再開一份 */
+let bound = null
+const bind = (store) => { bound = store }
+
+/** 使用者在模型設定替這一家填的金鑰；沒填回空字串 @param {string} builtinId */
+function keyOf(builtinId) {
+  if (!bound) return ''
+  return read(bound).find((p) => p.apiKey && builtinOf(p.apiUrl)?.id === builtinId)?.apiKey || ''
 }
 
 function write(store, raw) {
@@ -103,4 +143,4 @@ function syncAntigravity(store, endpoint, models = null, save = (list) => write(
   save(old ? list.map((p) => p.id === AGY_ID ? entry : p) : [...list, entry])
 }
 
-module.exports = { AGY_ID, KEY, read, write, sanitize, syncAntigravity }
+module.exports = { AGY_ID, KEY, BUILTIN_IDS: BUILTINS.map((item) => item.id), read, write, sanitize, withDefaults, builtinOf, bind, keyOf, syncAntigravity }

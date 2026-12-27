@@ -113,7 +113,8 @@ function getLabel(select) {
  */
 function syncState(state) {
   const selected = state.select.selectedOptions[0]
-  const text = selected?.textContent?.trim() || '未設定'
+  // data-full：收起來時看不到分組標題，要把組名一起寫出來的選項自己帶
+  const text = selected?.dataset.full || selected?.textContent?.trim() || '未設定'
   state.trigger.textContent = text
   state.trigger.title = text
   // aria-label 會蓋掉按鈕文字，目前的值要一起唸

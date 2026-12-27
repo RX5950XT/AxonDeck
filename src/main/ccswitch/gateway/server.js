@@ -301,7 +301,7 @@ async function handle(req, res) {
   }
   if (!response.ok) await sendUpstreamFailure(res, response, target)
   else if (target.wire === 'anthropic') await relay(res, response, watch)
-  else await respondConverted(res, response, watch, { wire: target.wire, model, stream: body.stream !== false })
+  else await respondConverted(res, response, watch, { wire: target.wire, model, stream: body.stream === true })
   watch.stop()
 }
 

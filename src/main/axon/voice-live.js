@@ -668,6 +668,9 @@ function createVoiceLive(deps) {
     configured = false
     sessionUpdateSent = false
     needsWatchResync = true
+    // 新連線的花費從零算起，舊的先收進總數，不然畫面上的金額會往回掉
+    priorCostDollars += connCostDollars
+    connCostDollars = 0
     flushUser(true)
     flushAi(true)
     if (!freeRetry) reconnectAttempts += 1
@@ -930,7 +933,8 @@ function createVoiceLive(deps) {
   function notifyAgentDone(summary, failed = false) {
     if (!agentDelegated) return false
     agentDelegated = false
-    const clean = String(summary || '').trim().slice(0, 3000)
+    // 太長就留後面：結論在最後
+    const clean = String(summary || '').trim().slice(-3000)
     const note = failed
       ? `[主對話助手剛剛處理工作時遇到問題，請簡短告知使用者：${clean || '沒有完成'}]`
       : `[主對話助手已經完成剛剛交辦的工作，請用自然簡短的繁體中文口語把重點念給使用者聽：\n${clean || '已完成。'}]`

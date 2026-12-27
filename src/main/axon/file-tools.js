@@ -2,6 +2,7 @@
 
 /** 跟檔案有關的兩個工具：讀文件（PDF、Word、Excel、簡報），以及把做好的檔案交給使用者。 */
 
+const crypto = require('crypto')
 const fs = require('fs/promises')
 const path = require('path')
 const { READERS } = require('./office-text')
@@ -55,7 +56,9 @@ function createFileTools({ cwd, tmpDir, convert }) {
       if (!whole.trim() && !pictures.length) return text(`「${name}」裡面沒有字。${about}`)
       let rest = ''
       if (whole.length > SHOW_CHARS) {
-        const saved = path.join(tmpDir, `${name}.md`)
+        // 不同資料夾的同名檔案、同一份的不同頁數都要分開存
+        const mark = crypto.createHash('sha256').update(`${file}\n${pages}`).digest('hex').slice(0, 8)
+        const saved = path.join(tmpDir, `${name}-${mark}.md`)
         await fs.writeFile(saved, whole)
         rest = `\n\n…（後面還有 ${whole.length - SHOW_CHARS} 字。全文在 ${saved}，用 read 從第 ${whole.slice(0, SHOW_CHARS).split('\n').length} 行接著看，或用指令找關鍵字。）`
       }

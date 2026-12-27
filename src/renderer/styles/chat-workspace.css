@@ -4504,6 +4504,13 @@ body.is-col-resizing webview {
   white-space: nowrap;
 }
 
+/* 窄視窗排不下時先收提示字，不要把「送出」擠到下一行 */
+@media (max-width: 1100px) {
+  #chatComposerHint {
+    display: none;
+  }
+}
+
 .composer-btn {
   display: inline-flex;
   align-items: center;
@@ -4689,6 +4696,7 @@ body.is-col-resizing webview {
 }
 
 .chat-send-btn {
+  margin-left: auto; /* 真的換行時也留在右邊 */
   min-width: 76px;
   height: 32px;
   padding: 0 16px;

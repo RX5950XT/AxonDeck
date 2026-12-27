@@ -52,6 +52,8 @@ const asking = new Set()
 const drafts = new Map()
 /** @type {Array<{ path: string, url: string, name: string }>} */
 let attached = []
+/** 還在縮圖、讀路徑的附件 @type {Set<Promise<void>>} */
+const preparing = new Set()
 let side = null
 let settings = null
 let schedules = null
@@ -387,6 +389,7 @@ function onEvent(event) {
   if (event.id === current) {
     if (queue) { queue.push(event); return }
     if (event.type === 'items') mergeItems(event.items)
+    if (event.type === 'dropped') dropItem(event.key)
     if (event.type === 'settled') onSettled()
     renderAsk()
     renderWorking()
@@ -404,18 +407,29 @@ function onSettled() {
 
 /** 按了停止時還排著隊的話：連引用、圖和檔案一起放回輸入框 */
 function giveBack(id, unsent) {
-  if (!unsent.length) return
+  if (id === current) unsent.forEach(({ key }) => dropItem(key))
+  // 懸浮視窗送的由它自己收回去
+  const mine = unsent.filter((row) => !row.toOverlay)
+  if (!mine.length) return
+  putBack(id, {
+    text: mine.map((row) => row.text).filter((part) => part.trim()).join('\n'),
+    quotes: mine.flatMap((row) => row.quotes || []),
+    files: mine.flatMap((row) => [
+      ...row.files.map((file) => ({ path: file, url: '', name: baseName(file) })),
+      ...row.images.map((url) => ({ path: '', url, name: '圖片' }))
+    ])
+  })
+}
+
+/** 放回那個頻道的輸入框，接在已經寫的東西前面，不蓋掉 */
+function putBack(id, back) {
   const here = id === current
   const now = here ? { text: $('axonInput').value, files: attached, quotes: quotes.get() } : drafts.get(id) || { text: '', files: [], quotes: [] }
-  const text = [...unsent.map((row) => row.text), now.text].filter((part) => part.trim()).join('\n')
-  const returnedQuotes = [...unsent.flatMap((row) => row.quotes || []), ...now.quotes]
-  const files = [...unsent.flatMap((row) => [
-    ...row.files.map((file) => ({ path: file, url: '', name: baseName(file) })),
-    ...row.images.map((url) => ({ path: '', url, name: '圖片' }))
-  ]), ...now.files]
-  if (!here) { drafts.set(id, { text, files, quotes: returnedQuotes }); return }
-  unsent.forEach(({ key }) => dropItem(key))
-  setComposer(text, files, returnedQuotes)
+  const text = [back.text, now.text].filter((part) => part.trim()).join('\n')
+  const files = [...back.files, ...now.files]
+  const quoteList = [...back.quotes, ...now.quotes]
+  if (here) setComposer(text, files, quoteList)
+  else drafts.set(id, { text, files, quotes: quoteList })
 }
 
 /* ── 輸入框 ── */
@@ -498,17 +512,37 @@ async function shrink(file) {
   return canvas.toDataURL('image/jpeg', JPEG_QUALITY)
 }
 
-async function attach(files) {
+function attach(files) {
+  const job = addFiles(files).finally(() => preparing.delete(job))
+  preparing.add(job)
+  return job
+}
+
+async function addFiles(files) {
+  const id = current
   const rows = await Promise.all([...files].map(async (file) => ({ path: electronAPI.getPathForFile(file), url: await shrink(file), name: file.name || '貼上的圖片' })))
   const usable = rows.filter((row) => row.path || row.url)
   if (usable.length < rows.length) showToast('有些檔案讀不到，先存到電腦裡再拖進來', 'error')
+  // 處理到一半換了頻道：放回原本那個頻道的草稿
+  if (id !== current) { putBack(id, { text: '', files: usable, quotes: [] }); return }
   attached = [...attached, ...usable.filter((row) => !row.path || !attached.some((old) => old.path === row.path))]
   renderAttached()
   renderSend()
 }
 
 async function submit() {
-  if (sending || !hasContent() || !state?.models.length) return
+  if (sending || !state?.models.length) return
+  if (preparing.size) {
+    // 圖還在縮：等它好了一起送，不要只送出文字
+    const id = current
+    sending = true
+    renderSend()
+    await Promise.allSettled([...preparing])
+    sending = false
+    renderSend()
+    if (id !== current) return
+  }
+  if (!hasContent()) return
   const text = $('axonInput').value.trim()
   const files = attached
   const quoteList = quotes.get()
@@ -527,10 +561,8 @@ async function submit() {
     toBottom()
   } catch (error) {
     showToast(error.message, 'error')
-    if (targetId === current) {
-      setComposer(text, files, quoteList)
-      await openThread(current)
-    } else drafts.set(targetId, { text, files, quotes: quoteList })
+    putBack(targetId, { text, files, quotes: quoteList })
+    if (targetId === current) await openThread(current)
   } finally {
     sending = false
     renderSend()

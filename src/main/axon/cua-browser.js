@@ -18,6 +18,8 @@ const { tuckAway } = require('./capture')
 const MAX_SESSIONS = 7
 const PARTITION = 'persist:axon-cua'
 const IDLE_MS = 5 * 60_000
+/** 在網頁裡跑一段程式最多等多久 */
+const SCRIPT_MS = 8000
 const VIEW_W = 1280
 const VIEW_H = 800
 const PIP_W = 540
@@ -239,7 +241,7 @@ function createCuaBrowserPool({ onChange } = {}) {
     while (Date.now() - started < maxMs) {
       if (session.win.isDestroyed()) return
       const wc = session.win.webContents
-      const pulse = wc.isWaitingForResponse() ? null : await Promise.race([wc.executeJavaScript(PULSE_SCRIPT).catch(() => null), pause(500)])
+      const pulse = wc.isWaitingForResponse() ? null : await Promise.race([wc.mainFrame.executeJavaScript(PULSE_SCRIPT).catch(() => null), pause(500)])
       const now = Date.now()
       if (!pulse || pulse.busy || pulse.mark !== mark) {
         mark = pulse?.mark || ''
@@ -249,10 +251,37 @@ function createCuaBrowserPool({ onChange } = {}) {
     }
   }
 
+  /** 按了送出、伺服器還沒回應時，畫面還是舊的那頁：等它換過去；等不到就講明白，免得以為沒按到又按一次 */
+  async function settleNavigation(session) {
+    const until = Date.now() + SCRIPT_MS
+    while (!session.win.isDestroyed() && session.win.webContents.isWaitingForResponse()) {
+      if (Date.now() >= until) throw fail('PAGE_BUSY', '還在等網站回應，畫面還沒換過去。剛才的動作已經送出，不要重按，先 wait 幾秒再 observe。')
+      await pause(100)
+    }
+    if (session.win.isDestroyed()) throw fail('CLOSED', '背景瀏覽器已被關閉')
+  }
+
+  /**
+   * 在網頁裡跑一段程式。`webContents.executeJavaScript` 會等整頁載完才跑，碰到一張卡住的圖就一直等；
+   * 走 `mainFrame` 馬上就能跑，並且一定有時限。
+   */
+  async function inPage(session, script) {
+    await settleNavigation(session)
+    let timer
+    const late = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(fail('PAGE_BUSY', '這個網頁一直沒有回應，等一下再看，或換一個網址。')), SCRIPT_MS)
+    })
+    try {
+      return await Promise.race([session.win.webContents.mainFrame.executeJavaScript(script), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   async function locateId(session, id) {
     const safeId = Number(id)
     if (!Number.isInteger(safeId) || safeId < 1) throw fail('BAD_ID', `無效的元件編號：${id}`)
-    const pos = await session.win.webContents.executeJavaScript(`(() => {
+    const pos = await inPage(session, `(() => {
       const el = document.querySelector('[data-axon-cua-id="${safeId}"]');
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center' });
@@ -314,7 +343,7 @@ function createCuaBrowserPool({ onChange } = {}) {
     if (op === 'scroll') {
       const dy = Math.round(Number(act.dy) || 500)
       touch(session, dy > 0 ? '向下捲動頁面' : '向上捲動頁面')
-      await wc.executeJavaScript(`window.scrollBy(0, ${dy})`)
+      await inPage(session, `window.scrollBy(0, ${dy})`)
       await new Promise((r) => setTimeout(r, 60))
       return
     }
@@ -333,7 +362,7 @@ function createCuaBrowserPool({ onChange } = {}) {
   async function observe(id = 'default', { withImage = false } = {}) {
     const session = opened(id)
     touch(session, '讀取網頁元件')
-    const dom = await session.win.webContents.executeJavaScript(SCAN_SCRIPT)
+    const dom = await inPage(session, SCAN_SCRIPT)
     let imageData = ''
     if (withImage) {
       const img = await session.win.webContents.capturePage()
@@ -350,7 +379,7 @@ function createCuaBrowserPool({ onChange } = {}) {
   async function extract(id = 'default') {
     const session = opened(id)
     touch(session, '擷取網頁文字')
-    const data = await session.win.webContents.executeJavaScript(EXTRACT_SCRIPT)
+    const data = await inPage(session, EXTRACT_SCRIPT)
     return { sessionId: session.id, ...data }
   }
 

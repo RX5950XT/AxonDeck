@@ -48,6 +48,8 @@ const LAUNCH_WAIT_MS = 5000
 const EMPTY_PAGE_MS = 1500
 /** 使用者正在用要操作的那個視窗：最多等他停手這麼久 */
 const USER_BUSY_MS = 3000
+/** 背景動作做完後，狀態膠囊再留多久 */
+const HUD_LINGER_MS = 4000
 /** 還給使用者之後滑鼠跑了這麼遠，就是他自己在用了 */
 const TAKEN_PX = 14
 
@@ -167,9 +169,18 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     onTogglePip: () => { browsers.togglePip(); syncHud() }
   })
 
-  function syncHud() {
+  /** 背景看一眼、按一下各不到一秒：膠囊晚幾秒再收，不然會一直閃，也按不到停止 */
+  let lingerTimer = null
+  const stopLinger = () => { clearTimeout(lingerTimer); lingerTimer = null }
+
+  function syncHud({ linger = false } = {}) {
     const brCount = browsers.count()
     const totalBg = brCount + bgWinCount + hiddenDesktops
+    if (fgActive || totalBg > 0) stopLinger()
+    else if (linger || (lingerTimer && !resting)) {
+      lingerTimer ||= setTimeout(() => { stopLinger(); syncHud() }, HUD_LINGER_MS)
+      return
+    }
     if (fgActive) {
       hud.update({
         mode: 'foreground',
@@ -199,6 +210,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       }, getPreferredDisplay?.() || screen.getPrimaryDisplay())
       return
     }
+    stopLinger()
     hud.hide()
   }
 
@@ -360,6 +372,9 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
 
   /** 使用者又開口了：這個對話可以再動前景 */
   function allow(owner) {
+    // 使用者接著說「繼續」：這一輪還會用到隱藏桌面，收工時再重新起算
+    clearTimeout(deskTimer)
+    deskTimer = null
     halted.delete(owner)
     if (rested?.owner === owner) rested = null
   }
@@ -398,6 +413,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   }
 
   async function closeBackground() {
+    stopLinger()
     browsers.closeAll()
     await closeDesktops()
     bgWinCount = 0
@@ -553,6 +569,15 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     return { ...act, ...at(act.x, act.y) }
   }
 
+  async function sendBatch(actions) {
+    hud.setClickThrough(true)
+    try {
+      return await callProbe('batch', { actions }, batchTimeout(actions))
+    } finally {
+      hud.setClickThrough(false)
+    }
+  }
+
   /**
    * 執行前景跨螢幕批次動作：
    * 每個動作可用 { x, y }（0..1000 相對 rect 或指定螢幕）或直接給已換算好的實體座標；
@@ -598,7 +623,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       // 等的時候使用者可能已經按了停止
       if (!fgActive) throw tookOver(lastAbortReason, '這一串沒有做')
       if (url) await shell.openExternal(url)
-      const res = mapped.length ? await callProbe('batch', { actions: mapped }, batchTimeout(mapped)) : { done: url ? 1 : 0 }
+      const res = mapped.length ? await sendBatch(mapped) : { done: url ? 1 : 0 }
       let after = null
       if (observeAfter && fgActive && !lastAbortReason) {
         const follow = Boolean(url) || mapped.some(({ op }) => op === 'focus')
@@ -663,7 +688,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       }
     } finally {
       bgWinCount = Math.max(0, bgWinCount - 1)
-      syncHud()
+      syncHud({ linger: true })
       scheduleIdle()
     }
   }
@@ -713,7 +738,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       return { hwnd: Number(hwnd), results }
     } finally {
       bgWinCount = Math.max(0, bgWinCount - 1)
-      syncHud()
+      syncHud({ linger: true })
       scheduleIdle()
     }
   }

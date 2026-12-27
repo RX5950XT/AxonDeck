@@ -164,6 +164,7 @@ function createAxonService(deps) {
     getCurrentDisplayId: () => overlay?.getCurrentDisplayId() ?? null,
     onMoveDisplay: (display) => overlay?.moveToDisplay(display),
     onStatus: (info) => {
+      if (!info.enabled) overlay?.forgetFollowed()
       pageEmit({ type: 'gaze', gaze: info })
       overlay?.sendGaze(info)
     },
@@ -316,7 +317,7 @@ function createAxonService(deps) {
     isBusy: () => live.size > 0,
     onEvent: (event) => HOST_EVENTS[event.event](event),
     onRpc: (request) => RPC[request.method](request),
-    onCrash: () => { for (const id of [...live.keys()]) finish(id, { failed: true, items: [{ key: `e${Date.now()}`, type: 'error', text: '助手程式突然關掉了，再送一次就會接著做。' }] }) }
+    onCrash: () => { saveQueuedVoice(); for (const id of [...live.keys()]) finish(id, { failed: true, items: [{ key: `e${Date.now()}`, type: 'error', text: '助手程式突然關掉了，再送一次就會接著做。' }] }) }
   })
 
   async function titleOf(id) {
@@ -331,6 +332,16 @@ function createAxonService(deps) {
   }
 
   /* ── 代理程序送來的事 ── */
+
+  /** 紀錄檔的內容加上正在進行的那一輪 */
+  function withLive(id, items) {
+    const map = new Map(items.map((item) => [item.key, item]))
+    for (const item of live.get(id)?.values() || []) mergeItem(map, item)
+    return [...map.values()]
+  }
+
+  /** 使用者剛送出、助手程式還沒收下的那幾句：送不出去時由送出的那個視窗放回輸入框 */
+  const handing = new Set()
 
   function pushItems(id, items) {
     const map = live.get(id)
@@ -371,16 +382,16 @@ function createAxonService(deps) {
     if (!live.has(id)) return
     if (items.length) pushItems(id, items)
     dropAsks((ask) => ask.threadId === id)
-    // 還排著隊、模型沒看到的話（按了停止）：還給使用者
+    // 還排著隊、模型沒看到的話（按了停止）：從哪邊送的就還到哪邊的輸入框
     const doneItems = [...live.get(id).values()]
-    const unsent = doneItems.filter((item) => item.waiting).map(({ key, text, quotes, files, images }) => ({ key, text, quotes: quotes || [], files, images }))
+    const unsent = doneItems.filter((item) => item.waiting && !handing.has(item.key)).map(({ key, text, quotes, files, images, fromOverlay }) => ({ key, text, quotes: quotes || [], files, images, toOverlay: Boolean(fromOverlay && overlayVisible) }))
     live.delete(id)
     cuaUsers.delete(id)
     cua?.releaseThread(id, cuaUsers.size > 0)
     emit({ type: 'settled', id, unsent })
     if (stopped && id === voiceThreadId) voice.forgetAgentTask()
     if (!stopped && id === voiceThreadId && voice.isActive()) {
-      const rawText = doneItems.filter((item) => item.type === 'text' && item.text).map((item) => item.text).join('\n\n')
+      const rawText = doneItems.filter((item) => item.type === 'text' && item.text && !item.voice).map((item) => item.text).join('\n\n')
       const spokenText = rawText
         .replace(/```(?:visual|mermaid)[\s\S]*?```/g, '（已把圖表放進對話紀錄）')
         .replace(/<x-marks\b[^>]*>[\s\S]*?<\/x-marks>/g, '')
@@ -397,6 +408,7 @@ function createAxonService(deps) {
   }
 
   const HOST_EVENTS = {
+    voiceSaved: ({ threadId }) => queuedVoice.delete(threadId),
     items: ({ threadId, items }) => pushItems(threadId, items),
     settled: ({ threadId, failed, stopped }) => finish(threadId, { failed, stopped }),
     cancel: ({ rpc }) => dropAsks((ask) => ask.rpc === rpc)
@@ -436,7 +448,7 @@ function createAxonService(deps) {
     sendToChannel: ({ threadId, args }) => bridge.sendToChannel(threadId, args),
     appSettings: ({ args }) => appBridge.settings(args),
     appLocalSi: ({ args }) => appBridge.localSi(args),
-    appTranscribe: ({ args }) => appBridge.transcribe(args),
+    appTranscribe: ({ threadId, args }) => appBridge.transcribe(args, path.join(tmpRoot, threadId)),
     appTts: ({ args }) => appBridge.tts(args),
     appTranslate: ({ args }) => appBridge.translate(args),
     appSystem: ({ args }) => appBridge.system(args),
@@ -517,15 +529,33 @@ function createAxonService(deps) {
 
   let recordChain = Promise.resolve()
 
+  /** 做事途中講的語音，助手程式說先排著、還沒寫進紀錄檔的 @type {Map<string, any[]>} */
+  const queuedVoice = new Map()
+
+  async function writeVoiceTurn(threadId, entry) {
+    const thread = await library.find(threadId).catch(() => ({ cwd: mainDir }))
+    await appendMessage(library.sessionDir(threadId), thread.cwd, entry)
+  }
+
+  /** 助手程式沒了：排著的由這裡補寫，逐字稿才不會不見 */
+  function saveQueuedVoice() {
+    const rows = [...queuedVoice].flatMap(([threadId, entries]) => entries.map((entry) => [threadId, entry]))
+    queuedVoice.clear()
+    recordChain = recordChain.then(async () => {
+      for (const [threadId, entry] of rows) await writeVoiceTurn(threadId, entry)
+    }).catch((err) => console.warn('[axon-voice] persist:', err?.code || 'ERR'))
+    return recordChain
+  }
+
   function recordVoiceTurn(entry) {
     const targetId = voiceThreadId || DAILY
     recordChain = recordChain.then(async () => {
       if (host.running()) {
         const done = await host.request('record', { threadId: targetId, ...entry }).catch(() => false)
+        if (done === 'queued') queuedVoice.set(targetId, [...queuedVoice.get(targetId) || [], entry])
         if (done) return
       }
-      const thread = await library.find(targetId).catch(() => ({ cwd: mainDir }))
-      await appendMessage(library.sessionDir(targetId), thread.cwd, entry)
+      await writeVoiceTurn(targetId, entry)
     }).catch((err) => console.warn('[axon-voice] persist:', err?.code || 'ERR'))
     return recordChain
   }
@@ -534,7 +564,8 @@ function createAxonService(deps) {
     onVoice: emitVoice,
     onItems: (items) => {
       const targetId = voiceThreadId || DAILY
-      if (live.has(targetId)) pushItems(targetId, items)
+      // 標成語音講的：做完要口頭回報時，才不會把它自己剛講過的閒聊當成果再講一次
+      if (live.has(targetId)) pushItems(targetId, items.map((item) => ({ ...item, voice: true })))
       else emit({ type: 'items', id: targetId, items, voice: true })
     },
     onRecord: recordVoiceTurn,
@@ -553,8 +584,10 @@ function createAxonService(deps) {
         `- ${MAIN_TITLE}（實際路徑：${mainDir}${isMain ? '，目前位置' : ''}）`,
         ...channels.map((c) => `- # ${c.name}${catMap.get(c.categoryId) ? ` [${catMap.get(c.categoryId)}]` : ''}（實際路徑：${c.dir}${c.id === targetId ? '，目前位置' : ''}）`)
       ].join('\n')
-      const recentSummary = (recent.items || [])
+      // 助手還在做事時講的話還沒寫進紀錄檔，要從正在進行的那一輪補；兩邊都有的只留後面那份
+      const recentSummary = withLive(targetId, recent.items || [])
         .filter((it) => (it.type === 'user' || it.type === 'text') && it.text)
+        .filter((it, index, all) => all.findLastIndex((other) => other.type === it.type && other.text === it.text) === index)
         .slice(-6)
         .map((it) => `${it.type === 'user' ? '使用者' : 'Axon'}：${String(it.text).replace(/\s+/g, ' ').slice(0, 260)}`)
         .join('\n')
@@ -568,6 +601,7 @@ function createAxonService(deps) {
         ? `語音端剛剛在看：${lastVoiceLook.screenText}${lastVoiceLook.image ? `（最新截圖 ${lastVoiceLook.image}，已含螢幕座標）` : ''}。`
         : ''
       const voiceContext = `由即時語音前端交辦，完成後回覆會唸給使用者聽請精簡口語。${recentLook}`
+      bridge.resetHop(targetId)
       await start(targetId, { text: task, files: [], pictures: [], quotes: [], voiceContext })
       if (targetId !== DAILY) await library.touch(targetId)
       return '已交給助手在背景開始處理，完成後系統會把結果回傳給你。'
@@ -624,7 +658,9 @@ function createAxonService(deps) {
       // 語音通道限制在 1280px JPEG 78，畫面清晰又不會撐爆 WebSocket 幀導致 1011
       const shot = await takeLook(target, { onLook, maxSide: 1280, quality: 78, skipScreenProbe: true })
       if (watchSecs !== 0) {
-        screenWatch.start(shot.display, watchSecs, { glowTarget: shot.glowTarget, glow: glowOn, initialSample: shot.sample || null })
+        // 指定看某個視窗時沒有螢幕：看那個視窗所在的那塊，不要跟著滑鼠跑
+        const display = shot.display || (shot.rect ? require('electron').screen.getDisplayMatching(shot.rect) : null)
+        screenWatch.start(display, watchSecs, { glowTarget: shot.glowTarget, glow: glowOn, initialSample: shot.sample || null })
       }
       let savedName = ''
       try {
@@ -692,6 +728,8 @@ function createAxonService(deps) {
     if (!job || live.has(threadId) || starting.has(threadId)) return
     held.delete(job.row.id)
     starting.add(threadId)
+    // 排程是全新的一輪，不是頻道互傳；不歸零的話每天的工作跑個兩天就會撞上轉交次數上限
+    bridge.resetHop(threadId)
     try {
       await start(threadId, { text: job.row.text, files: [], pictures: [], quotes: [], schedule: job.when })
       if (threadId !== DAILY) await library.touch(threadId)
@@ -754,9 +792,9 @@ function createAxonService(deps) {
   }
 
   /** 送一句話；忙的時候送就是插話 */
-  async function send({ id = DAILY, ...raw } = {}) {
+  async function send({ id = DAILY, ...raw } = {}, fromOverlay = false) {
     const threadId = String(id || DAILY)
-    const message = checkMessage(raw)
+    const message = { ...checkMessage(raw), fromOverlay, byHand: true }
     bridge.resetHop(threadId)
     await start(threadId, message)
     if (threadId !== DAILY) await library.touch(threadId)
@@ -770,8 +808,10 @@ function createAxonService(deps) {
     if (!message.from && !message.schedule) cua?.allow(threadId)
     const fresh = !live.has(threadId)
     if (fresh) live.set(threadId, new Map())
+    const round = live.get(threadId)
     const pendingKey = `p${crypto.randomUUID()}`
-    pushItems(threadId, [{ key: pendingKey, type: 'user', at: Date.now(), text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: message.pictures, schedule: message.schedule, waiting: true, queued: !fresh }])
+    if (message.byHand) handing.add(pendingKey)
+    pushItems(threadId, [{ key: pendingKey, type: 'user', at: Date.now(), text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: message.pictures, schedule: message.schedule, fromOverlay: message.fromOverlay, waiting: true, queued: !fresh }])
     const sessionDir = library.sessionDir(threadId)
     try {
       fs.mkdirSync(sessionDir, { recursive: true })
@@ -786,8 +826,18 @@ function createAxonService(deps) {
         message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: names, schedule: message.schedule, voiceContext: message.voiceContext || '', now: nowText() })
       })
     } catch (error) {
-      if (fresh) live.delete(threadId)
+      // 沒送出去：送出的視窗會把話放回輸入框，這裡不能再留一份等收工時又還一次
+      round.delete(pendingKey)
+      emit({ type: 'dropped', id: threadId, key: pendingKey })
+      // 助手程式當掉時已經收過工了，不要動到後來新開的那一輪
+      if (fresh && live.get(threadId) === round) {
+        live.delete(threadId)
+        cua?.releaseThread(threadId, cuaUsers.size > 0)
+        emit({ type: 'settled', id: threadId, unsent: [] })
+      }
       throw error
+    } finally {
+      handing.delete(pendingKey)
     }
   }
 
@@ -841,10 +891,8 @@ function createAxonService(deps) {
     await checkThread(id)
     const page = await readPage(library.sessionDir(id), Number.isSafeInteger(before) && before > 0 ? before : 0)
     if (before) return page
-    const map = new Map(page.items.map((item) => [item.key, item]))
-    for (const item of live.get(id)?.values() || []) mergeItem(map, item)
     return {
-      items: [...map.values()], before: page.before, busy: live.has(id),
+      items: withLive(id, page.items), before: page.before, busy: live.has(id),
       asks: [...asks.values()].filter((ask) => ask.threadId === id).map(publicAsk)
     }
   }
@@ -1120,6 +1168,7 @@ function createAxonService(deps) {
         await Promise.race([Promise.allSettled(stops), new Promise((resolve) => setTimeout(resolve, 2000))])
       }
       host.stop()
+      await saveQueuedVoice()
     }
   }
 }

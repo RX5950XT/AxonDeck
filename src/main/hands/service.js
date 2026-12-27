@@ -249,7 +249,8 @@ function createHandsService({ userDataPath, onTalk, speechProblem, onLive, onCra
     const now = Date.now()
     // 講錯了按 Esc：這段不要，跟語音輸入一樣
     talk('cancel')
-    if (now - escapedAt < ESC_TWICE_MS) void stop('STOPPED')
+    // 使用者可能只是要關兩層對話框：在別的程式裡也要說一聲，不然只看到游標不動
+    if (now - escapedAt < ESC_TWICE_MS) crash('STOPPED')
     escapedAt = now
   }
 

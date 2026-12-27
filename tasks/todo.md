@@ -96,5 +96,5 @@
 
 - 使用者決定維持：不全面拿掉毛玻璃、Telegram 不共用程序、不改 Tauri、CDP 腳本不全面改 Playwright。
 - 不做：PDF 中文避頭尾（MuPDF 已照 UAX#14）、換較小 PP-DocLayout（漏公式／誤判標題）、`edge-tts` 試聽打斷朗讀（設計如此）、Edge cookie 匯入（app-bound 加密）。
-- 驗證覆蓋：轉換閘道 2026-12-27 改寫後只用假上游驗過三種協議，還沒對真上游跑過；HF 大模型、CUDA 執行環境未實裝驗；Grok／Claude Google 登入只驗到登入頁。
+- 驗證覆蓋：轉換閘道 2026-12-27 改寫後只用假上游驗過三種協議，還沒對真上游跑過；HF 大模型、CUDA 執行環境未實裝驗；Grok／Claude Google 登入只驗到登入頁。2026-12-27 全面除錯那批（30 檔）都在 Windows 假環境實測過，只剩真的拔麥克風、真鏡頭冷啟動校準、真人即時語音通話沒試。
 - 限制：原生媒體不支援 DRM／MIDI、CUE 不分軌；PDF 翻譯複雜排版仍需人核對；終端機緩衝 50000 列、Grok 無輪次跳轉；Antigravity CLI 部分工具結果非明文；變聲是上游實驗功能、TTS 限研究非商用；網路欄未提權顯示「—」；Codex `--no-daemon` 修正會被 npm 更新覆蓋；安裝檔 NotSigned。

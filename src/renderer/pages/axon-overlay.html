@@ -743,6 +743,7 @@
         /** 等使用者回答的題目，畫面上只放第一題 */
         let asks = []
         let attached = []
+        const preparing = new Set()
         let toastTimer = 0
         let gazeState = null
         let gazeToggling = false
@@ -1309,6 +1310,7 @@
             }
             if (/^\s*\d+\.\s+/.test(line)) {
               const ol = el('ol')
+              ol.start = parseInt(line, 10)
               while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
                 const li = el('li')
                 li.append(renderInline(lines[i].replace(/^\s*\d+\.\s+/, '')))
@@ -1590,7 +1592,13 @@
           return canvas.toDataURL('image/jpeg', 0.86)
         }
 
-        async function attachFiles(files) {
+        function attachFiles(files) {
+          const job = addFiles(files).finally(() => preparing.delete(job))
+          preparing.add(job)
+          return job
+        }
+
+        async function addFiles(files) {
           const list = [...(files || [])].filter(Boolean)
           if (!list.length) return
           const rows = await Promise.all(list.map(async (f) => ({
@@ -1628,8 +1636,42 @@
           input.setSelectionRange(input.value.length, input.value.length)
         }
 
+        /** 沒送出去的放回輸入框，接在已經寫的東西前面，不蓋掉 */
+        function putBack(text, files) {
+          const input = $('input')
+          input.value = [text, input.value].filter((part) => part.trim()).join('\n')
+          attached = [...files, ...attached]
+          renderChips()
+          resizeInput()
+        }
+
+        function dropItem(key) {
+          shown.get(key)?.node?.remove()
+          shown.delete(key)
+        }
+
+        /** 按了停止時還排著隊的話；從主視窗送的由主視窗自己收回去 */
+        function giveBack(unsent) {
+          for (const { key } of unsent) dropItem(key)
+          const mine = unsent.filter((row) => row.toOverlay)
+          if (!mine.length) return
+          putBack(mine.map((row) => row.text).filter((part) => part.trim()).join('\n'), mine.flatMap((row) => [
+            ...row.files.map((file) => ({ path: file, url: '', name: file.split(/[\\/]/).pop() })),
+            ...row.images.map((url) => ({ path: '', url, name: '圖片' }))
+          ]))
+        }
+
         async function submit() {
-          if (sending || !hasContent()) return
+          if (sending) return
+          if (preparing.size) {
+            // 圖還在縮：等它好了一起送，不要只送出文字
+            sending = true
+            renderSend()
+            await Promise.allSettled([...preparing])
+            sending = false
+            renderSend()
+          }
+          if (!hasContent()) return
           if (!hasModel) {
             showIdleNotice()
             $('notice').querySelector('button').focus()
@@ -1658,11 +1700,9 @@
             })
             if (!res?.ok) throw new Error(res?.error?.message || '送出失敗')
           } catch (err) {
+            putBack(text, files)
+            await hydrate().catch(() => {})
             setNotice(err.message, true)
-            $('input').value = text
-            attached = files
-            renderChips()
-            resizeInput()
           } finally {
             sending = false
             renderSend()
@@ -1710,9 +1750,12 @@
             asks = [...asks.filter((ask) => ask.id !== ev.ask.id), ev.ask]
           } else if (ev.type === 'answered') {
             asks = asks.filter((ask) => ask.id !== ev.askId)
+          } else if (ev.type === 'dropped') {
+            dropItem(ev.key)
           } else if (ev.type === 'settled') {
             busy = false
             asks = []
+            giveBack(ev.unsent || [])
           }
           syncFeedVisibility()
           renderWorking()

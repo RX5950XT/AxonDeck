@@ -1076,6 +1076,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     readText: (filePath) => ipcRenderer.invoke('explorer:readText', filePath),
     /** 大預覽：網頁檔的站台網址（`vi-preview://`） */
     previewHtml: (filePath) => ipcRenderer.invoke('explorer:previewHtml', filePath),
+    onPreviewEscape: (callback) => {
+      const handler = () => callback()
+      ipcRenderer.on('explorer:previewEscape', handler)
+      return () => ipcRenderer.removeListener('explorer:previewEscape', handler)
+    },
     /** 大預覽的來源網址（`vi-media://`）。側欄小預覽才用 `inspect` 的 data: URI（卡 2MB）。 */
     mediaUrl: (filePath) => ipcRenderer.invoke('explorer:mediaUrl', filePath),
     inspect: (filePath) => ipcRenderer.invoke('explorer:inspect', filePath),

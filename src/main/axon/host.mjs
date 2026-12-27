@@ -287,8 +287,16 @@ function onEvent(thread, event) {
 
 const costOf = (thread) => thread.session.getSessionStats().cost + thread.spent
 
+/** 做事途中講的語音先排著：直接寫進紀錄會插在「叫工具」與「工具結果」中間，會檢查順序的供應商之後每句都退件 */
+function writeVoice(thread) {
+  const turns = thread.voiceTurns?.splice(0) || []
+  for (const message of turns) thread.session.sessionManager.appendMessage(message)
+  if (turns.length) port.postMessage({ event: 'voiceSaved', threadId: thread.threadId })
+}
+
 /** 主代理停下來了。子代理還在做就先不算做完；按停止或出錯就連子代理一起停 */
 async function settle(thread, { stopped = false, broken = false } = {}) {
+  writeVoice(thread)
   // 停止時排著隊的已經還給使用者；留著的話，之後每一句都會對錯人
   thread.pending = []
   const last = thread.session.messages.findLast((message) => message.role === 'assistant')
@@ -430,7 +438,10 @@ const OPS = {
           stopReason: 'stop',
           timestamp: ts
         }
-    thread.session.sessionManager.appendMessage(message)
+    ;(thread.voiceTurns ||= []).push(message)
+    // 主程序留一份底，這裡還沒寫進去就被關掉時由它補寫
+    if (thread.session.isStreaming) return 'queued'
+    writeVoice(thread)
     return true
   }
 }
@@ -439,7 +450,10 @@ async function close(threadId) {
   const thread = threads.get(threadId)
   const session = thread?.session
   threads.delete(threadId)
-  if (thread) thread.open = false
+  if (thread) {
+    thread.open = false
+    writeVoice(thread)
+  }
   await thread?.subagents.disposeAll()
   // dispose 不會通知擴充工具，不說一聲它們的程式會一直開著
   await session?.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' })

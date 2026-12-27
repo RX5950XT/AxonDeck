@@ -49,6 +49,9 @@ function parseDurationSec(text) {
   return Number(m[1]) * 3600 + Number(m[2]) * 60 + parseFloat(m[3])
 }
 
+/** 現在有沒有檔案在轉（Axon 要轉檔前先看，免得把使用者自己在轉的擠掉） */
+const isBusy = () => Boolean(activeJob)
+
 /**
  * 取消進行中的檔案轉錄
  * @returns {boolean} 是否有任務被取消
@@ -138,6 +141,8 @@ async function transcribeFile(req, onProgress) {
       }
     }
   }
+  // 這步可能失敗（第一次要複製檔案），先做完才占位，不然之後會一直以為還在轉
+  const ffmpegBin = resolveFfmpegPath()
   activeJob = { kill, gen }
 
   const report = (percent, text, extra = {}) => {
@@ -155,7 +160,6 @@ async function transcribeFile(req, onProgress) {
 
   report(3, '準備解碼音訊…')
 
-  const ffmpegBin = resolveFfmpegPath()
   const args = [
     '-hide_banner',
     '-nostdin',
@@ -497,6 +501,11 @@ async function transcribeFileCloud(req, onProgress) {
       }
     }
   }
+  const tmpRoot = path.join(
+    os.tmpdir(),
+    `axondeck-cloud-asr-${process.pid}-${randomBytes(6).toString('hex')}`
+  )
+  await fsp.mkdir(tmpRoot, { recursive: true })
   activeJob = { kill, gen }
 
   const report = (percent, text, extra = {}) => {
@@ -512,11 +521,6 @@ async function transcribeFileCloud(req, onProgress) {
     }
   }
 
-  const tmpRoot = path.join(
-    os.tmpdir(),
-    `axondeck-cloud-asr-${process.pid}-${randomBytes(6).toString('hex')}`
-  )
-  await fsp.mkdir(tmpRoot, { recursive: true })
   const pattern = path.join(tmpRoot, 'seg_%03d.mp3')
   /** @type {string[]} */
   const parts = []
@@ -687,6 +691,7 @@ module.exports = {
   transcribeFile,
   transcribeFileCloud,
   cancel,
+  isBusy,
   MAX_FILE_BYTES,
   MAX_DURATION_SEC,
   CLOUD_CHUNK_SECONDS,

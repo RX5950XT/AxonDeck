@@ -830,11 +830,16 @@ async function applySafeAppSetting(key, value) {
 /** Axon 懸浮視窗的快捷鍵 @type {Map<string, () => void>} */
 const axonHotkeys = new Map()
 
+/** Windows 的「文件」指到沒接上的磁碟或被刪掉時 getPath 會丟錯，整個 Axon 頁就打不開；退回家目錄底下那個 */
+function documentsPath() {
+  try { return app.getPath('documents') } catch { return path.join(app.getPath('home'), 'Documents') }
+}
+
 /** Axon（AI 助手）：第一次進那一頁才載；做事的程序要送出第一句話才開 */
 function loadAxon() {
   axonMod ||= require('./axon/service').createAxonService({
     userDataPath: app.getPath('userData'),
-    documentsPath: app.getPath('documents'),
+    documentsPath: documentsPath(),
     getStore: async () => { if (!store) await initStore(); return store },
     playAudio: (payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('axon:speakAudio', payload)
@@ -856,6 +861,7 @@ function loadAxon() {
       transcribeFile: async ({ filePath, lang }) => {
         if (!store) await initStore()
         const ft = require('./file-transcribe')
+        if (ft.isBusy()) throw require('./user-error').fail('BUSY', '「語音轉文字」頁正在轉另一個檔案，等它轉完再試')
         const picked = modelScope.readAsr(store, 'file')
         if (picked?.engine === 'cloud') {
           if (modelScope.resolveCloudAsr(store, picked)) return ft.transcribeFileCloud({ filePath, lang, store })
@@ -3555,6 +3561,10 @@ function attachWebMenu(contents, hostWindow, isBrowser) {
 
 app.on('web-contents-created', (_event, contents) => {
   axonVisual.lockFrames(contents)
+  // 焦點在預覽的網頁裡時，按鍵到不了 App 的畫面，Esc 要另外送過去才關得掉
+  contents.on('before-input-event', (_input, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape' && contents.focusedFrame?.url.startsWith('vi-preview:')) contents.send('explorer:previewEscape')
+  })
   // 網頁版 AI 與工作區瀏覽器：右鍵選單＋F5 重新整理（工作區瀏覽器多一組「擴充功能」，也登記成擴充功能看得到的分頁）
   if (contents.getType() === 'webview' && aiWebPartitions.has(contents.session)) {
     const isBrowser = aiWebPartitions.get(contents.session) === 'persist:wsbrowser'

@@ -34,7 +34,7 @@ const MAX_WAIT_MS = 1000
 /** 一次最多回報幾條路徑（超過就只說「動很多」，讓 UI 整棵重讀） */
 const MAX_PATHS = 200
 
-/** @type {{ projectId: string, root: string, watcher: fs.FSWatcher } | null} */
+/** @type {{ projectId: string, root: string, watcher: fs.FSWatcher, send: Function } | null} */
 let active = null
 /** @type {NodeJS.Timeout | null} */
 let timer = null
@@ -65,9 +65,15 @@ function stop() {
   active = null
 }
 
-/** 專案從清單移除了：還在監看它就放手（監看著的資料夾刪不乾淨） */
+/**
+ * 專案從清單移除、或資料夾要刪掉：還在監看它就放手（監看著的資料夾刪不乾淨）
+ * @returns {() => void} 後來沒刪成時叫它把監看接回去
+ */
 function stopProject(projectId) {
-  if (active?.projectId === projectId) stop()
+  if (active?.projectId !== projectId) return () => {}
+  const { root, send } = active
+  stop()
+  return () => { if (!active) start(projectId, root, send) }
 }
 
 /**
@@ -131,7 +137,7 @@ function start(projectId, root, send) {
     const wait = Math.min(DEBOUNCE_MS, Math.max(0, firstAt + MAX_WAIT_MS - Date.now()))
     timer = setTimeout(flush, wait)
   })
-  active = { projectId, root, watcher }
+  active = { projectId, root, watcher, send }
   return { watching: true }
 }
 

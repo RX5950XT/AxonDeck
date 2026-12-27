@@ -242,7 +242,10 @@ function formatExpiry(expiresAt) {
   return `${text} 到期`
 }
 
-async function redeemReset(provider, credit, button) {
+/** 正在用掉哪一次重置：卡片每次同步都會重畫，所以記在這裡 */
+let redeeming = ''
+
+async function redeemReset(provider, credit) {
   const { label } = PROVIDER_META.get(provider)
   // Antigravity 一次只補某幾條，上游會說是哪幾條；Codex 是方案有的那幾條一起
   const codexWindows = provider === 'codex' ? state.accounts.find((account) => account.provider === provider)?.windows || [] : []
@@ -252,9 +255,9 @@ async function redeemReset(provider, credit, button) {
     confirmText: '用掉一次'
   })
   if (!ok) return
-  button.disabled = true
-  button.textContent = '重置中…'
-  button.setAttribute('aria-busy', 'true')
+  if (redeeming) return
+  redeeming = `${provider}:${credit.id}`
+  render()
   try {
     const { outcome, state: next } = unwrap(await electronAPI.usage.redeemReset(provider, credit.id))
     if (next) state = next
@@ -263,6 +266,7 @@ async function redeemReset(provider, credit, button) {
   } catch (error) {
     showToast(error.message || `${label} 重置失敗`, 'error')
   } finally {
+    redeeming = ''
     render()
   }
 }
@@ -281,12 +285,14 @@ function createResetSection(provider, resetCredits) {
     const expiry = createElement('span', 'usage-resets-expiry', text)
     if (credit.title) expiry.title = credit.title
     if (credit.blocked) expiry.appendChild(createElement('span', 'usage-resets-note', RESET_BLOCKED[credit.blocked]))
-    const use = createElement('button', 'btn btn-secondary btn-sm', '使用')
+    const running = redeeming === `${provider}:${credit.id}`
+    const use = createElement('button', 'btn btn-secondary btn-sm', running ? '重置中…' : '使用')
+    if (running) use.setAttribute('aria-busy', 'true')
     use.type = 'button'
     use.setAttribute('aria-label', `使用一次 ${PROVIDER_META.get(provider).label} 重置（${text}）`)
     // 其他原因不鎖：面板的資料最多舊 30 分鐘，額度可能剛好用完了；按下去會先問一次最新的，不能用就不扣
-    use.disabled = credit.blocked === 'planManagerOnly'
-    use.addEventListener('click', () => void redeemReset(provider, credit, use))
+    use.disabled = Boolean(redeeming) || credit.blocked === 'planManagerOnly'
+    use.addEventListener('click', () => void redeemReset(provider, credit))
     item.append(expiry, use)
     list.appendChild(item)
   }

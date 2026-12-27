@@ -145,6 +145,11 @@ function createCuaHud({ onStop, onTogglePip } = {}) {
     })
   }
 
+  /** AI 正在點滑鼠時讓點擊穿過去，不然膠囊蓋住的地方點不到，還會按到自己的停止鈕；使用者這時一動滑鼠就會停手 */
+  function setClickThrough(on) {
+    if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(on)
+  }
+
   function hide() {
     lastState = null
     if (win && !win.isDestroyed()) {
@@ -162,7 +167,7 @@ function createCuaHud({ onStop, onTogglePip } = {}) {
     hide()
   }
 
-  return { update, whenReady, hide, hideForCapture: () => tuckAway(win), destroy }
+  return { update, whenReady, setClickThrough, hide, hideForCapture: () => tuckAway(win), destroy }
 }
 
 module.exports = { createCuaHud }

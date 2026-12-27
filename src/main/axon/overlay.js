@@ -29,6 +29,8 @@ function createOverlay(opts = {}) {
   let pendingShow = null
   let currentDisplayId = null
   let pinnedDisplayId = null
+  /** 扭頭跟隨最後移到哪塊；功能關掉就忘記，使用者手動拖的才一直記著 */
+  let followedDisplayId = null
   let dragTimer = null
   /** 正在為了截圖暫時收起來，不算使用者關掉 */
   let capturing = false
@@ -41,6 +43,8 @@ function createOverlay(opts = {}) {
       if (kept) return kept
       pinnedDisplayId = null
     }
+    const followed = followedDisplayId != null && all.find((d) => d.id === followedDisplayId)
+    if (followed) return followed
     return screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   }
 
@@ -171,9 +175,12 @@ function createOverlay(opts = {}) {
   function moveToDisplay(display) {
     if (!display || !win || win.isDestroyed() || !win.isVisible()) return
     if (currentDisplayId === display.id) return
-    pinnedDisplayId = display.id
+    pinnedDisplayId = null
+    followedDisplayId = display.id
     placeOn(display)
   }
+
+  const forgetFollowed = () => { followedDisplayId = null }
 
   /** 螢幕拔掉、改解析度或縮放後重新擺好；原本那塊不在了就換到釘住的或滑鼠所在的那塊。Wayland 位置由桌面決定 */
   function relocate() {
@@ -263,7 +270,7 @@ function createOverlay(opts = {}) {
     currentDisplayId = null
   }
 
-  return { show, hide, toggle, moveToDisplay, relocate, dragDisplay, getCurrentDisplayId, hideForCapture, setCard, setInteractive, sendEvent, sendVoice, sendGaze, owns, isVisible, destroy }
+  return { show, hide, toggle, moveToDisplay, forgetFollowed, relocate, dragDisplay, getCurrentDisplayId, hideForCapture, setCard, setInteractive, sendEvent, sendVoice, sendGaze, owns, isVisible, destroy }
 }
 
 module.exports = { createOverlay, SIZE }

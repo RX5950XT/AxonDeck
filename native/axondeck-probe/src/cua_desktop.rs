@@ -3,7 +3,7 @@
 //! - 用 `CreateProcessW` 的 `STARTUPINFOW.lpDesktop` 把系統應用／桌面軟體啟動在指定隱藏桌面裡
 //! - 每次觀察或操作指定隱藏桌面時，在短生命週期工作執行緒呼叫 `SetThreadDesktop(hdesk)` 執行
 //!   `EnumDesktopWindows`、`PrintWindow`、UIA 與 `PostMessageW`，完全不碰主執行緒與實體滑鼠
-//! - 關閉槽或父程序結束時自動終止該桌面啟動的所有子程序並 `CloseDesktop`，零殘留
+//! - 啟動的程式都關在同一個 Job 裡：關閉槽或父程序結束時，連它們再開出來的子程序一起終止並 `CloseDesktop`
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -11,11 +11,15 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 use serde_json::{Value, json};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
+};
 use windows::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CreateProcessW, OpenProcess, PROCESS_INFORMATION, PROCESS_TERMINATE, STARTUPINFOW,
-    TerminateProcess,
+    CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED, CreateProcessW, OpenProcess, PROCESS_INFORMATION, PROCESS_TERMINATE,
+    ResumeThread, STARTUPINFOW, TerminateProcess,
 };
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowTextLengthW, IsIconic, IsWindowVisible};
@@ -47,6 +51,8 @@ struct DesktopSlot {
     id: String,
     win_name: String,
     hdesk: isize,
+    /// 0＝建不起來，退回只收直接啟動的那幾個
+    job: isize,
     pids: Vec<u32>,
 }
 
@@ -78,6 +84,35 @@ fn kill_pid(pid: u32) {
     }
 }
 
+/// 關掉控制代碼就會終止裡面所有程式的 Job；建不起來回 0
+fn kill_on_close_job() -> isize {
+    unsafe {
+        let Ok(job) = CreateJobObjectW(None, None) else { return 0 };
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let size = size_of_val(&limits) as u32;
+        if SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size).is_err() {
+            let _ = CloseHandle(job);
+            return 0;
+        }
+        job.0 as isize
+    }
+}
+
+fn close_slot(slot: DesktopSlot) {
+    if slot.job != 0 {
+        unsafe {
+            let _ = CloseHandle(HANDLE(slot.job as *mut c_void));
+        }
+    }
+    for pid in slot.pids {
+        kill_pid(pid);
+    }
+    unsafe {
+        let _ = CloseDesktop(slot.hdesk as *mut c_void);
+    }
+}
+
 pub fn create(raw_id: &str) -> Result<Value, String> {
     let id = clean_id(raw_id);
     let mut map = slots().lock().map_err(|_| "lock poisoned".to_string())?;
@@ -95,7 +130,7 @@ pub fn create(raw_id: &str) -> Result<Value, String> {
     if hdesk.is_null() {
         return Err("CreateDesktopW failed".into());
     }
-    map.insert(id.clone(), DesktopSlot { id: id.clone(), win_name: win_name.clone(), hdesk: hdesk as isize, pids: Vec::new() });
+    map.insert(id.clone(), DesktopSlot { id: id.clone(), win_name: win_name.clone(), hdesk: hdesk as isize, job: kill_on_close_job(), pids: Vec::new() });
     Ok(json!({ "desktop": id, "name": win_name, "reused": false }))
 }
 
@@ -108,10 +143,10 @@ pub fn launch(raw_id: &str, command: &str, args: &str) -> Result<Value, String> 
     if !slots().lock().map_err(|_| "lock poisoned".to_string())?.contains_key(&id) {
         create(&id)?;
     }
-    let full_desk = {
+    let (full_desk, job) = {
         let map = slots().lock().map_err(|_| "lock poisoned".to_string())?;
         let slot = map.get(&id).ok_or("desktop not found")?;
-        format!("WinSta0\\{}", slot.win_name)
+        (format!("WinSta0\\{}", slot.win_name), slot.job)
     };
     let mut desk_w = to_wide(&full_desk);
     let cmdline = if args.trim().is_empty() {
@@ -135,13 +170,18 @@ pub fn launch(raw_id: &str, command: &str, args: &str) -> Result<Value, String> 
             None,
             None,
             false,
-            CREATE_NEW_PROCESS_GROUP,
+            CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED,
             None,
             PCWSTR::null(),
             &si,
             &mut pi,
         )
         .map_err(|e| format!("CreateProcessW failed: {e}"))?;
+        // 先放進 Job 再讓它跑，啟動器馬上開出來的子程序才不會漏掉
+        if job != 0 {
+            let _ = AssignProcessToJobObject(HANDLE(job as *mut c_void), pi.hProcess);
+        }
+        ResumeThread(pi.hThread);
         let _ = CloseHandle(pi.hThread);
         let _ = CloseHandle(pi.hProcess);
     }
@@ -250,12 +290,7 @@ pub fn close(raw_id: &str) -> Result<Value, String> {
     let Some(slot) = slot else {
         return Ok(json!({ "desktop": id, "closed": false }));
     };
-    for pid in slot.pids {
-        kill_pid(pid);
-    }
-    unsafe {
-        let _ = CloseDesktop(slot.hdesk as *mut c_void);
-    }
+    close_slot(slot);
     Ok(json!({ "desktop": id, "closed": true }))
 }
 
@@ -264,12 +299,5 @@ pub fn cleanup_all() {
         .lock()
         .map(|mut map| map.drain().map(|(_, v)| v).collect())
         .unwrap_or_default();
-    for slot in drained {
-        for pid in slot.pids {
-            kill_pid(pid);
-        }
-        unsafe {
-            let _ = CloseDesktop(slot.hdesk as *mut c_void);
-        }
-    }
+    drained.into_iter().for_each(close_slot);
 }

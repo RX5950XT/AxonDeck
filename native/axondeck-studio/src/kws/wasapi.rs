@@ -2,7 +2,7 @@
 
 use std::ptr;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::Multimedia::WAVE_FORMAT_IEEE_FLOAT;
@@ -15,6 +15,8 @@ pub use crate::mic::stream::Com;
 
 const BUFFER_100NS: i64 = 400_000;
 const WAIT_MS: u32 = 250;
+/// 連續這麼多次沒聲音＝麥克風被拔掉或裝置重建了（事件不會再來），要重開；單位是 WAIT_MS
+const MAX_SILENT_WAITS: u32 = 12;
 
 struct WinEvent(HANDLE);
 impl Drop for WinEvent {
@@ -31,12 +33,18 @@ pub struct Mic {
     reader: IAudioCaptureClient,
     event: WinEvent,
     buf: Vec<f32>,
+    silent_waits: u32,
+}
+
+/// 拔掉的麥克風 Windows 照樣開得出來，要看狀態才知道還在不在
+fn is_active(device: &IMMDevice) -> bool {
+    unsafe { device.GetState() }.is_ok_and(|state| state == DEVICE_STATE_ACTIVE)
 }
 
 impl Mic {
     /// 若使用者指定 `--device <id>` 就開指定麥克風（含 AxonDeck 降噪麥克風），拔除時自動退回實體麥克風；未指定則略過虛擬裝置開實體麥克風
     pub fn open(wanted_id: &str) -> Result<Self> {
-        let (device, name) = if let Some(dev) = (!wanted_id.is_empty()).then(|| devices::open(wanted_id).ok()).flatten() {
+        let (device, name) = if let Some(dev) = (!wanted_id.is_empty()).then(|| devices::open(wanted_id).ok()).flatten().filter(is_active) {
             let ep = devices::describe(&dev).unwrap_or(devices::Endpoint { id: wanted_id.to_owned(), name: wanted_id.to_owned() });
             (dev, ep.name)
         } else {
@@ -61,15 +69,20 @@ impl Mic {
             client.SetEventHandle(event.0)?;
             let reader: IAudioCaptureClient = client.GetService()?;
             client.Start()?;
-            Ok(Self { name, client, reader, event, buf: Vec::with_capacity(3200) })
+            Ok(Self { name, client, reader, event, buf: Vec::with_capacity(3200), silent_waits: 0 })
         }
     }
 
     /// 等一小段聲音，一包一包交出去；時間到還沒有就回 false
     pub fn read(&mut self, packet: &mut dyn FnMut(&mut [f32])) -> Result<bool> {
         if unsafe { WaitForSingleObject(self.event.0, WAIT_MS) } != WAIT_OBJECT_0 {
+            self.silent_waits += 1;
+            if self.silent_waits >= MAX_SILENT_WAITS {
+                bail!("microphone stopped delivering audio");
+            }
             return Ok(false);
         }
+        self.silent_waits = 0;
         unsafe {
             while self.reader.GetNextPacketSize()? > 0 {
                 let (mut data, mut frames, mut flags) = (ptr::null_mut(), 0, 0);

@@ -255,6 +255,8 @@ function step(delta) {
  * @type {{ files: any, openPath: ((path: string, dir: boolean) => void) | null, actions: Array<{ label: string, run: (item: any) => void }> }}
  */
 let current = { files: null, openPath: null, actions: [] }
+/** 焦點在預覽的網頁裡時由 main 轉來的 Esc @type {(() => void) | null | undefined} */
+let offEscape = null
 
 /**
  * Markdown 裡點到相對路徑連結：解成同一顆磁碟上的完整路徑。
@@ -303,6 +305,8 @@ export function closePreview() {
   ui = null
   items = []
   document.removeEventListener('keydown', onKey, true)
+  offEscape?.()
+  offEscape = null
 }
 
 /**
@@ -323,6 +327,7 @@ export function openPreview({ item, list, files, openPath = null, actions = [] }
   index = Math.max(0, items.findIndex((entry) => entry.path === item.path))
   createUi()
   document.addEventListener('keydown', onKey, true)
+  offEscape = files.onPreviewEscape?.(closePreview)
   ui.root.focus({ preventScroll: true })
   void show()
   return true

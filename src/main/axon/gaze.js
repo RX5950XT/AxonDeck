@@ -28,6 +28,8 @@ const LOOKING_FRESH_MS = 3500
 const CAL_PREPARE_MS = 1200
 const CAL_COLLECT_MS = 1200
 const CAL_EXTRA_WAIT_MS = 1500
+/** 校準前等鏡頭第一張畫面最多多久 */
+const CAL_CAMERA_MS = 12_000
 /** 別的程式用完鏡頭、鏡頭重新接上就會好的錯誤：自己再試幾次，不用使用者重開 */
 const RETRY_CODES = new Set(['CAMERA_BUSY', 'CAMERA_LOST'])
 const RETRY_MS = 3000
@@ -102,6 +104,8 @@ function createGazeTracker(deps) {
   let engineReady = false
   /** 已經叫引擎開哪一顆；一樣就不重送，它一收到就會把鏡頭關掉重開 @type {string | null} */
   let sentCamera = null
+  /** 這顆鏡頭有沒有送來第一張畫面 */
+  let firstFrame = false
   let retries = 0
   let retryTimer = null
   let readyWaiters = []
@@ -309,6 +313,7 @@ function createGazeTracker(deps) {
     const mine = engine
     if (!engineReady || sentCamera === camera) return
     sentCamera = camera
+    firstFrame = false
     resetTracking()
     const allowed = await cameraAllowed()
     if (engine !== mine || !engineReady) return
@@ -328,6 +333,7 @@ function createGazeTracker(deps) {
     if (msg.type === 'error') {
       stopWithProblem(msg.code || 'GAZE_ERROR', PROBLEMS[msg.code] || '鏡頭扭頭跟隨發生錯誤，請稍後再試。')
     } else if (msg.type === 'gaze') {
+      firstFrame = true
       if (retries) {
         clearRetry()
         setRunning('tracking')
@@ -365,6 +371,7 @@ function createGazeTracker(deps) {
         }
         engineReady = false
         sentCamera = null
+        firstFrame = false
         resetTracking()
         setRunning('starting')
       }
@@ -538,11 +545,23 @@ function createGazeTracker(deps) {
     return { id: display.id, label, ...medianPoint(cal.samples) }
   }
 
+  /** 冷的 USB 鏡頭要好幾秒才有畫面，先等到再倒數，不然會誤報「沒有偵測到臉部」 */
+  async function waitForCamera(cal, display, glow) {
+    const until = Date.now() + CAL_CAMERA_MS
+    if (!firstFrame) glow?.hold(display, 'gaze')
+    while (!firstFrame) {
+      if (Date.now() >= until) throw fail('GAZE_TIMEOUT', '鏡頭啟動逾時，請確認鏡頭沒有被其他程式佔用。')
+      glow?.setBanner?.({ title: '快速校準', detail: '正在打開鏡頭…', progress: 0 })
+      await cal.sleep(150)
+    }
+  }
+
   async function recordAll(cal, displays, glow) {
     startEngine()
     state = 'calibrating'
     emitStatus()
     await waitForReady(6000)
+    await waitForCamera(cal, displays[0], glow)
     const recorded = []
     for (const [i, display] of displays.entries()) recorded.push(await recordDisplay(cal, display, i, glow))
     const confused = confusedPair(displays, recorded)

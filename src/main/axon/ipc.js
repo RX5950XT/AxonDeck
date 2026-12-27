@@ -69,7 +69,7 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axonOverlay:image', (event, name) => overlayInvoke(event, () => service.image('daily', String(name))))
   ipcMain.handle('axonOverlay:snip', (event) => overlayInvoke(event, () => service.overlaySnip()))
   ipcMain.handle('axonOverlay:openExternal', (event, url) => overlayInvoke(event, () => service.openExternalUrl(String(url))))
-  ipcMain.handle('axonOverlay:send', (event, message) => overlayInvoke(event, () => service.send({ ...message, id: 'daily' })))
+  ipcMain.handle('axonOverlay:send', (event, message) => overlayInvoke(event, () => service.send({ ...message, id: 'daily' }, true)))
   ipcMain.handle('axonOverlay:stop', (event) => overlayInvoke(event, () => service.stop('daily')))
   ipcMain.handle('axonOverlay:answer', (event, askId, value) => overlayInvoke(event, () => service.answer(String(askId), value)))
   ipcMain.handle('axonOverlay:voiceStart', (event) => overlayInvoke(event, () => service.voiceStart('overlay', 'daily')))

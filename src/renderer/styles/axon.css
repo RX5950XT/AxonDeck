@@ -171,7 +171,7 @@ a.axon-credit:hover { color: var(--text-primary); }
 
 .axon-turn, .axon-note { margin-block: 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .axon-note { text-align: center; }
-.axon-error { margin-block: 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--danger) 9%, transparent); font-size: 14px; line-height: 1.6; }
+.axon-error { margin-block: 10px 0; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); border-radius: var(--radius-control); background: color-mix(in srgb, var(--danger) 9%, transparent); font-size: 14px; line-height: 1.6; }
 .axon-working { margin-block: 0; padding-left: 8px; color: var(--text-secondary); font-size: 13px; animation: axon-breathe 1.8s ease-in-out infinite; }
 
 .axon-ideas { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 14px; }

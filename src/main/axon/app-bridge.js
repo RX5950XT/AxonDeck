@@ -71,6 +71,9 @@ const SAFE_AXON_SET = new Set(SAFE_AXON_SETTINGS)
 
 const NAV_SET = new Set(NAV_PAGES)
 
+/** 逐字稿一次給模型看這麼多字，其餘存成檔讓它自己翻 */
+const TRANSCRIPT_CHARS = 5000
+
 const fmtJson = (obj, max = 5500) => {
   const s = JSON.stringify(obj, null, 2)
   return s.length <= max ? s : `${s.slice(0, max)}\n…（已截斷）`
@@ -192,17 +195,39 @@ function createAppBridge(deps) {
     throw fail('BAD_ACTION', `不支援的 Local SI 操作：${action}（支援 status、list、start、stop、load、unload）`)
   }
 
-  async function handleTranscribe({ file_path: filePath = '', lang = 'zh-TW' } = {}) {
+  /** 轉錄引擎一次只能轉一個，後面的會把前面的取消掉：模型一次交好幾個檔就排隊 */
+  let transcribing = Promise.resolve()
+
+  async function handleTranscribe({ file_path: filePath = '', lang = 'zh-TW' } = {}, tmpDir = '') {
     const abs = resolvePath('', filePath)
     if (!abs || !fs.existsSync(abs)) throw fail('NO_FILE', `找不到音訊檔：${filePath}`)
-    const res = await deps.transcribeFile({ filePath: abs, lang: String(lang || 'zh-TW') })
-    return fmtJson({
-      file: abs,
-      durationSec: res?.durationSec ?? null,
-      chunks: res?.chunks ?? 0,
-      warning: res?.warning || '',
-      text: String(res?.text || '')
-    }, 6000)
+    const job = transcribing.then(() => deps.transcribeFile({ filePath: abs, lang: String(lang || 'zh-TW') }))
+    transcribing = job.catch(() => {})
+    const res = await job
+    const whole = String(res?.text || '')
+    const info = { file: abs, durationSec: res?.durationSec ?? null, chunks: res?.chunks ?? 0, warning: res?.warning || '' }
+    if (whole.length <= TRANSCRIPT_CHARS || !tmpDir) return fmtJson({ ...info, text: whole }, TRANSCRIPT_CHARS + 1000)
+    await fsp.mkdir(tmpDir, { recursive: true })
+    const saved = path.join(tmpDir, `${path.basename(abs)}-${crypto.randomUUID().slice(0, 8)}.txt`)
+    await fsp.writeFile(saved, whole)
+    return fmtJson({ ...info, text: whole.slice(0, TRANSCRIPT_CHARS), more: `後面還有 ${whole.length - TRANSCRIPT_CHARS} 字，全文在 ${saved}，用 read 接著看` }, TRANSCRIPT_CHARS + 2000)
+  }
+
+  /** 使用者在設定裡選的朗讀聲音與語速；長文一次只合成得了一段，要逐段接起來 */
+  async function edgeSpeech(text, voice) {
+    const [ttsVoices, ttsRate] = await Promise.all(['ttsVoices', 'ttsRate'].map((key) => Promise.resolve(deps.getAppSetting(key)).catch(() => undefined)))
+    const saved = { ttsVoices, ttsRate }
+    const store = { get: (key, fallback) => saved[key] ?? fallback }
+    const langKey = /[\u3040-\u30ff]/.test(text) ? 'ja' : /[\uac00-\ud7af]/.test(text) ? 'ko' : /[\u4e00-\u9fff]/.test(text) ? 'zh-TW' : 'en'
+    const chosen = voice || edgeTts.resolveVoice(store, langKey)
+    const rate = edgeTts.formatTtsRate(edgeTts.resolveTtsRate(store))
+    const parts = []
+    for (let index = 0, total = 1; index < total; index += 1) {
+      const res = await edgeTts.synthesize({ text, voice: chosen, rate, chunkIndex: index })
+      total = res.totalChunks
+      parts.push(Buffer.from(res.data))
+    }
+    return { voice: chosen, data: Buffer.concat(parts) }
   }
 
   async function handleTts({ text = '', engine = 'edge', voice = '', speak = true, save_path: savePath = '' } = {}) {
@@ -223,16 +248,13 @@ function createAppBridge(deps) {
       if (speak) deps.playAudio({ mime: res?.mimeType || 'audio/wav', data: b64, text: clean })
       return fmtJson({ ok: true, engine: 'breeze', spoken: Boolean(speak), savedTo: savePath ? resolvePath('', savePath) : '' })
     }
-    const langKey = /[\u3040-\u30ff]/.test(clean) ? 'ja' : /[\uac00-\ud7af]/.test(clean) ? 'ko' : /[\u4e00-\u9fff]/.test(clean) ? 'zh-TW' : 'en'
-    const chosenVoice = voice || edgeTts.resolveVoice(null, langKey)
-    const res = await edgeTts.synthesize({ text: clean, voice: chosenVoice, rate: 'default' })
-    const buf = Buffer.from(res.data)
+    const { voice: chosenVoice, data: buf } = await edgeSpeech(clean, voice)
     if (savePath) {
       const out = resolvePath('', savePath)
       await fsp.mkdir(path.dirname(out), { recursive: true })
       await fsp.writeFile(out, buf)
     }
-    if (speak) deps.playAudio({ mime: res.mime || 'audio/mpeg', data: buf.toString('base64'), text: clean })
+    if (speak) deps.playAudio({ mime: 'audio/mpeg', data: buf.toString('base64'), text: clean })
     return fmtJson({ ok: true, engine: 'edge', voice: chosenVoice, spoken: Boolean(speak), savedTo: savePath ? resolvePath('', savePath) : '' })
   }
 

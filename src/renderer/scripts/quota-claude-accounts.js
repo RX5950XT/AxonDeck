@@ -22,7 +22,7 @@ export function bindClaudeAccounts(tools) {
 /** @template T @param {Promise<{ ok: boolean, data?: T, error?: { message: string } }>} request @param {string} fallback @returns {Promise<T>} */
 async function call(request, fallback) {
   const result = await request
-  if (!result?.ok) throw new Error(result?.error?.message || fallback)
+  if (!result?.ok) throw Object.assign(new Error(result?.error?.message || fallback), { code: result?.error?.code })
   return result.data
 }
 
@@ -34,7 +34,8 @@ async function run(name, work) {
   try {
     await work()
   } catch (error) {
-    showToast(error.message, 'error')
+    // 使用者自己按的取消不是出錯
+    showToast(error.message, error.code === 'LOGIN_CANCELLED' ? 'info' : 'error')
   } finally {
     busy = ''
     host.repaint()
@@ -90,8 +91,16 @@ function login() {
 }
 
 /** 切帳號；模型轉接開著的話一起關掉，不然換了帳號也用不到 */
-function switchTo(profile) {
-  return run(profile.id, async () => {
+async function switchTo(profile) {
+  const source = await ccswitch.claudeSource().catch(() => null)
+  if (source?.data?.active === 'external') {
+    const ok = await askConfirm(`切換到 ${profile.email || '這個帳號'}？`, {
+      desc: '你的 Claude Code 現在接到別的工具設定的伺服器。切換帳號會拿掉那個設定，改用官方登入。',
+      confirmText: '切換'
+    })
+    if (!ok) return
+  }
+  await run(profile.id, async () => {
     const { state } = await call(usage.claudeSwitch(profile.id), '切換帳號失敗')
     host.applyState(state)
     const { active } = await call(ccswitch.claudeSource(), '讀取 Claude Code 設定失敗')

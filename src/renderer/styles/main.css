@@ -527,9 +527,9 @@ body.is-maximized .win-btn#winMax {
   opacity: 0.55;
 }
 
-/* 十個分頁的完整文字要約 1440px 才排得下；再窄就只留目前這頁的字，
-   其他只剩圖示（title 有全名），不然字會被擠成直排 */
-@media (max-width: 1440px) {
+/* 十三個分頁的完整文字要約 1690px，SI 頁右邊多兩顆收合鈕約 1770px；再窄就只留目前這頁的字，
+   其他只剩圖示（title 有全名），不然字會被擠成直排。加減分頁時這個數字要重量 */
+@media (max-width: 1780px) {
   .nav-tab:not(.active) .nav-text {
     display: none;
   }
@@ -549,6 +549,19 @@ body.is-maximized .win-btn#winMax {
   .header-nav {
     margin-left: 12px;
     padding-left: 12px;
+  }
+}
+
+/* SI 頁右邊多兩顆收合鈕，再窄 ✕ 會被擠出視窗：先收 logo 的字，最小視窗（900px）再把圖示靠緊 */
+@media (max-width: 1130px) {
+  .logo-text {
+    display: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .nav-tab {
+    padding: 8px 9px;
   }
 }
 

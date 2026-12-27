@@ -439,22 +439,30 @@ async function remove(projectId, treePath) {
 
   // 一定從主工作樹下指令：要移的可能就是目前這棵，站在裡面 Windows 刪不掉那個資料夾
   const cwd = trees[0].path
+  const project = await projectAt(state.path)
+  // App 自己正監看著這個資料夾的話，Windows 會留下刪不掉的空殼：先放手，沒移成再接回去
+  const resume = [project && require('./watch').stopProject(project.id), require('../explorer/watch').release(state.path)]
   const res = await run(cwd, ['worktree', 'remove', state.path])
   // git 刪到一半有檔案被占用時會回失敗，但紀錄已經拿掉、內容也刪了，不能跟使用者說「沒移掉」
   if (res.code !== 0 && await stillListed(cwd, state.path)) {
+    for (const again of resume) again?.()
     const inUse = await require('../delete-reason').whoIsUsing(state.path)
     throw inUse || fail('REMOVE_FAILED', '移不掉（git 拒絕了，細節看終端機）')
   }
   const leftover = res.code === 0 ? '' : await sweepShell(state.path)
   try {
-    const wanted = keyOf(state.path)
-    const project = (await store.list()).find((one) => keyOf(one.path) === wanted)
     if (project) await store.remove(project.id)
   } catch (error) {
     // 側欄沒清掉不影響工作樹本身已經移除
     console.error('[worktree] 側欄沒清掉:', error?.code || error)
   }
   return { path: state.path, leftover, mainProjectId: trees[0].projectId }
+}
+
+/** 這棵工作樹在側欄的那一筆；讀不到清單就當作沒有 */
+async function projectAt(treePath) {
+  const list = await store.list().catch(() => [])
+  return list.find((one) => keyOf(one.path) === keyOf(treePath)) || null
 }
 
 /** 讀不到清單就當成還在，寧可回報失敗 */

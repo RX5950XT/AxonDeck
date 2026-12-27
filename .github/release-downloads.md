@@ -15,6 +15,7 @@
 | Ubuntu／Debian | `AxonDeck-{{VERSION}}-linux-amd64.deb` | `sudo apt install ./檔名` |
 | Fedora／openSUSE | `AxonDeck-{{VERSION}}-linux-x86_64.rpm` | `sudo dnf install ./檔名` |
 | Linux ARM 電腦 | `…-linux-arm64.AppImage`／`…-linux-arm64.deb`／`…-linux-aarch64.rpm` | 同上（需要 Ubuntu 24.04、Debian 13、Fedora 40 以後） |
+| Android 13 以上的手機（要搭配電腦版） | `AxonDeck-{{VERSION}}-android.apk` | 用手機下載後點開，第一次要允許「安裝不明應用程式」 |
 
 - **不知道 Mac 是哪種晶片**：左上角蘋果選單 › 關於這台 Mac，「晶片」寫 Apple M 開頭選 `arm64`，寫 Intel 選 `x64`。
 - **Mac 第一次打開被擋下**：到「系統設定 › 隱私權與安全性」按「仍要打開」。
@@ -32,3 +33,4 @@
 
 - **Windows、Linux（AppImage／deb／rpm）**：App 內自動下載，按一下重開就是新版（deb／rpm 會跳出系統密碼視窗）。
 - **Mac**：App 跳通知後按「前往下載頁」，下載 DMG，把新版拖進「應用程式」覆蓋舊版。
+- **Android**：下載新的 APK 點開，直接蓋過舊版，配對會保留。

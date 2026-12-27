@@ -31,7 +31,7 @@ npm run electron:pack:linux / electron:build:linux   # Linux（只能在 Linux �
 - 一律 `node scripts/dev-sandbox.js --packed`（背景執行）：沙箱 `%APPDATA%\axondeck-dev` 複製設定與專案清單，`models`／`hf-models` 以 junction 接回真資料，並關掉 AGY／語音輸入熱鍵／感測器等會影響整機的功能。重新打包前先關掉它（`CommandLine` 含 `axondeck-dev` 的 AxonDeck.exe）。
 - 不要直接開 `dist/win-unpacked/AxonDeck.exe`（跟安裝版搶單一實例鎖，會自己關掉），也不要自己帶空的 `--user-data-dir`（拿不到設定，還會重下約 800 MB 執行環境／模型）。
 
-### 發行流程（三平台同一個 tag；漏一步舊版就永遠檢查不到更新，而且不報錯）
+### 發行流程（三平台＋Android 同一個 tag；漏一步舊版就永遠檢查不到更新，而且不報錯）
 ```bash
 # 1) package.json version 升版（不可與既有 tag 重複）＋ README「目前版本」與摘要行
 git commit -am "feat: 發行 vX.Y.Z — <一句話>" && git tag vX.Y.Z && git push && git push --tags
@@ -40,6 +40,10 @@ npm run electron:build
 # 3) 建 Release（published 會自動觸發 Mac／Linux 兩支 workflow），再傳 Windows 三個檔
 gh release create vX.Y.Z --title "vX.Y.Z" --notes "<這版改了什麼>"   # 不可 --draft／--prerelease
 gh release upload vX.Y.Z dist/AxonDeck-Setup-X.Y.Z.exe dist/AxonDeck-Setup-X.Y.Z.exe.blockmap dist/latest.yml
+#    Android：編好、確認是正式簽章（不能是 CN=Android Debug，不然之後蓋不過去）再傳
+npm run mobile:web && (cd mobile/android && ./gradlew assembleRelease)   # 金鑰走 AXONDECK_KEYSTORE 等環境變數；版號讀 package.json
+"$ANDROID_HOME"/build-tools/36.0.0/apksigner.bat verify --print-certs mobile/android/app/build/outputs/apk/release/app-release.apk   # 要看到 CN=AxonDeck
+cp mobile/android/app/build/outputs/apk/release/app-release.apk dist/AxonDeck-X.Y.Z-android.apk && gh release upload vX.Y.Z dist/AxonDeck-X.Y.Z-android.apk
 # 4) 等兩支 workflow 跑完（Linux 約 5 分、Mac 約 20–30 分）再核對
 gh run list --workflow release-macos.yml --limit 1 && gh run list --workflow release-linux.yml --limit 1
 gh release view vX.Y.Z --json assets -q '.assets[].name'
@@ -49,13 +53,14 @@ gh release view vX.Y.Z --json assets -q '.assets[].name'
 - `release-macos.yml`：arm64（macos-15）＋x64（macos-15-intel）各打自己架構的 DMG／ZIP；`merge-update-info` 把兩份 `latest-mac.yml` 合成一份上傳，再把 `.github/release-downloads.md`（「該下載哪個檔案」說明，`{{VERSION}}` 換成版號）接到發行說明最後面，重跑只會換掉、不會重複。
 - `release-linux.yml`：x64（ubuntu-22.04）＋arm64（ubuntu-24.04-arm）各打 AppImage／deb／rpm＋`latest-linux.yml`／`latest-linux-arm64.yml`。細節見 `docs/linux-release.md`。
 
-第 4 步要看到的檔案（共 20 個；有設 Linux 簽章另有 `.asc`）：
+第 4 步要看到的檔案（共 21 個；有設 Linux 簽章另有 `.asc`）：
 - Windows 3：`AxonDeck-Setup-X.Y.Z.exe`＋`.blockmap`、`latest.yml`
+- Android 1：`AxonDeck-X.Y.Z-android.apk`
 - macOS 9：`AxonDeck-X.Y.Z-{arm64,x64}.{dmg,zip}` 各帶 `.blockmap`、`latest-mac.yml`（arm64、x64 兩架構都要在裡面）
 - Linux 8：`AxonDeck-X.Y.Z-linux-{x86_64.AppImage,amd64.deb,x86_64.rpm}`、`…-linux-{arm64.AppImage,arm64.deb,aarch64.rpm}`、`latest-linux.yml`、`latest-linux-arm64.yml`
 
 缺 `.exe` → 下載 404；缺任何 `latest*.yml` → 那個平台「沒有附帶更新資訊」。發版禁止 `--prepackaged`（會少 `app-update.yml`）。
-workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同一個 tag 重跑（`--clobber` 覆蓋同名檔）；只有 tag 裡的程式本身有錯才另填 `ref: master`，版號仍要等於 tag。改了檔名規則（`artifactName`）要一起改 `.github/release-downloads.md`。
+workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同一個 tag 重跑（`--clobber` 覆蓋同名檔）；只有 tag 裡的程式本身有錯才另填 `ref: master`，版號仍要等於 tag。Apple 晶片 runner 滿載時 job 等 15 分鐘會被取消（steps=0），`gh run rerun <id> --failed` 重排即可。改了檔名規則（`artifactName`）要一起改 `.github/release-downloads.md`。
 
 ## 作業守則
 
@@ -206,6 +211,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 自動打字前要確認 CLI 真的在（`programAlive`）又沒停在選單（信任資料夾、登入）：CLI 沒開起來時，那句話會被殼層當指令執行（`launch.js`）。
 - 同一段 Claude 對話不能兩邊同時開：接續前先問 `claudeInUse`（`~/.claude/sessions/<pid>.json`）。猜「這顆終端機是哪段對話」也要排除別的程序登記的。
 - 手機配對先存成 `next`，收到電腦的 `welcome` 才換掉舊的；Android 重開 App 會重送舊的配對連結，用過的要擋。
+- 補送等候中的終端機輸出前要先清掉 `early`，否則無限迴圈吃光記憶體；`LinkService` 的 `Ui` 畫面與通道要認擁有者：Activity 重開時舊的比新的晚收，會把新的拆掉。
 - 側欄橫滑：`touch-action` 只算到最近的捲動容器，每一層都要 `pan-y`。隱藏中的輸入框量不到高度，用 CSS `field-sizing`。
 
 ### Local SI／本地 LLM／翻譯

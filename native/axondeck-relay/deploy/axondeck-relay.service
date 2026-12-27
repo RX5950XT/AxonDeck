@@ -9,7 +9,7 @@ EnvironmentFile=/etc/axondeck-relay.env
 Restart=always
 RestartSec=3
 LimitNOFILE=16384
-# 跟同一台上的 RustDesk 搶資源時讓它先
+# 跟同一台上的其他服務搶資源時讓它們先
 CPUWeight=50
 MemoryMax=256M
 DynamicUser=yes

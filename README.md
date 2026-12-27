@@ -2,11 +2,11 @@
 
 # AxonDeck
 
-桌面 AI 工作台，支援 **Windows、macOS、Linux**：AI 對話、Axon 語音與電腦操控助手、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、手勢滑鼠、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
+桌面 AI 工作台，支援 **Windows、macOS、Linux**，另有 **Android** 手機版可以遠端操作：AI 對話、Axon 語音與電腦操控助手、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、手勢滑鼠、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v2.0.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v2.1.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v2.0.0**：目前最大的一次更新。新頁「Axon」：打開喚醒詞後喊「Hey Axon」就能用講的對話（要先設定模型），會查網路、讀寫檔案、下指令、看螢幕、操作電腦，用你的滑鼠鍵盤時你一碰它就停手；刪檔、寄信預設直接做，清空磁碟、關機、用 MCP 付款前才會先問；有頻道分類、排程提醒與多螢幕扭頭跟隨。新頁「手勢滑鼠」：用鏡頭看手操控滑鼠，內建 5 關練習場。「模型轉接」讓 Claude Code 改用其他家的模型；Claude 多帳號直接在額度卡切換；模型設定頁重做；六套主題套用到所有視窗；Git 面板多了工作樹總覽。**v1.98.5**：修正新版 Codex（0.180）在 Mac 的終端機裡整片空白、不能捲動、按鍵像沒反應；其他會詢問終端機模式的程式也一併修好。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v2.1.0**：新增 Android 手機版。在外面用手機就能操作電腦上的 Claude Code、Codex 等 AI 工具和 Axon，全程端到端加密（要先自己架一台小小的中繼站，見「手機版」）；你允許後，Axon 也能幫你操作手機。App 圖示換新。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 
@@ -15,6 +15,7 @@
 | Windows 10／11 x64 | `AxonDeck-Setup-<版號>.exe` | App 內自動下載安裝 |
 | macOS 13+（Apple Silicon／Intel） | `AxonDeck-<版號>-arm64.dmg`／`-x64.dmg` | 有新版會通知，按鈕直接下載 DMG（目前沒有 Apple 開發者簽章，無法 App 內安裝） |
 | Linux x64／arm64 | AppImage、deb、rpm | AppImage 與有 `pkexec` 的 deb／rpm 自動；其餘通知後手動下載 |
+| Android 13+（要搭配電腦版） | `AxonDeck-<版號>-android.apk` | 手動下載新的 APK 覆蓋安裝，配對會保留 |
 
 macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 隱私權與安全性」按「仍要打開」即可。Linux 套件說明見 [docs/linux-release.md](./docs/linux-release.md)。
 
@@ -89,10 +90,10 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 連線全程端到端加密（Noise 協議，配對時掃 QR），中間的伺服器只看得到亂碼。第一次要做兩件事：
 
-1. **架中繼站**：在一台一直開著的 Linux 伺服器編譯 `native/axondeck-relay`（`cargo build --release`），放到 `/opt/axondeck-relay/`；`/etc/axondeck-relay.env` 寫 `AXON_RELAY_PORT` 與 `AXON_RELAY_KEY`（自己產生的長亂碼），用 `deploy/axondeck-relay.service` 開機自動跑，防火牆放行那個 TCP 埠。它很小，跟 RustDesk 放同一台沒問題。
+1. **架中繼站**：在一台一直開著的 Linux 伺服器編譯 `native/axondeck-relay`（`cargo build --release`），放到 `/opt/axondeck-relay/`；`/etc/axondeck-relay.env` 寫 `AXON_RELAY_PORT` 與 `AXON_RELAY_KEY`（自己產生的長亂碼），用 `deploy/axondeck-relay.service` 開機自動跑，防火牆放行那個 TCP 埠。它很小，最便宜的主機就夠。
 2. **配對**：電腦「設定 › 手機連線」填位址與通行碼、打開開關，按「配對新手機」，用手機掃 QR。要讓 Axon 讀通知或操作手機、但系統說「受限制的設定」時：App 資訊右上角 ⋮ ›「允許受限制的設定」。
 
-自己編 APK：`npm run mobile:web`，再到 `mobile/android` 跑 `gradlew assembleRelease`（要 JDK 17 與 Android SDK；簽章用環境變數 `AXONDECK_KEYSTORE`、`AXONDECK_KEYSTORE_PASSWORD`、`AXONDECK_KEY_ALIAS`）。
+APK 在 [Releases](https://github.com/RX5950XT/AxonDeck/releases) 下載。自己編：`npm run mobile:web`，再到 `mobile/android` 跑 `gradlew assembleRelease`（要 JDK 17 與 Android SDK；簽章用環境變數 `AXONDECK_KEYSTORE`、`AXONDECK_KEYSTORE_PASSWORD`、`AXONDECK_KEY_ALIAS`）。
 
 ## 推薦本地模型
 

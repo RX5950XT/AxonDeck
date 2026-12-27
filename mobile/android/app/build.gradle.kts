@@ -1,6 +1,12 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
 }
+
+// 版號跟電腦版同一個，從 package.json 讀；2.1.0 → versionCode 20100
+val appVersion = (JsonSlurper().parse(rootDir.resolve("../../package.json")) as Map<*, *>)["version"] as String
+val versionParts = appVersion.split(".").map(String::toInt)
 
 android {
     namespace = "app.axondeck.mobile"
@@ -10,8 +16,8 @@ android {
         applicationId = "app.axondeck.mobile"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+        versionName = appVersion
     }
 
     // 正式金鑰放在專案外面，位置與密碼從環境變數來；沒有就用除錯金鑰，自己裝還是裝得起來

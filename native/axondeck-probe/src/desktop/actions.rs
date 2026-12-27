@@ -137,7 +137,8 @@ fn run(desk: &mut Desk, act: &Value) -> Result<(), String> {
 /// 連招中途失敗要講前面做到哪，不然模型會整串重做，字就打了兩次。`step`＝模型寫的第幾步（一步可能拆成好幾個動作）
 fn step_failed(act: &Value, done: usize, error: String) -> String {
     match act["step"].as_u64().unwrap_or(done as u64 + 1) {
-        _ if done == 0 || error == ABORTED => error,
+        step if error == ABORTED => format!("{ABORTED}:{step}"),
+        _ if done == 0 => error,
         step => format!("第 {step} 步失敗（在它前面的都已經做了，不要重做）：{error}"),
     }
 }

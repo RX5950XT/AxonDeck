@@ -30,9 +30,11 @@ use os::Desk;
 const MAX_ITEMS: usize = 240;
 const MAX_SHOT_SIDE: usize = 1280;
 const MIN_SIDE: i32 = 4;
+/// 跟 Windows 版一樣
+const SPINNER_SIDE: i32 = 160;
 
 static OUT: Mutex<()> = Mutex::new(());
-/// 正在前景操控：這時候使用者一動滑鼠或按 Esc 就要停
+/// 正在前景操控：這時候使用者一碰滑鼠或鍵盤就要停
 static WATCHING: AtomicBool = AtomicBool::new(false);
 static ABORTED: AtomicBool = AtomicBool::new(false);
 
@@ -100,6 +102,20 @@ struct Shot {
     bgra: Vec<u8>,
 }
 
+/// 視窗裡的網頁載入到哪了
+struct Page {
+    /// 一個能按的東西都還沒有
+    empty: bool,
+    /// 瀏覽器自己說還在載入，或畫面上有轉圈圈
+    busy: bool,
+}
+
+/// 小小方方的是轉圈圈，長條的是影片進度、音量
+fn is_spinner(rect: &Rect) -> bool {
+    let (width, height) = (rect.width(), rect.height());
+    width.min(height) >= MIN_SIDE && width.max(height) <= SPINNER_SIDE && width.max(height) <= width.min(height) * 2
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Button {
     Left,
@@ -131,7 +147,7 @@ fn trigger_abort(reason: &str) {
 
 fn find_window(desk: &mut Desk, req: &Value) -> Result<Window, String> {
     let id = req["hwnd"].as_i64().ok_or("缺少 hwnd")?;
-    desk.windows()?.into_iter().find(|window| window.id == id).ok_or_else(|| "找不到這個視窗，可能已經關掉了，請重新列一次".into())
+    desk.windows()?.into_iter().find(|window| window.id == id).ok_or_else(|| "這個視窗已經不在了，可能是使用者關掉的。用 list_windows 確認；是使用者關的就停下來告訴他，不要自己重開".into())
 }
 
 fn list_windows(desk: &mut Desk) -> Result<Value, String> {
@@ -214,8 +230,13 @@ fn handle(desk: &mut Desk, req: &Value) -> Result<Value, String> {
         // 最前面的視窗在哪：新視窗可能開在別塊螢幕，主程式要跟過去拍
         "front" => Ok(desk.front()?.map_or(Value::Null, |window| {
             let (x, y) = window.rect.middle();
-            json!({ "title": window.title, "x": x, "y": y })
+            json!({ "hwnd": window.id, "title": window.title, "x": x, "y": y })
         })),
+        // 最前面的視窗如果是網頁，載入好了沒；不是網頁、問不到都是 null
+        "page" => {
+            let page = desk.front()?.and_then(|window| desk.page(&window));
+            Ok(page.map_or(Value::Null, |Page { empty, busy }| json!({ "empty": empty, "busy": busy })))
+        }
         op => os::extra(desk, op, req),
     }
 }

@@ -10,6 +10,8 @@ pub enum Real {
     Move,
     /// 按鍵或滾輪
     Press,
+    /// 打字；單獨的 Ctrl／Alt／Shift 這種不會動到畫面的不算
+    Key,
     Escape,
     /// 盯不到了
     Lost,
@@ -29,10 +31,18 @@ pub struct Rules {
 pub const COMPUTER_USE: Rules = Rules {
     far: 14.0,
     gap: Duration::from_millis(350),
-    presses: false,
+    presses: true,
     active: || WATCHING.load(Ordering::Relaxed),
-    // 盯不到了就當成使用者要停
-    tell: |real| trigger_abort(if real == Real::Escape { "esc" } else { "mouse" }),
+    tell: |real| {
+        trigger_abort(match real {
+            Real::Move => "mouse",
+            Real::Press => "click",
+            Real::Key => "key",
+            Real::Escape => "esc",
+            // 盯不到了就當成使用者要停
+            Real::Lost => "lost",
+        });
+    },
 };
 
 /// 上次動的時間、連續動了多遠

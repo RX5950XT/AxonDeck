@@ -14,7 +14,7 @@ const HIDDEN_ACTIONS = HAS_HIDDEN_DESKTOP ? ['desktop_create', 'desktop_launch',
 const CUA_MODES = [
   ...(HAS_HIDDEN_DESKTOP ? [`${HIDDEN_DESKTOP}多開（${HIDDEN_ACTIONS.join('／')}）：把系統軟體啟動在最多 4 張看不見的隱藏桌面裡並行運作，完全不跳上使用者螢幕、不動實體滑鼠（記事本等文字編輯區會列出 document／edit 元件，用 set_value 或 type 直接在背景寫入），desktop_launch 會自己建桌面、等視窗出來並回傳畫面，不用另外列視窗；做完記得 desktop_close 釋放${HIDDEN_DESKTOP_TIP && `；${HIDDEN_DESKTOP_TIP}`}`] : []),
   '背景視窗直控（list_windows／bg_observe／bg_act）：直接操控已開著的視窗而不搶滑鼠焦點（支援 invoke／set_value／type），做完會附上新的畫面與元件編號',
-  `前景跨螢幕模式（fg_observe／fg_act／fg_stop${isLinux ? '，Wayland 桌面不能用' : ''}）：直接啟用即可，**不需要先叫 look_at_screen**！fg_act 做完會自己等畫面載入好，再回傳最新截圖＋按鈕編號，直接接著下一個 fg_act 就好，中間**不要**再 fg_observe、也不要用 wait 等載入；開網站直接給 url；支援所有螢幕與多 DPI、極速批次連招，啟動期間游標發光、螢幕亮邊且頂部顯示即時狀態條，使用者一動真滑鼠或按 Esc 立刻中止`
+  `前景跨螢幕模式（fg_observe／fg_act／fg_stop${isLinux ? '，Wayland 桌面不能用' : ''}）：直接啟用即可，**不需要先叫 look_at_screen**！fg_act 做完會自己等畫面載入好，再回傳最新截圖＋按鈕編號，直接接著下一個 fg_act 就好，中間**不要**再 fg_observe、也不要用 wait 等載入；開網站直接給 url；支援所有螢幕與多 DPI、極速批次連招，啟動期間游標發光、螢幕亮邊且頂部顯示即時狀態條，使用者一碰真的滑鼠或鍵盤就會停手，回報 USER_ABORTED 後要等他開口才能再動`
 ]
 const CUA_DESKTOP = `操控${isWindows ? ' Windows ' : ''}桌面系統軟體（只在使用者主動要求操作／玩遊戲，或檔案／${SHELL}／App 橋接工具都做不到時才啟用）。支援${CUA_MODES.length === 3 ? '三' : '兩'}種模式：${CUA_MODES.map((mode, index) => `(${index + 1}) ${mode}`).join('；')}。`
 

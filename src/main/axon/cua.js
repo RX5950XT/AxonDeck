@@ -5,7 +5,7 @@
  * 1. 前景跨螢幕接管（透過自家 Rust `axondeck-probe cua`）：
  *    - 支援多螢幕負座標＋混合 DPI、批次連招（點擊／雙擊／右鍵／拖曳／滾輪／中英文輸入／熱鍵）
  *    - 啟動期間自動點亮操作中螢幕邊框＋發光滑鼠游標光環＋點擊波紋＋頂部即時動作 HUD 膠囊
- *    - 使用者一動真滑鼠、按 Esc 或點 HUD 紅鈕，毫秒級立刻中止並歸還控制權
+ *    - 使用者一動真滑鼠、按鍵、打字或點 HUD 紅鈕，毫秒級立刻中止並歸還控制權；使用者再開口之前，那個對話不能再動前景
  *    - macOS 要「輔助使用」權限；Linux 只有 X11 桌面做得到（Wayland 不讓程式送滑鼠鍵盤）
  * 2. 背景非侵入桌面視窗直控（可多視窗並行、不移動實體滑鼠、不搶焦點）：
  *    - Windows：`PrintWindow` 截圖＋UIA 元素樹＋UIA `Invoke`/`SetValue`／`PostMessage`
@@ -15,7 +15,7 @@
  * 4. 零常駐開銷：沒用時不啟動 probe 也不建 HUD 視窗，閒置 90 秒自動回收；對話收工後隱藏桌面五分鐘沒人用就關
  */
 
-const { nativeImage, screen, shell, systemPreferences } = require('electron')
+const { BrowserWindow, nativeImage, powerMonitor, screen, shell, systemPreferences } = require('electron')
 const { spawn } = require('child_process')
 const { resolveProbeExe } = require('../native-probe')
 const { isDarwin, isLinux, isWindows } = require('../platform')
@@ -44,6 +44,21 @@ const AFTER_LOAD = { minMs: 900, maxMs: 5000 }
 /** 背景視窗按下去之後，等它反應一下再讀 */
 const BACKGROUND_SETTLE_MS = 250
 const LAUNCH_WAIT_MS = 5000
+/** 網頁一個東西都沒有：可能還沒好，也可能本來就是空的，最多多等這麼久（跟 cua_look.rs 一樣） */
+const EMPTY_PAGE_MS = 1500
+/** 使用者正在用要操作的那個視窗：最多等他停手這麼久 */
+const USER_BUSY_MS = 3000
+/** 還給使用者之後滑鼠跑了這麼遠，就是他自己在用了 */
+const TAKEN_PX = 14
+
+/** 使用者怎麼插手的 */
+const ABORT_WHY = Object.freeze({
+  mouse: '動了滑鼠', click: '按了滑鼠鍵或滾輪', key: '按了鍵盤', esc: '按了 Esc', hud: '按了停止鈕', lost: '的滑鼠鍵盤盯不到了'
+})
+
+/** 被使用者打斷：講清楚停在哪、接下來該怎麼做，模型才不會重試或換個方法繼續搶 */
+const tookOver = (reason, where) => fail('USER_ABORTED',
+  `使用者${ABORT_WHY[reason] || '喊停'}，已經停手，滑鼠鍵盤還給他了（${where}）。不要再動前景，也不要換別的方法接著做；用一兩句話說做到哪、還剩什麼，等他說繼續。`)
 
 /**
  * 最後的 wait 多半是「等它載入」：換成邊等邊看，好了就走。
@@ -125,8 +140,10 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   let fgOwner = ''
   /** 正在送動作，還是停在兩步之間等模型想 */
   let fgRunning = false
-  /** 兩步之間被使用者中止、那個對話還不知道：下一次動手前要先告訴它。null＝沒有 */
-  let missedAbort = null
+  /** 被使用者打斷的對話 → 原因：使用者再開口之前不准動前景 @type {Map<string, string>} */
+  const halted = new Map()
+  /** 最後一次還給使用者時滑鼠在哪；同一輪又要動手時，用來看他是不是已經在用了 */
+  let rested = null
   let deskTimer = null
   /** 對話都收工了，只剩背景的東西還開著 */
   let resting = false
@@ -274,7 +291,12 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
             pending.delete(msg.id)
             clearTimeout(entry.timer)
             if (msg.ok) entry.resolve(msg.data)
-            else entry.reject(fail(msg.error === 'ABORTED' ? 'USER_ABORTED' : 'CUA_ERR', msg.error === 'ABORTED' ? '使用者已中止 Computer Use（動了滑鼠或按下 Esc）' : String(msg.error || '操作失敗')))
+            else {
+              const stopped = /^ABORTED(?::(\d+))?$/.exec(msg.error)
+              entry.reject(stopped
+                ? tookOver(lastAbortReason, stopped[1] ? `停在這一串的第 ${stopped[1]} 步，它前面的都做完了` : '動作做完了，還沒看結果')
+                : fail('CUA_ERR', String(msg.error || '操作失敗')))
+            }
           }
         }
       })
@@ -317,6 +339,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   }
 
   function endForeground() {
+    if (fgActive) rested = { owner: fgOwner, at: screen.getCursorScreenPoint() }
     fgActive = false
     fgText = ''
     fgOwner = ''
@@ -329,10 +352,16 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
 
   function handleAbort(reason) {
     const owner = fgOwner
-    if (fgActive && !fgRunning) missedAbort = owner
+    if (fgActive) halted.set(owner, reason)
     lastAbortReason = reason
     endForeground()
     onAbort?.(reason, owner)
+  }
+
+  /** 使用者又開口了：這個對話可以再動前景 */
+  function allow(owner) {
+    halted.delete(owner)
+    if (rested?.owner === owner) rested = null
   }
 
   /** 沒給 `owner` 就是不管誰在操控 */
@@ -351,7 +380,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
    */
   function releaseThread(threadId, othersBusy) {
     void releaseForeground(threadId)
-    if (missedAbort === threadId) missedAbort = null
+    allow(threadId)
     if (othersBusy) return
     if (hiddenDesktops > 0) deskTimer ||= setTimeout(() => void closeDesktops(), DESKTOP_IDLE_MS)
     resting = !fgActive && bgWinCount === 0
@@ -454,12 +483,15 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   async function observeStill(display, { settle, follow, withElements }) {
     const watched = fgActive && fgRunning
     const locate = async () => {
-      if (watched && !fgActive) throw fail('USER_ABORTED', '使用者已中止 Computer Use')
+      if (watched && !fgActive) throw tookOver(lastAbortReason, '動作做完了，還沒看結果')
       const front = follow && await frontWindow()
       return front ? displayAt(front) : display
     }
-    // 沒有等就不知道靜下來了沒，不寫 settled
-    const still = settle.minMs > 0 ? await waitStill(locate, settle) : { display: await locate() }
+    const isLoading = async (waitedMs) => {
+      const page = await callProbe('page').catch((error) => { console.error('[axon] cua page:', error?.userMessage || error); return null })
+      return Boolean(page && (page.busy || (page.empty && waitedMs < EMPTY_PAGE_MS)))
+    }
+    const still = await waitStill(locate, settle, isLoading)
     const seen = await observeByElectron(still.display, withElements, { front: await frontWindow(), settled: still.settled })
     scheduleIdle()
     return seen
@@ -500,12 +532,13 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     return actions.length > 1 ? `${base}（共 ${actions.length} 步連招）` : base
   }
 
-  /** 滑鼠鍵盤只有一份：使用者剛喊停、別的對話正在用、上一串還沒做完，都不能動手 */
+  /** 滑鼠鍵盤只有一份：使用者插手了、別的對話正在用、上一串還沒做完，都不能動手 */
   function claimForeground(owner) {
-    if (missedAbort === owner) {
-      missedAbort = null
-      throw fail('USER_ABORTED', '使用者剛才已中止 Computer Use，這一步沒有做。立刻停手，不要重試。')
+    if (!fgActive && rested?.owner === owner) {
+      const now = screen.getCursorScreenPoint()
+      if (Math.abs(now.x - rested.at.x) + Math.abs(now.y - rested.at.y) > TAKEN_PX) halted.set(owner, 'mouse')
     }
+    if (halted.has(owner)) throw tookOver(halted.get(owner), '這一串沒有做')
     if (fgActive && fgOwner !== owner) throw fail('FG_BUSY', '另一個對話正在操控滑鼠鍵盤，等它做完再來。')
     if (fgRunning) throw fail('FG_BUSY', '上一串動作還沒做完，等它回報再送下一串。')
   }
@@ -563,7 +596,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       if (settle) await new Promise((resolve) => setTimeout(resolve, settle))
       if (fgActive) await callProbe('arm')
       // 等的時候使用者可能已經按了停止
-      if (!fgActive) throw fail('USER_ABORTED', '使用者已中止 Computer Use')
+      if (!fgActive) throw tookOver(lastAbortReason, '這一串沒有做')
       if (url) await shell.openExternal(url)
       const res = mapped.length ? await callProbe('batch', { actions: mapped }, batchTimeout(mapped)) : { done: url ? 1 : 0 }
       let after = null
@@ -587,12 +620,9 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
         if (!after) await new Promise((resolve) => setTimeout(resolve, 420))
         if (fgActive) endForeground()
       }
-      return {
-        ...res,
-        aborted: Boolean(lastAbortReason),
-        abortReason: lastAbortReason,
-        ...(after ? { afterShot: after } : {})
-      }
+      // 剛做完就被打斷：也要讓模型知道，不能當成順利做完
+      if (lastAbortReason) throw tookOver(lastAbortReason, '這一串做完了')
+      return { ...res, ...(after ? { afterShot: after } : {}) }
     } catch (error) {
       // 等到真的停手才回報，不然模型重來時兩串動作會疊在一起
       await releaseForeground()
@@ -651,8 +681,24 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     return after ? { ...res, after } : res
   }
 
+  /** 使用者正在用這個視窗就等他停手，不然兩邊會同時改同一個地方 */
+  async function waitForUser(hwnd) {
+    // Wayland 不說誰在最前面，閒置時間也永遠是 0，問了只會一直卡住
+    if (isWayland()) return
+    const until = Date.now() + USER_BUSY_MS
+    // 正在 AxonDeck 自己的視窗打字不算（Mac／X11 會把懸浮視窗底下那個回報成最前面）
+    while (!BrowserWindow.getFocusedWindow() && powerMonitor.getSystemIdleTime() < 1 && (await frontWindow())?.hwnd === Number(hwnd)) {
+      if (Date.now() >= until) {
+        scheduleIdle()
+        throw fail('USER_BUSY', '使用者正在用這個視窗，這次沒有做。先告訴他，等他用完或說繼續再做，不要一直重試。')
+      }
+      await pause(300)
+    }
+  }
+
   async function runWindowActs(hwnd, actions) {
     checkAccess()
+    await waitForUser(hwnd)
     resting = false
     bgWinCount += 1
     bgWinText = `背景操作視窗 #${hwnd}`
@@ -765,6 +811,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     runForeground,
     releaseForeground,
     releaseThread,
+    allow,
     listWindows,
     observeWindow,
     actWindow,
@@ -777,4 +824,4 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   }
 }
 
-module.exports = { createCua, planForeground }
+module.exports = { createCua, planForeground, ABORT_WHY }

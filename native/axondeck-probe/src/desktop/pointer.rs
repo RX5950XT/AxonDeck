@@ -20,6 +20,8 @@ const RULES: Rules = Rules {
     tell: |real| match real {
         Real::Move | Real::Press => on_real(),
         Real::Escape => on_escape(),
+        // 一邊打字一邊用手勢是正常的
+        Real::Key => {}
         // 盯不到就不能再動：會跟使用者搶，也沒有緊急停止
         Real::Lost => quit(3),
     },

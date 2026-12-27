@@ -6,7 +6,7 @@ use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use super::super::{Item, MAX_ITEMS, MIN_SIDE, Rect, Window, one_line};
+use super::super::{Item, MAX_ITEMS, MIN_SIDE, Page, Rect, Window, is_spinner, one_line};
 
 type Raw = *mut c_void;
 type Error = *mut Raw;
@@ -14,9 +14,15 @@ type Error = *mut Raw;
 const TIMEOUT_MS: c_int = 1500;
 /// 整個視窗最多問這麼久，太大的網頁或表格列到一半就好
 const BUDGET: Duration = Duration::from_millis(2500);
+/// 只看網頁載入好了沒，不能拖慢操作
+const PAGE_BUDGET: Duration = Duration::from_millis(400);
 const MAX_CHILDREN: c_int = 500;
 const BY_WINDOW: c_int = 1;
 
+const ROLE_PROGRESS: c_int = 42;
+const ROLES_PAGE: [c_int; 2] = [82, 95];
+
+const STATE_BUSY: c_int = 3;
 const STATE_EDITABLE: c_int = 7;
 const STATE_FOCUSED: c_int = 12;
 const STATE_SHOWING: c_int = 25;
@@ -167,10 +173,10 @@ impl Node {
         self.ask(|api, raw, error| unsafe { (api.atspi_accessible_get_role)(raw, error) }).unwrap_or(0)
     }
 
-    /// 顯示中、可編輯、有游標
-    fn states(&self) -> [bool; 3] {
-        let Some(set) = self.wrap(unsafe { (self.api.atspi_accessible_get_state_set)(self.raw) }) else { return [false; 3] };
-        [STATE_SHOWING, STATE_EDITABLE, STATE_FOCUSED].map(|state| unsafe { (self.api.atspi_state_set_contains)(set.raw, state) } != 0)
+    /// 顯示中、可編輯、有游標、還在載入
+    fn states(&self) -> [bool; 4] {
+        let Some(set) = self.wrap(unsafe { (self.api.atspi_accessible_get_state_set)(self.raw) }) else { return [false; 4] };
+        [STATE_SHOWING, STATE_EDITABLE, STATE_FOCUSED, STATE_BUSY].map(|state| unsafe { (self.api.atspi_state_set_contains)(set.raw, state) } != 0)
     }
 
     fn children(&self) -> Vec<Node> {
@@ -343,6 +349,35 @@ impl Spi {
         Some((node, scale.unwrap_or(1.0)))
     }
 
+    /// 視窗裡的網頁載入好了沒；沒有網頁就是 None
+    pub fn page(&self, window: &Window, by_id: bool, shadow: [i32; 4]) -> Option<Page> {
+        let (root, _) = self.frame(window, by_id, shadow)?;
+        let deadline = Instant::now() + PAGE_BUDGET;
+        let mut page: Option<Page> = None;
+        let mut left: Vec<(Node, bool)> = root.children().into_iter().rev().map(|node| (node, false)).collect();
+        while let Some((node, inside)) = left.pop() {
+            if Instant::now() > deadline {
+                break;
+            }
+            let [showing, editable, _, busy] = node.states();
+            if !showing {
+                continue;
+            }
+            let role = node.role();
+            let inside = inside || ROLES_PAGE.contains(&role);
+            if inside {
+                let found = page.get_or_insert(Page { empty: true, busy: false });
+                found.empty &= kind_of(role, editable).is_none();
+                found.busy |= (busy && ROLES_PAGE.contains(&role)) || (role == ROLE_PROGRESS && node.extents().is_some_and(|rect| is_spinner(&rect)));
+                if found.busy {
+                    break;
+                }
+            }
+            left.extend(node.children().into_iter().rev().map(|child| (child, inside)));
+        }
+        page
+    }
+
     /// 由上到下、由左到右列出顯示中的元件
     pub fn items(&self, window: &Window, by_id: bool, shadow: [i32; 4]) -> Result<Vec<Item>, String> {
         let (root, scale) = self.frame(window, by_id, shadow).ok_or("這個視窗沒有提供元件清單（那支程式沒有開無障礙功能）")?;
@@ -354,7 +389,7 @@ impl Spi {
             if items.len() >= MAX_ITEMS || Instant::now() > deadline {
                 break;
             }
-            let [showing, editable, focused] = node.states();
+            let [showing, editable, focused, _] = node.states();
             if !showing {
                 continue;
             }

@@ -13,7 +13,7 @@ import {
 
 const require = createRequire(import.meta.url)
 require('../http-dispatcher')
-const { LABELS, checkShell, checkMcp } = require('./guard')
+const { LABELS, checkShell, sendsInput, checkMcp } = require('./guard')
 const { createFileTools, isDocument } = require('./file-tools')
 const { DIGEST_TOKENS, digestPrompt, compactionFor } = require('./digest')
 const { dropSpares, readImage, saveImage } = require('./gallery')
@@ -39,6 +39,7 @@ const SEE_TOKENS = 300
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
 /** 找來卻沒放進回答的照片留這麼多張，使用者說「換另一張」時還在 */
 const SPARE_PHOTOS = 24
+const USE_FOREGROUND = '不要用指令送滑鼠或按鍵，使用者插手時停不下來。改用 cua_desktop 的 fg_act（背景可以做的就用 bg_act 或 cua_browser）。'
 const USE_READER = '這種檔案直接讀是亂碼，改用 read_document。'
 const REFUSED = '使用者不同意這個動作。不要換別的方法做同一件事；跳過它，或問使用者想怎麼做。'
 
@@ -80,6 +81,7 @@ function createGate(threadId, api) {
   }
   return async (event, ctx) => {
     if (event.toolName === 'read' && isDocument(String(event.input.path || ''))) return { block: true, reason: USE_READER }
+    if (event.toolName === SHELL && sendsInput(event.input.command)) return { block: true, reason: USE_FOREGROUND }
     const risk = risky(event)
     if (!risk) return undefined
     const detail = event.toolName === SHELL ? event.input.command : `${event.toolName.replace(/^mcp__/, '').replace(/_\d+__/, ' → ')}\n${JSON.stringify(event.input, null, 2)}`

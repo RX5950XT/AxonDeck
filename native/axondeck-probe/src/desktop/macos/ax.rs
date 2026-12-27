@@ -7,13 +7,15 @@ use std::time::{Duration, Instant};
 use objc2_application_services::{AXCopyMultipleAttributeOptions, AXError, AXUIElement, AXValue, AXValueType};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize};
 
-use super::super::{Item, MAX_ITEMS, MIN_SIDE, Rect, Window, one_line};
+use super::super::{Item, MAX_ITEMS, MIN_SIDE, Page, Rect, Window, is_spinner, one_line};
 use super::keys;
 
 /// 對方的程式卡住時不要跟著卡
 const TIMEOUT_S: f32 = 1.5;
 /// 整個視窗最多問這麼久，太大的網頁或表格列到一半就好
 const BUDGET: Duration = Duration::from_millis(2500);
+/// 只看網頁載入好了沒，不能拖慢操作
+const PAGE_BUDGET: Duration = Duration::from_millis(400);
 /// 選單列與小圖示加起來最多問這麼久
 const BARS_BUDGET: Duration = Duration::from_millis(1000);
 /// Chromium 系（瀏覽器、Electron）被問到才開始準備網頁裡的清單，等一下再問一次才完整
@@ -312,6 +314,38 @@ impl Ax {
             }
         }
         (items, unready)
+    }
+
+    /// 視窗裡的網頁載入好了沒；沒有網頁就是 None
+    pub fn page(&self, window: &Window) -> Option<Page> {
+        let deadline = Instant::now() + PAGE_BUDGET;
+        let mut page: Option<Page> = None;
+        let mut left: Vec<(Node, bool)> = self.frame(window).ok()?.list("AXChildren").into_iter().rev().map(|node| (node, false)).collect();
+        while let Some((node, inside)) = left.pop() {
+            if Instant::now() > deadline {
+                break;
+            }
+            let Some(facts) = self.facts(&node) else { continue };
+            // 捲出去的不算
+            if facts.rect.is_some_and(|rect| rect.width() > 0 && rect.height() > 0 && overlap(&rect, &window.rect).is_none()) {
+                continue;
+            }
+            let role = facts.role.as_str();
+            let area = role == "AXWebArea";
+            let inside = inside || area;
+            if inside {
+                let found = page.get_or_insert(Page { empty: true, busy: false });
+                found.empty &= kind_of(role, &facts.subrole, "").is_none();
+                let unloaded = || node.attr("AXLoaded").is_some_and(|value| value.downcast_ref::<CFBoolean>().is_some_and(|loaded| !loaded.as_bool()));
+                let turning = || matches!(role, "AXProgressIndicator" | "AXBusyIndicator") && facts.rect.is_some_and(|rect| is_spinner(&rect));
+                found.busy |= (area && unloaded()) || turning();
+                if found.busy {
+                    break;
+                }
+            }
+            left.extend(facts.children.into_iter().rev().map(|child| (child, inside)));
+        }
+        page
     }
 
     pub fn items(&self, window: &Window) -> Result<Vec<Item>, String> {

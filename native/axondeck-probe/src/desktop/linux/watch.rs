@@ -1,4 +1,4 @@
-//! 盯著真的滑鼠與 Esc，照 `Rules` 回報。XTest 送出去的假訊號來自「XTEST」裝置，要濾掉。
+//! 盯著真的滑鼠與鍵盤，照 `Rules` 回報。XTest 送出去的假訊號來自「XTEST」裝置，要濾掉。
 
 use std::collections::HashMap;
 use std::thread;
@@ -13,6 +13,11 @@ use super::super::real::{Real, Rules, Travel};
 use super::x11::lost;
 
 const ESCAPE: u32 = 0xFF1B;
+
+/// 不會動到畫面的鍵不算插手：修飾鍵與大小寫鎖定、輸入法切換、截圖、F13 以後、音量與媒體鍵
+fn harmless(symbol: u32) -> bool {
+    matches!(symbol, 0 | 0xFFE1..=0xFFEE | 0xFE00..=0xFE1F | 0xFF14 | 0xFF15 | 0xFF20..=0xFF3F | 0xFF61 | 0xFF7E | 0xFF7F | 0xFFCA..=0xFFE0 | 0x1008_0000..=0x1008_FFFF)
+}
 /// 平板這種直接回報位置的裝置，整個面當成這麼多像素
 const ABSOLUTE_SPAN: f64 = 1000.0;
 
@@ -75,8 +80,14 @@ fn travelled(device: &mut Device, event: &RawMotionEvent) -> f64 {
     sum
 }
 
-fn is_escape(con: &RustConnection, key: u8) -> Result<bool, String> {
-    Ok(con.get_keyboard_mapping(key, 1).map_err(lost)?.reply().map_err(lost)?.keysyms.contains(&ESCAPE))
+/// 這顆鍵算什麼；不算插手就是 None
+fn pressed(con: &RustConnection, key: u8) -> Result<Option<Real>, String> {
+    let symbols = con.get_keyboard_mapping(key, 1).map_err(lost)?.reply().map_err(lost)?.keysyms;
+    Ok(match symbols.first() {
+        _ if symbols.contains(&ESCAPE) => Some(Real::Escape),
+        Some(&symbol) if !harmless(symbol) => Some(Real::Key),
+        _ => None,
+    })
 }
 
 fn listen(con: &RustConnection, rules: &Rules) -> Result<(), String> {
@@ -94,8 +105,8 @@ fn listen(con: &RustConnection, rules: &Rules) -> Result<(), String> {
             Event::XinputRawButtonPress(event) if !known.get(&event.sourceid).is_some_and(|device| device.fake) => (rules.tell)(Real::Press),
             Event::XinputRawKeyPress(event) if (rules.active)() && !event.flags.contains(KeyEventFlags::KEY_REPEAT) => {
                 let fake = known.get(&event.sourceid).is_some_and(|device| device.fake);
-                if !fake && is_escape(con, event.detail as u8)? {
-                    (rules.tell)(Real::Escape);
+                if !fake && let Some(real) = pressed(con, event.detail as u8)? {
+                    (rules.tell)(real);
                 }
             }
             _ => {}

@@ -115,9 +115,10 @@ function countFresh(last, next, movedAt, now) {
  * Mac／Linux 前景操控用（Windows 由原生端一次做完）：連拍小縮圖，等畫面不再有新變動。
  * 縮圖很小，自家的亮邊與膠囊在裡面也不會動，不用每次都收起來。
  * @param {() => Promise<Electron.Display>} locate 要看哪一塊；新視窗可能晚一點才在別塊螢幕冒出來，所以每次都問
- * @param {{ minMs: number, maxMs: number }} settle `minMs` 內不下定論，最多等到 `maxMs`
+ * @param {{ minMs: number, maxMs: number }} settle `minMs` 內不下定論，最多等到 `maxMs`；`minMs` 是 0 就不等畫面靜下來，只等載入
+ * @param {(waitedMs: number) => Promise<boolean>} isLoading 畫面不動了，但網頁可能還是空的、還在轉圈圈
  */
-async function waitStill(locate, { minMs, maxMs }) {
+async function waitStill(locate, { minMs, maxMs }, isLoading) {
   const started = Date.now()
   let [display, last, movedAt, since] = [null, null, new Map(), 0]
   for (;;) {
@@ -129,7 +130,8 @@ async function waitStill(locate, { minMs, maxMs }) {
     if (moved) movedAt = new Map()
     if (moved || countFresh(last, frame, movedAt, now) >= FRESH_CELLS) since = now
     ;[display, last] = [at, frame]
-    const settled = now >= minMs && now - since >= CALM_MS
+    const calm = now >= minMs && (minMs === 0 || now - since >= CALM_MS)
+    const settled = calm && !(await isLoading(now))
     if (settled || now >= maxMs) return { display, settled }
     await new Promise((resolve) => setTimeout(resolve, POLL_MS))
   }

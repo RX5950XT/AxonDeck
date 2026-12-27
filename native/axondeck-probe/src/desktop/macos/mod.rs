@@ -16,7 +16,7 @@ pub use ax::Node;
 use input::{Mouse, To};
 
 use super::real::{COMPUTER_USE, Rules};
-use super::{Button, Item, Rect, Shot, Window, one_line};
+use super::{Button, Item, Page, Rect, Shot, Window, one_line};
 
 const NO_ACCESS: &str = "macOS 還沒開「輔助使用」權限：到 系統設定 → 隱私權與安全性 → 輔助使用，打開 AxonDeck";
 const NO_HIDDEN: &str = "macOS 沒有看不見的獨立桌面，請改用背景視窗（bg_*）或背景瀏覽器 cua_browser";
@@ -173,6 +173,11 @@ impl Desk {
     pub fn items(&mut self, window: &Window) -> Result<Vec<Item>, String> {
         trusted()?;
         self.ax.items(window)
+    }
+
+    pub fn page(&mut self, window: &Window) -> Option<Page> {
+        trusted().ok()?;
+        self.ax.page(window)
     }
 
     /// 選單列、Dock 與右上角的小圖示

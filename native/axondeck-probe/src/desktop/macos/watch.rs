@@ -1,4 +1,4 @@
-//! 盯著真的滑鼠與 Esc，照 `Rules` 回報。自家送出的事件有記號，不算。
+//! 盯著真的滑鼠與鍵盤，照 `Rules` 回報。自家送出的事件有記號，不算。
 
 use std::ffi::c_void;
 use std::ptr::{NonNull, null_mut};
@@ -15,6 +15,8 @@ use super::NO_ACCESS;
 use super::input::MARK;
 
 const ESCAPE: i64 = 53;
+/// 不會動到畫面的鍵不算插手：F13 以後（常拿來當說話熱鍵）、英數／かな、地球鍵（切輸入法）
+const HARMLESS: [i64; 11] = [105, 107, 113, 106, 64, 79, 80, 90, 102, 104, 179];
 const MOVES_AND_KEYS: [CGEventType; 5] = [CGEventType::MouseMoved, CGEventType::LeftMouseDragged, CGEventType::RightMouseDragged, CGEventType::OtherMouseDragged, CGEventType::KeyDown];
 const PRESSES: [CGEventType; 4] = [CGEventType::LeftMouseDown, CGEventType::RightMouseDown, CGEventType::OtherMouseDown, CGEventType::ScrollWheel];
 
@@ -30,15 +32,28 @@ fn moved(event: &CGEvent, rules: &Rules) {
     }
 }
 
+/// 手指真的在捲：放手後的慣性、只是把手指放在觸控板上都不算
+fn scrolled(event: &CGEvent) -> bool {
+    let value = |field| CGEvent::integer_value_field(Some(event), field);
+    value(CGEventField::ScrollWheelEventMomentumPhase) == 0 && (value(CGEventField::ScrollWheelEventPointDeltaAxis1) != 0 || value(CGEventField::ScrollWheelEventPointDeltaAxis2) != 0)
+}
+
 /// 使用者的一個動作
 fn noticed(kind: CGEventType, event: &CGEvent, rules: &Rules) {
     let value = |field| CGEvent::integer_value_field(Some(event), field);
     if PRESSES.contains(&kind) {
-        (rules.tell)(Real::Press);
+        if kind != CGEventType::ScrollWheel || scrolled(event) {
+            (rules.tell)(Real::Press);
+        }
     } else if kind != CGEventType::KeyDown {
         moved(event, rules);
-    } else if value(CGEventField::KeyboardEventKeycode) == ESCAPE && value(CGEventField::KeyboardEventAutorepeat) == 0 {
-        (rules.tell)(Real::Escape);
+    } else if value(CGEventField::KeyboardEventAutorepeat) == 0 {
+        // 單獨的 ⌘／⌥／⇧ 與音量鍵不會走到這裡（不是 KeyDown）
+        match value(CGEventField::KeyboardEventKeycode) {
+            ESCAPE => (rules.tell)(Real::Escape),
+            key if HARMLESS.contains(&key) => {}
+            _ => (rules.tell)(Real::Key),
+        }
     }
 }
 

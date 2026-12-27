@@ -14,7 +14,7 @@ use hidden::Slots;
 use x11::X11;
 
 use super::real::{COMPUTER_USE, Rules};
-use super::{Button, Item, Rect, Shot, Window, emit};
+use super::{Button, Item, Page, Rect, Shot, Window, emit};
 
 const WAYLAND: &str = "Wayland 桌面不讓程式控制滑鼠鍵盤，不能前景操控。請改用隱藏桌面（desktop_*）、背景視窗（bg_*）或背景瀏覽器 cua_browser";
 
@@ -143,6 +143,11 @@ impl Desk {
     pub fn items(&mut self, window: &Window) -> Result<Vec<Item>, String> {
         let shadow = self.screen.as_ref().map(|x| x.shadow(window.id as u32)).unwrap_or_default();
         self.spi()?.items(window, on_wayland(), shadow)
+    }
+
+    pub fn page(&mut self, window: &Window) -> Option<Page> {
+        let shadow = self.screen.as_ref().map(|x| x.shadow(window.id as u32)).unwrap_or_default();
+        self.spi().ok()?.page(window, on_wayland(), shadow)
     }
 
     /// 工作列、面板上的東西

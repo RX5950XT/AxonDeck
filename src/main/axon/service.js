@@ -118,14 +118,14 @@ function createAxonService(deps) {
   const cuaUsers = new Set()
   /**
    * 「停止」鈕連背景的一起收，所以用到的對話都要真的停，不然模型下一步又會把滑鼠搶回去；
-   * 動滑鼠或按 Esc 只收前景，由 cua 回 USER_ABORTED 讓模型自己停手。
+   * 動滑鼠或鍵盤只收前景，由 cua 回 USER_ABORTED 讓模型自己停手；使用者再開口（`allow`）之前不能再動前景。
    */
   function onCuaAbort(reason, owner = '') {
     if (reason === 'hud') {
       for (const id of new Set([owner, ...cuaUsers])) stopThread(id).catch((error) => console.error('[axon] stop:', error?.code || error))
     }
     if (owner && owner !== voiceThreadId) return
-    voice.notifyAborted(`使用者已手動中止 Computer Use（${reason === 'mouse' ? '移動了真滑鼠' : reason === 'esc' ? '按了 Esc' : '按了停止鈕'}）。`)
+    voice.notifyAborted(`使用者${require('./cua').ABORT_WHY[reason] || '喊停'}，Computer Use 已經停手。`)
   }
   const getCua = () => (cua ||= require('./cua').createCua({ getGlow, getPreferredDisplay, aroundCapture, onAbort: onCuaAbort }))
   function getOverlay() {
@@ -404,6 +404,8 @@ function createAxonService(deps) {
 
   const RPC = {
     ask: ({ threadId, rpc, args }) => new Promise((resolve) => {
+      // 使用者要動滑鼠鍵盤才能回答，先還給他，不然一動就被當成打斷
+      void cua?.releaseForeground(threadId)
       const ask = { id: crypto.randomUUID(), threadId, rpc, resolve, kind: args.kind, title: String(args.title), detail: args.detail || '', options: args.options || [] }
       asks.set(ask.id, ask)
       emit({ type: 'ask', id: threadId, ask: publicAsk(ask) })
@@ -764,6 +766,8 @@ function createAxonService(deps) {
   async function start(threadId, message) {
     const thread = await library.find(threadId)
     const config = await buildConfig(thread)
+    // 別的頻道或排程送來的不是使用者開口
+    if (!message.from && !message.schedule) cua?.allow(threadId)
     const fresh = !live.has(threadId)
     if (fresh) live.set(threadId, new Map())
     const pendingKey = `p${crypto.randomUUID()}`
@@ -848,6 +852,7 @@ function createAxonService(deps) {
   function answer(askId, value) {
     const ask = asks.get(askId)
     if (!ask) return false
+    cua?.allow(ask.threadId)
     closeAsk(ask, ask.kind === 'approve' ? value === true : String(value || '').slice(0, 4000))
     return true
   }

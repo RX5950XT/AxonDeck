@@ -130,6 +130,17 @@ function checkPosix(raw) {
   return null
 }
 
+/** 用指令送滑鼠鍵盤：使用者插手時停不下來，要改用 fg_act。只認真的在呼叫的寫法，搜尋這些字不算 */
+const SEND_INPUT_RE = new RegExp([
+  'SendKeys\\]?::Send(?:Wait)?\\s*\\(', '\\.SendKeys\\s*\\(', '::(?:mouse_event|keybd_event|SendInput|SetCursorPos)\\s*\\(', 'Cursor\\]::Position\\s*=',
+  'pyautogui\\.(?:click|doubleClick|rightClick|move|drag|scroll|type|write|press|hotkey)\\w*\\s*\\(',
+  // 前面可以有 sudo／env、環境變數與路徑；AppleScript 常拆成好幾行
+  '(?:^|[;&|(\\n]\\s*)(?:(?:sudo|env)\\s+|\\w+=\\S*\\s+)*(?:[\\w./~-]*/)?(?:xdotool|ydotool|wtype|cliclick)\\s+\\S', 'osascript\\b[\\s\\S]*?\\b(?:keystroke|key\\s+code|click\\s+at)\\b'
+].join('|'), 'i')
+
+/** @param {string} text */
+const sendsInput = (text) => SEND_INPUT_RE.test(String(text || ''))
+
 const MCP_PAY_RE = /(?:^|_)(?:pay|payment|purchase|buy|checkout|subscribe|transfer)(?:_|$)/
 
 const LABELS = Object.freeze({
@@ -179,4 +190,4 @@ function readConsent(raw) {
   return parts.every((part) => YES_RE.test(part)) ? 'yes' : ''
 }
 
-module.exports = { LABELS, checkShell, checkMcp, readConsent }
+module.exports = { LABELS, checkShell, sendsInput, checkMcp, readConsent }

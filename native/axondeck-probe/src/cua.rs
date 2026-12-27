@@ -3,7 +3,7 @@
 //! 常駐 stdin/stdout 一行一筆 JSON，父程序斷線（stdin EOF）立即放開按鍵並結束：
 //! - 前景跨螢幕操控：`SendInput` 搭配 `MOUSEEVENTF_VIRTUALDESK`（支援負座標副螢幕與不同 DPI），
 //!   支援滑順移動、點擊／雙擊／右鍵／拖曳／滾輪、Unicode 文字輸入（含中文）、組合熱鍵與批次連招；
-//!   執行期間掛載低階 hook，使用者一動真滑鼠或按 Esc 立刻中止並回報 `abort`。
+//!   執行期間掛載低階 hook，使用者一動真滑鼠、按滑鼠鍵、滾輪或打字，立刻中止並回報 `abort`。
 //! - 背景非侵入視窗控制：對指定 `HWND` 用 `PrintWindow(PW_RENDERFULLCONTENT)` 截圖（被遮擋也拍得到）、
 //!   讀 UIA 互動元件樹，並用 UIA `Invoke`/`Value`/`Toggle`/`Select` 與 `PostMessageW` 在背景操作，
 //!   完全不移動實體滑鼠、不搶前景焦點，可同時操作多個視窗。
@@ -44,7 +44,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, ShowWindow, IsIconic, IsWindow, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
     LLMHF_INJECTED, MSG, MSLLHOOKSTRUCT, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_CHAR, WM_KEYDOWN,
-    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN,
+    WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_XBUTTONDOWN,
 };
 use windows::core::{BOOL, BSTR, Interface};
 
@@ -56,6 +57,7 @@ unsafe extern "system" {
 }
 
 const PW_RENDERFULLCONTENT: u32 = 2;
+const GONE: &str = "這個視窗已經不在了，可能是使用者關掉的。用 list_windows 確認；是使用者關的就停下來告訴他，不要自己重開";
 const VK_ESCAPE: u32 = 0x1B;
 const REAL_MOVE_PX: i32 = 14;
 const REAL_MOVE_GAP_MS: u64 = 350;
@@ -123,7 +125,10 @@ fn trigger_abort(reason: &str) {
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && WATCHING.load(Ordering::Relaxed) && !ABORTED.load(Ordering::Relaxed) {
         let data = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        if data.flags & LLMHF_INJECTED == 0 && wparam.0 as u32 == WM_MOUSEMOVE {
+        let real = data.flags & LLMHF_INJECTED == 0;
+        if real && matches!(wparam.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+            trigger_abort("click");
+        } else if real && wparam.0 as u32 == WM_MOUSEMOVE {
             let now = unsafe { GetTickCount64() };
             let prev_t = LAST_REAL_MOVE.swap(now, Ordering::Relaxed);
             let px = LAST_REAL_X.swap(data.pt.x, Ordering::Relaxed);
@@ -141,15 +146,20 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
+/// 不會動到畫面的鍵不算插手：單獨的 Ctrl／Alt／Shift／Win（說話熱鍵常用）、輸入法切換、截圖、F13–F24、音量與媒體鍵
+fn harmless_key(vk: u32) -> bool {
+    matches!(vk, 0x10..=0x1A | 0x1C..=0x1F | 0x2C | 0x5B | 0x5C | 0x7C..=0x87 | 0x90 | 0x91 | 0xA0..=0xB7 | 0xFF)
+}
+
 unsafe extern "system" fn kbd_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && WATCHING.load(Ordering::Relaxed) && !ABORTED.load(Ordering::Relaxed) {
         let data = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let msg = wparam.0 as u32;
         if data.flags.0 & LLKHF_INJECTED.0 == 0
             && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
-            && data.vkCode == VK_ESCAPE
+            && !harmless_key(data.vkCode)
         {
-            trigger_abort("esc");
+            trigger_abort(if data.vkCode == VK_ESCAPE { "esc" } else { "key" });
         }
     }
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -597,7 +607,7 @@ pub(crate) fn b64_encode(data: &[u8]) -> String {
 pub(crate) fn win_shot(raw_hwnd: isize) -> Result<Value, String> {
     let hwnd = HWND(raw_hwnd as *mut _);
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-        return Err("invalid hwnd".into());
+        return Err(GONE.into());
     }
     let mut wr = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut wr) }.map_err(|e| e.to_string())?;
@@ -731,7 +741,7 @@ fn collect_uia_elements(auto: &IUIAutomation, hwnd: HWND) -> Result<(RECT, Vec<E
 pub(crate) fn win_elements(raw_hwnd: isize) -> Result<Value, String> {
     let hwnd = HWND(raw_hwnd as *mut _);
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-        return Err("invalid hwnd".into());
+        return Err(GONE.into());
     }
     let auto = connect_uia()?;
     let (frame, list) = collect_uia_elements(&auto, hwnd)?;
@@ -937,7 +947,7 @@ pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
     let raw_hwnd = req["hwnd"].as_i64().ok_or("missing hwnd")? as isize;
     let hwnd = HWND(raw_hwnd as *mut _);
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-        return Err("invalid hwnd".into());
+        return Err(GONE.into());
     }
     let mut cached = None;
     run_win_action_with_list(hwnd, req, &mut cached)
@@ -946,7 +956,8 @@ pub(crate) fn win_action(req: &Value) -> Result<Value, String> {
 /// 連招中途失敗要講前面做到哪，不然模型會整串重做，字就打了兩次。`step`＝模型寫的第幾步（一步可能拆成好幾個動作）
 fn step_failed(act: &Value, done: usize, error: String) -> String {
     match act["step"].as_u64().unwrap_or(done as u64 + 1) {
-        _ if done == 0 || error == "ABORTED" => error,
+        step if error == "ABORTED" => format!("ABORTED:{step}"),
+        _ if done == 0 => error,
         step => format!("第 {step} 步失敗（在它前面的都已經做了，不要重做）：{error}"),
     }
 }
@@ -955,7 +966,7 @@ fn win_batch(req: &Value) -> Result<Value, String> {
     let raw_hwnd = req["hwnd"].as_i64().ok_or("missing hwnd")? as isize;
     let hwnd = HWND(raw_hwnd as *mut _);
     if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
-        return Err("invalid hwnd".into());
+        return Err(GONE.into());
     }
     let list = req["actions"].as_array().ok_or("win_batch requires actions array")?;
     let mut cached = None;
@@ -994,6 +1005,15 @@ fn handle(req: &Value) -> Result<Value, String> {
             Ok(json!({ "done": list.len(), "cursor": { "x": cx, "y": cy } }))
         }
         "look" => cua_look::look(req),
+        // 使用者正在用的視窗
+        "front" => {
+            let hwnd = unsafe { GetForegroundWindow() };
+            if hwnd.is_invalid() {
+                return Ok(Value::Null);
+            }
+            let area = window_rect(hwnd);
+            Ok(json!({ "hwnd": hwnd.0 as isize, "title": window_title(hwnd), "x": (area.left + area.right) / 2, "y": (area.top + area.bottom) / 2 }))
+        }
         "list_windows" => Ok(list_windows()),
         "win_shot" => win_shot(req["hwnd"].as_i64().ok_or("missing hwnd")? as isize),
         "win_elements" => win_elements(req["hwnd"].as_i64().ok_or("missing hwnd")? as isize),

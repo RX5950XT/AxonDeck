@@ -38,6 +38,16 @@ const darwin = require('../src/main/platform/darwin')
   assert.equal(df[1].freeBytes, 1853514584 * 1024)
 }
 
+// 1b. 鑰匙圈真的寫得進去、讀得回來（只在 Mac 上跑，用自己的名稱，跑完刪掉）
+if (process.platform === 'darwin') {
+  const service = `axondeck-test-${process.pid}`
+  assert.equal(darwin.keychainWrite(service, 'axondeck', '{"a":1}'), true, '鑰匙圈寫入')
+  assert.equal(darwin.keychainWrite(service, 'axondeck', '{"a":2}'), true, '鑰匙圈覆寫')
+  assert.equal(darwin.keychainRead(service), '{"a":2}')
+  assert.equal(darwin.keychainDelete(service), true)
+  assert.equal(darwin.keychainRead(service), '')
+}
+
 // 2. macOS 瀏覽器快捷鍵（Cmd 修飾鍵）
 const { matchBrowserShortcut } = require('../src/main/browser-shortcuts')
 {

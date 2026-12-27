@@ -101,7 +101,7 @@ function upstreamHeaders(target, req, body) {
     'Content-Type': 'application/json',
     Accept: target.wire === 'anthropic' && body.stream !== true ? 'application/json' : 'text/event-stream',
     ...passed,
-    ...(target.key ? { Authorization: `Bearer ${target.key}` } : {})
+    ...(target.key ? (target.xApiKey ? { 'x-api-key': target.key } : { Authorization: `Bearer ${target.key}` }) : {})
   }
 }
 

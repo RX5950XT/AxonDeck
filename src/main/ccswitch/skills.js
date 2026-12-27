@@ -81,7 +81,7 @@ function homes() {
     { id: 'claude', label: 'Claude Code', dir: path.join(claude, 'skills'), memory: ['CLAUDE.md', 'settings.json'] },
     { id: 'codex', label: 'Codex', dir: path.join(envHome(process.env.CODEX_HOME, '.codex'), 'skills'), memory: ['AGENTS.md', 'config.toml'] },
     { id: 'grok', label: 'Grok', dir: path.join(envHome(process.env.GROK_HOME, '.grok'), 'skills'), memory: ['AGENTS.md', 'config.toml'] },
-    { id: 'opencode', label: 'OpenCode', dir: path.join(baseHome(), '.config', 'opencode', 'skills'), memory: ['AGENTS.md', 'opencode.json'] },
+    { id: 'opencode', label: 'OpenCode', dir: path.join(homeOverride ? path.join(homeOverride, '.config', 'opencode') : require('./mcp-homes').opencodeHome(), 'skills'), memory: ['AGENTS.md', 'opencode.json'] },
     // 記憶檔從 `~/.gemini` 算起（AGENTS.md 在根目錄，CLI 設定在 antigravity-cli/ 底下）
     { id: 'agy', label: 'Antigravity', dir: path.join(baseHome(), '.gemini', 'config', 'skills'), memory: ['AGENTS.md', 'antigravity-cli/settings.json', 'config/mcp_config.json'] },
     { id: 'agents', label: '.agents（共用）', dir: path.join(baseHome(), '.agents', 'skills'), memory: [] }
@@ -443,7 +443,7 @@ function writeMemory(rawHome, rawFile, rawContent) {
       // 備份目錄讀不到不擋寫入
     }
   }
-  writeText(full, rawContent)
+  claudeSettings.writeTextFile(full, rawContent)
   return { path: full }
 }
 
@@ -492,19 +492,6 @@ function hasContent(home, file, content) {
   }
 }
 
-/** 先寫暫存檔再換名，中途失敗不會留下半份 @param {string} full @param {string} content */
-function writeText(full, content) {
-  fs.mkdirSync(path.dirname(full), { recursive: true })
-  const tmp = `${full}.axondeck-tmp.${process.pid}.${Date.now()}`
-  fs.writeFileSync(tmp, content, 'utf8')
-  try {
-    fs.renameSync(tmp, full)
-  } catch (error) {
-    fs.rmSync(tmp, { force: true })
-    throw error
-  }
-}
-
 module.exports = {
   configure,
   homes,
@@ -517,6 +504,5 @@ module.exports = {
   readMemory,
   writeMemory,
   syncRules,
-  memoryBackupDir,
-  writeText
+  memoryBackupDir
 }

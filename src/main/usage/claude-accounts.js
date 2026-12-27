@@ -25,7 +25,7 @@ const fs = require('fs')
 const fsp = require('fs/promises')
 const os = require('os')
 const path = require('path')
-const { acquireLocks, configDirOf, isExpiring, postRefresh } = require('./claude-auth')
+const { acquireLocks, configDirOf, isExpiring, keychainService, postRefresh, readKeychain, writeKeychain } = require('./claude-auth')
 const { applyClaudeUsage, requestClaudeUsage } = require('./claude')
 const { UsageError } = require('./shared')
 const { removeTreeSync } = require('../safe-rm')
@@ -98,18 +98,10 @@ async function writeAtomic(file, data) {
 /**
  * 某個設定資料夾目前登入的是誰。沒登入（或缺身分）回 null。
  * @param {string} credentialsFile @param {string} configFile
+ * @param {() => object | null} [fallback] 沒有檔案時改讀哪裡（Mac 的鑰匙圈）
  */
-async function readLogin(credentialsFile, configFile, { allowKeychain = false } = {}) {
-  let creds = await readObject(credentialsFile).catch(() => null)
-  if (!creds && allowKeychain && process.platform === 'darwin') {
-    try {
-      const secret = require('../platform/darwin').keychainRead('Claude Code-credentials')
-      if (secret) {
-        const parsed = JSON.parse(secret)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) creds = parsed
-      }
-    } catch { /* Keychain 無此項目或不可讀 */ }
-  }
+async function readLogin(credentialsFile, configFile, fallback = () => null) {
+  const creds = await readObject(credentialsFile).catch(() => null) || fallback()
   const config = await readObject(configFile).catch(() => null)
   const oauth = creds?.claudeAiOauth
   const account = config?.oauthAccount
@@ -122,7 +114,7 @@ function readLive(homeDir, env) {
   return readLogin(
     path.join(configDirOf(homeDir, env), '.credentials.json'),
     globalConfigOf(homeDir, env),
-    { allowKeychain: !env?.CLAUDE_CONFIG_DIR }
+    env?.CLAUDE_CONFIG_DIR ? undefined : () => readKeychain()
   )
 }
 
@@ -228,20 +220,11 @@ function switchTo(id, { homeDir, env = process.env }) {
       const configFile = globalConfigOf(homeDir, env)
       const useKeychain = process.platform === 'darwin' && !env?.CLAUDE_CONFIG_DIR && !fs.existsSync(credsFile)
       // 讀不懂的檔不蓋（readObject 會丟錯），不存在才從空的開始
-      let creds = (await readObject(credsFile)) || {}
-      if (useKeychain) {
-        try {
-          const secret = require('../platform/darwin').keychainRead('Claude Code-credentials')
-          if (secret) {
-            const parsed = JSON.parse(secret)
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) creds = parsed
-          }
-        } catch { /* fallback to empty */ }
-      }
+      const creds = (await readObject(credsFile)) || (useKeychain && readKeychain()) || {}
       const config = (await readObject(configFile)) || {}
       const nextCreds = { ...creds, claudeAiOauth: target.oauth }
       if (useKeychain) {
-        if (!require('../platform/darwin').keychainWrite('Claude Code-credentials', JSON.stringify(nextCreds))) {
+        if (!writeKeychain(nextCreds)) {
           throw new UsageError('FILE_WRITE_FAILED', '無法寫入 macOS 鑰匙圈中的 Claude Code 登入資料')
         }
       } else {
@@ -251,7 +234,7 @@ function switchTo(id, { homeDir, env = process.env }) {
         await writeAtomic(configFile, { ...config, oauthAccount: target.oauthAccount })
       } catch (error) {
         // 只換一半的話，下次抄快照會把新帳號的 token 存到舊帳號名下
-        if (useKeychain) require('../platform/darwin').keychainWrite('Claude Code-credentials', JSON.stringify(creds))
+        if (useKeychain) writeKeychain(creds)
         else await writeAtomic(credsFile, creds)
         throw error
       }
@@ -315,13 +298,15 @@ async function beginLogin({ homeDir, env = process.env }) {
       child.once('exit', () => { clearTimeout(timer); resolve() })
     })
     if (current.cancelled) throw new UsageError('LOGIN_CANCELLED', '已取消登入')
-    const fresh = await readLogin(path.join(dir, '.credentials.json'), path.join(dir, '.claude.json'))
+    const fresh = await readLogin(path.join(dir, '.credentials.json'), path.join(dir, '.claude.json'), () => readKeychain(dir))
     if (!fresh) throw new UsageError('LOGIN_FAILED', '登入沒有完成，請再試一次')
     const saved = await serial(() => upsert(fresh))
     const activeId = (await readLive(homeDir, env))?.account.accountUuid || ''
     return toPublic(saved, activeId)
   } finally {
     login = null
+    // Mac 會替這個暫存資料夾在鑰匙圈另開一筆，抄完就清掉
+    if (process.platform === 'darwin') require('../platform/darwin').keychainDelete(keychainService(dir))
     try { removeTreeSync(dir) } catch { /* 暫存資料夾刪不掉不影響結果 */ }
   }
 }

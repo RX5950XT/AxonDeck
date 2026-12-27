@@ -47,7 +47,7 @@ function configure(options) {
  * 模型設定裡有對話模型、也填好金鑰的供應商（自己架的可以沒有金鑰）。`slug` 是模型名的前綴（`openrouter/moonshotai/kimi-k3`），
  * Claude Code 畫面與用量統計看到的就是它；由名稱產生，撞名加編號。
  * @param {Array<object>} list
- * @returns {Array<{ id: string, name: string, slug: string, apiUrl: string, apiKey: string, models: string[] }>}
+ * @returns {Array<{ id: string, name: string, slug: string, apiUrl: string, apiKey: string, wire?: string, xApiKey?: boolean, models: string[] }>}
  */
 function toSources(list) {
   const used = new Set()
@@ -57,7 +57,7 @@ function toSources(list) {
     let slug = base
     for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`
     used.add(slug)
-    return { id: p.id, name: p.name, slug, apiUrl: p.apiUrl, apiKey: p.apiKey,
+    return { id: p.id, name: p.name, slug, apiUrl: p.apiUrl, apiKey: p.apiKey, wire: p.wire, xApiKey: p.xApiKey,
       models: p.models.filter((m) => m.type === 'chat').map((m) => m.id) }
   }).filter((p) => p.models.length && (p.apiKey || !builtinOf(p.apiUrl)))
 }
@@ -166,7 +166,7 @@ function matchModel(name, selection, list) {
 /**
  * 閘道每個請求都問一次，所以改金鑰、反代換埠都不必重寫 settings.json。
  * @param {string} name
- * @returns {Promise<{ wire: 'anthropic' | 'chat' | 'responses', url: string, key: string, model: string, builtin: string }>}
+ * @returns {Promise<{ wire: 'anthropic' | 'chat' | 'responses', url: string, key: string, xApiKey?: boolean, model: string, builtin: string }>}
  */
 async function resolveModel(name) {
   const { selection, list } = await readSelection()
@@ -180,10 +180,10 @@ async function resolveModel(name) {
   }
   const builtin = builtinOf(source.apiUrl)
   const base = source.apiUrl.replace(/\/+$/, '')
-  // 網址本身就是 Anthropic 端點的（`…/anthropic`、`…/anthropic/v1`）直接轉送
-  const native = /\/anthropic(\/v1)?$/i.exec(base)
-  const wire = builtin?.wire || (native ? 'anthropic' : 'chat')
-  return { wire, url: `${base}${native && !native[1] ? '/v1' : ''}${WIRE_PATHS[wire]}`, key: source.apiKey, model, builtin: builtin?.id || '' }
+  // 沒註明協議時看網址：本身就是 Anthropic 端點的（`…/anthropic`、`…/anthropic/v1`）直接轉送
+  const wire = builtin?.wire || source.wire || (/\/anthropic(\/v1)?$/i.test(base) ? 'anthropic' : 'chat')
+  const version = wire === 'anthropic' && !/\/v1$/i.test(base) ? '/v1' : ''
+  return { wire, url: `${base}${version}${WIRE_PATHS[wire]}`, key: source.apiKey, xApiKey: source.xApiKey, model, builtin: builtin?.id || '' }
 }
 
 module.exports = {

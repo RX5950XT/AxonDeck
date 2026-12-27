@@ -73,11 +73,17 @@ function grokHome() {
   return envHome(process.env.GROK_HOME, '.grok')
 }
 
+/** OpenCode 自己認的設定資料夾；換了家目錄（測試）就不看環境變數 @returns {string} */
+function opencodeHome() {
+  const { OPENCODE_CONFIG_DIR: own, XDG_CONFIG_HOME: xdg } = homeOverride ? {} : process.env
+  return own || path.join(xdg || path.join(baseHome(), '.config'), 'opencode')
+}
+
 /** @returns {string} */
 function opencodeDir() {
   const custom = typeof process.env.OPENCODE_CONFIG === 'string' ? process.env.OPENCODE_CONFIG.trim() : ''
   if (custom && custom.toLowerCase().endsWith('.json')) return path.dirname(custom)
-  return path.join(baseHome(), '.config', 'opencode')
+  return opencodeHome()
 }
 
 /**
@@ -92,7 +98,9 @@ function mcpFile(home) {
     const dir = home === 'codex' ? codexHome() : grokHome()
     return path.join(dir, 'config.toml')
   }
-  return path.join(opencodeDir(), 'opencode.json')
+  // OpenCode 兩種檔名都認：只有 `.jsonc` 就用那份，不另外生一份（有註解會讀不進來而報錯，不會把註解洗掉）
+  const file = path.join(opencodeDir(), 'opencode.json')
+  return !fs.existsSync(file) && fs.existsSync(`${file}c`) ? `${file}c` : file
 }
 
 /**
@@ -194,19 +202,7 @@ function writeTomlFile(file, data, tag) {
     throw fail('MCP_HOME_TOML_STRINGIFY', '設定寫不回去（該檔案有本工具不認得的格式），沒有動到原檔')
   }
   backupToml(file, tag)
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.axondeck-tmp.${process.pid}.${Date.now()}`
-  fs.writeFileSync(tmp, text, 'utf8')
-  try {
-    fs.renameSync(tmp, file)
-  } catch (error) {
-    try {
-      fs.unlinkSync(tmp)
-    } catch {
-      // 暫存檔清不掉不影響結果
-    }
-    throw error
-  }
+  claudeSettings.writeTextFile(file, text)
 }
 
 /**
@@ -789,6 +785,7 @@ module.exports = {
   TEMPLATES: mcp.TEMPLATES,
   configure,
   mcpFile,
+  opencodeHome,
   homes,
   list,
   upsert,

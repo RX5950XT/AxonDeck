@@ -9,7 +9,7 @@ const api = window.electronAPI.ccswitch
 const RESTART_NOTE = '開著的 Claude Code 要重開才生效'
 const HINTS = Object.freeze({
   official: '關著時用 Claude 官方訂閱；帳號在額度條的「Claude Code」切換。',
-  models: '在 Claude Code 打 /model 就能換成上面任何一個模型。',
+  models: '在 Claude Code 打 /model 就能換成上面任何一個模型。AxonDeck 要開著，關掉後 Claude Code 會連不上。',
   external: 'settings.json 目前指向其他工具設的位址，打開就換成模型轉接。'
 })
 
@@ -31,11 +31,21 @@ export function bindClaudeSource(tools) {
 }
 
 export async function reloadClaudeSource() {
-  source = await ui.call(api.claudeSource(), '讀取 Claude Code 設定失敗')
-  render()
+  try {
+    source = await ui.call(api.claudeSource(), '讀取 Claude Code 設定失敗')
+  } finally {
+    render()
+  }
 }
 
 function render() {
+  // 設定檔讀不到：開關撥回去、留著能再按，原因寫在卡片上（共用的錯誤列會被下面 OpenCode 區清掉）
+  if (!source) {
+    byId('ccRelayHint').textContent = '讀不到 Claude Code 的設定（~/.claude/settings.json），請確認檔案內容沒有寫壞。'
+    relaySwitch().checked = false
+    relaySwitch().disabled = false
+    return
+  }
   const { active, providers } = source
   paintChip()
   byId('ccRelayCard').classList.toggle('is-active', active === 'models')

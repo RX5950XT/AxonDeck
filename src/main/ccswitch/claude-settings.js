@@ -258,15 +258,19 @@ function pruneBackups(dir, tag) {
 
 /**
  * 原子寫入：先寫暫存檔再 rename，避免中途失敗留下半份設定。
+ * 設定檔是符號連結（dotfiles）就改它指到的那份；裡面有金鑰，沿用原本的權限，新檔只給自己看。
  * @param {string} file
- * @param {Record<string, unknown>} data
+ * @param {string} content
  */
-function writeJsonFile(file, data) {
+function writeTextFile(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const tmp = `${file}.axondeck-tmp.${process.pid}.${Date.now()}`
-  fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+  const exists = fs.existsSync(file)
+  const target = exists ? fs.realpathSync(file) : file
+  const mode = exists ? fs.statSync(target).mode & 0o777 : 0o600
+  const tmp = `${target}.axondeck-tmp.${process.pid}.${Date.now()}`
+  fs.writeFileSync(tmp, content, { encoding: 'utf8', mode })
   try {
-    fs.renameSync(tmp, file)
+    fs.renameSync(tmp, target)
   } catch (error) {
     try {
       fs.unlinkSync(tmp)
@@ -275,6 +279,11 @@ function writeJsonFile(file, data) {
     }
     throw error
   }
+}
+
+/** @param {string} file @param {Record<string, unknown>} data */
+function writeJsonFile(file, data) {
+  writeTextFile(file, `${JSON.stringify(data, null, 2)}\n`)
 }
 
 /**
@@ -452,6 +461,7 @@ module.exports = {
   mergeEnv,
   readJsonFile,
   writeJsonFile,
+  writeTextFile,
   backupFile,
   readSettings,
   writeSettings,

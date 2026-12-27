@@ -19,7 +19,9 @@
  * client_id 是公開的 CLI client，沒有 secret。
  */
 
+const { createHash } = require('crypto')
 const fs = require('fs/promises')
+const os = require('os')
 const path = require('path')
 const { UsageError } = require('./shared')
 
@@ -39,6 +41,28 @@ function configDirOf(homeDir, env = process.env) {
   return path.resolve(env.CLAUDE_CONFIG_DIR || path.join(homeDir, '.claude'))
 }
 
+/** Mac 的 Claude Code 登入在鑰匙圈的哪一筆；另外指定設定資料夾時，名稱會多一段路徑的雜湊 @param {string} [dir] */
+function keychainService(dir = '') {
+  const suffix = dir ? `-${createHash('sha256').update(dir.normalize('NFC')).digest('hex').slice(0, 8)}` : ''
+  return `Claude Code-credentials${suffix}`
+}
+
+/** 讀鑰匙圈裡的登入；不是 Mac、沒有或看不懂都回 null @param {string} [dir] @returns {object | null} */
+function readKeychain(dir) {
+  if (process.platform !== 'darwin') return null
+  try {
+    const parsed = JSON.parse(require('../platform/darwin').keychainRead(keychainService(dir)) || 'null')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** 帳號名要跟 Claude Code 用的一樣，不然會另外多出一筆 @param {object} creds @returns {boolean} */
+function writeKeychain(creds) {
+  return require('../platform/darwin').keychainWrite(keychainService(), process.env.USER || os.userInfo().username, JSON.stringify(creds))
+}
+
 async function readCredentialsWithSource(configDir) {
   try {
     const raw = await fs.readFile(path.join(configDir, '.credentials.json'), 'utf8')
@@ -47,15 +71,8 @@ async function readCredentialsWithSource(configDir) {
     return { creds: parsed, fromKeychain: false }
   } catch (err) {
     // macOS：Claude Code 預設將 OAuth token 存於系統 Keychain（"Claude Code-credentials"）
-    if (process.platform === 'darwin' && err?.code === 'ENOENT') {
-      const secret = require('../platform/darwin').keychainRead('Claude Code-credentials')
-      if (secret) {
-        const parsed = JSON.parse(secret)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return { creds: parsed, fromKeychain: true }
-        }
-      }
-    }
+    const creds = err?.code === 'ENOENT' ? readKeychain() : null
+    if (creds) return { creds, fromKeychain: true }
     throw err
   }
 }
@@ -183,9 +200,7 @@ async function writeBack(configDir, postedRefreshToken, update) {
   const onDisk = current.claudeAiOauth?.refreshToken
   if (!current.claudeAiOauth || (onDisk !== '' && onDisk !== postedRefreshToken)) return false
   const next = { ...current, claudeAiOauth: { ...current.claudeAiOauth, ...update } }
-  if (fromKeychain && process.platform === 'darwin') {
-    return require('../platform/darwin').keychainWrite('Claude Code-credentials', JSON.stringify(next))
-  }
+  if (fromKeychain) return writeKeychain(next)
   const tmp = `${file}.axondeck-${process.pid}-${Date.now()}.tmp`
   try {
     await fs.writeFile(tmp, JSON.stringify(next), { encoding: 'utf8', mode: 0o600 })
@@ -249,6 +264,9 @@ module.exports = {
   configDirOf,
   ensureFreshToken,
   isExpiring,
+  keychainService,
   postRefresh,
+  readKeychain,
+  writeKeychain,
   _resetForTests: () => { inflight = null }
 }

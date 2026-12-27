@@ -110,7 +110,7 @@ async function syncOpenCode({
   })
   if (!key) {
     account.status = 'disconnected'
-    account.notes = '找不到 OpenCode 金鑰，請執行 opencode auth login 或在 CC 代理頁填入。'
+    account.notes = '找不到 OpenCode 金鑰，請執行 opencode auth login 或在設定頁「模型設定」填入。'
     return normalizeAccount(account)
   }
 

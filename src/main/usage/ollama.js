@@ -88,7 +88,7 @@ async function syncOllama({
   })
   if (!key) {
     account.status = 'disconnected'
-    account.notes = '找不到 Ollama Cloud 金鑰，請設定 OLLAMA_API_KEY 或在 CC 代理頁填入。'
+    account.notes = '找不到 Ollama Cloud 金鑰，請設定 OLLAMA_API_KEY 或在設定頁「模型設定」填入。'
     return normalizeAccount(account)
   }
 

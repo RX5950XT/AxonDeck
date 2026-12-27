@@ -36,7 +36,9 @@ function sanitize(raw) {
     const name = typeof p.name === 'string' ? p.name.trim().slice(0, 40) || '未命名供應商' : '未命名供應商'
     // 內建反代供應商舊版叫 Antigravity；反代不必啟動就改成新名字（使用者自己取的名字不動）
     return { id: p.id, chatId, asrId, name: p.id === AGY_ID && name === 'Antigravity' ? AGY_NAME : name,
-      apiUrl, apiKey: typeof p.apiKey === 'string' ? p.apiKey.trim() : '', models }
+      apiUrl, apiKey: typeof p.apiKey === 'string' ? p.apiKey.trim() : '', models,
+      // 只有從舊版「Claude Code 供應商」搬來的自訂供應商才有：網址看不出講哪種協議、金鑰放哪個標頭
+      ...(['anthropic', 'chat', 'responses'].includes(p.wire) ? { wire: p.wire } : {}), ...(p.xApiKey === true ? { xApiKey: true } : {}) }
   })
 }
 
@@ -78,7 +80,7 @@ const blank = ({ id, name, apiUrl }) => ({ id, name, apiUrl, apiKey: '', models:
  * 把預設的幾家補進清單（main 只在第一次叫，使用者之後刪掉就不再加回來）；已經有的只把名稱大小寫改對。
  * `legacy` 是舊「Claude Code 供應商」裡同一家的金鑰與選過的模型，有就帶過來。
  * @param {Array<object>} list
- * @param {Array<{ id: string, name?: string, apiUrl?: string, apiKey: string, models: string[] }>} [legacy]
+ * @param {Array<{ id: string, name?: string, apiUrl?: string, apiKey: string, models: string[], wire?: string, xApiKey?: boolean }>} [legacy]
  * @returns {Array<object>}
  */
 function withDefaults(list, legacy = []) {
@@ -97,9 +99,17 @@ function withDefaults(list, legacy = []) {
     const p = next[at]
     const add = (old?.models || []).filter((id) => !p.models.some((m) => m.id === id))
     next[at] = { ...p, name: plain(p.name) === plain(def.name) ? def.name : p.name, apiKey: p.apiKey || old?.apiKey || '',
-      models: [...p.models, ...add.map((id) => ({ id, type: 'chat' }))].slice(0, 120) }
+      models: [...p.models, ...add.map((id) => ({ id, type: 'chat' }))].slice(0, 120),
+      ...(def.match ? {} : { wire: def.wire, xApiKey: def.xApiKey }) }
   }
   return next
+}
+
+/** 設定頁開著時反向代理可能換過網址或金鑰，畫面手上那份是舊的；那一筆只有 main 能改 @param {object} store @param {unknown} raw */
+function keepProxy(store, raw) {
+  const proxy = read(store).find((p) => p.id === AGY_ID)
+  if (!proxy || !Array.isArray(raw)) return raw
+  return raw.some((p) => p?.id === AGY_ID) ? raw.map((p) => (p?.id === AGY_ID ? proxy : p)) : [...raw, proxy].slice(0, 30)
 }
 
 /** @type {object | null} main 開好的設定檔；額度查詢只需要金鑰，不必自己再開一份 */
@@ -143,4 +153,4 @@ function syncAntigravity(store, endpoint, models = null, save = (list) => write(
   save(old ? list.map((p) => p.id === AGY_ID ? entry : p) : [...list, entry])
 }
 
-module.exports = { AGY_ID, KEY, BUILTIN_IDS: BUILTINS.map((item) => item.id), read, write, sanitize, withDefaults, builtinOf, bind, keyOf, syncAntigravity }
+module.exports = { AGY_ID, KEY, BUILTIN_IDS: BUILTINS.map((item) => item.id), read, write, sanitize, keepProxy, withDefaults, builtinOf, bind, keyOf, syncAntigravity }

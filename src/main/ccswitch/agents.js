@@ -183,7 +183,7 @@ function create(homeId, req) {
   const content = ext === '.toml'
     ? toml.stringify({ name, description, developer_instructions: prompt })
     : `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n${mode}---\n\n${prompt}\n`
-  skills.writeText(path.join(dir, name + ext), content)
+  claudeSettings.writeTextFile(path.join(dir, name + ext), content)
   return { id: name }
 }
 
@@ -207,7 +207,7 @@ function update(homeId, id, rawContent) {
     throw fail('AGENT_PARSE_FAILED', '開頭要有兩行 --- 包住的設定，沒有存檔')
   }
   claudeSettings.backupFile(full, `agent-${homeId}-${id.replace(/\//g, '_')}`)
-  skills.writeText(full, content)
+  claudeSettings.writeTextFile(full, content)
   return { id }
 }
 

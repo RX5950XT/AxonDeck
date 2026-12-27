@@ -10,7 +10,6 @@
  * - 金鑰不出 main，畫面只拿得到有沒有與末四碼；寫入前備份、原子替換。
  */
 
-const fs = require('fs')
 const claudeSettings = require('./claude-settings')
 const plugins = require('./plugins')
 const cliVersion = require('./cli-version')
@@ -48,11 +47,7 @@ const without = (object, key) => Object.fromEntries(Object.entries(object).filte
 
 // ===== 檔案 =====
 
-/** 有 `.json` 用它，只有 `.jsonc` 就用那份（有註解會讀不進來而報錯，不會把註解洗掉） */
-function configFile() {
-  const file = mcpFile('opencode')
-  return !fs.existsSync(file) && fs.existsSync(`${file}c`) ? `${file}c` : file
-}
+const configFile = () => mcpFile('opencode')
 
 function readRoot() {
   const root = claudeSettings.readJsonFile(configFile())

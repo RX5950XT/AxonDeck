@@ -1868,7 +1868,7 @@ ipcMain.handle('store:set', async (event, key, value) => {
   }
   if (!store) await initStore()
   if (key === 'cloudProviders') {
-    saveCloudProviders(value)
+    saveCloudProviders(require('./cloud-providers').keepProxy(store, value))
     return true
   }
   // ttsVoices 深度校驗（五語 + allowlist shortName）

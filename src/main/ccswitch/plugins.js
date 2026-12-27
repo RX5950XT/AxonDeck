@@ -82,7 +82,8 @@ async function cli(tool, args, timeoutMs) {
   if (result.code === 'OK') return result.output
   const output = String(result.output || '')
   if (result.code === 'TIMEOUT') throw fail('PLUGIN_TIMEOUT', `${tool} 等太久沒有回應，已停止`)
-  if (/not recognized|CommandNotFound|command not found|無法辨識/i.test(output)) throw fail('PLUGIN_NO_CLI', `找不到 ${tool}，先到設定頁安裝`)
+  // 127＝Mac／Linux 的 shell 找不到這個指令；訊息會跟著系統語言變，不能只看字
+  if (result.exitCode === 127 || /not recognized|CommandNotFound|command not found|無法辨識/i.test(output)) throw fail('PLUGIN_NO_CLI', `找不到 ${tool}，先到設定頁安裝`)
   if (/not found|could not find|404/i.test(output)) throw fail('PLUGIN_NOT_FOUND', '找不到這個外掛，檢查名稱或市集有沒有打錯')
   if (/ENOTFOUND|ETIMEDOUT|ECONN|network|resolve host/i.test(output)) throw fail('PLUGIN_NETWORK', '連線失敗，沒有完成')
   throw fail('PLUGIN_CLI_FAILED', `${tool} 沒有完成這個動作`)
@@ -331,7 +332,7 @@ async function setEnabled(home, id, enabled) {
     const file = path.join(rootOf('codex'), 'config.toml')
     const patched = patchCodex(fs.readFileSync(file, 'utf8'), id, enabled)
     claudeSettings.backupFile(file, 'codex-plugins')
-    skills.writeText(file, patched)
+    claudeSettings.writeTextFile(file, patched)
   } else {
     await cli(home, ['plugin', enabled ? 'enable' : 'disable', id], CHANGE_MS)
   }

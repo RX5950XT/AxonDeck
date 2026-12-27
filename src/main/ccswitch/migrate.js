@@ -18,6 +18,8 @@ const OLD_DEFAULTS = Object.freeze({
   'opencode-go': { opus: GLM, sonnet: GLM, haiku: GLM },
   commandcode: { opus: `z-ai/${GLM}`, sonnet: `z-ai/${GLM}`, haiku: `z-ai/${GLM}` }
 })
+/** 舊版自訂供應商選的格式 → 閘道講的協議；沒存過就是當時的預設 Anthropic */
+const WIRES = Object.freeze({ openai_chat: 'chat', openai_responses: 'responses' })
 const text = (value) => (typeof value === 'string' ? value.trim() : '')
 
 /** 舊清單的一筆 → `withDefaults` 要的形狀，加上三格各選了什麼 @param {any} item */
@@ -29,7 +31,7 @@ function legacyOf(item) {
     text(item?.[`${key}Model`]) || text(item?.model) || (apiKey && OLD_DEFAULTS[preset]?.[key]) || '']))
   const base = text(item?.baseUrl).replace(/\/+$/, '')
   return { rowId: text(item?.id), preset, id: custom ? text(item.id) : preset, name: text(item?.name),
-    apiUrl: custom ? base : '', apiKey, slots, context1m: item?.context1m === true,
+    apiUrl: custom ? base : '', wire: WIRES[item?.apiFormat] || 'anthropic', xApiKey: item?.authField === 'ANTHROPIC_API_KEY', apiKey, slots, context1m: item?.context1m === true,
     models: [...new Set(Object.values(slots).filter(Boolean))] }
 }
 

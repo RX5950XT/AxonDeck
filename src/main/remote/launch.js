@@ -1,0 +1,85 @@
+'use strict'
+
+/**
+ * 手機「新對話」：開終端機、（有指定模型就）自己啟動 CLI、等它準備好、送出第一句。
+ * 在電腦這端做完，手機開到一半鎖螢幕也不會只做一半。
+ */
+
+const { setTimeout: delay } = require('timers/promises')
+
+const QUIET_MS = 1400
+const READY_MS = 45 * 1000
+/** 模型代號：只收這些字，不讓它變成別的指令 */
+const MODEL_RE = /^[A-Za-z0-9][\w.:/@[\]-]{0,119}$/
+/** 啟動時吃得下 `--model 名稱` 的；其他家只有選單，要在畫面上選 */
+const DIRECT_MODEL = new Set(['claude', 'grok'])
+const startModel = (preset, model) => (DIRECT_MODEL.has(preset) && MODEL_RE.test(model) ? model : '')
+
+const paste = (text) => `\u001b[200~${text.replace(/\u001b\[20[01]~/g, '')}\u001b[201~`
+
+/** 剛開好的終端機最後一次有輸出是什麼時候、印了什麼；`index.js` 每次收到畫面就記 @type {Map<string, { at: number, bytes: number, text: string }>} */
+const output = new Map()
+const noteOutput = (id, data) => {
+  const row = output.get(id)
+  if (row) output.set(id, { at: Date.now(), bytes: row.bytes + data.length, text: (row.text + data).slice(-12000) })
+}
+
+/** 啟動時先跳出來的選單（信任資料夾、登入、更新）：這時打字會變成亂選 */
+const MENU = /esc to cancel|enter to (?:confirm|select|continue)|do you trust|press enter to|↑\/↓ navigate/i
+/** 等使用者按完選單的時間 */
+const MENU_MS = 10 * 60 * 1000
+const plain = (text) => text.replace(/\u001b\[\d*C/g, ' ').replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g, '')
+
+async function settled(id, atLeast, within = READY_MS) {
+  const limit = Date.now() + within
+  while (Date.now() < limit) {
+    const row = output.get(id)
+    if (!row) return
+    if (row.bytes > atLeast && Date.now() - row.at > QUIET_MS) return
+    await delay(200)
+  }
+}
+
+/** 等到 CLI 真的可以收字：選單要使用者自己按掉；CLI 沒開起來就絕不能打，那句話會被殼層當成指令執行 */
+async function ready(terminal, id, preset, atLeast) {
+  await settled(id, atLeast)
+  if (preset === 'shell') return
+  const limit = Date.now() + MENU_MS
+  while (MENU.test(plain(output.get(id)?.text || ''))) {
+    const { bytes } = output.get(id)
+    output.set(id, { ...output.get(id), text: '' })
+    await settled(id, bytes, limit - Date.now())
+    if (Date.now() >= limit) throw Object.assign(new Error('MENU_OPEN'), { code: 'MENU_OPEN' })
+  }
+  if (await terminal.programAlive(id) === false) throw Object.assign(new Error('CLI_GONE'), { code: 'CLI_GONE' })
+}
+
+/** @param {{ writeSession: (id: string, data: string) => any }} terminal */
+async function type(terminal, id, text) {
+  await terminal.writeSession(id, text.startsWith('/') && !text.includes('\n') ? text : paste(text))
+  await delay(250)
+  await terminal.writeSession(id, '\r')
+}
+
+/**
+ * @param {{ writeSession: (id: string, data: string) => any, programAlive: (id: string) => Promise<boolean | null> }} terminal
+ * @param {{ id: string, preset: string }} session @param {{ command: string, text: string }} words `command` 是還沒打的啟動指令
+ */
+async function firstWords(terminal, { id, preset }, { command, text }) {
+  output.set(id, { at: Date.now(), bytes: 0, text: '' })
+  try {
+    if (command) {
+      await settled(id, 1)
+      await terminal.writeSession(id, `${command}\r`)
+    }
+    if (!text) return
+    // 殼層提示字元與啟動指令本身也算輸出；CLI 的畫面一定比這多
+    await ready(terminal, id, preset, preset === 'shell' ? 1 : (output.get(id)?.bytes || 0) + 1500)
+    await type(terminal, id, text)
+  } finally { output.delete(id) }
+}
+
+/** 終端機標題：拿掉 CLI 放在最前面的轉圈符號 */
+const titleOf = (row) => String((row.renamed && row.title) || row.agentTitle || row.osTitle || row.title || '').replace(/^[\s·*✢✳✶✻✽◐◑◒◓\u2801-\u28ff]+\s+/u, '')
+
+module.exports = { titleOf, type, firstWords, startModel, noteOutput }

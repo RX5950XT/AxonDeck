@@ -295,14 +295,6 @@ a:hover {
   letter-spacing: -0.02em;
 }
 
-/* 跟 logo 字樣一樣：Deck 走藍→紫漸層 */
-.logo-accent {
-  background: linear-gradient(90deg, #1e8fff, #7b3cff);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
 /* ===== Header 導航 ===== */
 
 .header-nav {
@@ -6914,3 +6906,21 @@ label.setting-row { cursor: pointer; }
   overflow-x: hidden;
 }
 .bt-spacer { width: 1px; }
+
+/* ── 設定：手機連線 ── */
+.phone-pair { display: flex; align-items: center; gap: 24px; margin: 12px 0; padding: 20px; border: 1px solid var(--border-color); border-radius: 12px; }
+.phone-pair.hidden, #phonePairBtn.hidden { display: none; }
+/* QR 一定要深色碼、白底，手機才掃得到，不跟主題走 */
+.phone-qr { flex: none; width: 216px; padding: 12px; border-radius: 8px; background: #fff; }
+.phone-qr svg { display: block; width: 100%; height: auto; }
+.phone-pair-text { display: grid; gap: 6px; min-width: 0; }
+.phone-pair-text p { margin: 0; }
+.phone-pair-text .setting-row-control { margin-top: 10px; }
+.phone-relay-input { width: 280px; }
+.phone-device-name { display: flex; align-items: center; gap: 8px; }
+.phone-device-name::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); opacity: 0.4; }
+.phone-device-name.is-online::before { background: var(--success); opacity: 1; }
+@media (max-width: 900px) {
+  .phone-pair { flex-wrap: wrap; }
+  .phone-relay-input { width: 100%; }
+}

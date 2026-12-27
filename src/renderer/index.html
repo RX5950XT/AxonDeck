@@ -22,7 +22,7 @@
         <div class="header-brand" title="AxonDeck">
           <a class="brand-link" href="https://github.com/RX5950XT/AxonDeck" title="在 GitHub 開啟 AxonDeck" aria-label="在 GitHub 開啟 AxonDeck">
             <img class="brand-logo" src="../../assets/icon_64.png" alt="" aria-hidden="true" />
-            <span class="logo-text">Axon<span class="logo-accent">Deck</span></span>
+            <span class="logo-text">AxonDeck</span>
           </a>
         </div>
         <nav class="header-nav">
@@ -2944,6 +2944,9 @@
                 <button type="button" class="settings-nav-item" data-section="appearance">
                   <span class="nav-icon" data-icon="palette"></span>外觀
                 </button>
+                <button type="button" class="settings-nav-item" data-section="phone">
+                  <span class="nav-icon" data-icon="phone"></span>手機連線
+                </button>
                 <p class="settings-nav-group">AI</p>
                 <button type="button" class="settings-nav-item" data-section="cloud">
                   <span class="nav-icon" data-icon="sparkles"></span>模型設定
@@ -3112,6 +3115,60 @@
                               value="45"
                             />
                           </div>
+                          </div>
+                        </div>
+                      </section>
+                    </div>
+                  </section>
+
+                  <!-- 手機連線（phone-setting.js） -->
+                  <section class="settings-section" id="set-phone" data-section="phone">
+                    <header class="settings-section-head">
+                      <h2 class="settings-section-title">手機連線</h2>
+                      <p class="settings-section-desc">用手機的 AxonDeck 接著跟這台電腦的 AI 對話。內容只有你的手機和這台電腦看得懂，中繼站也看不到。</p>
+                    </header>
+                    <div class="settings-card settings-basic-card">
+                      <section class="settings-group" aria-label="連線">
+                        <div class="settings-rows">
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">讓手機連進來</span>
+                              <span id="phoneState" class="setting-row-desc" role="status" aria-live="polite"></span>
+                            </span>
+                            <input id="phoneEnabled" class="switch" type="checkbox" />
+                          </label>
+                        </div>
+                      </section>
+                      <section class="settings-group" aria-labelledby="phoneDevicesTitle">
+                        <div class="cloud-group-head">
+                          <h3 id="phoneDevicesTitle" class="settings-group-title">我的手機</h3>
+                          <button type="button" id="phonePairBtn" class="btn btn-primary btn-sm">配對新手機</button>
+                        </div>
+                        <div id="phonePair" class="phone-pair hidden">
+                          <div id="phoneQr" class="phone-qr" role="img" aria-label="配對用的 QR 碼"></div>
+                          <div class="phone-pair-text">
+                            <p class="setting-row-title">用手機的 AxonDeck 掃這個碼</p>
+                            <p id="phonePairLeft" class="setting-row-desc"></p>
+                            <p class="setting-row-desc">這個碼等於鑰匙，不要拍給別人。</p>
+                            <span class="setting-row-control">
+                              <button type="button" id="phoneCopyBtn" class="btn btn-secondary btn-sm">複製配對碼</button>
+                              <button type="button" id="phonePairCancel" class="btn btn-secondary btn-sm">取消</button>
+                            </span>
+                          </div>
+                        </div>
+                        <div id="phoneDevices" class="settings-rows"></div>
+                      </section>
+                      <section class="settings-group" aria-labelledby="phoneRelayTitle">
+                        <h3 id="phoneRelayTitle" class="settings-group-title">中繼站</h3>
+                        <p class="setting-row-desc">手機不在家時，靠一台一直開著的伺服器把兩邊接起來。架設方式在專案的 native/axondeck-relay。</p>
+                        <div class="settings-rows">
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="phoneRelayHost"><span class="setting-row-title">位址</span></label>
+                            <input id="phoneRelayHost" class="input phone-relay-input" type="text" autocomplete="off" spellcheck="false" placeholder="relay.example.com:21130" />
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="phoneRelayKey"><span class="setting-row-title">通行碼</span></label>
+                            <input id="phoneRelayKey" class="input phone-relay-input" type="password" autocomplete="off" />
                           </div>
                         </div>
                       </section>

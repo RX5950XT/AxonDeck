@@ -1,0 +1,29 @@
+[Unit]
+Description=AxonDeck relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/opt/axondeck-relay/axondeck-relay
+EnvironmentFile=/etc/axondeck-relay.env
+Restart=always
+RestartSec=3
+LimitNOFILE=16384
+# 跟同一台上的 RustDesk 搶資源時讓它先
+CPUWeight=50
+MemoryMax=256M
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

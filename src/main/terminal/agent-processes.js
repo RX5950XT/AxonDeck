@@ -18,7 +18,7 @@ function ownedProcesses(pid, processes) {
 }
 
 /** 只採用 mtime 晚於 floor 的紀錄。shortcut: 同資料夾的子代理 jsonl 可能暫時較新，本體再寫入後下一輪改回。 */
-async function claudeLiveId(homes, cwd, floor) {
+async function claudeLiveId(homes, cwd, floor, taken) {
   if (!cwd || !Number.isFinite(floor)) return ''
   const folder = cwd.replace(/[^A-Za-z0-9-]/g, '-')
   let best = null
@@ -28,6 +28,7 @@ async function claudeLiveId(homes, cwd, floor) {
     catch (error) { if (error.code !== 'ENOENT') throw error; continue }
     for (const name of names) {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i.test(name)) continue
+      if (taken.has(name.slice(0, -'.jsonl'.length))) continue
       const stat = await fs.stat(path.join(home, 'projects', folder, name))
       if (!stat.isFile() || stat.mtimeMs <= floor) continue
       const sessionId = name.slice(0, -'.jsonl'.length)
@@ -57,12 +58,31 @@ async function claudePidFile(homes, pid) {
   return found
 }
 
-async function claudeSessionId(homes, cwd, process, peerCount) {
+/** 別的 Claude 程序正在用的對話（可能開在別的視窗、別的 App 裡）：同資料夾裡它的紀錄比較新，也不是這一顆的 */
+async function claudeTaken(homes, own, alive) {
+  const taken = new Set()
+  for (const home of homes) {
+    let names
+    try { names = await fs.readdir(path.join(home, 'sessions')) }
+    catch (error) { if (error.code !== 'ENOENT') throw error; continue }
+    for (const name of names) {
+      const pid = Number(/^(\d+)\.json$/.exec(name)?.[1])
+      if (!pid || pid === own || !alive.has(pid)) continue
+      const row = await claudePidFile([home], pid)
+      if (row) taken.add(row.sessionId)
+    }
+  }
+  return taken
+}
+
+async function claudeSessionId(homes, cwd, process, peerCount, alive) {
   const pid = await claudePidFile(homes, process.ProcessId)
   const started = Date.parse(process.StartedAt)
   const floor = pid ? pid.mtime + 2000 : started - 2001
   if (peerCount === 1) {
-    const live = await claudeLiveId(homes, cwd, floor)
+    const taken = await claudeTaken(homes, process.ProcessId, alive)
+    if (pid) taken.delete(pid.sessionId)
+    const live = await claudeLiveId(homes, cwd, floor, taken)
     if (live) return live
   }
   return pid?.sessionId || ''
@@ -192,6 +212,7 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
   const result = new Map()
   if (!terminals.some(meta => states.some(row => row.id === meta.id && Number.isSafeInteger(row.pid)))) return result
   const processes = await snapshot()
+  const alive = new Set(processes.map(row => row.ProcessId))
   for (const meta of terminals) {
     const state = states.find(row => row.id === meta.id)
     if (!Number.isSafeInteger(state?.pid)) continue
@@ -210,7 +231,7 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
         if (id) processCandidates.push(id)
       }
       if (meta.preset === 'claude') {
-        const id = await claudeSessionId(homes, meta.cwd, proc, peers.length)
+        const id = await claudeSessionId(homes, meta.cwd, proc, peers.length, alive)
         if (id) processCandidates.push(id)
       }
       if (!processCandidates.length && !meta.agentSessionId) {
@@ -225,4 +246,15 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
   return result
 }
 
-module.exports = { ownedProcesses, resumeId, identifySessions, linuxProcessSnapshot, linuxProcessName, isPresetProcess, parseDarwinPs }
+const running = { has: (pid) => { try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' } } }
+
+/** 這段 Claude 對話是不是正有程序開著；再接續一次會變成兩個分身寫同一份紀錄 */
+const claudeInUse = async (homes, sessionId) => (await claudeTaken(homes, 0, running)).has(sessionId)
+
+/** 殼層底下還有程式嗎（AI CLI 已經關掉就沒有了）；讀不到程序表時回 null */
+async function hasProgram(pid) {
+  const processes = await processSnapshot()
+  return processes.some(row => row.ProcessId === pid) ? ownedProcesses(pid, processes).length > 0 : null
+}
+
+module.exports = { claudeInUse, hasProgram, ownedProcesses, resumeId, identifySessions, linuxProcessSnapshot, linuxProcessName, isPresetProcess, parseDarwinPs }

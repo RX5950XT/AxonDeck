@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-wordmark.png" alt="AxonDeck" width="520"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/logo-wordmark-dark.svg"><img src="assets/logo-wordmark.svg" alt="AxonDeck" width="420"></picture></p>
 
 # AxonDeck
 
@@ -66,6 +66,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 - **AI 對話**：OpenAI 相容端點、多組供應商、逐字串流、圖片輸入、生圖模型、思考強度、重新生成與分叉；側欄一鍵開 ChatGPT、Gemini、Claude、Grok、DeepSeek、Meta AI 網頁版。
 - **Axon**：主對話搭配 Discord 式頻道與分類（各自獨立英文工作資料夾與記憶，彼此可互相感知與發送訊息），支援多段選字追問、收藏側欄與獨立排程／設定頁；可透過快捷鍵或本機喚醒詞（預設「Hey Axon」，離線辨識不上雲端）喚出六套主題同步的懸浮視窗並進行端到端即時語音通話；支援多螢幕扭頭跟隨與快速校準、前景跨螢幕批次操控（附發光游標與即時動作 HUD）及背景多開視窗／隱藏桌面並行操作；看畫面時螢幕四邊亮起光邊並可直接在畫面上發光框出目標。
+- **手機版（Android 13 以上）**：在外面用手機接著跟家裡電腦的 AI 對話，做法見下面「手機版」。
 - **手勢滑鼠**：不用碰滑鼠，採用「食指指向＋拇指按壓」觸控板式手勢（移動、左鍵／連點、拖曳與握拳續拖、兩指滾動、右鍵、張開手提起暫停、打電話手勢啟動語音輸入）；同頁內建 5 關互動練習場，連按兩下 Esc 立刻停止、碰一下真滑鼠自動暫停讓出 2 秒；螢幕鎖定時自動停、解鎖再繼續。系統匣也能開關。
 - **專案工作區**：專案＝本機資料夾，分頁放終端機、Monaco 編輯器、內建瀏覽器（支援 Chrome 擴充功能）；右側欄有檔案樹、Git、AI 記錄；「AI 設定」管理五家的規則檔、MCP、Skills、外掛、子代理，也看得到 Hooks。終端機分頁顯示 Claude Code、Codex、Grok、OpenCode、Antigravity 的狀態圖示（滑鼠移上去看文字與上下文用量），可一鍵建 worktree 並開 agent；Git 面板的「工作樹」列出每棵樹裡 AI 的狀態、改了幾個檔案、落後多少，也會提醒哪兩棵改到同一個檔案。
 - **額度條**：集中看 Claude Code、Codex、Antigravity、OpenCode Go、Grok、Ollama Cloud、Command Code 的已用額度與重置倒數；額度快重置提醒、5 小時窗口預熱（Claude Code／Codex／Antigravity 各自開關，自動偵測窗口沒在跑就送一句）；Claude 多帳號直接在額度卡上看額度、切換與新增；「模型轉接」一鍵讓 Claude Code 改用其他家的模型（全部列在 `/model`）、OpenCode 的供應商與模型開關、掃本機紀錄算實際 token 與花費。
@@ -77,6 +78,21 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 - **系統監控**：即時曲線與完整硬體規格、應用與網站使用時長、處理程序、風扇曲線、壓力測試、磁碟空間 treemap。
 - **Local SI**：搜尋 Hugging Face GGUF、算得出跑不跑得動、一鍵裝 llama.cpp、實測挑最快參數；載入的模型直接出現在 AI 對話，另有本機 API。
 - **反向代理**：把本機 Antigravity 與 Grok CLI 的登入轉成 OpenAI／Anthropic 相容 API（只聽 `127.0.0.1`、強制金鑰、附流量日誌）。
+
+## 手機版
+
+手機打開 AxonDeck，就能用電腦上的 Claude Code、Codex、OpenCode、Antigravity、Grok 和 Axon；事情都在電腦上做，電腦的 AxonDeck 要開著。
+
+- **Agent**：專案、舊對話、檔案與改動；開新對話選工具和模型，打 `@` 選檔案、`/` 選指令，它問問題時直接按選項，也能切到完整的終端機畫面。整頁往右滑就拉出側邊欄。
+- **Axon**：主對話、頻道、排程、收藏。在手機端允許的項目，Axon 也能用你的手機：看電量與通知、開 App、設鬧鐘、傳檔、看畫面與點按。每一項都能單獨關掉。
+- **用量與設定**：額度、花費統計、供應商、AI 設定、主題（跟電腦一起換）、震動、通知。
+
+連線全程端到端加密（Noise 協議，配對時掃 QR），中間的伺服器只看得到亂碼。第一次要做兩件事：
+
+1. **架中繼站**：在一台一直開著的 Linux 伺服器編譯 `native/axondeck-relay`（`cargo build --release`），放到 `/opt/axondeck-relay/`；`/etc/axondeck-relay.env` 寫 `AXON_RELAY_PORT` 與 `AXON_RELAY_KEY`（自己產生的長亂碼），用 `deploy/axondeck-relay.service` 開機自動跑，防火牆放行那個 TCP 埠。它很小，跟 RustDesk 放同一台沒問題。
+2. **配對**：電腦「設定 › 手機連線」填位址與通行碼、打開開關，按「配對新手機」，用手機掃 QR。要讓 Axon 讀通知或操作手機、但系統說「受限制的設定」時：App 資訊右上角 ⋮ ›「允許受限制的設定」。
+
+自己編 APK：`npm run mobile:web`，再到 `mobile/android` 跑 `gradlew assembleRelease`（要 JDK 17 與 Android SDK；簽章用環境變數 `AXONDECK_KEYSTORE`、`AXONDECK_KEYSTORE_PASSWORD`、`AXONDECK_KEY_ALIAS`）。
 
 ## 推薦本地模型
 

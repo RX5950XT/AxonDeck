@@ -3429,6 +3429,7 @@ function initWorkspacePage() {
   document.addEventListener('paste', onDocumentPaste, true)
   // 資料夾被別人改了（AI 跑完、git 換分支、另一個編輯器存檔）→ 自己更新
   electronAPI.workspace.onChanged?.(onProjectChanged)
+  electronAPI.remote.onChanged(({ what }) => { if (what === 'projects') void reloadList().catch(() => {}) })
   // 回到視窗時多半已經不一樣了（剛在別的地方 commit 過）；監看半路斷掉的也趁這時重新掛上
   window.addEventListener('focus', () => {
     refreshVisiblePanel()

@@ -559,6 +559,7 @@ function writeToPty(id, data) {
   // 那個視窗會開在 App 後面（見 main 的 `terminal/foreground.js`），先請 main 準備抬它。
   if (data.includes('\x07')) void electronAPI.terminal.raiseChildWindow?.()
   alerts.input(id, data)
+  takeFromPhone(id)
   let chain = writeChains.get(id) || Promise.resolve()
   for (const piece of splitForPty(data)) {
     chain = chain.then(() => electronAPI.terminal.write(id, piece)).catch(() => {})
@@ -939,6 +940,7 @@ function createPane(id) {
  * CLI 會照舊寬度畫在新寬度上，畫面就破了。回來時尺寸不同就補送一次。
  */
 async function openPty(id, entry, message) {
+  if (phoneSizes.has(id)) onPhoneSize({ id, ...phoneSizes.get(id) })
   const { cols, rows } = entry.term
   const snapshot = await call(electronAPI.terminal.open(id, cols, rows), message)
   if (entry.term.cols !== cols || entry.term.rows !== rows) {
@@ -1167,6 +1169,35 @@ function fitPane(entry) {
 }
 
 /**
+ * 手機正在用的終端機照手機的寬度畫；一顆終端機只有一種寬度，兩邊各量各的，CLI 會一直重排。
+ * 在電腦上點那一格或打字就拿回來。
+ * @type {Map<string, { cols: number, rows: number }>}
+ */
+const phoneSizes = new Map()
+
+/** @param {string} id @param {Pane} entry */
+function followPhone(id, entry) {
+  const size = phoneSizes.get(id)
+  if (size && (entry.term.cols !== size.cols || entry.term.rows !== size.rows)) entry.term.resize(size.cols, size.rows)
+  syncImeCaret(entry.term)
+}
+
+function onPhoneSize({ id, cols, rows }) {
+  if (cols && rows) phoneSizes.set(id, { cols, rows })
+  else if (!phoneSizes.delete(id)) return
+  const entry = panes.get(id)
+  if (!entry) return
+  entry.pane.classList.toggle('is-on-phone', phoneSizes.has(id))
+  if (phoneSizes.has(id)) followPhone(id, entry)
+  else if (visibleIds.includes(id)) fitAndSync(id, entry)
+}
+
+/** @param {string} id */
+function takeFromPhone(id) {
+  if (phoneSizes.has(id)) void electronAPI.remote.takeBack(id)
+}
+
+/**
  * 量這一格，欄列數真的變了才往 main 送 resize。
  *
  * **量完一定要走這支，不可以只 `fitPane`**：那一格被藏起來的期間（切到別的終端機、
@@ -1178,6 +1209,7 @@ function fitPane(entry) {
  * @param {Pane} entry
  */
 function fitAndSync(id, entry) {
+  if (phoneSizes.has(id)) { followPhone(id, entry); return }
   const before = `${entry.term.cols}x${entry.term.rows}`
   fitPane(entry)
   // 畫布可能需要重畫，即使切回來的欄列數沒變。
@@ -1565,6 +1597,13 @@ function initTerminalPage() {
     event.preventDefault()
     applyFontSize(fontSize + (event.deltaY < 0 ? 1 : -1))
   }, { passive: false })
+
+  hostEl?.addEventListener('pointerdown', (event) => {
+    for (const [id, entry] of panes) if (entry.pane.contains(/** @type {Node} */ (event.target))) takeFromPhone(id)
+  }, true)
+  electronAPI.remote.onTermSize(onPhoneSize)
+  void electronAPI.remote.heldSizes().then((result) => { if (result?.ok) result.data.forEach(onPhoneSize) })
+  electronAPI.remote.onChanged(({ what }) => { if (what === 'terminals') void reloadList().catch(() => {}) })
 
   electronAPI.terminal.onData(onData)
   electronAPI.terminal.onStatus(onStatus)

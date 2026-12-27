@@ -769,6 +769,25 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
+  // ===== 手機連線 =====
+  remote: {
+    status: () => ipcRenderer.invoke('remote:status'),
+    configure: (patch) => ipcRenderer.invoke('remote:configure', patch),
+    pair: () => ipcRenderer.invoke('remote:pair'),
+    cancelPair: () => ipcRenderer.invoke('remote:cancelPair'),
+    renameDevice: (id, name) => ipcRenderer.invoke('remote:renameDevice', id, name),
+    removeDevice: (id) => ipcRenderer.invoke('remote:removeDevice', id),
+    ringDevice: (id) => ipcRenderer.invoke('remote:ringDevice', id),
+    /** 手機正在用自己寬度的終端機 */
+    heldSizes: () => ipcRenderer.invoke('remote:heldSizes'),
+    takeBack: (id) => ipcRenderer.invoke('remote:takeBack', id),
+    onStatus: (callback) => { ipcRenderer.on('remote:status', (_event, payload) => callback(payload)) },
+    onPaired: (callback) => { ipcRenderer.on('remote:paired', (_event, payload) => callback(payload)) },
+    /** 手機動了專案、終端機或設定：重抓 */
+    onChanged: (callback) => { ipcRenderer.on('remote:changed', (_event, payload) => callback(payload)) },
+    onTermSize: (callback) => { ipcRenderer.on('remote:termSize', (_event, payload) => callback(payload)) }
+  },
+
   // ===== Axon（AI 助手）=====
   axon: {
     state: () => ipcRenderer.invoke('axon:state'),

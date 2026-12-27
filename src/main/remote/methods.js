@@ -1,0 +1,158 @@
+'use strict'
+
+/**
+ * 只有手機用得到的功能（`remote:*`）：跟對話、看終端機畫面、開新對話、傳檔、供應商。
+ * 其餘直接走電腦畫面在用的那批 IPC（`policy.js` 列出來的）。
+ */
+
+const transcript = require('./transcript')
+const { firstWords, startModel } = require('./launch')
+const agents = require('../workspace/agents')
+const { fail } = require('../user-error')
+
+/** 終端機現在是哪一段對話；還沒綁上（剛開的 Codex）就回 null 等下一次 */
+function terminalSpot(id) {
+  let known = null
+  return async () => {
+    const meta = await require('../terminal/store').get(id)
+    if (!meta) return null
+    const agent = meta.claudeSessionId && !meta.agentSessionId ? 'claude' : meta.preset
+    const sessionId = meta.agentSessionId || meta.claudeSessionId
+    if (!sessionId || !agents.AGENTS[agent]) return null
+    if (known?.sessionId === sessionId && Date.now() - known.at < 60000) return known
+    return (known = { agent, sessionId, found: await find(meta.cwd, agent, sessionId), at: Date.now() })
+  }
+}
+
+async function find(cwd, agent, sessionId) {
+  try { return await agents.findSessionFile(cwd, agent, sessionId) } catch (error) {
+    const owned = agents.ownedConversation(agent, sessionId)
+    if (owned) return owned
+    if (error?.code === 'SESSION_NOT_FOUND') throw Object.assign(error, { code: 'ENOENT' })
+    throw error
+  }
+}
+
+/** 接續之前先看這段對話是不是正開在別的視窗；兩份一起跑會搶著改同一份檔案、寫同一份紀錄 */
+async function onlyOnce(agent, sessionId) {
+  if (agent !== 'claude' || !sessionId) return
+  if (await require('../terminal/agent-processes').claudeInUse(agents.claudeHomes(), String(sessionId))) {
+    throw fail('SESSION_IN_USE', '這段對話正開在電腦的另一個視窗，在這裡接著講會變成兩個同時做。先關掉那一個，或開新對話。')
+  }
+}
+
+/**
+ * @param {{ screens: any, files: any, terminal: () => any, workspace: () => any, providers: () => Promise<any>,
+ *   welcome: () => Promise<any>, call: (channel: string, link: any, args: any[]) => Promise<any>, setTheme: (theme: string) => any }} deps
+ */
+function createMethods({ screens, files, terminal, workspace, providers, welcome, call, setTheme }) {
+  /** @type {Map<any, { stop: () => void, spot: () => Promise<any> }>} */
+  const follows = new Map()
+
+  function unfollow(link) {
+    follows.get(link)?.stop()
+    follows.delete(link)
+  }
+
+  async function follow(link, target) {
+    unfollow(link)
+    let spot
+    if (typeof target?.terminal === 'string') spot = terminalSpot(target.terminal)
+    else {
+      const project = await projectOf(target?.project)
+      const found = await find(project.path, target.agent, target.session)
+      spot = async () => ({ agent: target.agent, sessionId: target.session, found })
+    }
+    const tag = String(target?.tag || '')
+    follows.set(link, { spot, stop: transcript.follow({ locate: spot, onTurns: (payload) => link.event('remote:turns', { ...payload, tag }) }) })
+    return true
+  }
+
+  async function projectOf(id) {
+    const project = (await workspace().listProjects()).find((row) => row.id === id)
+    if (!project) throw fail('NO_PROJECT', '找不到這個專案')
+    return project
+  }
+
+  async function create(link, { projectId, preset, resume }) {
+    const project = projectId ? await projectOf(projectId) : null
+    const made = await call('terminal:create', link, [{
+      preset, ...(project ? { projectId: project.id, cwd: project.path } : {}), ...(resume ? { agentSessionId: String(resume) } : {})
+    }])
+    if (!made?.ok) throw fail(made?.error?.code || 'NO_TERMINAL', made?.error?.message || '終端機開不起來')
+    return made.data
+  }
+
+  /** 沒在跑的終端機一打開就會接續舊對話，先確定別處沒開著 */
+  async function wakeable(link, session) {
+    const rows = await call('terminal:list', link, [])
+    const state = (rows?.data || []).find((row) => row.id === session.id)?.state
+    if (!['running', 'idle'].includes(state)) await onlyOnce(session.preset, session.agentSessionId || session.claudeSessionId)
+  }
+
+  async function watch(link, id, cols, rows) {
+    const session = await require('../terminal/store').get(String(id))
+    if (session) await wakeable(link, session)
+    return screens.watch(link, id, cols, rows)
+  }
+
+  /** 開一顆新終端機並送出第一句；`resume` 是要接續的舊對話，`terminal` 是已經有、但還沒跑起來的那顆 */
+  async function start(link, { terminal: existing, model, text, cols, rows, ...wanted } = {}) {
+    if (!existing) await onlyOnce(wanted.preset, wanted.resume)
+    const session = existing ? await require('../terminal/store').get(String(existing)) : await create(link, wanted)
+    if (!session) throw fail('NO_TERMINAL', '這個工作階段已經不在了')
+    if (existing) await wakeable(link, session)
+    const { command } = await terminal().openSession(session.id, Number(cols) || 120, Number(rows) || 32, startModel(session.preset, model))
+    const words = { command, text: typeof text === 'string' ? text.trim().slice(0, 100000) : '' }
+    if (words.command || words.text) {
+      void firstWords(terminal(), session, words).catch((error) => {
+        console.warn('[remote] 第一句沒送出去：', error?.code || error?.message)
+        link.event('remote:unsent', { id: session.id, text: words.text })
+      })
+    }
+    return session
+  }
+
+  const own = {
+    'remote:welcome': () => welcome(),
+    'remote:theme': (link, theme) => setTheme(theme),
+    'remote:follow': follow,
+    'remote:unfollow': (link) => { unfollow(link); return true },
+    'remote:earlier': async (link, before) => {
+      const spot = await follows.get(link)?.spot()
+      if (!spot || !Number.isSafeInteger(before)) return { turns: [], before: null }
+      const page = await transcript.page(spot.found, spot.agent, before)
+      return { session: spot.sessionId, turns: page.turns, before: page.before }
+    },
+    'remote:watch': watch,
+    'remote:unwatch': (link) => { screens.unwatch(link); return true },
+    'remote:size': (link, cols, rows) => screens.resize(link, cols, rows),
+    'remote:start': start,
+    'remote:uploadBegin': (link, name) => files.begin(name),
+    'remote:uploadPart': (link, id, data) => files.append(id, data),
+    'remote:uploadEnd': (link, id) => files.finish(id),
+    'remote:fetch': async (link, projectId, relPath, offset) => {
+      const { resolveExisting } = require('../workspace/files')
+      return files.fetch(resolveExisting((await projectOf(projectId)).path, String(relPath || '')), offset)
+    },
+    'remote:fetchPath': (link, file, offset) => {
+      if (typeof file !== 'string' || !require('path').isAbsolute(file) || /[\0\r\n]/.test(file)) throw fail('BAD_PATH', '這個檔案路徑不對')
+      return files.fetch(file, offset)
+    },
+    'remote:providers': async () => (await providers()).list(),
+    'remote:saveProvider': async (link, row) => (await providers()).save(row),
+    'remote:removeProvider': async (link, id) => (await providers()).remove(id)
+  }
+
+  return {
+    start, spotOf: terminalSpot,
+    has: (method) => Object.hasOwn(own, method),
+    run: (link, method, args) => own[method](link, ...args),
+    leave(link) {
+      unfollow(link)
+      screens.unwatch(link)
+    }
+  }
+}
+
+module.exports = { createMethods }

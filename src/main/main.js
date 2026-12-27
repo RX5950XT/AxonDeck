@@ -1,8 +1,11 @@
 const {
-  app, BrowserWindow, ipcMain, session, desktopCapturer, screen, shell, dialog,
+  app, BrowserWindow, ipcMain: electronIpc, session, desktopCapturer, screen, shell, dialog,
   Menu, Tray, nativeImage, protocol, webContents, net, globalShortcut
 } = require('electron')
 const path = require('path')
+// 登記的處理函式另外留一份：手機連進來時走同一批功能（remote/policy.js 決定能用哪些）
+const remoteRegistry = require('./remote/registry')
+const ipcMain = remoteRegistry.wrap(electronIpc)
 const { DEV_URL } = require('./dev-url')
 const fs = require('fs')
 const platform = require('./platform')
@@ -97,6 +100,7 @@ const { registerStudioIpc } = require('./studio/ipc')
 const { registerHandsIpc } = require('./hands/ipc')
 const { registerAxonIpc } = require('./axon/ipc')
 const { registerExplorerIpc } = require('./explorer/ipc')
+const { registerRemoteIpc } = require('./remote/ipc')
 
 const bootStartedAt = Date.now()
 function bootLog(step) {
@@ -229,6 +233,8 @@ let screentimeMod = null
 let studioMod = null
 let handsMod = null
 let axonMod = null
+/** @type {ReturnType<typeof import("./remote").createRemote> | null} */
+let remoteMod = null
 let ccSwitchMod = null
 let codeUsageMod = null
 let hfModelsMod = null
@@ -243,6 +249,7 @@ let pageWindows = null
 function sendToPages(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
   pageWindows?.broadcast(channel, payload)
+  remoteMod?.event(channel, payload)
 }
 // 功能頁自己判斷不了 App 在不在前景：焦點進 webview 時，頁面也算失焦（Telegram 靠這個決定要不要維持前景）
 app.on('browser-window-focus', () => pageWindows?.broadcast('pages:appFocus', true))
@@ -835,11 +842,37 @@ function documentsPath() {
   try { return app.getPath('documents') } catch { return path.join(app.getPath('home'), 'Documents') }
 }
 
+/** 手機連線：開著才連中繼站。跟畫面共用同一批 IPC，這裡只補它專用的東西 */
+function loadRemote() {
+  if (remoteMod) return remoteMod
+  const toPages = (channel, payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+    pageWindows?.broadcast(channel, payload)
+  }
+  remoteMod = require('./remote').createRemote({
+    userDataPath: app.getPath('userData'),
+    version: app.getVersion(),
+    terminal: loadTerminal,
+    workspace: loadWorkspace,
+    providers: async () => require('./remote/providers').createProviders(await initStore(), saveCloudProviders),
+    theme: () => normalizeTheme(store?.get('theme')),
+    setTheme: (theme) => applySafeAppSetting('theme', theme),
+    tellPages: toPages
+  })
+  remoteRegistry.setOnDone(remoteMod.noteLocal)
+  require('electron').powerMonitor.on('resume', () => remoteMod.refresh())
+  return remoteMod
+}
+
 /** Axon（AI 助手）：第一次進那一頁才載；做事的程序要送出第一句話才開 */
 function loadAxon() {
   axonMod ||= require('./axon/service').createAxonService({
     userDataPath: app.getPath('userData'),
     documentsPath: documentsPath(),
+    toPhones: (payload) => remoteMod?.event('axon:event', payload),
+    phone: (wanted, tool, args, timeoutMs) => loadRemote().askPhone(wanted, tool, args, timeoutMs),
+    phones: async () => (await loadRemote().status()).devices,
+    terminals: (args) => loadRemote().deskAgents(args),
     getStore: async () => { if (!store) await initStore(); return store },
     playAudio: (payload) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('axon:speakAudio', payload)
@@ -948,6 +981,7 @@ function loadAxon() {
     },
     // stay＝提醒：留在畫面上等使用者按掉
     notify: (title, body, threadId, stay = false) => {
+      remoteMod?.broadcast('notify', { kind: stay ? 'reminder' : 'axon', thread: threadId, title, body })
       const { Notification } = require('electron')
       if (!Notification.isSupported()) return
       const note = new Notification({ title, body, icon: APP_ICON, timeoutType: stay ? 'never' : 'default' })
@@ -1369,6 +1403,7 @@ function mainBackgroundColor() {
  * @param {Electron.IpcMainInvokeEvent} event
  */
 function assertMainWindowSender(event) {
+  if (remoteRegistry.isPhone(event)) return true
   if (!mainWindow || mainWindow.isDestroyed()) return false
   return (event.sender === mainWindow.webContents || pageWindows?.owns(event.sender))
     && event.senderFrame === event.sender.mainFrame
@@ -3152,6 +3187,22 @@ registerHandsIpc({
   isMainSender: assertMainWindowSender
 })
 
+registerRemoteIpc({
+  ipcMain,
+  service: {
+    status: () => loadRemote().status(),
+    configure: (patch) => loadRemote().configure(patch),
+    pair: () => loadRemote().pair(),
+    cancelPair: () => loadRemote().cancelPair(),
+    renameDevice: (id, name) => loadRemote().renameDevice(id, name),
+    removeDevice: (id) => loadRemote().removeDevice(id),
+    ringDevice: (id) => loadRemote().ringDevice(id),
+    heldSizes: () => loadRemote().heldSizes(),
+    takeBack: (id) => loadRemote().takeBack(id)
+  },
+  isMainSender: assertMainWindowSender
+})
+
 registerAxonIpc({
   ipcMain,
   service: {
@@ -3779,6 +3830,7 @@ app.whenReady().then(() => {
       try { loadScreentime().start() } catch (err) {
         console.error('[screentime] start failed:', err?.message || err)
       }
+      void loadRemote().start()
       loadStudio().resume().catch((err) => console.error('[studio] resume failed:', err?.code || err))
       const sysmon = loadSysmon()
       try { sysmon.start('normal', { background: true }) } catch (err) {
@@ -3866,6 +3918,7 @@ app.on('before-quit', (e) => {
     : Promise.resolve()
   try { require('./terminal/claude-hooks').stop() } catch { /* 沒裝過 */ }
   try { require('./terminal/agent-status').stop() } catch { /* 沒啟動過 */ }
+  try { remoteMod?.shutdown() } catch (err) { console.error('[remote] shutdown failed:', err) }
   // 檔案總管收自己的 fs.watch，並休眠本 App 用過的 UFFS 索引，保留 daemon／磁碟快取。
   // 殼層 sidecar 要一起收：它抓著 IContextMenu COM 物件，不放會留程序。
   const stopExplorer = explorerMod

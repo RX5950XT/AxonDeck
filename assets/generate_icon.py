@@ -1,11 +1,14 @@
 """
 AxonDeck Icon Generator
-來源：assets/logo.png（透明底 AD 標誌，1024×1024）
+來源：assets/logo.svg（夜航：帆、月、甲板；深藍底＋月白兩色）
 輸出：assets/ 與 build/ 的 icon.ico（16～256）＋ icon.icns（macOS 16～1024）＋ icon.png ＋ icon_<size>.png
 """
 import io
 import os
+import shutil
 import struct
+import subprocess
+import tempfile
 
 from PIL import Image
 
@@ -28,6 +31,26 @@ ICNS_TYPES = [
 ]
 
 
+BROWSERS = ['msedge', 'google-chrome', 'chromium', 'chrome', r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome']
+
+
+def render_logo() -> Image.Image:
+    """用瀏覽器把 logo.svg 畫成 1024×1024 的透明 PNG"""
+    browser = next((found for found in map(shutil.which, BROWSERS) if found), None)
+    if not browser:
+        raise SystemExit('要有 Edge 或 Chrome 才能畫 logo.svg')
+    with open(os.path.join(SCRIPT_DIR, 'logo.svg'), encoding='utf-8') as f:
+        svg = f.read()
+    dest = os.path.join(SCRIPT_DIR, 'logo.png')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        page = os.path.join(tmp, 'logo.html')
+        with open(page, 'w', encoding='utf-8') as f:
+            f.write(f'<style>body{{margin:0}}svg{{display:block;width:1024px}}</style>{svg}')
+        subprocess.run([browser, '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--default-background-color=00000000',
+                        f'--user-data-dir={tmp}', '--window-size=1024,1024', f'--screenshot={dest}', page], check=True, timeout=60, stderr=subprocess.DEVNULL)
+    return Image.open(dest).convert('RGBA')
+
+
 def write_icns(logo: Image.Image, dest: str) -> None:
     cache = {}
     chunks = []
@@ -45,7 +68,7 @@ def write_icns(logo: Image.Image, dest: str) -> None:
 
 
 def main():
-    logo = Image.open(os.path.join(SCRIPT_DIR, 'logo.png')).convert('RGBA')
+    logo = render_logo()
     for out_dir in (SCRIPT_DIR, BUILD_DIR):
         frames = [logo.resize((size, size), Image.LANCZOS) for size in SIZES]
         for size, frame in zip(SIZES, frames):

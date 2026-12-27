@@ -36,6 +36,11 @@ const ACTION_LABELS = {
   list_windows: '找視窗', bg_observe: '查看', bg_act: '操作',
   status: '看狀態', start: '啟動', stop: '停止', load: '載入模型', unload: '卸載模型', jobs: '看進度', cancel: '取消'
 }
+const PHONE_LABELS = {
+  status: '看狀態', notifications: '看通知', notify: '跳通知', say: '唸出來', ring: '讓它響', clipboard_get: '讀剪貼簿', clipboard_set: '放進剪貼簿',
+  list_apps: '找 App', open_app: '開 App', open_url: '開網址', alarm: '設鬧鐘', timer: '設倒數', torch: '手電筒', volume: '調音量', media: '控制播放',
+  location: '看位置', send_file: '傳檔案', observe: '看畫面', act: '操作畫面', stop: '收工'
+}
 const actionLabel = (action, fallback) => ACTION_LABELS[action || fallback] || '操作'
 
 /** 每種工具用一句白話說在做什麼 */
@@ -74,9 +79,11 @@ const LABELS = {
   axondeck_tts: ({ text }) => ['語音朗讀', firstLine(text)],
   axondeck_translate: ({ pdf_path: pdfPath, text }) => [pdfPath ? 'PDF 翻譯' : '翻譯', pdfPath ? baseName(pdfPath) : firstLine(text)],
   axondeck_system: ({ scope }) => ['查看系統狀態', { processes: '程式排行', screentime: '使用時長' }[scope] || '硬體與溫度'],
+  axondeck_terminals: ({ action, text }) => [{ read: '讀 AI 對話', send: '傳話給 AI 終端機', start: '開新的 AI 對話' }[action] || '看有哪些 AI 終端機', firstLine(text)],
   axondeck_usage: ({ scope }) => ['查看額度與花費', scope === 'spend' ? '花費' : '額度'],
   axondeck_imagegen: ({ action, type, prompt }) => [action === 'generate' ? (type === 'video' ? '本機生成影片' : '本機生成圖片') : `本機生圖：${actionLabel(action, 'status')}`, firstLine(prompt)],
   axondeck_navigate: ({ page, url, folder }) => ['操作 App 畫面', page || url || baseName(folder)],
+  phone_control: ({ action, app, url, text, title }) => [`手機：${PHONE_LABELS[action] || '操作'}`, app || (url ? hostOf(url) : '') || title || firstLine(text)],
   cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${actionLabel(action, 'observe')}`, url ? hostOf(url) : (sid || '')],
   cua_desktop: ({ action, summary, command, desktop, screen }) => {
     if (action === 'fg_observe') return ['前景擷取畫面', screen || '目前螢幕']

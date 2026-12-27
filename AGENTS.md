@@ -18,6 +18,7 @@ npm run electron:build   # 正式 NSIS（pack-preview --release），只在發�
 npm run build:probe      # Rust：axondeck-probe.exe＋axondeck-term.exe＋axondeck-shell.exe → resources/probe/（Mac／Linux 用 build:probe:mac，只編 axondeck-probe）
 npm run build:studio     # Rust：axondeck-studio.exe＋axondeck_vcam.dll → resources/studio/（降噪、去背、虛擬鏡頭、手勢、扭頭、喚醒詞；實體鏡頭一律走 camera/，三處自動共用）
 npm run build:studio:linux  # Linux：只編 axondeck-studio（麥克風、手勢、扭頭、喚醒詞），release-linux.yml 會跑；Mac 用 build:studio:mac
+npm run mobile:web       # 手機介面 → mobile/android 的 assets；再到 mobile/android 跑 gradlew assembleDebug／assembleRelease（JDK 17）
 npm run build:shell      # 只重編 Rust 殼層 sidecar axondeck-shell.exe → resources/probe/
 npm run build:sensors / build:media   # 感測器 sidecar（.NET）／原生媒體 runtime
 npm run electron:pack:mac / electron:build:mac       # macOS（只能在 Mac 或 CI 跑）：.app 預覽／DMG＋ZIP
@@ -198,6 +199,15 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - Ctrl+G 橋接：batch 只能 ASCII、路徑不出 batch；`EDITOR=notepad` 不算使用者選過；`EDITOR`／`VISUAL` 都要蓋；存檔不收分頁、關分頁才放走；放走過的請求進忽略名單。
 - 桌布：store 只存檔名、renderer 轉 `blob:`（CSS 塞 data URI 超過約 2M 字元會安靜失效）；強度下限 10；管理員終端機用 `Start-Process -Verb RunAs` 開 host；host 模式 userData 指到暫存。
 
+### 手機連線（`src/main/remote/`、`mobile/`、`native/axondeck-relay`）
+- 中繼站只轉送密文，協議改動要三邊一起改：Rust 中繼站、`noise.js`／`codec.js`、Kotlin。手機能叫的功能只有 `policy.js` 的 `CHANNELS` 與 `methods.js` 的 `remote:*`，新的 IPC 預設不開放。
+- 中繼站位址與通行碼不可寫進版控、不可印到日誌。
+- **不要用 `/model 名稱` 替使用者換模型**：Claude 會把它存成 `~/.claude/settings.json` 的預設。開新對話指定模型走 `openSession(…, model)`，啟動指令帶 `--model`。
+- 自動打字前要確認 CLI 真的在（`programAlive`）又沒停在選單（信任資料夾、登入）：CLI 沒開起來時，那句話會被殼層當指令執行（`launch.js`）。
+- 同一段 Claude 對話不能兩邊同時開：接續前先問 `claudeInUse`（`~/.claude/sessions/<pid>.json`）。猜「這顆終端機是哪段對話」也要排除別的程序登記的。
+- 手機配對先存成 `next`，收到電腦的 `welcome` 才換掉舊的；Android 重開 App 會重送舊的配對連結，用過的要擋。
+- 側欄橫滑：`touch-action` 只算到最近的捲動容器，每一層都要 `pan-y`。隱藏中的輸入框量不到高度，用 CSS `field-sizing`。
+
 ### Local SI／本地 LLM／翻譯
 - Breeze-TTS-2 Q8 走獨立 `breeze-server`，不可送進 llama router／preset。模型下載連帶安裝 `breezeruntime`，兩者以固定 SHA-256 校驗；移除任一者前先停 Breeze。參考音訊由 main 對話框選取，renderer 只持 token；聲音收藏在 `userData/breeze-tts/voices`，不隨模型移除。
 - 推論一律 llama-server router 模式；關思考明寫 `reasoning = off`；`/metrics` 要 `--metrics` 且帶 `?model=`。
@@ -279,6 +289,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 | 編輯器／瀏覽器 | `probe-editor-formats.js` `e2e-browser-extensions.js` |
 | 檔案總管 | `probe-explorer-watch-scroll-cdp.js` |
 | 終端機 | `test-term-agent.js`（fixtures 在 `scripts/fixtures/term-agent/`） |
+| 手機連線 | `test-remote-noise.js` |
 | 用量／額度 | `test-code-usage.js` `test-claude-accounts.js` |
 | Grok 反代 | `test-grok-proxy.js` |
 | 系統監控 | `cargo test` |

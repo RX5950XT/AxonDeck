@@ -209,7 +209,18 @@ async function listRunningUnder(req) {
   })
 }
 
-async function openSession(id, cols, rows) {
+/** 這顆終端機裡是不是還有程式在跑；不知道就回 null */
+async function programAlive(id) {
+  const states = IN_PROCESS ? terminal.sessionStates() : await getClient().request('list')
+  const pid = (states || []).find(state => state.id === id)?.pid
+  return Number.isSafeInteger(pid) ? require('./agent-processes').hasProgram(pid) : null
+}
+
+/**
+ * `model` 只管這一次：改成先開空殼層，`snapshot.command` 交給呼叫端打。
+ * 不能用 `/model 名稱`——Claude 會把它存成使用者以後的預設。已經在跑的不理會。
+ */
+async function openSession(id, cols, rows, model = '') {
   const meta = await store.get(String(id || ''))
   if (!meta) {
     const error = new Error('NO_SESSION')
@@ -230,11 +241,15 @@ async function openSession(id, cols, rows) {
   const existing = states.some(item => item.id === safe.id)
   await agentResume.begin(safe, existing)
   void activity.follow(safe)
+  const bare = Boolean(model) && !existing
+  const opened = bare ? { ...safe, preset: 'shell', agentSessionId: '', claudeSessionId: '' } : { ...safe }
   const snapshot = IN_PROCESS
-    ? terminal.openSessionWithMeta({ ...safe }, cols, rows, editor, editorDir)
-    : await getClient().request('open', { sessionId: safe.id, meta: safe, cols, rows, editor, editorDir }, true)
+    ? terminal.openSessionWithMeta(opened, cols, rows, editor, editorDir)
+    : await getClient().request('open', { sessionId: safe.id, meta: opened, cols, rows, editor, editorDir }, true)
   if (snapshot?.cwd) links.noteCwd(meta.id, snapshot.cwd)
-  return { ...snapshot, hasHistory: existing || Boolean(safe.agentSessionId || safe.claudeSessionId) }
+  noteSize(meta.id, cols, rows)
+  const command = bare ? `${store.startupCommand(safe.preset, safe.claudeSessionId, safe.agentSessionId)} --model "${model}"` : ''
+  return { ...snapshot, command, hasHistory: existing || Boolean(safe.agentSessionId || safe.claudeSessionId) }
 }
 
 /**
@@ -362,6 +377,11 @@ async function navJump(id, req) {
   return require('./nav-jump').requestJump(dir, String(id || ''), req)
 }
 
+/** 手機只看不調寬度時，要照現在的寬高畫 */
+function noteSize(id, cols, rows) {
+  if (cols && rows) emit('terminal:size', { id, cols, rows })
+}
+
 /** 背景 agent 的系統通知要叫視窗、切功能頁，那些在 main 手上：由 main 注入（`agent-notify.js`） */
 let notifier = () => false
 
@@ -401,6 +421,7 @@ module.exports = {
   hostState,
   restartHost,
   openSession,
+  programAlive,
   deleteSession,
   writeSession,
   resolveLinks: links.resolveLinks,
@@ -423,9 +444,12 @@ module.exports = {
   // 終端機桌布：檔案在 main 手上，renderer 只拿得到 data: URI（見 background.js）
   backgroundImage: background.dataUri,
   adoptBackground: background.adopt,
-  resizeSession: (id, cols, rows) => IN_PROCESS
-    ? terminal.resizeSession(String(id || ''), cols, rows)
-    : getClient().request('resize', { sessionId: String(id || ''), cols, rows }),
+  resizeSession: (id, cols, rows) => {
+    noteSize(String(id || ''), cols, rows)
+    return IN_PROCESS
+      ? terminal.resizeSession(String(id || ''), cols, rows)
+      : getClient().request('resize', { sessionId: String(id || ''), cols, rows })
+  },
   killSession: (id) => IN_PROCESS
     ? terminal.killSession(String(id || ''))
     : getClient().request('kill', { sessionId: String(id || '') }),

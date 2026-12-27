@@ -1,0 +1,18 @@
+[package]
+name = "axondeck-relay"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+ed25519-dalek = { version = "2.2.0", default-features = false, features = ["std", "fast"] }
+hmac = "0.12.1"
+sha2 = "0.10.9"
+tokio = { version = "1.48.0", default-features = false, features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

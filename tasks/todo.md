@@ -3,13 +3,20 @@
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
+## 進行中：手機版（Android）＋新 Logo（2026-12-27，已推上 master，還沒發行）
+
+- 已完成：中繼站（Rust，跟 RustDesk 同一台 OCI VPS，systemd `axondeck-relay`，位址與通行碼只在那台的 `/etc/axondeck-relay.env`）、電腦端 `src/main/remote/`、手機 App `mobile/`（三頁）、Axon 工具 `phone_control` 與 `axondeck_terminals`、設定頁「手機連線」、新 Logo「夜航」（來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸）。
+- 容量實測：1000 對同時掛著 17.8 MB 記憶體；臺灣連過去延遲約 148 ms、全速 28.8 Mbps。
+- 真機（Pixel 6a、release 版 APK）走過：三頁、側欄、鍵盤、震動、返回、通知、選項卡片、附件與分享、Wi-Fi／行動網路互換（4 秒接回）、關螢幕仍連著、手機能力（含操作手機、讀通知、位置、停止鈕）。沒在真機驗：掃 QR 的鏡頭畫面、拍照與相簿、鬧鐘、播放鍵、開機自動接回、從檔案安裝時的「受限制的設定」。
+- 踩雷：補送等候中的終端機輸出前要先清掉 `early`（曾無限迴圈吃到 1.6 GB）；`Ui` 的畫面與通道認擁有者（Activity 重開時舊的比新的晚收，會把新的拆掉）。
+- [ ] 正式簽章的金鑰（使用者決定放哪）；沒設時 release 用 debug 簽章。
+- [ ] 同一台 VPS 的 `a1grab.timer` 每 3 分鐘搶一台免費 A1（2 核心／12 GB），使用者要繼續搶；搶到後可把中繼站搬過去。
+
 ## 現況（交接）
 
 - AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；目前 v2.0.0（2026-12-27）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。2026-12-06 macOS 移植（`feat/macos-port`）併進 master，與既有 Linux 移植整合成三平台，規則見 AGENTS「三平台開發」。
 - 十三頁 `data-page`（含 `axon`、`hands`、`studio`）：`chat`（SI：Agent／Chat，主區 `setChatPaneMode('chat'|'workspace'|'web'|'telegram'|'tools')`；對話參數為貼著按鈕的浮動彈窗 `.chat-params-popover`，改了自動存）、`browser`、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底、三顆入口 `#quotaDock`（供應商／用量統計／合併後的 Port·資源，無手動同步與 Port 重整鈕，皆自動更新）搬到右側欄底（右欄收起／≤900px 回條上），抽屜高度由 `fitDrawer` 量成蓋滿上方那塊。原 CC Proxy 頁已拆：供應商／用量統計是額度條抽屜、MCP／子代理（`cc-agents.js`）／外掛（`cc-plugins.js`）／Skills／規則檔（可一鍵同步到各家，`skills.syncRules`）／Hooks（唯讀，`cc-loaded.js`）是「AI 設定」（`tools` 主畫面，分頁一次看一種，外框、篩選與每列長相在 `cc-tools-view.js` 的 `itemRow`）、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
-- 2026-12-01 精簡：`scripts/` 只留建置工具與 AGENTS「驗證方式」表列的核心守門腳本（其餘 226 支測試／探針已刪，查 git log 可取回），程式碼總行數 21.9 萬→16.7 萬。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。2026-12-18：背景頁滿 1 分鐘放掉畫面＋外殼被蓋住不畫，各頁逛過後停在設定頁實測 306→82 MB；agy 背景更新器跳黑視窗已關；agy 輸入框卡 `Read loop` 雜訊會自動重畫清掉。
-- 2026-12-22 終端機通知改「送出一次最多講一次」；側欄／分頁狀態改用 AI CLI 自己報的（五家在 Windows 實測，v1.98.2；要重開終端機宿主才全部生效，規則見 AGENTS 終端機段）。
 
 ### 跨模組架構
 - 每頁一個 WebContentsView（`page-windows.js`），主視窗外殼是 `index.html?host=1`；`app.js` 先 import `page-content.js` 移除非本頁 `.page`，外置對話框用 `data-page-content`。maximize／restore 要重設 view 尺寸；外殼標題列不設拖曳區。
@@ -57,16 +64,12 @@
 - 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。
 - 架構：`native/axondeck-studio`（Rust）`mic`／`camera` 各一支程序，stdin/stdout 一行一個 JSON，stdin 斷就自己結束；`src/main/studio/` 管下載（`<userData>/studio`）、設定（`studio.json`）、監督、安裝。沒程式在用就放掉實體裝置與模型；去背失敗時整格不送，絕不外流原背景。
 - 地雷：虛擬鏡頭共用記憶體 `Global\AxonDeckVirtualCamera` 只有 Frame Server 建得起來，自己載 DLL 測會「存取被拒」屬正常；裝 VB-CABLE 會搶預設喇叭，`guard-defaults` 負責還原；裝完由 `name-cable` 改名「AxonDeck 麥克風」（使用者原本就有的不改）；鏡頭在暗處會自己降到 5–8 張／秒，不是引擎慢。
-- 實測：降噪輸出對官方算法 SNR 74.7 dB、延遲 50 ms、約 26% 單核／52 MB；去背 720p 每張約 26 ms（顯示卡滿載時）。P3M-500-NP 抽 167 張：邊緣誤差 RVM 8.5%／輕量 14.2%，重疊率 97.0%／95.5%。
 - [ ] 自製麥克風的路：usbip-win2（BSD-2，驅動有微軟簽章）＋自己模擬一支 USB 麥克風，不需要音訊驅動。0.9.8.1 收資料路徑有確認的藍畫面（issue #209，2026-12-05 只修在 develop），等含修正的簽章版再評估。
 - Linux（2026-12-21）只有麥克風：`pactl` 建 null sink `axondeck_mic_sink`＋remap source `axondeck_mic`（不用 root；伺服器重開後，功能開著時引擎補建），收送音走 `parec`／`pacat`（pulseaudio-utils，deb／rpm 已列 Recommends），ORT 用官方 CPU tgz。WSL 私人 PipeWire／PulseAudio＋假麥克風實測：下載→建立→自動開關→試聽→補建都過，輸出對離線降噪相似度 0.97。不做虛擬鏡頭（v4l2loopback 要 root＋Secure Boot 簽章）；macOS 整頁隱藏（要 Apple 付費簽章）。真機桌面、arm64 未驗。
-- 2026-12-21 虛擬鏡頭實機驗過：Media Foundation／DirectShow 都列得到、有畫面，使用中更新、移除、重裝、App 沒開（灰畫面）都正常。「同時給兩個程式用」是 Windows 逐台鏡頭的開關（未公開 API，移除重裝會重置），頁面只帶使用者過去；打開後 Windows 會鎖定單一解析度。同一顆鏡頭對 NVIDIA Broadcast：CPU 28%／70% 單核、記憶體 488／2060 MB、顯存 182／361 MB（它的含麥克風）。
 - 地雷：隱藏視窗沒有畫面更新，`<dialog>` 的 `close` 不會觸發，自動化按完確認要先截一張圖；更新 DLL 後 Frame Server 還載著舊版，要等它閒置重啟才換新。
 - [ ] 真人講話的 Discord 通話（要使用者在場）。
-
 ### 2026-12-22 全專案檢查與修正（82 條，v1.98.3 已發行，三平台 20 個檔齊；Apple 晶片 runner 滿載時 job 等 15 分鐘會被取消、steps=0，`gh run rerun <id> --failed` 重排即可）
 - 改到：檔案操作／編輯視窗／聊天／語音的「會弄丟東西」、超頻結構大小與讀不到出廠值就不開放、反代圖片與 429、換帳號額度、視窗當掉重開、設定檔損壞自動備份重建、背景輪詢降頻（nvidia-smi 只在看監控頁時開）、淺色對比、選單鍵盤、提示改 popover（才蓋得過彈窗）。打包版實測過：12 頁無例外、900–1100px 標題列、刪除／還原／撞名／復原、圖片分頁跟著磁碟換、編輯視窗原檔被刪、頁面當掉重開。
-- 第二輪實測（假麥克風＋真模型＋真上游）：語音輸入、字幕停止、轉錄取消、瀏覽器權限、`\\localhost` 網路刪除、反代工具圖片與生圖串流都過；另修三個：翻譯中取消要立刻停、權限查詢沒問過不可回 denied、下載完重讀 router 會打斷推論（`waitForIdle`，問不到 metrics 算忙）。macOS 丟垃圾桶遇跨磁碟（EXDEV）回 `NO_RECYCLE`，跟 Windows 一樣先問再永久刪除。只剩超頻「套用」要使用者自己按。
 
 ### 需要真帳號或真硬體才驗得了
 - [ ] Claude 官方訂閱多帳號：「登入新帳號」與切換未用第二個真帳號走過。 Antigravity 重置次數：等真的收到一次，按「使用」驗兌換（目前只驗過假上游＋真查詢）。
@@ -76,18 +79,14 @@
 - [ ] 真 Breeze 模型邊生成邊播放聽感；即時字幕在真翻譯模型下的中途翻譯。
 - [ ] Telegram 真的最小化再還原、使用者自己的群組聊天室。
 - [ ] macOS 真機手動走一遍（拖放、權限提示、右 Option 熱鍵、Homebrew 安裝分頁、使用時長）；Linux 真機桌面（Wayland／X11）同。
-
 ### 需要取捨
 - [ ] 感測器交接檔沒 ACL（同帳號程序可導到假管道）；`Oc.Reset` 忽略 SMU 回傳值。
 - [ ] Monaco 首載競態。
 - [ ] 網頁版 AI 會記住同站非對話頁。
 - [ ] Browser 模式側欄 0.16s 寬度動畫未拿掉（`toggleLayoutMode` 已切模式無動畫，只留 hover）。
-
 ### 依賴
 - [ ] `concurrently`→9.2.5／`shell-quote`→1.11.0（critical，只影響 `electron:dev`；發佈滿兩週再升）。
-- [ ] monaco-editor 0.55→0.57（含 dompurify XSS 修正，需驗工作區編輯器）。
-- [ ] electron-builder 傳遞相依（只影響建置期）。
-
+- [ ] monaco-editor 0.55→0.57（含 dompurify XSS 修正，需驗工作區編輯器）。 electron-builder 傳遞相依只影響建置期。
 ### 既有失敗／未確認
 - [ ] 終端機「突然全空白」：找到一個確定原因並修好（v1.98.5）——打包時 esbuild 壓壞 xterm 的 `requestMode`，CLI 一送 DECRQM 就卡死（codex 0.180 在 macOS 必中）；規則見 AGENTS「打包／建置」。還沒在真的 Mac 上驗；修好後若仍有人遇到再查。
 - [ ] 用量整份重讀會少算 Antigravity（實測 39622→38015 次）：v1.85.4 前 `agy-logs.db` 自動刪 30 天前的列（已拿掉，AGY／Grok 反代日誌改永久保留、只剩手動清空），10/27 以前那段已刪，`keepOrphans` 只補整小時沒新資料的格，跟 CLI 同小時就補不回。

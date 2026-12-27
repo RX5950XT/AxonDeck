@@ -1275,7 +1275,7 @@ function cooldownPage(pageName = '') {
 
 /**
  * 供聊天／翻譯頁的「前往設定」呼叫。
- * @param {'cloud'|'basic'|'appearance'|'cli'|'agy'|'grok'|'install'} [section]
+ * @param {'cloud'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'install'} [section]
  */
 export function openSettingsPage(section = 'cloud') {
   if (pageOwner && pageOwner !== 'settings') return navigateToPage({ page: 'settings', subtab: section })
@@ -1329,6 +1329,7 @@ function onSettingsSectionVisible(target, visible) {
   }
   if (!visible) return
   if (target === 'appearance') refreshTermPreviewIfPresent()
+  if (target === 'phone') void import('./phone-setting.js').then((mod) => mod.showPhoneSetting())
   if (target === 'install') void import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
   if (target === 'cli') void loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
 }

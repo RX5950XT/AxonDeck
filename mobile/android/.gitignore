@@ -1,0 +1,6 @@
+/.gradle
+/build
+/app/build
+/local.properties
+# 網頁介面的建置產物（npm run mobile:web）
+/app/src/main/assets/www

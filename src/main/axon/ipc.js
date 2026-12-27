@@ -3,6 +3,7 @@
 /** axon:* 與 axonOverlay:* IPC。主視窗與懸浮視窗各走自己的來源守衛。 */
 
 const { makeInvoke } = require('../ipc-invoke')
+const { isPhone } = require('../remote/registry')
 
 /** @param {{ ipcMain: any, service: any, isMainSender: (event: any) => boolean }} deps */
 function registerAxonIpc({ ipcMain, service, isMainSender }) {
@@ -31,9 +32,9 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
     sender.once('render-process-gone', release)
   }
 
-  ipcMain.handle('axon:state', (event) => invoke(event, () => { attach(event.sender); return service.state() }))
+  ipcMain.handle('axon:state', (event) => invoke(event, () => { if (!isPhone(event)) attach(event.sender); return service.state() }))
   ipcMain.handle('axon:open', (event, id, before) => invoke(event, () => service.open(String(id), before)))
-  ipcMain.handle('axon:send', (event, message) => invoke(event, () => service.send(message)))
+  ipcMain.handle('axon:send', (event, message) => invoke(event, () => service.send(message, false, isPhone(event) ? event.sender.phone.name : '')))
   ipcMain.handle('axon:stop', (event, id) => invoke(event, () => service.stop(String(id))))
   ipcMain.handle('axon:answer', (event, askId, value) => invoke(event, () => service.answer(String(askId), value)))
   ipcMain.handle('axon:createChannel', (event, input) => invoke(event, () => service.createChannel(input)))

@@ -4702,3 +4702,19 @@ body.is-col-resizing webview {
   padding: 0 16px;
 }
 
+
+/* 手機正在用這顆終端機（照手機的寬度畫），點一下就拿回電腦 */
+.term-pane.is-on-phone::after {
+  content: '手機正在用這個畫面，點一下拿回來';
+  position: absolute;
+  top: 12px;
+  right: 24px;
+  z-index: 5;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 12px;
+  pointer-events: none;
+}

@@ -1,0 +1,82 @@
+/* 手機版的地基：字、間距、頁面骨架、頁首與底部導覽。顏色一律用電腦版 themes.css 的代幣。 */
+
+:root {
+  --font-sans: system-ui, "Noto Sans TC", sans-serif;
+  --font-mono: "Droid Sans Mono", "Roboto Mono", monospace;
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  --gutter: 16px;
+  --tap: 48px;
+  --r-s: 10px;
+  --r-m: 14px;
+  --r-l: 22px;
+  --radius-control: 10px;
+  --radius-md: 14px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-theme] { --font-sans: system-ui, "Noto Sans TC", sans-serif; --font-mono: "Droid Sans Mono", "Roboto Mono", monospace; }
+
+*, *::before, *::after { box-sizing: border-box; }
+* { -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--app-bg); color: var(--text-primary);
+  font: 400 16px/1.55 var(--font-sans);
+  -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none;
+  accent-color: var(--accent-primary); caret-color: var(--accent-primary);
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 0; padding: 0; background: none; text-align: inherit; }
+h1, h2, h3, p, pre { margin: 0; }
+pre { font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.icon, .ws-tool-icon { width: 22px; height: 22px; flex: none; }
+.ws-tool-icon { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ws-tool-icon.is-filled { fill: currentColor; stroke: none; }
+
+/* ── 頁面 ── */
+#pages { position: relative; flex: 1; min-height: 0; }
+.page { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* 規則只往上算到最近的捲動區，所以裡面每一層都要講：左右滑留給側欄 */
+:where(.page, .page *) { touch-action: pan-y; }
+.view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+
+.topbar {
+  flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px;
+  min-height: calc(56px + var(--safe-top)); padding: var(--safe-top) 6px 0 var(--gutter);
+}
+.topbar.has-lead { padding-left: 6px; }
+.topbar-words { min-width: 0; padding-block: 6px; }
+.topbar h1 { font-size: 17px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.topbar-words > span { display: block; color: var(--text-secondary); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.topbar-tools { display: flex; }
+.icon-btn { flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: 50%; color: var(--text-secondary); }
+.icon-btn:active { background: var(--surface-hover); color: var(--text-primary); }
+.icon-btn.is-spinning .icon { animation: spin 0.9s linear infinite; }
+
+#nav { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 8px var(--safe-bottom); border-top: 1px solid var(--glass-border); background: var(--app-bg); }
+.nav-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 56px; color: var(--text-secondary); font-size: 12px; line-height: 1.3; }
+.nav-btn .icon, .nav-btn svg { width: 24px; height: 24px; padding: 0; transition: transform 0.2s var(--ease); }
+.nav-btn:active svg { transform: scale(0.88); }
+.nav-btn[aria-current="page"] { color: var(--accent-primary); font-weight: 600; }
+.has-keyboard #nav { display: none; }
+
+.link-banner { flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px 6px var(--gutter); background: var(--surface-solid); font-size: 13.5px; color: var(--text-secondary); }
+.link-banner > span:nth-child(2) { flex: 1; }
+
+/* ── 側欄 ── */
+.drawer-scrim { position: absolute; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.48); opacity: 0; pointer-events: none; transition: opacity 0.26s var(--ease); touch-action: none; }
+.drawer { position: absolute; inset: 0 auto 0 0; z-index: 21; width: min(86vw, 350px); display: flex; flex-direction: column; padding-top: var(--safe-top); background: var(--surface-solid); transform: translateX(-100%); visibility: hidden; transition: transform 0.26s var(--ease), visibility 0s 0.26s; touch-action: pan-y; }
+.has-drawer > .drawer { transform: none; visibility: visible; transition: transform 0.26s var(--ease); }
+.has-drawer > .drawer-scrim { opacity: 1; pointer-events: auto; }
+.is-dragging > .drawer, .is-dragging > .drawer-scrim { visibility: visible; transition: none; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }

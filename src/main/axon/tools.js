@@ -5,9 +5,8 @@
 const { isDarwin, isLinux, isWindows } = require('../platform')
 const { HAS_HIDDEN_DESKTOP, HAS_MIROXEN, HAS_PDF_TRANSLATE, HIDDEN_DESKTOP, HIDDEN_DESKTOP_TIP, NAV_PAGES, SHELL } = require('./scope')
 
-const text = (value, details = {}) => ({ content: [{ type: 'text', text: value }], details })
-const params = (properties, required = Object.keys(properties)) => ({ type: 'object', properties, required, additionalProperties: false })
-const string = (description) => ({ type: 'string', description })
+const { text, params, string } = require('./tool-kit')
+const { createPhoneTool } = require('./phone-tool')
 
 const HIDDEN_ACTIONS = HAS_HIDDEN_DESKTOP ? ['desktop_create', 'desktop_launch', 'desktop_windows', 'desktop_observe', 'desktop_act', 'desktop_list', 'desktop_close'] : []
 /** 把別的視窗叫到最前面：macOS 的原生端還做不到 */
@@ -292,6 +291,19 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
       return text(await rpc('appSystem', args))
     }
   }, {
+    name: 'axondeck_terminals',
+    label: 'AI 終端機',
+    description: '使用者在 AxonDeck 裡開的 AI 對話（Claude Code、Codex、OpenCode、Antigravity、Grok）與專案。list 看有哪些與狀態；read 讀最近的對話；send 傳一句話給它；start 在專案開新對話並送出第一句。它們會真的改檔案，send 與 start 只在使用者要你轉達或交辦時用。',
+    parameters: params({
+      action: { type: 'string', enum: ['list', 'read', 'send', 'start'] },
+      id: string('read、send 的終端機編號（list 拿得到）'), text: string('send、start 要說的話'),
+      project: string('start 的專案編號（list 拿得到）'), agent: { type: 'string', enum: ['claude', 'codex', 'opencode', 'agy', 'grok'], description: 'start 用哪個工具' },
+      model: string('start 選填：claude、grok 的模型名稱，只管這一次')
+    }, ['action']),
+    async execute(_id, args) {
+      return text(await rpc('appTerminals', args))
+    }
+  }, {
     name: 'axondeck_usage',
     label: '查額度與花費',
     description: '查詢 AxonDeck 追蹤的各家 AI 額度餘額與重置時間（quota），或各工具／模型的歷史花費統計（spend）。',
@@ -455,7 +467,7 @@ kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，�
       if (['bg_observe', 'desktop_observe'].includes(args.action)) return showShot(windowText(res), res)
       return text(typeof res === 'string' ? res : JSON.stringify(res))
     }
-  }]
+  }, createPhoneTool({ rpc, showShot })]
   return HAS_MIROXEN ? tools : tools.filter(({ name }) => name !== 'axondeck_imagegen')
 }
 

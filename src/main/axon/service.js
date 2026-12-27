@@ -248,6 +248,7 @@ function createAxonService(deps) {
   })
   const emit = (payload) => {
     pageEmit(payload)
+    deps.toPhones(payload)
     overlay?.sendEvent(payload)
   }
   const wakeWord = createWakeWord({
@@ -435,6 +436,7 @@ function createAxonService(deps) {
       return getGlow().mark(args?.rect, args?.marks, ms)
     },
     convert: ({ args }) => deps.convert(args.path),
+    phone: ({ args }) => deps.phone(args.device, args.tool, args.args, args.tool === 'act' ? 90000 : 45000),
     schedule: ({ threadId, args }) => schedule.apply(threadId, args),
     remember: async ({ args }) => {
       const reply = await memory.apply(args)
@@ -452,6 +454,7 @@ function createAxonService(deps) {
     appTts: ({ args }) => appBridge.tts(args),
     appTranslate: ({ args }) => appBridge.translate(args),
     appSystem: ({ args }) => appBridge.system(args),
+    appTerminals: ({ args }) => deps.terminals(args),
     appUsage: ({ args }) => appBridge.usage(args),
     appImagegen: ({ args }) => appBridge.imagegen(args),
     appNavigate: ({ args }) => appBridge.navigate(args),
@@ -792,9 +795,9 @@ function createAxonService(deps) {
   }
 
   /** 送一句話；忙的時候送就是插話 */
-  async function send({ id = DAILY, ...raw } = {}, fromOverlay = false) {
+  async function send({ id = DAILY, ...raw } = {}, fromOverlay = false, phone = '') {
     const threadId = String(id || DAILY)
-    const message = { ...checkMessage(raw), fromOverlay, byHand: true }
+    const message = { ...checkMessage(raw), fromOverlay, phone, byHand: true }
     bridge.resetHop(threadId)
     await start(threadId, message)
     if (threadId !== DAILY) await library.touch(threadId)
@@ -823,7 +826,7 @@ function createAxonService(deps) {
         config,
         pendingKey,
         pictures: message.pictures,
-        message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: names, schedule: message.schedule, voiceContext: message.voiceContext || '', now: nowText() })
+        message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: names, schedule: message.schedule, voiceContext: message.voiceContext || '', phone: message.phone, now: nowText() })
       })
     } catch (error) {
       // 沒送出去：送出的視窗會把話放回輸入框，這裡不能再留一份等收工時又還一次

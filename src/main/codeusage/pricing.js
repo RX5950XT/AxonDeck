@@ -160,6 +160,8 @@ const BUILTIN_PRICES = {
   // 2026-11-19 查證（Hydrogen 11-12 上市、Neon 11-19 上市；目前只有第三方轉述官方價目表）：
   // 1M context 內不分段、thinking 算輸出、只有隱式快取（讀取打 95 折→0.05 倍）
   'gemini-4-neon': { input: 3, output: 15, cacheRead: 0.15, cacheWrite: 0, cacheWrite1h: 0 },
+  // models.dev 的原廠名稱是 `gemini-helium`（2026-12-18 上市），Antigravity 記成 `gemini-4-helium`
+  'gemini-4-helium': { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0, cacheWrite1h: 0 },
   'gemini-4-hydrogen': { input: 1.5, output: 7.5, cacheRead: 0.075, cacheWrite: 0, cacheWrite1h: 0 },
   // Z.ai（docs.z.ai/guides/overview/pricing，2026-09 查證）。快取只收讀取（cached input），
   // 寫入不另外計費 → 0 不是「沒填」。經 Claude Code 打的話 id 是 `z-ai/glm-5.3`，前綴會被剝掉

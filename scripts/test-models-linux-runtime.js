@@ -9,7 +9,8 @@ const { tempDir } = require('./lib/test-temp')
 
 assert.ok(models.MODELS.llamaruntime, 'llamaruntime 必須存在')
 const files = models.MODELS.llamaruntime.files
-assert.equal(files.length, 1)
+assert.equal(files.length, 2)
+assert.match(files[1], /unlimited-ocr2/, 'OCR 疊加包要在官方包之後解壓')
 if (process.platform === 'linux') {
   assert.match(files[0], /ubuntu-vulkan/)
   assert.ok(!files[0].includes('win-'))

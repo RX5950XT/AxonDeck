@@ -683,8 +683,8 @@ function loadCcSwitch() {
  */
 function loadCodeUsage() {
   if (!codeUsageMod) {
-    codeUsageMod = require('./codeusage')
-    codeUsageMod.configure({ userDataPath: app.getPath('userData') })
+    const { createCodeUsageService } = require('./codeusage/service')
+    codeUsageMod = createCodeUsageService({ userDataPath: app.getPath('userData') })
   }
   return codeUsageMod
 }

@@ -19,7 +19,6 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const { Worker, isMainThread, parentPort, workerData } = require('worker_threads')
 const { runUsageProbe } = require('./scan')
 
 /** 單次查詢的列數上限 */
@@ -200,7 +199,7 @@ function readAntigravityCli(job) {
 }
 
 /**
- * OpenCode 與 AGY 反代日誌一次讀完（純資料進出，才能傳進 worker）。
+ * OpenCode 與 AGY 反代日誌一次讀完。`node:sqlite` 是同步 API，只能在用量統計的執行緒裡叫（worker.js）。
  * @param {{ opencodeSince: number, agyDb: string, agySince: number }} job
  */
 function readAll(job) {
@@ -210,46 +209,9 @@ function readAll(job) {
   }
 }
 
-/**
- * `readAll` 放到 worker thread 跑：`node:sqlite` 是同步 API，OpenCode 的資料庫大了會讓整個 App 跟著卡。
- * worker 起不來才退回主程序讀（結果一樣，只是會卡）。
- * @param {Parameters<typeof readAll>[0]} job
- * @returns {Promise<ReturnType<typeof readAll>>}
- */
-function readAllInWorker(job) {
-  return new Promise((resolve) => {
-    let settled = false
-    const fallback = (why) => {
-      if (settled) return
-      settled = true
-      console.warn(`[codeusage] SQLite worker 失敗，改在主程序讀：${why}`)
-      resolve(readAll(job))
-    }
-    let worker
-    try {
-      worker = new Worker(__filename, { workerData: { codeusageDbJob: job } })
-    } catch (error) {
-      fallback(error && error.message)
-      return
-    }
-    worker.once('message', (result) => {
-      if (settled) return
-      settled = true
-      resolve(result)
-    })
-    worker.once('error', (error) => fallback(error && error.message))
-    worker.once('exit', (code) => fallback(`exit ${code}`))
-  })
-}
-
-if (!isMainThread && workerData && workerData.codeusageDbJob) {
-  parentPort.postMessage(readAll(workerData.codeusageDbJob))
-}
-
 module.exports = {
   readOpencode,
   readAntigravity,
   readAntigravityCli,
-  readAll,
-  readAllInWorker
+  readAll
 }

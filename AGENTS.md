@@ -234,10 +234,10 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 
 ### CC Proxy／AGY反代
-- Claude Code 只有兩個來源：官方訂閱，或打開抽屜的「模型轉接」改用「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。 選過的模型全不在了（`selection.lost`）一律停手請使用者重選，**不可自動退到清單第一家**（內容與費用會送到他沒選的地方）；只有從來沒選過才用第一顆。
+- Claude Code 只有兩個來源：官方訂閱，或打開「AI 設定 → 模型管理」的「模型轉接」，改用設定頁「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。 選過的模型全不在了（`selection.lost`）一律停手請使用者重選，**不可自動退到清單第一家**（內容與費用會送到他沒選的地方）；只有從來沒選過才用第一顆。
 - AGY 模型映射要先查即時型錄（`catalog.snapshot`）：靜態前綴規則會把 `claude-opus-5-5` 之類帳號裡真的有的新 ID 改寫回 `claude-opus-4-6-thinking`（別人帳號上已下架 → 報錯）。
 - 改 `~/.claude/settings.json` 只動我們管的 `env` 鍵，切換先清前一家；壞檔拋錯；寫入前備份＋原子替換。MCP 在 `~/.claude.json`，只改 `mcpServers`。
-- 網址、金鑰、模型只存在 `cloudProviders`（內建四家與轉送協議在 `src/shared/cloud-builtins.mjs`；設定頁是 `cloud-providers-setting.js`，一列一家、點開才編輯，反向代理唯讀），Claude 完全跟著它：閘道 `/v1/models` 回整份對話模型，Claude Code 靠 `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` 列進 `/model`（只收名字含 claude 的，所以一律加 `claude/` 前綴，`matchModel` 再拿掉）；抽屜不放模型選單，三格對應在設定頁。用途與出現位置在 `cloud-model-types.mjs`，新功能讀 `cloudProviders` 要補 `MODEL_PLACES`。`providers.resolveModel()` 是閘道路由唯一推導點。模型設定存檔後要呼叫 `syncClaudeModels`。舊供應商由 `ccswitch/migrate.js` 搬一次，舊資料不刪。
+- 網址、金鑰、模型只存在 `cloudProviders`（內建四家與轉送協議在 `src/shared/cloud-builtins.mjs`；設定頁是 `cloud-providers-setting.js`，一列一家、點開才編輯，反向代理唯讀），Claude 完全跟著它：閘道 `/v1/models` 回整份對話模型，Claude Code 靠 `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` 列進 `/model`（只收名字含 claude 的，所以一律加 `claude/` 前綴，`matchModel` 再拿掉）；轉接開關與三格對應都在「模型管理」（`cc-claude-source.js`）。用途與出現位置在 `cloud-model-types.mjs`，新功能讀 `cloudProviders` 要補 `MODEL_PLACES`。`providers.resolveModel()` 是閘道路由唯一推導點。模型設定存檔後要呼叫 `syncClaudeModels`。舊供應商由 `ccswitch/migrate.js` 搬一次，舊資料不刪。
 - 1M 上下文＝模型名加 `[1m]`，閘道仍要 `stripContextMarker`。CLI 更新用各自的 updater。
 - 模型只有 Opus／Sonnet／Haiku 三格（空格沿用別格，全空用第一顆），env 寫 `<供應商>/<模型>`；不再寫 `ANTHROPIC_MODEL`（仍在 `claude-settings.js` 管理清單裡，切換會清掉）。
 - OpenCode 只管它自己的設定檔，不跟「模型設定」互通（使用者決定）。設定檔（`ccswitch/opencode-models.js`）有兩種寫法：舊 `provider`（隱藏＝`status: "deprecated"`、`options`）、新 `providers`（隱藏＝`disabled: true`、`settings`），原本哪種就照哪種寫，不可混用。有 `enabled_providers` 時新供應商不加進去就不會出現。寫檔後先用上次型錄回畫面，CLI 重讀在背景跑（一次要 4 秒）。
@@ -246,6 +246,8 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - Windows 開 agy 一律帶 `AGY_CLI_DISABLE_AUTO_UPDATE=true`（`1` 無效）：它的 `--bg-updater` 會跳出黑視窗，`windowsHide` 管不到孫程序；更新由 `credential.js` 的 `updateCli` 一天藏著跑一次。終端機環境在 `pty.js`／`shell.rs` 兩邊都要帶。
 
 ### 用量統計與額度
+- 讀檔、解析、寫回 `code-usage.json` 全在另一條執行緒（`codeusage/service.js` 開 `worker.js`，閒置 2 分鐘收掉），主程序只准經 service 用：這份檔好幾 MB，在主程序讀寫整個 App 會頓。打開抽屜就自動掃一次，按鈕本身只讀上次的數字。
+- 圖的顏色只來自主題：量的多寡用 `--accent-primary` 濃淡，「哪一顆模型」用 `codeusage.css` 每個主題各六色（換色要重跑色盲／對比檢查）。選日期用 `range-calendar.js`，不用 `<input type="date">`。
 - 游標 key 跟著檔案走（session 會搬進 `archived_sessions`）。Codex fork 的開頭重播一筆都不收（到第一個 `turn_context`）。
 - 加錯差十倍：Codex 用 `last_token_usage`；Claude 串流照 `message.id` 去重（resume／fork 會把舊訊息複製進新檔，要跨檔去重）；Grok ticks 一律 1 USD = 1e10；Grok 母 session 的 usage 已含子代理，子代理自己的檔不能再算（例外見 tasks/todo.md）；Codex 舊 session 會被壓成 `.jsonl.zst`。逐行解析只有 Rust（`usage.rs`；Antigravity CLI 是 `agy.rs`），回歸在 `test-code-usage.js`（直接跑 probe，要先 build:probe）。快取讀／寫分開計價；沒單價回 `null` 不是 0；改 `normalizeModel` 要 `RULES_VERSION` +1。
 - `mergeExpectedWindows` 只能由 `usage/index.js` 呼叫，空窗不 merge（會生出假的 100%）。Codex 重置兌換只走官方 `codex app-server`，測試絕不真的兌換。Grok `tier: 1`＝SuperGrok，其他不猜。

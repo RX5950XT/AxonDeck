@@ -3,6 +3,17 @@
 const fs = require('fs')
 const path = require('path')
 
+/** 告訴使用者哪份設定檔壞掉、壞掉的那份留在哪 @param {string} backup `<檔名>.corrupt-時間` */
+function notifyCorrupt(backup) {
+  const name = path.basename(backup)
+  console.error('[store] 設定檔損壞，已另存備份：', name)
+  void require('./themed-prompt').showMessage(null, {
+    title: '設定檔壞掉了',
+    message: `設定檔 ${name.replace(/\.corrupt-\d+$/, '')} 壞掉了，已經改用一份新的`,
+    detail: `壞掉的那份留在：\n${backup}`
+  })
+}
+
 /**
  * 開一份 electron-store。檔案壞掉（斷電寫到一半、手改改壞）時先把壞的那份留成 `.corrupt-時間`，
  * 再用空的重開並告訴使用者——不處理的話建構子每次都丟 SyntaxError，用到它的功能就全部打不開。
@@ -20,12 +31,7 @@ async function openStore(options = {}) {
     const backup = `${file}.corrupt-${Date.now()}`
     // 備份不成就不往下走：重開會用空內容蓋掉它，那是使用者唯一的一份
     fs.renameSync(file, backup)
-    console.error('[store] 設定檔損壞，已另存備份：', path.basename(backup))
-    void require('./themed-prompt').showMessage(null, {
-      title: '設定檔壞掉了',
-      message: `設定檔 ${path.basename(file)} 壞掉了，已經改用一份新的`,
-      detail: `壞掉的那份留在：\n${backup}`
-    })
+    notifyCorrupt(backup)
     return new Store(options)
   }
 }
@@ -63,4 +69,4 @@ function createSerialStore(name) {
   return { getStore, withStore }
 }
 
-module.exports = { createSerialStore, openStore }
+module.exports = { createSerialStore, openStore, notifyCorrupt }

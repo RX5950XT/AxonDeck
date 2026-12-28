@@ -107,7 +107,7 @@ async function switchTo(profile) {
     const { active } = await call(ccswitch.claudeSource(), '讀取 Claude Code 設定失敗')
     if (active !== 'official') {
       await call(ccswitch.activateClaude('official'), '關閉模型轉接失敗')
-      void import('./ccswitch-page.js').then((mod) => mod.refreshProviders())
+      void import('./ccswitch-page.js').then((mod) => mod.refreshModelSource())
     }
     showToast(`已切換到 ${profile.email}${active === 'models' ? '，並關閉模型轉接' : ''}；開著的 Claude Code 要重開`)
   })

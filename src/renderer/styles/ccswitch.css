@@ -1,15 +1,18 @@
-/* ===== Claude Code：供應商（額度條抽屜）、MCP 與 Skills（獨立主畫面） ===== */
+/* ===== AI 設定（額度條上方的抽屜）與 CLI 版本 ===== */
 /* border／radius／glass 由上面的共用 surface mapping 提供，這裡只補內距與排版 */
 
-/* AI 設定主畫面：選 AI → 選種類 → 一份清單。外框不捲，只有清單自己捲，切換列永遠看得到 */
+/* AI 設定：選 AI → 選種類 → 一份清單。外框不捲，只有清單自己捲，切換列永遠看得到 */
 .ws-cc-tools {
   container-type: inline-size;
-  min-width: 0;
-  flex: 1;
-  min-height: 0;
+  box-sizing: border-box;
+  height: 100%;
   display: flex;
   flex-direction: column;
   padding: 16px 20px;
+}
+
+.ws-cc-tools[hidden] {
+  display: none;
 }
 
 .ws-cc-tools > * {
@@ -21,8 +24,10 @@
 .cc-tools-head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: space-between;
   gap: 8px 20px;
+  /* 有的分頁沒有篩選框，標題列高度照樣，分頁才不會上下跳 */
+  min-height: 35px;
 }
 
 .cc-tools-title {
@@ -33,18 +38,21 @@
 }
 
 .ws-cc-tools .cc-home-switch {
+  flex: none;
   margin-bottom: 0;
 }
 
-.cc-tools-head .cc-home-btn {
+.ws-cc-tools > .cc-home-switch {
+  margin-top: 12px;
+}
+
+.ws-cc-tools > .cc-home-switch .cc-home-btn {
   padding: 6px 14px;
   font-size: 13px;
 }
 
 .cc-tools-bar {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px 16px;
+  flex: none;
   margin-top: 12px;
   border-bottom: 1px solid var(--border-color);
 }
@@ -108,7 +116,6 @@
 #ccToolsFilter {
   flex: 0 1 220px;
   min-width: 120px;
-  margin-bottom: 6px;
   padding: 6px 12px;
   font-size: 13px;
 }
@@ -262,23 +269,12 @@
 }
 
 @container (max-width: 620px) {
-  .cc-tools-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .cc-tabs {
     flex-wrap: wrap;
   }
 
   .cc-tab {
     padding-inline: 10px;
-  }
-
-  #ccToolsFilter {
-    flex: none;
-    order: -1;
-    margin-bottom: 0;
   }
 
   .cc-view-head {
@@ -288,6 +284,15 @@
 
   .cc-view-head > :first-child {
     flex-basis: 100%;
+  }
+
+  .cc-model-card .setting-row:has(.is-select) {
+    flex-wrap: wrap;
+    gap: 8px 20px;
+  }
+
+  .cc-model-card .setting-row-control.is-select {
+    width: 100%;
   }
 }
 
@@ -299,10 +304,6 @@
   background-color: var(--bg-tertiary);
   color: var(--text-secondary);
   font-size: 12px;
-}
-
-.cc-panel {
-  padding: 18px;
 }
 
 .cc-panel-head {
@@ -318,13 +319,6 @@
   margin: 0;
   font-size: var(--title-md);
   font-weight: 700;
-}
-
-.cc-panel-desc {
-  margin: 0 0 12px;
-  color: var(--text-secondary);
-  font-size: 12px;
-  word-break: break-all;
 }
 
 .cc-list {
@@ -530,52 +524,66 @@
   resize: vertical;
 }
 
-/* --- 供應商抽屜的模型轉接卡；排版在 quota-bar.css --- */
+/* --- 模型管理：兩家各一張卡，左邊是什麼、右邊改 --- */
 
-.cc-tile {
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
+.cc-models {
+  display: grid;
+  gap: 24px;
+  padding: 16px 0;
 }
 
-.cc-tile-body {
-  display: flex;
-  flex-direction: column;
+.cc-models .cc-panel-head {
+  margin-bottom: 8px;
+}
+
+.cc-model-card {
+  padding: 4px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+}
+
+.cc-model-card label.setting-row-text {
+  cursor: pointer;
+}
+
+.cc-model-card .setting-row-control.is-select {
+  width: min(340px, 60%);
+}
+
+/* .select 的 min-width 蓋過原生選單的 1px，窄視窗會撐出橫向捲軸 */
+.cc-model-card .custom-select-native {
   min-width: 0;
 }
 
-.cc-tile-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 700;
-  font-size: var(--title-sm);
-}
-
-.cc-tile-meta {
-  color: var(--text-secondary);
-}
-
-.cc-tile-actions {
+.cc-model-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-color);
 }
 
-.cc-panel-note {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.6;
+.cc-model-foot .cc-view-note.is-warn {
+  color: var(--warning);
 }
 
-.cc-slots { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 6px 12px; }
-.cc-slots > label { color: var(--text-secondary); font-size: 12px; }
+/* 卡片裡的供應商清單不再套一層框；列往兩側撐滿 */
+.ws-cc-tools .cc-model-card .cc-list {
+  margin-inline: -14px;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  border-radius: 0;
+  background: none;
+}
 
 .cc-test-list {
   display: grid;
-  grid-column: 1 / -1;
   gap: 4px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 10px;
   list-style: none;
   font-size: 12px;
 }

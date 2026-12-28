@@ -136,15 +136,9 @@
 
                 <section class="sidebar-panel" id="projPanel" role="tabpanel" hidden>
                   <div class="proj-actions-bar">
-                    <button type="button" id="projNewBtn" class="btn btn-secondary btn-sm">
-                      加入專案
-                    </button>
-                    <button type="button" id="projNewFolderBtn" class="btn btn-secondary btn-sm" title="新增分類，把專案收在一起">
-                      新增分類
-                    </button>
-                    <button type="button" id="projCcToolsBtn" class="btn btn-secondary btn-sm" title="每個 AI 的 MCP、子代理、外掛、Skills 與規則檔（所有專案共用）" aria-pressed="false">
-                      AI 設定
-                    </button>
+                    <button type="button" id="projNewBtn" class="btn btn-secondary btn-sm proj-icon-btn" title="加入專案" aria-label="加入專案" data-ic="plus"></button>
+                    <button type="button" id="projNewFolderBtn" class="btn btn-secondary btn-sm proj-icon-btn" title="新增分類，把專案收在一起" aria-label="新增分類" data-ic="folder-plus"></button>
+                    <button type="button" id="quotaAiBtn" class="btn btn-secondary btn-sm proj-ai-btn" aria-expanded="false" aria-controls="quotaDrawer" title="模型管理、規則檔、MCP、Skills、外掛與子代理（所有專案共用）">AI 設定</button>
                   </div>
                   <div class="proj-unified-list">
                     <div id="projList" class="chat-list proj-list" aria-label="專案清單"></div>
@@ -252,99 +246,6 @@
               <div class="telegram-main hidden" id="telegramMain">
                 <div id="telegramFrame" class="telegram-frame"></div>
               </div>
-
-              <!-- AI 設定（MCP、子代理、外掛、Skills、規則檔）：左側欄專案面板「AI 設定」開的獨立主畫面（不屬於任何專案）；六家共用最上面的切換（ccswitch-page.js） -->
-              <div id="wsCcTools" class="ws-cc-tools hidden">
-                <header class="cc-tools-head">
-                  <h2 class="cc-tools-title">AI 設定</h2>
-                  <div id="ccHomes" class="cc-home-switch" role="group" aria-label="要設定哪個 AI"></div>
-                </header>
-                <div class="cc-tools-bar">
-                  <div class="cc-tabs" role="group" aria-label="要看哪一種">
-                    <button type="button" class="cc-tab" data-tab="memory">記憶與設定檔</button>
-                    <button type="button" class="cc-tab" data-tab="mcp">MCP <span class="cc-tab-count"></span></button>
-                    <button type="button" class="cc-tab" data-tab="skills">Skills <span class="cc-tab-count"></span></button>
-                    <button type="button" class="cc-tab" data-tab="plugins">外掛 <span class="cc-tab-count"></span></button>
-                    <button type="button" class="cc-tab" data-tab="agents">子代理 <span class="cc-tab-count"></span></button>
-                    <button type="button" class="cc-tab" data-tab="hooks">Hooks <span class="cc-tab-count"></span></button>
-                  </div>
-                  <input type="search" id="ccToolsFilter" class="input" placeholder="篩選名稱或說明" aria-label="篩選名稱或說明" autocomplete="off" spellcheck="false" />
-                </div>
-                <p id="ccToolsError" class="live-error hidden cc-page-error" role="alert"></p>
-
-                <section class="cc-view" data-tab="mcp" aria-label="MCP 伺服器">
-                  <div class="cc-view-head">
-                    <p id="ccMcpPath" class="cc-view-note"></p>
-                    <button type="button" id="ccAddMcpBtn" class="btn btn-primary btn-sm">新增伺服器</button>
-                  </div>
-                  <div class="cc-view-body">
-                    <div id="ccMcpList" class="cc-list" role="list"></div>
-                    <p id="ccMcpEmpty" class="cc-empty hidden">還沒有自己加的 MCP 伺服器</p>
-                    <div class="cc-groups cc-extra" data-kind="mcp" aria-live="polite"></div>
-                  </div>
-                </section>
-
-                <section class="cc-view hidden" data-tab="agents" aria-label="子代理">
-                  <div class="cc-view-head">
-                    <p id="ccAgentPath" class="cc-view-note"></p>
-                    <button type="button" id="ccAgentOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
-                    <button type="button" id="ccAddAgentBtn" class="btn btn-primary btn-sm">新增子代理</button>
-                  </div>
-                  <div class="cc-view-body">
-                    <div id="ccAgentList" class="cc-list" role="list"></div>
-                    <p id="ccAgentEmpty" class="cc-empty hidden">還沒有自己加的子代理</p>
-                    <div class="cc-groups cc-extra" data-kind="agents" aria-live="polite"></div>
-                  </div>
-                </section>
-
-                <section class="cc-view hidden" data-tab="plugins" aria-label="外掛">
-                  <div class="cc-view-head">
-                    <p class="cc-view-note">Skills、子代理、MCP 的組合包</p>
-                    <button type="button" id="ccAddPluginBtn" class="btn btn-primary btn-sm">安裝外掛</button>
-                  </div>
-                  <div class="cc-view-body">
-                    <div id="ccPluginList" class="cc-groups"></div>
-                    <p id="ccPluginEmpty" class="cc-empty hidden" aria-live="polite"></p>
-                  </div>
-                </section>
-
-                <section class="cc-view hidden" data-tab="skills" aria-label="Skills">
-                  <div class="cc-view-head">
-                    <p id="ccSkillPath" class="cc-view-note"></p>
-                    <button type="button" id="ccSkillOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
-                  </div>
-                  <div class="cc-view-body">
-                    <div id="ccSkillList" class="cc-list" role="list"></div>
-                    <p id="ccSkillEmpty" class="cc-empty hidden">這個家目錄還沒有 skills</p>
-                    <div class="cc-groups cc-extra" data-kind="skills" aria-live="polite"></div>
-                  </div>
-                </section>
-
-                <section class="cc-view hidden" data-tab="hooks" aria-label="Hooks">
-                  <div class="cc-view-head">
-                    <p class="cc-view-note">事件發生時自動執行的程式；要改請編輯設定檔</p>
-                  </div>
-                  <div class="cc-view-body">
-                    <div class="cc-groups cc-extra" data-kind="hooks" aria-live="polite"></div>
-                  </div>
-                </section>
-
-                <section class="cc-view hidden" data-tab="memory" aria-label="記憶與設定檔">
-                  <div class="cc-view-head">
-                    <div id="ccMemoryFiles" class="cc-home-switch" role="group" aria-label="要編輯哪個檔"></div>
-                    <button type="button" id="ccMemoryOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
-                    <button type="button" id="ccMemoryBackupBtn" class="btn btn-secondary btn-sm">看備份</button>
-                    <button type="button" id="ccMemorySyncBtn" class="btn btn-secondary btn-sm hidden" title="先儲存這一份，再整份蓋過其他 AI 的規則檔（舊的都會先備份）">同步到其他 AI</button>
-                    <button type="button" id="ccMemorySaveBtn" class="btn btn-secondary btn-sm">儲存</button>
-                  </div>
-                  <textarea id="ccMemoryEdit" class="cc-memory-edit" spellcheck="false" aria-label="檔案內容"></textarea>
-                  <p id="ccMemoryHint" class="cc-view-note"></p>
-                </section>
-
-                <p id="ccToolsNoMatch" class="cc-empty hidden" role="status">沒有符合的項目</p>
-                <p id="ccToolsStatus" class="cc-status hidden cc-page-status" role="status" aria-live="polite"></p>
-              </div>
-
               <div class="chat-main" id="chatMain">
                 <div id="chatBanner" class="translate-banner hidden" role="status">
                   <span id="chatBannerText">尚未設定聊天 API</span>
@@ -825,114 +726,239 @@
                     </section>
                   </div>
                 </div>
-
-                <!-- 專案模式時，額度條的供應商／用量統計／Port／資源（#quotaDock）搬到這裡（si-layout.js） -->
-                <div class="ws-right-dock" id="wsRightDock"></div>
               </aside>
               </div>
               </div>
               </div>
                 <!-- 訂閱額度：七家官方端點，一家一顆，點開看完整那張卡；拖曳可排序（quota-bar.js） -->
                 <div class="quota-bar" id="quotaBar" role="region" aria-label="訂閱額度">
-                  <!-- 額度條上方的抽屜：供應商切換／用量統計（原本 CC Proxy 頁），點條左邊兩顆按鈕開關 -->
+                  <!-- 額度條上方的抽屜：AI 設定、用量統計、Port 與資源、額度顯示設定 -->
                   <div id="quotaDrawer" class="quota-drawer" hidden>
-                    <div class="quota-drawer-panel" id="quotaDrawerProviders" role="region" aria-label="Claude Code 與 OpenCode 供應商" hidden>
-                      <p id="ccError" class="live-error hidden cc-page-error" role="alert"></p>
-                      <p id="ccStatus" class="cc-status hidden cc-page-status" role="status" aria-live="polite"></p>
-                      <section class="cc-panel" aria-labelledby="ccClaudeTitle">
-                        <h2 id="ccClaudeTitle" class="cc-panel-title">Claude Code</h2>
-                        <div id="ccRelayCard" class="cc-tile" role="group" aria-label="模型轉接">
-                          <div class="cc-tile-body">
-                            <span class="cc-tile-name">模型轉接</span>
-                            <span id="ccModelsMeta" class="cc-tile-meta"></span>
-                          </div>
-                          <div class="cc-tile-actions">
-                            <button type="button" id="ccModelsManageBtn" class="btn btn-secondary btn-sm">管理模型</button>
-                            <button type="button" id="ccModelsTestBtn" class="btn btn-secondary btn-sm" title="用 Opus、Sonnet、Haiku 轉接的模型各送一句話，確認真的會通">測試</button>
-                            <input type="checkbox" role="switch" id="ccRelaySwitch" class="switch" aria-label="模型轉接" />
-                          </div>
-                          <div class="cc-tile-extra cc-relay-note">
-                            <p id="ccRelayHint" class="cc-panel-note"></p>
-                            <button type="button" id="ccOfficialBtn" class="btn btn-secondary btn-sm hidden">改回官方訂閱</button>
-                          </div>
-                          <ul id="ccModelsResult" class="cc-tile-extra cc-test-list" role="status" aria-label="測試結果"></ul>
+                    <!-- AI 設定（專案側欄上面那顆按鈕開）：不屬於任何專案。「模型管理」管 Claude Code 與 OpenCode 用哪些模型；
+                         其餘分頁（MCP、子代理、外掛、Skills、規則檔）六家共用分頁下面那排切換（ccswitch-page.js） -->
+                    <div id="wsCcTools" class="ws-cc-tools" role="region" aria-label="AI 設定" hidden>
+                      <header class="cc-tools-head">
+                        <h2 class="cc-tools-title">AI 設定</h2>
+                        <input type="search" id="ccToolsFilter" class="input" placeholder="篩選名稱或說明" aria-label="篩選名稱或說明" autocomplete="off" spellcheck="false" />
+                      </header>
+                      <div class="cc-tools-bar">
+                        <div class="cc-tabs" role="group" aria-label="要看哪一種">
+                          <button type="button" class="cc-tab" data-tab="models">模型管理</button>
+                          <button type="button" class="cc-tab" data-tab="memory">記憶與設定檔</button>
+                          <button type="button" class="cc-tab" data-tab="mcp">MCP <span class="cc-tab-count"></span></button>
+                          <button type="button" class="cc-tab" data-tab="skills">Skills <span class="cc-tab-count"></span></button>
+                          <button type="button" class="cc-tab" data-tab="plugins">外掛 <span class="cc-tab-count"></span></button>
+                          <button type="button" class="cc-tab" data-tab="agents">子代理 <span class="cc-tab-count"></span></button>
+                          <button type="button" class="cc-tab" data-tab="hooks">Hooks <span class="cc-tab-count"></span></button>
+                        </div>
+                      </div>
+                      <div id="ccHomes" class="cc-home-switch" role="group" aria-label="要設定哪個 AI"></div>
+                      <p id="ccToolsError" class="live-error hidden cc-page-error" role="alert"></p>
+
+                      <section class="cc-view hidden" data-tab="models" aria-label="模型管理">
+                        <div class="cc-view-body cc-models">
+                          <section aria-labelledby="ccClaudeTitle">
+                            <div class="cc-panel-head">
+                              <h3 id="ccClaudeTitle" class="cc-panel-title">Claude Code</h3>
+                              <button type="button" id="ccModelsManageBtn" class="btn btn-secondary btn-sm" title="到設定頁加供應商、金鑰與模型">模型設定</button>
+                            </div>
+                            <div id="ccRelayCard" class="cc-model-card">
+                              <div class="settings-rows">
+                                <div class="setting-row">
+                                  <label class="setting-row-text" for="ccRelaySwitch"><span class="setting-row-title">模型轉接</span><span id="ccModelsMeta" class="setting-row-desc"></span></label>
+                                  <span class="setting-row-control">
+                                    <button type="button" id="ccModelsTestBtn" class="btn btn-secondary btn-sm" title="用 Opus、Sonnet、Haiku 轉接的模型各送一句話，確認真的會通">測試</button>
+                                    <input type="checkbox" role="switch" id="ccRelaySwitch" class="switch" />
+                                  </span>
+                                </div>
+                                <div class="setting-row">
+                                  <label class="setting-row-text" for="claudeOpusSelect"><span class="setting-row-title">Opus</span><span class="setting-row-desc">主要對話</span></label>
+                                  <span class="setting-row-control is-select"><select id="claudeOpusSelect" class="select"></select></span>
+                                </div>
+                                <div class="setting-row">
+                                  <label class="setting-row-text" for="claudeSonnetSelect"><span class="setting-row-title">Sonnet</span><span class="setting-row-desc">子代理與一般工作</span></label>
+                                  <span class="setting-row-control is-select"><select id="claudeSonnetSelect" class="select"></select></span>
+                                </div>
+                                <div class="setting-row">
+                                  <label class="setting-row-text" for="claudeHaikuSelect"><span class="setting-row-title">Haiku</span><span class="setting-row-desc">背景小工作</span></label>
+                                  <span class="setting-row-control is-select"><select id="claudeHaikuSelect" class="select"></select></span>
+                                </div>
+                                <label class="setting-row">
+                                  <span class="setting-row-text">
+                                    <span class="setting-row-title">1M 上下文</span>
+                                    <span class="setting-row-desc">全部模型都支援才能開</span>
+                                  </span>
+                                  <input id="claudeContext1mCheck" class="switch" type="checkbox" />
+                                </label>
+                              </div>
+                              <div class="cc-model-foot">
+                                <p id="ccRelayHint" class="cc-view-note"></p>
+                                <button type="button" id="ccOfficialBtn" class="btn btn-secondary btn-sm hidden">改回官方訂閱</button>
+                              </div>
+                              <ul id="ccModelsResult" class="cc-test-list" role="status" aria-label="測試結果"></ul>
+                            </div>
+                          </section>
+                          <section aria-labelledby="ocTitle">
+                            <div class="cc-panel-head">
+                              <h3 id="ocTitle" class="cc-panel-title">OpenCode</h3>
+                              <button type="button" id="ocAddBtn" class="btn btn-secondary btn-sm" data-ic="plus">供應商</button>
+                            </div>
+                            <div class="cc-model-card">
+                              <div class="settings-rows">
+                                <div class="setting-row">
+                                  <label class="setting-row-text" for="ocModelSelect"><span class="setting-row-title">預設模型</span></label>
+                                  <span class="setting-row-control is-select"><select id="ocModelSelect" class="select"></select></span>
+                                </div>
+                              </div>
+                              <div id="ocProviderList" class="cc-list" role="list" aria-label="OpenCode 供應商"></div>
+                              <div class="cc-model-foot">
+                                <p id="ocPath" class="cc-view-note"></p>
+                                <p id="ocLoading" class="cc-view-note" role="status">讀取中…</p>
+                                <p id="ocEmpty" class="cc-view-note hidden">還沒有供應商</p>
+                              </div>
+                            </div>
+                          </section>
                         </div>
                       </section>
-                      <section class="cc-panel" aria-labelledby="ocTitle">
-                        <div class="cc-panel-head">
-                          <h2 id="ocTitle" class="cc-panel-title">OpenCode</h2>
-                          <button type="button" id="ocAddBtn" class="btn btn-secondary btn-sm" data-ic="plus">供應商</button>
+
+                      <section class="cc-view hidden" data-tab="mcp" aria-label="MCP 伺服器">
+                        <div class="cc-view-head">
+                          <p id="ccMcpPath" class="cc-view-note"></p>
+                          <button type="button" id="ccAddMcpBtn" class="btn btn-primary btn-sm">新增伺服器</button>
                         </div>
-                        <div class="cc-slots">
-                          <label for="ocModelSelect">預設模型</label><select id="ocModelSelect" class="select"></select>
+                        <div class="cc-view-body">
+                          <div id="ccMcpList" class="cc-list" role="list"></div>
+                          <p id="ccMcpEmpty" class="cc-empty hidden">還沒有自己加的 MCP 伺服器</p>
+                          <div class="cc-groups cc-extra" data-kind="mcp" aria-live="polite"></div>
                         </div>
-                        <div id="ocProviderList" class="cc-list" role="list" aria-label="OpenCode 供應商"></div>
-                        <p id="ocLoading" class="cc-panel-note" role="status">讀取中…</p>
-                        <p id="ocEmpty" class="cc-panel-note hidden">還沒有供應商</p>
-                        <p id="ocPath" class="cc-panel-desc"></p>
                       </section>
+
+                      <section class="cc-view hidden" data-tab="agents" aria-label="子代理">
+                        <div class="cc-view-head">
+                          <p id="ccAgentPath" class="cc-view-note"></p>
+                          <button type="button" id="ccAgentOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+                          <button type="button" id="ccAddAgentBtn" class="btn btn-primary btn-sm">新增子代理</button>
+                        </div>
+                        <div class="cc-view-body">
+                          <div id="ccAgentList" class="cc-list" role="list"></div>
+                          <p id="ccAgentEmpty" class="cc-empty hidden">還沒有自己加的子代理</p>
+                          <div class="cc-groups cc-extra" data-kind="agents" aria-live="polite"></div>
+                        </div>
+                      </section>
+
+                      <section class="cc-view hidden" data-tab="plugins" aria-label="外掛">
+                        <div class="cc-view-head">
+                          <p class="cc-view-note">Skills、子代理、MCP 的組合包</p>
+                          <button type="button" id="ccAddPluginBtn" class="btn btn-primary btn-sm">安裝外掛</button>
+                        </div>
+                        <div class="cc-view-body">
+                          <div id="ccPluginList" class="cc-groups"></div>
+                          <p id="ccPluginEmpty" class="cc-empty hidden" aria-live="polite"></p>
+                        </div>
+                      </section>
+
+                      <section class="cc-view hidden" data-tab="skills" aria-label="Skills">
+                        <div class="cc-view-head">
+                          <p id="ccSkillPath" class="cc-view-note"></p>
+                          <button type="button" id="ccSkillOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+                        </div>
+                        <div class="cc-view-body">
+                          <div id="ccSkillList" class="cc-list" role="list"></div>
+                          <p id="ccSkillEmpty" class="cc-empty hidden">這個家目錄還沒有 skills</p>
+                          <div class="cc-groups cc-extra" data-kind="skills" aria-live="polite"></div>
+                        </div>
+                      </section>
+
+                      <section class="cc-view hidden" data-tab="hooks" aria-label="Hooks">
+                        <div class="cc-view-head">
+                          <p class="cc-view-note">事件發生時自動執行的程式；要改請編輯設定檔</p>
+                        </div>
+                        <div class="cc-view-body">
+                          <div class="cc-groups cc-extra" data-kind="hooks" aria-live="polite"></div>
+                        </div>
+                      </section>
+
+                      <section class="cc-view hidden" data-tab="memory" aria-label="記憶與設定檔">
+                        <div class="cc-view-head">
+                          <div id="ccMemoryFiles" class="cc-home-switch" role="group" aria-label="要編輯哪個檔"></div>
+                          <button type="button" id="ccMemoryOpenBtn" class="btn btn-secondary btn-sm">開資料夾</button>
+                          <button type="button" id="ccMemoryBackupBtn" class="btn btn-secondary btn-sm">看備份</button>
+                          <button type="button" id="ccMemorySyncBtn" class="btn btn-secondary btn-sm hidden" title="先儲存這一份，再整份蓋過其他 AI 的規則檔（舊的都會先備份）">同步到其他 AI</button>
+                          <button type="button" id="ccMemorySaveBtn" class="btn btn-secondary btn-sm">儲存</button>
+                        </div>
+                        <textarea id="ccMemoryEdit" class="cc-memory-edit" spellcheck="false" aria-label="檔案內容"></textarea>
+                        <p id="ccMemoryHint" class="cc-view-note"></p>
+                      </section>
+
+                      <p id="ccToolsNoMatch" class="cc-empty hidden" role="status">沒有符合的項目</p>
+                      <p id="ccToolsStatus" class="cc-status hidden cc-page-status" role="status" aria-live="polite"></p>
                     </div>
                     <div class="quota-drawer-panel cu-root" id="quotaDrawerStats" role="region" aria-label="用量統計" hidden>
                       <div class="cu-dash-head">
                         <h2 id="cuTitle" class="cc-tools-title">用量統計</h2>
-                        <span id="cuSyncedAt" class="cu-synced">尚未掃描</span>
-                        <div class="cu-head-actions">
-                            <div id="cuRangeGroup" class="agy-range" role="group" aria-label="統計時間範圍">
-                              <button type="button" class="agy-range-btn" data-cu-range="24h" aria-pressed="false">24 小時</button>
-                              <button type="button" class="agy-range-btn is-active" data-cu-range="7d" aria-pressed="true">7 天</button>
-                              <button type="button" class="agy-range-btn" data-cu-range="30d" aria-pressed="false">30 天</button>
-                              <button type="button" class="agy-range-btn" data-cu-range="all" aria-pressed="false">全部</button>
-                              <button type="button" class="agy-range-btn" data-cu-range="custom" aria-pressed="false" aria-controls="cuCustomRange">自訂</button>
-                            </div>
-                            <button type="button" id="cuSyncBtn" class="btn btn-secondary btn-sm"
-                              title="增量掃描本機 session 記錄；規則改版會自動重讀">掃描</button>
+                        <div id="cuRangeGroup" class="agy-range" role="group" aria-label="統計時間範圍">
+                          <button type="button" class="agy-range-btn" data-cu-range="24h" aria-pressed="false">24 小時</button>
+                          <button type="button" class="agy-range-btn is-active" data-cu-range="7d" aria-pressed="true">7 天</button>
+                          <button type="button" class="agy-range-btn" data-cu-range="30d" aria-pressed="false">30 天</button>
+                          <button type="button" class="agy-range-btn" data-cu-range="all" aria-pressed="false">全部</button>
+                          <button type="button" class="agy-range-btn" data-cu-range="custom" aria-pressed="false" aria-haspopup="dialog">自訂</button>
+                        </div>
+                        <div id="cuMetricGroup" class="agy-range" role="group" aria-label="看哪種量">
+                          <button type="button" class="agy-range-btn is-active" data-cu-metric="costUsd" aria-pressed="true">花費</button>
+                          <button type="button" class="agy-range-btn" data-cu-metric="tokens" aria-pressed="false">Tokens</button>
+                          <button type="button" class="agy-range-btn" data-cu-metric="requests" aria-pressed="false">請求</button>
+                        </div>
+                        <div class="cu-head-side">
+                          <span id="cuSyncedAt" class="cu-synced" role="status">尚未掃描</span>
+                          <button type="button" id="cuSyncBtn" class="btn-icon cu-sync" title="再掃描一次" aria-label="再掃描一次" data-ic="refresh"></button>
                         </div>
                       </div>
-                      <div id="cuCustomRange" class="cu-custom-range" role="group" aria-label="自訂日期範圍" hidden>
-                        <label>起日<input id="cuFrom" class="input" type="date"></label>
-                        <label>迄日<input id="cuTo" class="input" type="date"></label>
-                      </div>
                       <p id="cuError" class="live-error hidden" role="alert"></p>
-                      <p id="cuUncosted" class="cu-note hidden" role="status"></p>
 
-                      <!-- 上：KPI 一列＋token 組成條；下：左趨勢（token 堆疊＋模型占比，共用時間軸）、右依工具（五家，貼內容高）＋依模型（列完整，自己捲） -->
+                      <!-- 版面照容器寬度排（codeusage.css），圖在 code-usage-charts.js -->
                       <div id="cuKpis" class="cu-kpis"></div>
-                      <div id="cuMix" class="cu-mix"></div>
                       <div class="cu-grid">
-                        <section class="cu-card cu-trend" aria-labelledby="cuTrendTitle">
+                        <section class="cu-card is-trend" aria-labelledby="cuTrendTitle">
                           <div class="cu-card-head">
                             <h3 id="cuTrendTitle" class="cu-card-title">趨勢</h3>
-                            <span id="cuPeak" class="cu-card-meta"></span>
+                            <button type="button" id="cuShareBtn" class="cu-toggle" aria-pressed="false" title="每格畫滿，只看各模型占多少">占比</button>
                           </div>
-                          <div class="cu-plot">
-                            <span class="cu-plot-label">Tokens</span>
-                            <div id="cuChart" class="cu-chart" role="img" aria-label="每段時間的 token 用量"></div>
-                          </div>
-                          <div class="cu-plot is-mix">
-                            <span class="cu-plot-label">模型占比</span>
-                            <div id="cuMixChart" class="cu-chart is-mix" role="img" aria-label="每段時間各模型的 token 占比"></div>
-                          </div>
-                          <div id="cuAxis" class="cu-axis" aria-hidden="true"></div>
-                          <div id="cuMixLegend" class="cu-mix-legend"></div>
-                        </section>
-                        <div class="cu-side">
-                        <section class="cu-card is-tools" aria-labelledby="cuProvidersTitle">
-                          <div class="cu-card-head">
-                            <h3 id="cuProvidersTitle" class="cu-card-title">依工具</h3>
-                            <span class="cu-card-meta">花費占比</span>
-                          </div>
-                          <div id="cuProviders" class="cu-rank is-providers"></div>
+                          <div id="cuChart" class="cu-chart"></div>
                         </section>
                         <section class="cu-card is-models" aria-labelledby="cuModelsTitle">
                           <div class="cu-card-head">
-                            <h3 id="cuModelsTitle" class="cu-card-title">依模型</h3>
-                            <span class="cu-card-meta">Tokens · 花費</span>
+                            <h3 id="cuModelsTitle" class="cu-card-title">模型</h3>
+                            <span id="cuModelCount" class="cu-card-meta"></span>
                           </div>
-                          <div id="cuModels" class="cu-rank"></div>
+                          <div id="cuModels" class="cu-rows"></div>
                         </section>
-                        </div>
+                        <section class="cu-card is-hours" aria-labelledby="cuHoursTitle">
+                          <div class="cu-card-head">
+                            <h3 id="cuHoursTitle" class="cu-card-title">時段</h3>
+                            <span id="cuPeakHour" class="cu-card-meta"></span>
+                          </div>
+                          <div id="cuHours"></div>
+                        </section>
+                        <section class="cu-card is-kinds" aria-labelledby="cuMixTitle">
+                          <div class="cu-card-head"><h3 id="cuMixTitle" class="cu-card-title">Token 種類</h3></div>
+                          <div id="cuMix" class="cu-kinds"></div>
+                        </section>
+                        <section class="cu-card is-tools" aria-labelledby="cuProvidersTitle">
+                          <div class="cu-card-head"><h3 id="cuProvidersTitle" class="cu-card-title">工具</h3></div>
+                          <div id="cuProviders" class="cu-rows is-providers"></div>
+                        </section>
+                        <section class="cu-card is-days" aria-labelledby="cuDaysTitle">
+                          <div class="cu-card-head">
+                            <h3 id="cuDaysTitle" class="cu-card-title">每日活動</h3>
+                            <span class="cu-card-meta">點一格看那天</span>
+                          </div>
+                          <div class="cu-days-body">
+                            <div id="cuDays" class="cu-days-box"></div>
+                            <div id="cuRecord" class="cu-record"></div>
+                          </div>
+                        </section>
                       </div>
-                      <p id="cuFootnote" class="cu-footnote">花費為 API 單價估算，非訂閱扣款</p>
+                      <p class="cu-foot"><span id="cuUncosted" class="cu-uncosted hidden"></span><span id="cuFootnote"></span></p>
                     </div>
                     <!-- Port 與資源：App 各部分吃掉的 CPU／記憶體 ＋ 本機正在監聽的 TCP 埠（皆自動更新） -->
                     <div class="quota-drawer-panel" id="quotaDrawerResources" role="region" aria-label="本機 Port 與資源佔用" hidden>
@@ -989,24 +1015,11 @@
                     </div>
                   </div>
                   <div class="quota-items" id="quotaItems" role="list" aria-label="各家額度"></div>
-                  <!-- 三顆入口：專案模式且右側欄開著時搬進 #wsRightDock，其他時候放在條的右邊（si-layout.js） -->
-                  <div class="quota-dash" id="quotaDock" role="group" aria-label="供應商、用量統計、Port 與資源">
-                    <button type="button" id="quotaProviderBtn" class="quota-dash-btn" aria-expanded="false" aria-controls="quotaDrawer" title="Claude Code 與 OpenCode 用哪些模型">
-                      <span id="quotaGatewayDot" class="agy-dot is-stopped" aria-hidden="true"></span>
-                      <span class="quota-dash-label">供應商</span>
-                      <span id="quotaProviderName" class="quota-dash-value">—</span>
-                    </button>
-                    <button type="button" id="quotaStatsBtn" class="quota-dash-btn" aria-expanded="false" aria-controls="quotaDrawer" title="本機記錄的 token 用量與估計花費">
-                      <span class="quota-dash-label">用量統計</span>
-                      <span id="quotaStatsValue" class="quota-dash-value"></span>
-                    </button>
-                    <button type="button" id="quotaResBtn" class="quota-dash-btn" aria-expanded="false" aria-controls="quotaDrawer" title="本機正在監聽的 Port 與 AxonDeck 資源佔用">
-                      <span class="quota-dash-label">Port · 資源</span>
-                      <span id="quotaResValue" class="quota-dash-value"></span>
-                    </button>
-                  </div>
+                  <!-- 用量統計：只寫範圍、花費與 token 數 -->
+                  <button type="button" id="quotaStatsBtn" class="quota-stats-btn" aria-label="用量統計" aria-expanded="false" aria-controls="quotaDrawer">—</button>
                   <div class="quota-bar-side">
                     <span class="quota-last-sync" id="quotaLastSync" role="status" aria-live="polite">尚未同步</span>
+                    <button type="button" id="quotaResBtn" class="btn-icon quota-bar-btn" title="Port 與資源" aria-label="Port 與資源" aria-expanded="false" aria-controls="quotaDrawer" data-ic="plug"></button>
                     <button type="button" id="quotaSettingsBtn" class="btn-icon quota-bar-btn" title="顯示設定" aria-label="額度顯示設定" aria-expanded="false" aria-controls="quotaDrawer" data-ic="settings"></button>
                   </div>
                   <div id="quotaPopover" class="quota-popover" popover="manual" aria-label="額度詳情"></div>
@@ -1122,8 +1135,7 @@
                     </label>
                     <label>最小大小（bytes）<input id="exSearchMinSize" class="input" type="number" min="0" step="1"></label>
                     <label>最大大小（bytes）<input id="exSearchMaxSize" class="input" type="number" min="0" step="1"></label>
-                    <label>修改起日<input id="exSearchFrom" class="input" type="date"></label>
-                    <label>修改迄日<input id="exSearchTo" class="input" type="date"></label>
+                    <label>修改日期<button type="button" id="exSearchDates" class="custom-select-trigger ex-date-btn" aria-haspopup="dialog">不限</button></label>
                     <label>位置<input id="exSearchLocation" class="input" type="text" spellcheck="false"></label>
                   </div>
                 </details>
@@ -1213,8 +1225,7 @@
                           </label>
                           <label>最小大小（bytes）<input id="exSecondSearchMinSize" class="input" type="number" min="0" step="1"></label>
                           <label>最大大小（bytes）<input id="exSecondSearchMaxSize" class="input" type="number" min="0" step="1"></label>
-                          <label>修改起日<input id="exSecondSearchFrom" class="input" type="date"></label>
-                          <label>修改迄日<input id="exSecondSearchTo" class="input" type="date"></label>
+                          <label>修改日期<button type="button" id="exSecondSearchDates" class="custom-select-trigger ex-date-btn" aria-haspopup="dialog">不限</button></label>
                           <label>位置<input id="exSecondSearchLocation" class="input" type="text" spellcheck="false"></label>
                         </div>
                       </details>
@@ -3164,32 +3175,6 @@
                           <button type="button" id="cloudAddProviderBtn" class="btn btn-secondary btn-sm" data-ic="plus">供應商</button>
                         </div>
                         <div id="cloudProviderList" class="cloud-provider-list"></div>
-                      </section>
-                      <section id="claudeModelsCard" class="settings-group" aria-labelledby="setClaudeTitle">
-                        <h3 id="setClaudeTitle" class="settings-group-title">轉接模型</h3>
-                        <p id="claudeModelsCount" class="setting-row-desc"></p>
-                        <div class="settings-rows">
-                          <div class="setting-row">
-                            <label class="setting-row-text" for="claudeOpusSelect"><span class="setting-row-title">Opus</span><span class="setting-row-desc">主要對話</span></label>
-                            <span class="setting-row-control is-select"><select id="claudeOpusSelect" class="select"></select></span>
-                          </div>
-                          <div class="setting-row">
-                            <label class="setting-row-text" for="claudeSonnetSelect"><span class="setting-row-title">Sonnet</span><span class="setting-row-desc">子代理與一般工作</span></label>
-                            <span class="setting-row-control is-select"><select id="claudeSonnetSelect" class="select"></select></span>
-                          </div>
-                          <div class="setting-row">
-                            <label class="setting-row-text" for="claudeHaikuSelect"><span class="setting-row-title">Haiku</span><span class="setting-row-desc">背景小工作</span></label>
-                            <span class="setting-row-control is-select"><select id="claudeHaikuSelect" class="select"></select></span>
-                          </div>
-                          <label class="setting-row">
-                            <span class="setting-row-text">
-                              <span class="setting-row-title">1M 上下文</span>
-                              <span class="setting-row-desc">全部模型都支援才能開</span>
-                            </span>
-                            <input id="claudeContext1mCheck" class="switch" type="checkbox" />
-                          </label>
-                        </div>
-                        <p id="claudeModelsStatus" class="setting-row-desc" role="status" aria-live="polite"></p>
                       </section>
                     </div>
                   </section>

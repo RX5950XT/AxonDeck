@@ -27,7 +27,7 @@ function here() {
   const page = owned || /** @type {HTMLElement | null} */ (document.querySelector('.nav-tab.active'))?.dataset.page || ''
   if (page !== 'chat') return { page, pane: '', chatId: '' }
   const pane = getChatPaneMode()
-  return { page, pane, chatId: pane === 'workspace' || pane === 'browser' || pane === 'telegram' || pane === 'tools' ? '' : chatBridge.currentChatId() }
+  return { page, pane, chatId: pane === 'workspace' || pane === 'browser' || pane === 'telegram' ? '' : chatBridge.currentChatId() }
 }
 
 /** 切頁、切主區、開對話之後叫；跟目前這一步一樣就不記 */
@@ -51,7 +51,7 @@ async function restore(loc) {
   switchPage(loc.page)
   if (loc.page !== 'chat') return
   if (loc.chatId) await chatBridge.openChatById(loc.chatId)
-  else setChatPaneMode(/** @type {'chat' | 'workspace' | 'web' | 'browser' | 'telegram' | 'tools'} */ (loc.pane))
+  else setChatPaneMode(/** @type {'chat' | 'workspace' | 'web' | 'browser' | 'telegram'} */ (loc.pane))
 }
 
 /** @param {number} delta -1 上一頁、1 下一頁 */

@@ -9,8 +9,8 @@
  * 或切到聊天時不打。Claude 的 token 快過期時 main 會自己續（`usage/claude-auth.js`），
  * 不用再去終端機開一次 claude。
  *
- * **抽屜**：條左邊「供應商」「用量統計」兩顆按鈕，點開從條上方展開（原本 CC Proxy 頁的兩塊，
- * 內容與邏輯照舊在 ccswitch-page.js／code-usage-page.js，這裡只管開關）。
+ * **抽屜**：AI 設定（按鈕在專案側欄上面）、用量統計、Port 與資源、額度顯示設定都從條上方展開，只蓋中間那一塊。
+ * 內容與邏輯在 ccswitch-page.js／code-usage-page.js／port-panel.js，這裡只管開關。
  *
  * DOM 全程 `createElement` ＋ `textContent`，零 innerHTML（備註、方案名是外部字串）。
  */
@@ -659,16 +659,14 @@ function startTimers() {
   }
 }
 
-// ===== 抽屜：供應商／用量統計 =====
+// ===== 抽屜：AI 設定／用量統計／Port 與資源／額度顯示設定 =====
 
 const DRAWERS = {
-  providers: { button: 'quotaProviderBtn', panel: 'quotaDrawerProviders' },
+  ai: { button: 'quotaAiBtn', panel: 'wsCcTools' },
   stats: { button: 'quotaStatsBtn', panel: 'quotaDrawerStats' },
   resources: { button: 'quotaResBtn', panel: 'quotaDrawerResources' },
   settings: { button: 'quotaSettingsBtn', panel: 'quotaDrawerSettings' }
 }
-/** 小面板：高度跟著內容走、對齊自己那顆按鈕（其他抽屜蓋滿上面那一塊） */
-const FIT_DRAWERS = new Set(['providers', 'settings'])
 /** @type {'' | keyof typeof DRAWERS} */
 let drawerOpen = ''
 
@@ -678,9 +676,9 @@ function setDrawer(name) {
   const drawer = byId('quotaDrawer')
   if (drawer) {
     drawer.hidden = !name
+    drawer.classList.toggle('is-ai', name === 'ai')
     drawer.classList.toggle('is-narrow', name === 'resources')
-    // 供應商、額度設定：對齊按鈕的小面板，高度跟著內容走（fitDrawer 只給上限）
-    drawer.classList.toggle('is-fit', FIT_DRAWERS.has(name))
+    // 額度設定：對齊按鈕的小面板，高度跟著內容走（fitDrawer 只給上限）；其他抽屜蓋滿上面那一塊
     drawer.classList.toggle('is-settings', name === 'settings')
     if (name === 'settings') populateSettingsDialog()
     fitDrawer()
@@ -690,8 +688,8 @@ function setDrawer(name) {
     if (panel) panel.hidden = key !== name
     byId(ids.button)?.setAttribute('aria-expanded', String(key === name))
   }
-  // 兩塊都是第一次打開才載模組；用量統計會掃本機記錄，不開就不碰
-  if (name === 'providers') void import('./ccswitch-page.js').then((mod) => mod.refreshProviders({ drawer: true }))
+  if (name === 'ai') void import('./ccswitch-page.js').then((mod) => mod.refreshCcTools())
+  // 第一次打開才載模組；用量統計會掃本機記錄，不開就不碰
   if (name === 'stats') void import('./code-usage-page.js').then((mod) => mod.refreshCodeUsagePage())
   const monitorOpen = name === 'resources'
   void import('./port-panel.js').then((mod) => mod.setPortsOpen(monitorOpen))
@@ -712,7 +710,7 @@ function fitDrawer() {
   const top = area.getBoundingClientRect().top + (parseFloat(style.paddingTop) || 0)
   drawer.style.bottom = `calc(100% + ${gap}px)`
   const room = `${Math.max(120, Math.round(bar.getBoundingClientRect().top - gap - top))}px`
-  const fit = drawer.classList.contains('is-fit')
+  const fit = drawer.classList.contains('is-settings')
   drawer.style.height = fit ? '' : room
   drawer.style.maxHeight = fit ? room : ''
   // 小面板對齊自己那顆按鈕的左緣，右邊放不下就往左縮
@@ -725,11 +723,11 @@ function fitDrawer() {
   } else drawer.style.left = ''
 }
 
-/** 點條以外的地方就收起來；彈窗、選單裡的點擊不算（編輯供應商、改單價都會開彈窗） */
+/** 點條以外的地方就收起來；彈窗、選單裡的點擊不算（改單價會開彈窗） */
 function onOutsidePointer(event) {
   if (!drawerOpen) return
   const target = event.target instanceof Element ? event.target : null
-  if (!target || target.closest('#quotaBar, #quotaDock, dialog, [popover], .ws-menu, .custom-select-menu')) return
+  if (!target || target.closest('#quotaBar, #quotaAiBtn, dialog, [popover], .ws-menu, .custom-select-menu')) return
   setDrawer('')
 }
 
@@ -747,7 +745,7 @@ function bindDrawer() {
     if (drawerOpen && event.target instanceof Element && event.target.tagName === 'WEBVIEW') setDrawer('')
   })
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !drawerOpen || document.querySelector('dialog[open]')) return
+    if (event.key !== 'Escape' || event.defaultPrevented || !drawerOpen || document.querySelector('dialog[open]')) return
     const { button } = DRAWERS[drawerOpen]
     setDrawer('')
     byId(button)?.focus()
@@ -878,8 +876,7 @@ async function initQuotaBar() {
   bindDrawer()
   bindClaudeAccounts({ applyState: applyQuotaState, repaint: render })
   render()
-  // 條上的「供應商」按鈕要顯示目前用哪家：先讀一次（很輕）
-  void import('./ccswitch-page.js').then((mod) => mod.refreshProviders())
+  void import('./code-usage-page.js').then((mod) => mod.refreshUsageButton())
   try {
     state = unwrap(await electronAPI.usage.load())
   } catch (error) {
@@ -888,7 +885,6 @@ async function initQuotaBar() {
   render()
   startTimers()
   if (isBarVisible() && isStale()) void runSync()
-  void import('./app-resources-bar.js').then((mod) => mod.initResourcesBar(isBarVisible))
 }
 
 /** Claude 帳號有變動時 main 已經重查過：直接換上新狀態，不用等下一輪 */

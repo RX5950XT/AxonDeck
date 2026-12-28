@@ -3300,7 +3300,6 @@ function initWorkspacePage() {
   el.newBtn?.addEventListener('click', () => void addProject())
   document.getElementById('projNewFolderBtn')?.addEventListener('click', () => void projectFolders.create())
   // MCP 與 Skills 是全域設定、不屬於任何專案：開成獨立主畫面，不是專案分頁
-  document.getElementById('projCcToolsBtn')?.addEventListener('click', () => setChatPaneMode('tools'))
   projectSessions.start()
   initProjectDrop()
   document.querySelectorAll('.ws-right-tab[data-panel]').forEach((btn) => {

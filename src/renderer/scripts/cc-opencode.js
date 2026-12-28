@@ -1,5 +1,5 @@
 /**
- * 供應商抽屜的「OpenCode」區：看得到、改得動 OpenCode 的供應商、模型開關與預設模型。
+ * 「模型管理」分頁的 OpenCode 區：看得到、改得動 OpenCode 的供應商、模型開關與預設模型。
  * 設定檔的讀寫與格式都在 main（`ccswitch/opencode-models.js`）；金鑰只送得進去、拿不回來。
  */
 

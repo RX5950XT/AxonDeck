@@ -14,63 +14,43 @@
   color: var(--text-secondary);
 }
 
-/* 條右邊（同步鈕左側）：供應商／用量統計／Port／資源，點開往上展開抽屜；
-   專案模式且右側欄開著時搬到右側欄底部（si-layout.js） */
-.quota-dash {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding-left: 8px;
-  border-left: 1px solid var(--border-light);
-}
-
-.quota-dash-btn {
+/* 用量統計：範圍、花費、token 數，跟各家額度同一排、同一種長相 */
+.quota-stats-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  max-width: 260px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border-light);
+  flex-shrink: 0;
+  gap: 8px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
+  background: transparent;
   color: var(--text-secondary);
   font: inherit;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 
-.quota-dash-btn:hover {
-  border-color: var(--glass-border-strong);
+.quota-stats-btn:hover {
+  background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-.quota-dash-btn:focus-visible {
+.quota-stats-btn:focus-visible {
   outline: 2px solid var(--focus-ring-color);
   outline-offset: 1px;
 }
 
-.quota-dash-btn[aria-expanded='true'] {
-  border-color: var(--accent-primary);
-  background: var(--surface-solid);
+.quota-stats-cost {
   color: var(--text-primary);
-}
-
-.quota-dash-label {
   font-weight: 600;
 }
 
-.quota-dash-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
+:is(.quota-stats-btn, .quota-bar-btn)[aria-expanded='true'] {
+  background: var(--accent-soft);
   color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.quota-dash-value:empty {
-  display: none;
 }
 
 /* 抽屜：疊在條上面那一塊（專案模式＝終端機那一塊），寬度對齊條、高度由 quota-bar.js 的 fitDrawer 量；
@@ -112,21 +92,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-/* 抽屜本身就是一層面板：裡面的 cc-panel 攤平，用分隔線分段，不疊第二層卡片 */
-.quota-drawer .cc-panel {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.quota-drawer .cc-panel + .cc-panel {
-  padding-top: 14px;
-  border-top: 1px solid var(--border-light);
 }
 
 .quota-items {
@@ -243,42 +208,10 @@
   padding: 0 8px;
 }
 
-/* 右側欄底部：四顆入口排 2×2，側欄拖太窄就改一欄（si-layout.js 搬過來） */
-.ws-right-dock {
-  flex-shrink: 0;
-  container: ws-right-dock / inline-size;
-}
-
-.ws-right-dock:empty {
-  display: none;
-}
-
-.ws-right-dock .quota-dash {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px 0 0;
-  border-left: 0;
-  border-top: 1px solid var(--border-light);
-  font-size: 12px;
-}
-
-.ws-right-dock .quota-dash-btn {
-  min-width: 0;
-  max-width: none;
-  height: 30px;
-  gap: 6px;
-  padding: 0 8px;
-}
-
-.ws-right-dock .quota-dash-btn:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
-}
-
-@container ws-right-dock (max-width: 200px) {
-  .ws-right-dock .quota-dash {
-    grid-template-columns: minmax(0, 1fr);
-  }
+/* AI 設定：內距與捲動都由裡面那塊自己管（只有清單捲） */
+.quota-drawer.is-ai {
+  padding: 0;
+  overflow: hidden;
 }
 
 /* Port、資源：貼著右邊的直條，高度跟其他抽屜一樣 */
@@ -287,15 +220,9 @@
   width: min(420px, 100%);
 }
 
-/* 供應商：貼左邊的小面板，高度跟內容（上限由 fitDrawer 給），一家一列 */
-.quota-drawer.is-fit {
-  right: auto;
-  width: min(540px, 100%);
-  padding: 10px;
-}
-
-/* 額度顯示設定：⚙ 打開的小面板（對齊按鈕、右邊放不下就往左縮），改了就存 */
+/* 額度顯示設定：⚙ 打開的小面板（高度跟內容、對齊按鈕、右邊放不下就往左縮），改了就存 */
 .quota-drawer.is-settings {
+  right: auto;
   width: min(420px, 100%);
   padding: 12px 14px;
 }
@@ -335,116 +262,6 @@
 .usage-panel .usage-row {
   min-height: 36px;
   padding: 4px 0;
-}
-
-#quotaDrawerProviders .cc-panel-desc {
-  margin: 0;
-  overflow: hidden;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  word-break: normal;
-}
-
-#quotaDrawerProviders .cc-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-#quotaDrawerProviders .cc-tile {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 12px;
-  min-height: 0;
-  padding: 7px 8px 7px 12px;
-  border-color: transparent;
-  background-color: var(--surface-subtle);
-}
-
-#quotaDrawerProviders .cc-tile:hover {
-  border-color: var(--border-light);
-}
-
-#quotaDrawerProviders .cc-tile.is-active {
-  border-color: var(--border-light);
-}
-
-#quotaDrawerProviders .cc-tile-body {
-  grid-column: 1;
-  grid-row: 1;
-  gap: 1px;
-}
-
-#quotaDrawerProviders .cc-tile-name {
-  flex: 0 1 auto;
-  font-size: 13px;
-}
-
-#quotaDrawerProviders .cc-tile-meta {
-  overflow: hidden;
-  font-size: 11.5px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow-wrap: normal;
-}
-
-/* 列出每一家，要看得完整 */
-#quotaDrawerProviders #ccModelsMeta {
-  white-space: normal;
-  line-height: 1.5;
-}
-
-#quotaDrawerProviders .cc-tile-actions {
-  grid-column: 2;
-  grid-row: 1;
-  gap: 4px;
-}
-
-#quotaDrawerProviders .cc-tile-actions .btn-sm {
-  flex: none;
-  padding: 3px 10px;
-  font-size: 12px;
-}
-
-#quotaDrawerProviders .cc-tile-actions .switch {
-  margin-left: 6px;
-}
-
-.cc-relay-note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-#quotaDrawerProviders .cc-tile-extra {
-  grid-column: 1 / -1;
-  padding: 2px 4px 4px 0;
-}
-
-#quotaDrawerProviders .cc-panel-head {
-  margin: 0;
-}
-
-#quotaDrawerProviders .cc-list {
-  gap: 4px;
-}
-
-#quotaDrawerProviders .cc-row {
-  padding: 7px 10px 7px 12px;
-  border-color: transparent;
-  background-color: var(--surface-subtle);
-}
-
-#quotaDrawerProviders .cc-row:hover {
-  border-color: var(--border-light);
-}
-
-#quotaDrawerProviders .cc-row-title {
-  font-size: 13px;
 }
 
 /* Port 與資源（port-panel.js、app-resources-bar.js） */

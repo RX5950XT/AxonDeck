@@ -1,8 +1,7 @@
 /**
- * 額度條右邊的「資源」：這個 App 各部分吃掉的 CPU／記憶體（renderer）。
+ * 「Port 與資源」抽屜的資源那半：這個 App 各部分吃掉的 CPU／記憶體（renderer）。
  *
- * 資料在 main 算好（`src/main/app-resources.js`）：條看得到時每 5 秒問一次，
- * 按鈕上顯示總計，抽屜打開時列出每一部分。DOM 全程 `textContent`，零 innerHTML。
+ * 資料在 main 算好（`src/main/app-resources.js`）：抽屜開著時每 5 秒問一次。DOM 全程 `textContent`，零 innerHTML。
  */
 
 import { electronAPI } from './app.js'
@@ -24,12 +23,6 @@ const byId = (id) => document.getElementById(id)
 function formatCpu(value) {
   const n = Math.max(0, Number(value) || 0)
   return `${n < 10 ? n.toFixed(1) : Math.round(n)}%`
-}
-
-function paintButton() {
-  const value = byId('quotaResValue')
-  if (!value) return
-  value.textContent = last ? `${formatCpu(last.total.cpu)} · ${formatBytes(last.total.memory)}` : ''
 }
 
 /** 一列一部分：底色的長短就是記憶體占比；CPU 有在動才寫。 */
@@ -104,21 +97,15 @@ async function refresh() {
   }
   const note = byId('resNote')
   if (note) note.hidden = true
-  paintButton()
   if (open) paintList()
-}
-
-/** @param {() => boolean} isVisible 額度條看得到才問 */
-export function initResourcesBar(isVisible) {
-  if (timer) return
-  void refresh()
-  timer = window.setInterval(() => { if (isVisible()) void refresh() }, POLL_MS)
 }
 
 /** @param {boolean} next 抽屜切到／離開「資源」 */
 export function setResourcesOpen(next) {
   open = next
+  window.clearInterval(timer)
   if (!open) return
   paintList()
   void refresh()
+  timer = window.setInterval(() => { if (!document.hidden) void refresh() }, POLL_MS)
 }

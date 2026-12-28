@@ -1,0 +1,170 @@
+/* ===== 選一段日期的日曆（range-calendar.js） ===== */
+
+.range-calendar {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--glass-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.range-calendar:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: rc-in 140ms var(--ease-out);
+}
+
+@keyframes rc-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .range-calendar:popover-open { animation: none; }
+}
+
+.rc-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rc-preset {
+  padding: 4px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rc-preset:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.rc-preset.is-active {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.rc-months {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+}
+
+.rc-month-title {
+  height: 30px;
+  font-weight: 700;
+  line-height: 30px;
+  text-align: center;
+}
+
+.rc-nav {
+  position: absolute;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+}
+
+.rc-nav:hover:not(:disabled) { background: var(--surface-hover); }
+.rc-nav.is-chevrons-left { left: 0; }
+.rc-nav.is-back { left: 30px; }
+.rc-nav.is-forward { right: 30px; }
+.rc-nav.is-chevrons-right { right: 0; }
+
+.rc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 34px);
+  row-gap: 2px;
+}
+
+.rc-weekday {
+  height: 24px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 24px;
+  text-align: center;
+}
+
+.rc-day {
+  position: relative;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.rc-day:hover:not(:disabled) { background: var(--surface-hover); }
+
+.rc-day:disabled {
+  color: var(--text-tertiary);
+  opacity: 0.45;
+  cursor: default;
+}
+
+.rc-day.is-today { font-weight: 700; }
+.rc-day.is-today:not(.is-from, .is-to) { box-shadow: inset 0 0 0 1px var(--border-color); }
+
+/* 有用量的日子：底下一個點，用得越多越明顯 */
+.rc-day.is-used::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  opacity: calc(0.35 + 0.65 * var(--used));
+  transform: translateX(-50%);
+}
+
+/* 選到的那段連成一條，頭尾實心 */
+.rc-day.is-in:not(.is-from, .is-to) {
+  border-radius: 0;
+  background: var(--accent-soft);
+}
+
+.rc-day:is(.is-from, .is-to),
+.rc-day:is(.is-from, .is-to):hover:not(:disabled) {
+  background: var(--select-option-selected);
+  color: var(--select-option-selected-text);
+  font-weight: 700;
+}
+
+.rc-day.is-from:not(.is-to) { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.rc-day.is-to:not(.is-from) { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.rc-day:is(.is-from, .is-to)::after { background: currentColor; }
+
+.rc-day:focus-visible,
+.rc-preset:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: -2px;
+}
+
+.rc-foot {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

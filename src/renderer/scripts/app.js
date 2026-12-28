@@ -1019,9 +1019,9 @@ function initNavigation() {
  * 聊天與工作區共用同一頁：主區要顯示哪一個由最後點選的側欄項目決定。
  * 'chat'＝對話主區、'workspace'＝工作區主區（分頁列＋終端機／編輯器／瀏覽器）、
  * 'web'＝AI 網頁版（ChatGPT／Gemini／Claude／Grok，見 ai-web-page.js）、
- * 'telegram'＝Telegram（telegram-page.js）、'tools'＝MCP 與 Skills 全域設定（ccswitch-page.js 的 refreshCcTools）。
+ * 'telegram'＝Telegram（telegram-page.js）。
  * 切分頁時保持原樣，不重置。
- * @type {'chat' | 'workspace' | 'web' | 'telegram' | 'tools'}
+ * @type {'chat' | 'workspace' | 'web' | 'telegram'}
  */
 let chatPaneMode = 'chat'
 /** 主區真的換過一次就加一。晚回來的對話載入用這個判斷自己是不是舊的。 */
@@ -1158,15 +1158,8 @@ function syncTelegramPane(mode) {
   })
 }
 
-/** MCP 與 Skills：不屬於任何專案的獨立主畫面，左側欄專案面板的按鈕開 */
-function syncCcToolsPane(mode) {
-  document.getElementById('wsCcTools')?.classList.toggle('hidden', mode !== 'tools')
-  document.getElementById('projCcToolsBtn')?.setAttribute('aria-pressed', String(mode === 'tools'))
-  if (mode === 'tools') import('./ccswitch-page.js').then((m) => m.refreshCcTools())
-}
-
 export function setChatPaneMode(mode) {
-  if (mode !== 'chat' && mode !== 'workspace' && mode !== 'web' && mode !== 'telegram' && mode !== 'tools') return
+  if (mode !== 'chat' && mode !== 'workspace' && mode !== 'web' && mode !== 'telegram') return
   if (chatPaneMode !== mode) chatPaneEpoch += 1
   chatPaneMode = mode
   syncTelegramPane(mode) // 先量好尺寸再動別的主區
@@ -1174,7 +1167,6 @@ export function setChatPaneMode(mode) {
   if (mode !== 'web') document.getElementById('chatPanel')?.classList.remove('is-arena')
   if (mode === 'web') aiWebOpened = true
   if (aiWebOpened) import('./ai-web-page.js').then((m) => m.setAiWebPaneVisible(chatPaneMode === 'web'))
-  syncCcToolsPane(mode)
   const chatMain = document.getElementById('chatMain')
   const termMain = document.getElementById('termMain')
   const layout = document.querySelector('#page-chat .chat-layout')
@@ -1594,7 +1586,6 @@ async function loadSettingsForm({ keepDraft = false } = {}) {
   await loadTermAppearanceSettings()
   await loadUpdateSettings()
   if (!keepDraft) await (await loadCloudSetting()).loadCloudProviders()
-  await (await import('./claude-models-setting.js')).refreshClaudeModels()
 }
 
 const loadCloudSetting = () => import('./cloud-providers-setting.js')

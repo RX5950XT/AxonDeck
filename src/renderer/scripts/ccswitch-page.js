@@ -1,8 +1,9 @@
 /**
- * Claude Code 相關畫面（renderer）。原本是 CC Proxy 頁，現在拆在三個地方、邏輯都留這裡：
- * - 供應商：工作區額度條上方的抽屜（`refreshProviders`，quota-bar.js 開關）；兩區各自成檔：
- *   `cc-claude-source.js`（Claude Code 用官方訂閱還是模型設定）、`cc-opencode.js`（OpenCode 的模型）
- * - AI 設定（MCP、子代理、外掛、Skills、規則檔）：左側欄專案面板「AI 設定」開的獨立主畫面（`refreshCcTools`，六家共用一個切換）
+ * Claude Code 相關畫面（renderer）。原本是 CC Proxy 頁，現在拆在兩個地方、邏輯都留這裡：
+ * - AI 設定：專案側欄「AI 設定」開的抽屜，跟用量統計同一塊位置（`refreshCcTools`）
+ *   - 模型管理：兩區各自成檔，`cc-claude-source.js`（Claude Code 用官方訂閱還是轉接、三格各接哪顆）、
+ *     `cc-opencode.js`（OpenCode 的供應商與模型）
+ *   - MCP、子代理、外掛、Skills、規則檔：六家共用一個切換
  * - CLI 版本：設定頁（`refreshVersionsSection`）；AGY 反代在設定頁、用量統計在額度條，都各自有模組。
  * 檔案路徑與 npm 套件名都在 main 的固定表。
  *
@@ -18,7 +19,7 @@ import { mountMcpCheck, forgetMcpCheck } from './cc-mcp-check.js'
 import { bindAgents, reloadAgents } from './cc-agents.js'
 import { bindPlugins, reloadPlugins } from './cc-plugins.js'
 import { bindLoaded, reloadLoaded } from './cc-loaded.js'
-import { bindToolsView, clearMessages, icon, itemRow, setTab } from './cc-tools-view.js'
+import { activeTab, bindToolsView, clearMessages, icon, itemRow, setTab } from './cc-tools-view.js'
 import { askConfirm } from './app-dialog.js'
 import { platformWords } from './key-hint.js'
 import { renderMarkdown, resolveLinkPath } from './markdown.js'
@@ -30,7 +31,7 @@ const electronAPI = window.electronAPI
 const DELETE_ARM_MS = 3000
 
 let bound = false
-let providersBound = false
+let modelsBound = false
 /** @type {{ mcpTemplates: Array<object> } | null} */
 let catalog = null
 /** @type {Array<object>} */
@@ -86,7 +87,7 @@ async function call(promise, fallback) {
 
 /**
  * 彈窗開著時訊息寫進彈窗裡：畫面上那行被 backdrop 蓋住，看起來像按了沒反應。
- * 沒有彈窗就寫進看得到的那一塊（額度條抽屜或 MCP 與 Skills 分頁）。
+ * 沒有彈窗就寫進 AI 設定頁那一行。
  * @param {string} cls 彈窗裡那行的 class
  * @param {string} pageCls 畫面上那行的 class
  */
@@ -482,7 +483,7 @@ function showDoc(name, data) {
   } else {
     body.replaceChildren(renderMarkdown(data.content, 0, '', { html: true, openLink: openSkillLink }))
   }
-  if (data.truncated) body.append(el('p', 'cc-panel-desc', '檔案太大，只顯示前面一段'))
+  if (data.truncated) body.append(el('p', 'cc-view-note', '檔案太大，只顯示前面一段'))
   dialog.showModal()
   body.scrollTop = 0
 }
@@ -801,7 +802,7 @@ function bindOnce() {
   })
   document.getElementById('ccMcpSaveBtn')?.addEventListener('click', () => void saveMcp())
 
-  bindToolsView()
+  bindToolsView((tab) => { if (tab === 'models') void reloadModels() })
   bindLoaded(tools)
   bindAgents(tools)
   bindPlugins(tools)
@@ -829,30 +830,33 @@ async function loadCatalog() {
   if (!catalog) catalog = await call(electronAPI.ccswitch.catalog(), '讀取 MCP 範本失敗')
 }
 
-/**
- * 額度條第一次出現時叫一次（只為了畫那顆按鈕），抽屜打開時再叫。
- * @param {{ drawer?: boolean }} [opts] drawer：抽屜開著，OpenCode 那區也要讀（要問 CLI，平常不碰）
- */
-export function refreshProviders({ drawer = false } = {}) {
-  // 抽屜只在聊天那個視窗才有，不能跟 CLI 版本、AI 設定共用 bindOnce
-  if (!providersBound) {
-    providersBound = true
+/** Claude Code 目前用官方訂閱還是模型轉接：模型管理那頁靠這份畫，切帳號、改供應商後也會叫 */
+export async function refreshModelSource() {
+  // 這些元件只在聊天那個視窗才有，不能跟 CLI 版本共用 bindOnce
+  if (!modelsBound) {
+    modelsBound = true
     bindClaudeSource(tools)
     bindOpenCode(tools)
+    // 設定頁加了供應商或模型，這裡的選單跟著換
+    document.addEventListener('settings-changed', () => void refreshModelSource())
   }
-  void (async () => {
-    try {
-      await reloadClaudeSource()
-    } catch {
-      // call() 已經顯示訊息
-    }
-    if (drawer) await reloadOpenCode()
-  })()
+  try {
+    await reloadClaudeSource()
+  } catch {
+    // call() 已經顯示訊息
+  }
 }
 
-/** 「MCP 與 Skills」分頁每次切進來都重讀（CLI 自己也會改這些檔） */
+/** 模型管理分頁：OpenCode 要問 CLI（一兩秒），切到這頁才讀 */
+async function reloadModels() {
+  await refreshModelSource()
+  await reloadOpenCode()
+}
+
+/** AI 設定每次打開都重讀（CLI 自己也會改這些檔） */
 export function refreshCcTools() {
   bindOnce()
+  if (activeTab() === 'models') void reloadModels()
   void (async () => {
     try {
       // 新增 MCP 的範本在 catalog 裡

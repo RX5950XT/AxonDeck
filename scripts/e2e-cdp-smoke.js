@@ -197,15 +197,16 @@ async function main() {
         hasSettings: !!document.getElementById('quotaDrawerSettings'),
         noDiagnostics: !document.getElementById('usageDiagnosticsDialog') && !document.getElementById('quotaDiagnosticsBtn'),
         statsInBar: !!document.querySelector('#quotaBar #quotaDrawerStats #cuKpis'),
-        providersInBar: !!document.querySelector('#quotaBar #quotaDrawerProviders #ccRelayCard') &&
-          !!document.querySelector('#quotaBar #quotaDrawerProviders #ocProviderList'),
+        modelsInAiSettings: !!document.querySelector('.proj-actions-bar #quotaAiBtn') &&
+          !!document.querySelector('#wsCcTools [data-tab="models"] #ccRelayCard #claudeOpusSelect') &&
+          !!document.querySelector('#wsCcTools [data-tab="models"] #ocProviderList'),
         noCcPage: !document.getElementById('page-ccswitch'),
         accounts: usageState.data.accounts.length,
         barSettings: !!usageState.data.settings.bar
       }
     })()`)
     ok(
-      'nav order + quota bar under the terminal + providers/stats in the bar drawer',
+      'nav order + quota bar under the terminal + stats in the bar drawer + models in AI settings',
       JSON.stringify(usageUi?.order) === JSON.stringify(NAV_PAGES) &&
         usageUi.hasApi &&
         usageUi.noUsagePage &&
@@ -215,7 +216,7 @@ async function main() {
         usageUi.hasSettings &&
         usageUi.noDiagnostics &&
         usageUi.statsInBar &&
-        usageUi.providersInBar &&
+        usageUi.modelsInAiSettings &&
         usageUi.noCcPage &&
         usageUi.accounts === 7 &&
         usageUi.barSettings,
@@ -397,7 +398,7 @@ async function main() {
         settingsUi?.noTtsInSettings &&
         settingsUi?.translateNav === '翻譯' &&
         JSON.stringify(settingsUi?.navSections) ===
-          JSON.stringify(['basic', 'appearance', 'cloud', 'agy', 'cli', 'install']) &&
+          JSON.stringify(['basic', 'appearance', 'phone', 'cloud', 'agy', 'cli', 'install']) &&
         settingsUi?.activeSections === 1 &&
         settingsUi?.noFooterSave,
       JSON.stringify(settingsUi)
@@ -459,6 +460,8 @@ async function main() {
     await cdp.eval(`document.querySelector('[data-page=settings]')?.click()`)
     const settingsNav = await cdp.eval(`(() => {
       document.querySelector('#settingsNav [data-section="cloud"]')?.click()
+      // 供應商點開才有欄位
+      if (!document.getElementById('cloudField-apiUrl')) document.querySelector('#cloudProviderList .cloud-provider-head')?.click()
       const navOn = document.querySelector('#settingsNav .settings-nav-item.active')
       const active = navOn && document.getElementById('set-' + navOn.dataset.section)
       const title = document.querySelector('#set-cloud .settings-section-title')

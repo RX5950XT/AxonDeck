@@ -125,7 +125,7 @@ function saveSelection(raw) {
  */
 function envFor(selection, list, gateway) {
   if (!list.length) throw fail('MISSING_MODEL', '設定頁「模型設定」還沒有可以用的對話模型')
-  if (selection.lost) throw fail('MODEL_GONE', '之前選的模型已經不在「模型設定」裡，請到設定頁重新選 Claude Code 的轉接模型')
+  if (selection.lost) throw fail('MODEL_GONE', '之前選的模型已經不在「模型設定」裡，請到「AI 設定 → 模型管理」重新選')
   const suffix = selection.context1m ? '[1m]' : ''
   const models = Object.fromEntries(SLOT_KEYS.map((key) => {
     const slot = slotOf(selection, list, key)

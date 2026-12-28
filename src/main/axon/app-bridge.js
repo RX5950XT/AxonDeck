@@ -311,8 +311,10 @@ function createAppBridge(deps) {
     if (scope === 'spend') {
       const cu = deps.codeusage()
       if (!cu) throw fail('UNAVAILABLE', '用量統計模組目前無法使用')
-      const res = await cu.stats({ range: ['day', 'week', 'month', 'all'].includes(range) ? range : 'week' })
-      return fmtJson(res)
+      const res = await cu.stats({ range: { day: '24h', month: '30d', all: 'all' }[range] || '7d' })
+      // 逐格的明細是給圖表用的，對模型只是雜訊
+      const { series: _series, hours: _hours, days: _days, ...totals } = res
+      return fmtJson(totals)
     }
     const u = deps.usage()
     if (!u) throw fail('UNAVAILABLE', '額度模組目前無法使用')

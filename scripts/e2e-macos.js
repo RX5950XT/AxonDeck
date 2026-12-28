@@ -127,6 +127,25 @@ function seedUserData(userData, seed) {
   fs.writeFileSync(path.join(userData, 'explorer.json'), JSON.stringify({ uffsAuto: false, lastPath: path.join(seed, 'sub folder'), view: 'list' }))
 }
 
+/** 用量統計在另一條執行緒裡叫原生程式掃：放一份假的 Claude 對話，要真的算得出來。會寫家目錄，所以只在 CI 跑 */
+async function codeUsageCheck(probe, check) {
+  if (!process.env.CI) return
+  const dir = path.join(os.homedir(), '.claude', 'projects', 'axondeck-e2e')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'e2e.jsonl'), `${JSON.stringify({
+    type: 'assistant', timestamp: new Date().toISOString(), requestId: 'req_e2e', sessionId: 'e2e',
+    message: { id: 'msg_e2e', role: 'assistant', model: 'claude-opus-4-5', usage: { input_tokens: 1200, output_tokens: 345 } }
+  })}\n`)
+  const res = await probe.eval(`(async () => {
+    const A = window.electronAPI.codeusage
+    const sync = await A.sync()
+    const stats = await A.stats({ range: '24h' })
+    return { sync: sync?.ok, error: sync?.error || stats?.error, output: stats?.data?.summary?.output }
+  })()`, 90000).catch((err) => ({ error: err.message }))
+  removeTree(dir)
+  check('用量統計掃得到對話並算出 token', res.output === 345, JSON.stringify(res).slice(0, 300))
+}
+
 /** 走 App 自己的下載→解壓→啟動 llama-server 流程，聽寫 macOS `say` 產生的英文錄音 */
 async function localAsrCheck(probe, mainCdp, tmp, check, report) {
   const call = (body, ms) => probe.eval(`(async () => { try { return { ok: true, r: await (async () => { ${body} })() } }
@@ -405,6 +424,8 @@ async function main() {
         sockets: diag('/bin/ls', ['-la', process.env.TMPDIR || '/tmp']).split('\n').filter((l) => /ad-term/.test(l)).join('\n')
       }
     }
+
+    await codeUsageCheck(probe, check)
 
     // CDP 裡的 mainModule 是 electron 啟動殼，相對路徑會從工作目錄找：用 app 路徑組絕對路徑（跟 main.js 拿到的是同一份模組）
     const manualUpdate = await mainCdp.eval(`(() => { const m = process.mainModule; return m.require(m.require('path').join(m.require('electron').app.getAppPath(), 'src', 'main', 'updater.js')).isMacManualUpdate() })()`).catch((e) => String(e.message))

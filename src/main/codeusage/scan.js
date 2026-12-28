@@ -17,6 +17,7 @@
  */
 
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const nativeProbe = require('../native-probe')
 const { fail } = require('../user-error')
@@ -231,6 +232,15 @@ function restoreState(state, previous) {
   return state
 }
 
+/** 掃描會吃滿每一顆核心：降一級優先權，前景的畫面先跑 @param {import('child_process').ChildProcess} child */
+function yieldCpu(child) {
+  try {
+    if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL)
+  } catch {
+    // 程式已經跑完或系統不准改，照原本的優先權跑
+  }
+}
+
 /**
  * 用量解析一律交給 `axondeck-probe`（usage.rs／agy.rs）：幾 GB 的 JSON.parse 不在主程序上跑、而且多執行緒
  * （本機 2.8GB 全量約 1.3s）。沒建置丟 USAGE_SCAN_UNAVAILABLE，跑壞或輸出不合 `valid` 丟 USAGE_SCAN_FAILED。
@@ -244,7 +254,7 @@ async function runUsageProbe(args, input, valid) {
   if (!exe) throw fail('USAGE_SCAN_UNAVAILABLE', '找不到用量掃描程式（沒跑 npm run build:probe）')
   let out
   try {
-    out = await nativeProbe.runProbeJson(exe, args, input)
+    out = await nativeProbe.runProbeJson(exe, args, input, { onSpawn: yieldCpu })
   } catch (error) {
     console.warn(`[codeusage] 原生掃描失敗：${error && error.message}`)
   }

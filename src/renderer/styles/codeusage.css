@@ -1,105 +1,121 @@
 /* ===== 用量統計（額度條的抽屜） ===== */
 
-/* 四種 token 的顏色（dataviz 參考色盤前四格，依深淺主題各一組，已驗過色盲區分）。
-   淺色主題下快取兩色對比不到 3:1，靠圖例的文字與數字補足 */
-[data-theme="light"] .cu-root,
-[data-theme="deepseek"] .cu-root,
-[data-theme="nailong"] .cu-root {
-  --cu-input: #2a78d6;
-  --cu-output: #eb6834;
-  --cu-cacheRead: #1baf7a;
-  --cu-cacheWrite: #eda100;
-  --cu-m0: #2a78d6;
-  --cu-m1: #eb6834;
-  --cu-m2: #1baf7a;
-  --cu-m3: #eda100;
-  --cu-m4: #e87ba4;
-  --cu-m5: #008300;
-  --cu-m6: #6250d6;
-  --cu-m7: #e34948;
+/* 顏色只有兩套：
+   1. 量的多寡（深淺格、走勢、占比底色、token 種類）用主題強調色調濃淡，換主題自動跟著換。
+   2. 哪一顆模型：每個主題各一組六色，第一色是主題強調色的色相，飽和度配合主題。
+      都用 dataviz 的 validate_palette.js 對各自的底色驗過（相鄰色盲可分、對比）；要換色請重驗。
+      淺色主題有幾色對比不到 3:1，旁邊的模型清單有名稱與數字補足。 */
+.cu-root {
+  --cu-m0: #0082a5;
+  --cu-m1: #c89334;
+  --cu-m2: #26b69d;
+  --cu-m3: #ad5676;
+  --cu-m4: #8995e7;
+  --cu-m5: #66842b;
+  --cu-m6: color-mix(in srgb, var(--text-tertiary) 55%, transparent);
+
+  /* 照單價由貴到便宜，越貴越跳 */
+  --cu-output: color-mix(in oklab, var(--accent-primary) 45%, var(--text-primary));
+  --cu-cacheWrite: var(--accent-primary);
+  --cu-input: color-mix(in oklab, var(--accent-primary) 66%, var(--surface-solid));
+  --cu-cacheRead: color-mix(in oklab, var(--accent-primary) 38%, var(--surface-solid));
 }
 
-.cu-root {
-  --cu-input: #3987e5;
-  --cu-output: #d95926;
-  --cu-cacheRead: #199e70;
-  --cu-cacheWrite: #c98500;
-  /* 模型占比：同一張色盤的 8 格依序給，模型更多時 JS 再調淡／調深（`mixColor`） */
-  --cu-m0: #3987e5;
-  --cu-m1: #d95926;
-  --cu-m2: #199e70;
-  --cu-m3: #c98500;
-  --cu-m4: #d55181;
-  --cu-m5: #008300;
-  --cu-m6: #9085e9;
-  --cu-m7: #e66767;
+[data-theme="light"] .cu-root {
+  --cu-m0: #00a2cf;
+  --cu-m1: #9c9a1b;
+  --cu-m2: #89326b;
+  --cu-m3: #4a661e;
+  --cu-m4: #095ea5;
+  --cu-m5: #cc7489;
 }
+
+[data-theme="christmas"] .cu-root {
+  --cu-m0: #cd9200;
+  --cu-m1: #1b7aaf;
+  --cu-m2: #5b8000;
+  --cu-m3: #aa8be3;
+  --cu-m4: #b64a73;
+  --cu-m5: #0cb6a0;
+}
+
+[data-theme="deepseek"] .cu-root {
+  --cu-m0: #294cd3;
+  --cu-m1: #9f0f83;
+  --cu-m2: #fd509d;
+  --cu-m3: #2ba0dd;
+  --cu-m4: #387010;
+  --cu-m5: #c48d1f;
+}
+
+[data-theme="nailong"] .cu-root {
+  --cu-m0: #146d1c;
+  --cu-m1: #8f207b;
+  --cu-m2: #126bd3;
+  --cu-m3: #1fb499;
+  --cu-m4: #c288f6;
+  --cu-m5: #f1822c;
+}
+
+.is-m0 { --c: var(--cu-m0); }
+.is-m1 { --c: var(--cu-m1); }
+.is-m2 { --c: var(--cu-m2); }
+.is-m3 { --c: var(--cu-m3); }
+.is-m4 { --c: var(--cu-m4); }
+.is-m5 { --c: var(--cu-m5); }
+.is-m6 { --c: var(--cu-m6); }
+.cu-root .is-output { --c: var(--cu-output); }
+.cu-root .is-cacheWrite { --c: var(--cu-cacheWrite); }
+.cu-root .is-input { --c: var(--cu-input); }
+.cu-root .is-cacheRead { --c: var(--cu-cacheRead); }
 
 .quota-drawer-panel.cu-root {
   gap: 10px;
-  /* 抽屜量好高度時，三欄往下長滿，不在底下留一大塊空白 */
   min-height: 100%;
 }
 
+/* --- 最上面一排：選時間、選看哪種量，底下全部一起換 --- */
+
 .cu-dash-head {
   display: flex;
-  align-items: center;
-  gap: 6px 10px;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cu-head-side {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
 }
 
 .cu-synced {
   color: var(--text-tertiary);
-  font-size: 11px;
-}
-
-.cu-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-left: auto;
-}
-
-.cu-custom-range {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px 12px;
-  flex-wrap: wrap;
-  color: var(--text-secondary);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.cu-custom-range[hidden] { display: none; }
-
-.cu-custom-range label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.cu-custom-range .input {
-  width: auto;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-
-/* 沒有單價的模型不算進總花費，這一行要講清楚少算了什麼 */
-.cu-note {
-  margin: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--warning);
+.cu-sync {
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: 11px;
 }
 
-/* --- KPI 一列 --- */
+.cu-sync:hover { background: var(--surface-hover); }
+.cu-sync.is-spinning::before { animation: cu-spin 0.9s linear infinite; }
+
+@keyframes cu-spin { to { transform: rotate(360deg); } }
+
+/* --- 數字一列：不用一格一框，靠細線分開 --- */
 
 .cu-kpis {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--border-light);
 }
 
 .cu-kpi {
@@ -108,32 +124,44 @@
   flex-direction: column;
   gap: 1px;
   min-width: 0;
-  padding: 8px 10px 6px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  background-color: color-mix(in srgb, var(--bg-tertiary) 55%, transparent);
-  overflow: hidden;
+  min-height: 92px;
+  padding: 9px 12px 26px;
+  /* 兩層：格線要露出來，底色又要跟卡片一樣 */
+  background: linear-gradient(var(--surface-subtle), var(--surface-subtle)), var(--surface-solid);
 }
 
 .cu-kpi-label {
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.cu-kpi-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
 
 .cu-kpi-value {
-  overflow: hidden;
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 21px;
+  font-weight: 700;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cu-delta {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .cu-kpi-sub {
   overflow: hidden;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -141,349 +169,475 @@
 
 .cu-spark {
   width: 100%;
-  height: 18px;
-  margin-top: 3px;
+  height: 20px;
 }
 
 .cu-spark-line {
   fill: none;
   stroke: var(--accent-primary);
   stroke-width: 1.5;
+  stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
 
 .cu-spark-area { fill: color-mix(in srgb, var(--accent-primary) 16%, transparent); }
 
+/* 走勢貼著格子底邊 */
+.cu-kpi > .cu-spark {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
 .cu-meter {
-  height: 4px;
-  margin: 10px 0 4px;
-  border-radius: 2px;
-  background-color: var(--bg-tertiary);
+  position: absolute;
+  right: 12px;
+  bottom: 11px;
+  left: 12px;
+  height: 5px;
   overflow: hidden;
+  border-radius: 3px;
+  background: var(--accent-soft);
 }
 
 .cu-meter-fill {
   height: 100%;
-  border-radius: 2px;
-  background-color: var(--cu-cacheRead);
+  border-radius: inherit;
+  background: var(--accent-primary);
 }
 
-/* --- token 組成條 --- */
-
-.cu-mix {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.cu-mix-bar {
-  display: flex;
-  gap: 2px;
-  height: 8px;
-  border-radius: 4px;
-  background-color: var(--bg-tertiary);
-  overflow: hidden;
-}
-
-.cu-mix-seg { flex: 1 1 0; min-width: 2px; }
-
-.cu-mix-legend {
-  display: flex;
-  gap: 3px 12px;
-  max-height: 46px;
-  overflow-y: auto;
-  flex-wrap: wrap;
-  color: var(--text-secondary);
-  font-size: 11px;
-}
-
-.cu-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.cu-legend-value {
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.cu-legend-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
-.cu-bar-seg.is-input,
-.cu-mix-seg.is-input,
-.cu-legend-dot.is-input,
-.cu-rank-fill.is-input { background-color: var(--cu-input); }
-
-.cu-bar-seg.is-output,
-.cu-mix-seg.is-output,
-.cu-legend-dot.is-output,
-.cu-rank-fill.is-output { background-color: var(--cu-output); }
-
-.cu-bar-seg.is-cacheRead,
-.cu-mix-seg.is-cacheRead,
-.cu-legend-dot.is-cacheRead,
-.cu-rank-fill.is-cacheRead { background-color: var(--cu-cacheRead); }
-
-.cu-bar-seg.is-cacheWrite,
-.cu-mix-seg.is-cacheWrite,
-.cu-legend-dot.is-cacheWrite,
-.cu-rank-fill.is-cacheWrite { background-color: var(--cu-cacheWrite); }
-
-/* --- 三欄：趨勢／依工具／依模型。整塊固定高度，排行再長也只在自己那欄捲 --- */
+/* --- 卡片 --- */
 
 .cu-grid {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 8px;
-  min-height: clamp(220px, 38vh, 340px);
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: minmax(270px, 1fr) auto auto;
+  gap: 10px;
 }
-
-/* 右欄：依工具只有五家，貼內容高；依模型吃剩下的高度、列完整自己捲 */
-.cu-side {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  min-height: 0;
-}
-
-.cu-card.is-tools { flex: none; }
-.cu-card.is-models { flex: 1 1 0; }
 
 .cu-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   min-height: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
+  padding: 10px 12px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
 }
+
+.cu-card.is-trend { grid-column: span 7; }
+/* 清單再長也只在自己那欄捲，不撐高整列 */
+.cu-card.is-models { grid-column: span 5; contain: size; }
+.cu-card.is-hours { grid-column: span 5; }
+.cu-card.is-kinds { grid-column: span 3; }
+.cu-card.is-tools { grid-column: span 4; }
+.cu-card.is-days { grid-column: 1 / -1; }
 
 .cu-card-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+  min-height: 22px;
 }
 
 .cu-card-title {
   margin: 0;
-  color: var(--text-primary);
-  font-size: var(--title-md);
+  font-size: var(--title-sm);
   font-weight: 700;
 }
 
 .cu-card-meta {
-  overflow: hidden;
   color: var(--text-tertiary);
-  font-size: 11px;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* 兩張圖共用時間軸、上下各半：token 堆疊在上、各模型占比（每格 100%）在下 */
-.cu-plot {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  min-height: 0;
+.cu-toggle {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
 }
 
-.cu-bar.is-mix { border-radius: 0; }
+.cu-toggle:hover { color: var(--text-primary); }
 
-.cu-plot-label {
-  position: absolute;
-  top: 0;
-  left: 2px;
-  z-index: 1;
+.cu-toggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent-primary) 20%, transparent);
+  color: var(--text-primary);
+}
+
+.cu-toggle:focus-visible,
+.cu-col:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.cu-empty {
+  margin: auto;
   color: var(--text-tertiary);
-  font-size: 10px;
-  pointer-events: none;
+  font-size: 13px;
 }
+
+.cu-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.cu-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cu-num.is-dim { color: var(--text-secondary); }
+.cu-num.is-share { color: var(--text-tertiary); }
+
+/* --- 趨勢 --- */
 
 .cu-chart {
   display: flex;
-  flex: 1 1 auto;
-  align-items: flex-end;
-  gap: 2px;
-  min-width: 0;
-  padding: 15px 0 0;
-  border-bottom: 1px solid var(--border-light);
-  /* 浮出的數字要能超出圖表框（否則最高那幾根的提示會被裁掉） */
-  overflow: visible;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.cu-bar-col {
+.cu-plot {
   position: relative;
-  display: flex;
-  align-items: flex-end;
-  flex: 1 1 0;
-  height: 100%;
-  min-width: 1px;
+  flex: 1;
+  min-height: 0;
+  margin: 6px 0 0 46px;
 }
 
-.cu-bar-col:hover { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.cu-gridline {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--border-light);
+}
 
-/* 一根長條＝由下往上堆疊的四段，段高用 flex-grow 給比例，整根的高度才是「這格總共多少 token」 */
+.cu-gridline > span {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 7px);
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.cu-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.cu-col {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+}
+
+.cu-col:hover { background: var(--surface-hover); }
+
 .cu-bar {
   display: flex;
   flex-direction: column-reverse;
   gap: 1px;
-  width: 100%;
-  min-height: 1px;
-  border-radius: 2px 2px 0 0;
+  width: 74%;
+  max-width: 24px;
   overflow: hidden;
+  border-radius: 3px 3px 0 0;
 }
 
+.cu-seg {
+  flex: 1 1 0;
+  min-height: 0;
+  background: var(--c);
+  transition: opacity 120ms var(--ease-out);
+}
 
-.cu-bar-seg { flex: 1 1 0; min-height: 0; }
+.cu-seg.is-dim { opacity: 0.18; }
 
 .cu-axis {
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-tertiary);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+  position: relative;
+  height: 14px;
+  margin: 5px 0 0 46px;
 }
 
-/* 滑鼠移上去才浮出來的數字。純 CSS 顯隱：原生 title 要等一秒、也排不了多行 */
-.cu-bar-tip {
+.cu-axis > span {
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  background-color: var(--surface-solid);
-  box-shadow: var(--shadow-card);
-  color: var(--text-primary);
-  font-size: 11px;
-  line-height: 1.45;
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  opacity: 0;
   transform: translateX(-50%);
-  pointer-events: none;
-  transition: opacity 0.12s ease;
 }
 
-.cu-bar-tip-mix {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
+/* --- 清單：一列一個，底色長短就是占比 --- */
 
-.cu-bar-col:hover .cu-bar-tip { opacity: 1; }
-
-/* 最左／最右那幾根的提示會被視窗裁掉，改成貼齊自己那一側 */
-.cu-bar-col:nth-child(-n + 3) .cu-bar-tip { left: 0; transform: none; }
-.cu-bar-col:nth-last-child(-n + 3) .cu-bar-tip { left: auto; right: 0; transform: none; }
-
-.cu-bar-tip-time { color: var(--text-secondary); }
-.cu-bar-tip-main { font-weight: 600; }
-.cu-bar-tip-parts { color: var(--text-secondary); }
-
-/* --- 排行：一列一行（名稱｜長條｜量與錢｜占比），明細放 title --- */
-
-.cu-rank {
+.cu-rows {
   display: grid;
-  grid-template-columns: minmax(0, max-content) minmax(40px, 1fr) max-content 30px;
+  flex: 0 1 auto;
+  /* 頭尾兩欄多 8px：那是 .cu-row 的左右留白 */
+  grid-template-columns: 16px minmax(0, 1fr) 54px max-content max-content 42px;
   align-content: start;
   column-gap: 8px;
-  row-gap: 1px;
+  row-gap: 2px;
   min-height: 0;
-  margin-right: -6px;
-  padding-right: 6px;
+  margin-right: -8px;
+  padding-right: 8px;
   overflow: hidden auto;
   overscroll-behavior: contain;
 }
 
-.cu-rank-row {
+.cu-rows.is-providers { grid-template-columns: 24px minmax(0, 1fr) max-content max-content 42px; }
+
+.cu-rows > .cu-empty { grid-column: 1 / -1; }
+
+.cu-row {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
   align-items: center;
-  min-height: 22px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 11px;
+  min-height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: linear-gradient(to right, var(--accent-soft) var(--fill, 0%), transparent var(--fill, 0%));
+  font-size: 12px;
 }
 
-.cu-rank-row:hover { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.cu-row:hover { background-color: var(--surface-hover); }
+.cu-row.is-provider { min-height: 28px; }
 
-.cu-rank-name {
+.cu-row-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cu-rank-track {
-  display: flex;
-  gap: 1px;
-  height: 6px;
-  border-radius: 3px;
-  background-color: var(--bg-tertiary);
-  overflow: hidden;
-}
+.cu-row > .cu-spark { height: 15px; }
+.cu-row .cu-spark-area { fill: none; }
+.cu-row .cu-spark-line { stroke: var(--text-tertiary); stroke-width: 1.25; }
 
-.cu-rank-fill {
-  height: 100%;
-  min-width: 0;
-}
-
-.cu-rank-fill.is-share { background-color: var(--accent-primary); }
-
-.cu-rank-value {
+.cu-row-icon {
+  display: inline-flex;
   color: var(--text-secondary);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
+}
+
+.cu-row-icon > svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* --- 深淺格 --- */
+
+.cu-cell {
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--accent-primary) var(--level, 0%), var(--surface-subtle));
+}
+
+.cu-cell:hover { box-shadow: 0 0 0 1.5px var(--text-primary); }
+
+.cu-heat-label {
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  line-height: 1;
   white-space: nowrap;
 }
 
-.cu-rank-share {
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+.cu-hours {
+  display: grid;
+  grid-template-columns: 16px repeat(24, minmax(0, 1fr));
+  grid-auto-rows: 15px;
+  align-items: center;
+  gap: 2px;
 }
 
-.cu-footnote {
+.cu-hours > .cu-cell { height: 100%; }
+.cu-hours > .is-hour { grid-column: span 6; }
+
+.cu-days-body {
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+}
+
+.cu-days-box {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cu-days {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: 14px repeat(7, auto);
+  grid-template-columns: repeat(var(--weeks), minmax(0, 18px));
+  gap: 3px;
+}
+
+.cu-days > .cu-cell {
+  aspect-ratio: 1;
+  cursor: pointer;
+}
+
+.cu-days > .is-month { width: 0; overflow: visible; }
+.cu-days > .is-future { visibility: hidden; }
+.cu-days > .is-picked { box-shadow: 0 0 0 1px var(--text-tertiary); }
+.cu-days > .cu-cell:hover { box-shadow: 0 0 0 1.5px var(--text-primary); }
+
+.cu-record {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, max-content);
+  gap: 10px 22px;
+}
+
+.cu-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cu-fact > strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- token 種類 --- */
+
+.cu-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cu-kind-bar {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.cu-kind-track {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+}
+
+.cu-kind-track > span {
+  flex: 1 1 0;
+  min-width: 2px;
+  background: var(--c);
+}
+
+.cu-kind-table {
+  display: grid;
+  grid-template-columns: 8px minmax(max-content, 1fr) repeat(4, max-content);
+  align-items: center;
+  gap: 5px 7px;
+  padding-top: 4px;
+  font-size: 12px;
+}
+
+/* --- 滑過去的數字 --- */
+
+.cu-tip {
+  position: fixed;
+  inset: auto;
+  max-width: 340px;
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.cu-tip:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cu-tip-title,
+.cu-tip-sub { color: var(--text-secondary); }
+
+.cu-tip-main { font-size: 15px; }
+
+.cu-tip-list {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) max-content max-content;
+  align-items: center;
+  gap: 3px 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-light);
+}
+
+.cu-tip-num { text-align: right; }
+
+.cu-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   margin: 0;
   color: var(--text-tertiary);
-  font-size: 11px;
+  font-size: 11.5px;
 }
 
-/* 抽屜窄了改成往下疊，高度跟著內容走 */
-@container quota-drawer (max-width: 860px) {
+.cu-uncosted {
+  color: var(--warning);
+  cursor: help;
+}
+
+/* --- 抽屜變窄：往下疊，高度跟著內容 --- */
+
+@container quota-drawer (max-width: 900px) {
   .cu-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-
-  .cu-grid {
-    flex: none;
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-  }
-
-  .cu-trend { height: 260px; }
-
-  .cu-rank { max-height: 220px; }
+  .cu-grid { grid-template-rows: none; }
+  .cu-card:is(.is-trend, .is-models, .is-hours) { grid-column: 1 / -1; }
+  .cu-card.is-trend { height: 270px; }
+  .cu-card.is-models { max-height: 250px; contain: none; }
+  .cu-card:is(.is-kinds, .is-tools) { grid-column: span 6; }
 }
 
 @container quota-drawer (max-width: 560px) {
   .cu-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cu-card:is(.is-kinds, .is-tools) { grid-column: 1 / -1; }
+  .cu-days-body { flex-direction: column; align-items: stretch; gap: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cu-bar-tip { transition: none; }
+  .cu-seg { transition: none; }
+  .cu-sync.is-spinning::before { animation-duration: 2.4s; }
 }
-

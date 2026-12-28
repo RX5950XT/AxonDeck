@@ -3722,7 +3722,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .ws-right,
 .usage-card,
 .agy-panel,
-.cc-panel,
 .drop-zone,
 .stt-card,
 .stt-column,
@@ -6735,7 +6734,7 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .cloud-model-row > :only-child { grid-column: 1 / -1; }
 .cloud-model-id { overflow: hidden; color: var(--text-primary); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 /* .select 的 min-width 蓋過原生選單的 1px，窄視窗會撐出橫向捲軸 */
-:is(#cloudProviderList, #claudeModelsCard) .custom-select-native { min-width: 0; }
+#cloudProviderList .custom-select-native { min-width: 0; }
 .cloud-model-row .custom-select { width: 100%; min-width: 0; }
 .cloud-model-row .custom-select-trigger { min-height: 32px; height: 32px; font-size: 12px; }
 .cloud-model-remove { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-control); background: none; color: var(--text-secondary); cursor: pointer; }
@@ -6748,8 +6747,6 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .cloud-provider-actions { display: flex; justify-content: flex-end; }
 .cloud-provider-actions .is-armed { border-color: var(--danger, #d9534f); color: var(--danger, #d9534f); }
 .cloud-model-kind { color: var(--text-secondary); font-size: 12px; flex-shrink: 0; }
-#claudeModelsCard .is-select { width: min(340px, 60%); }
-#claudeModelsCard label.setting-row-text { cursor: pointer; }
 #cloudSaveStatus { min-height: 20px; margin: 8px 0 0; }
 #chatScanList .chat-scan-item { min-height: 44px; }
 @media (max-width: 850px) {

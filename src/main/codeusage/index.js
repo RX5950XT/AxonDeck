@@ -10,7 +10,8 @@
  * 原始事件不留（幾十萬筆，留了只是白佔硬碟）。時間範圍是 main 的白名單，
  * renderer 只送 key——跟 `agy/logs.js` 的統計同一套規矩。
  *
- * **這裡不打任何網路**：全部來自本機檔案。
+ * 用量全部來自本機檔案；只有單價會上網更新（models-dev.js）。
+ * 在自己的執行緒裡跑（worker.js），主程序走 service.js。
  */
 
 const fs = require('fs')
@@ -19,7 +20,7 @@ const path = require('path')
 const pricing = require('./pricing')
 const scan = require('./scan')
 const dbSources = require('./db-sources')
-const { createSerialStore } = require('../serial-store')
+const { openJsonStore } = require('./store')
 
 const HOUR_MS = 3600_000
 const DAY_MS = 24 * HOUR_MS
@@ -52,18 +53,30 @@ const STAT_RANGES = Object.freeze({
   all: { hours: 0, bucket: 'day' }
 })
 
-/** @type {{ userDataPath: string, homeDir: string }} */
+/** 工具列「7 天」的細格：一天切四段，看得出忙的是白天還是晚上 */
+const SIX_HOURS_MS = 6 * HOUR_MS
+/** 每日活動最多回幾天 */
+const MAX_DAYS = 371
+
+/** @type {{ userDataPath: string, homeDir: string, onCorrupt?: (backup: string) => void }} */
 const paths = { userDataPath: '', homeDir: '' }
 
-const { getStore } = createSerialStore('code-usage')
+let store = null
+/** 這個模組只在 worker.js 的執行緒裡跑（主程序走 service.js），所以檔案直接同步讀寫 */
+function getStore() {
+  store ||= openJsonStore(path.join(paths.userDataPath, 'code-usage.json'), paths.onCorrupt)
+  store.reload()
+  return store
+}
 let syncing = null
 
 /**
- * @param {{ userDataPath?: string, homeDir?: string }} options
+ * @param {{ userDataPath?: string, homeDir?: string, onCorrupt?: (backup: string) => void }} options
  */
 function configure(options = {}) {
   if (typeof options.userDataPath === 'string') paths.userDataPath = options.userDataPath
   if (typeof options.homeDir === 'string') paths.homeDir = options.homeDir
+  if (options.onCorrupt) paths.onCorrupt = options.onCorrupt
 }
 
 function homeDir() {
@@ -320,15 +333,16 @@ function archiveRemoved(removed, cursors, archive, archiveIds) {
 }
 
 async function runSync(options) {
-  const s = await getStore()
+  const s = getStore()
   // 正規化規則改過 → 舊桶子掛在舊 key 上，增量掃描永遠碰不到它們。
   // 自己整份重讀一次，不必使用者去按「全部重讀」。
   const fullRescan = pricing.needsFullRescan(s.get('rulesVersion', 0))
   // 重讀時舊桶子先留著：來源檔已被工具自己刪掉的那段（Claude Code 只留約 30 天）重讀不回來
   const previous = fullRescan ? loadBuckets(s.get('buckets', [])) : null
   const buckets = fullRescan ? new Map() : loadBuckets(s.get('buckets', []))
-  const cursors = fullRescan ? {} : s.get('cursors', {}) || {}
-  const dbCursors = fullRescan ? {} : s.get('dbCursors', {}) || {}
+  // 複製一份再改：掃到一半失敗時，記憶體裡那份游標不能已經往前走
+  const cursors = fullRescan ? {} : { ...s.get('cursors', {}) }
+  const dbCursors = fullRescan ? {} : { ...s.get('dbCursors', {}) }
   // 被工具刪掉的檔留下的用量與訊息 id；整份重讀時靠它補回來源已經不在的那段
   const archive = loadBuckets(s.get('archive', []))
   const archiveIds = new Set((s.get('archiveIds', []) || []).filter((id) => typeof id === 'string'))
@@ -360,7 +374,6 @@ async function runSync(options) {
     }
     report.providers[source.provider] = result
   }
-  // 三份 SQLite（Antigravity CLI、OpenCode、AGY 反代日誌）是同步讀取，整批丟到 worker，主程序不卡
   options.onProgress?.({ provider: 'antigravity', state: 'scanning' })
   const agyIdx = {}
   const agySig = {}
@@ -374,12 +387,10 @@ async function runSync(options) {
   // 游標是結束時間（antigravityEnd）；舊版只存開始時間，沿用一次當起點
   const agySince = Number(dbCursors.antigravityEnd) || Number(dbCursors.antigravity) || 0
   const opencodeSince = Number(dbCursors.opencode) || 0
-  const [{ opencodeEvents, agyEvents }, agyCli] = await Promise.all([
-    dbSources.readAllInWorker({ opencodeSince, agyDb, agySince }),
-    dbSources.readAntigravityCli({
-      root: path.join(homeDir(), '.gemini', 'antigravity-cli'), idx: agyIdx, sig: agySig, models: { ...dbCursors.agyModels }
-    })
-  ])
+  const { opencodeEvents, agyEvents } = dbSources.readAll({ opencodeSince, agyDb, agySince })
+  const agyCli = await dbSources.readAntigravityCli({
+    root: path.join(homeDir(), '.gemini', 'antigravity-cli'), idx: agyIdx, sig: agySig, models: { ...dbCursors.agyModels }
+  })
 
   // Antigravity CLI：一份對話檔一個游標。CLI 會自己刪對話檔，刪掉時靠 contrib 封存，整份重讀才不會少算
   const { files: agyFiles, models: agyModels } = agyCli
@@ -428,7 +439,6 @@ async function runSync(options) {
   // shortcut: 桶子永久保留（一年約幾 MB），真的太大再把舊的小時桶併成日桶
   const rows = [...buckets.values()]
   const syncedAt = Date.now()
-  // electron-store 每次 set 都會重讀與重寫 JSON；大游標檔案要一次寫完。
   s.set({
     buckets: rows,
     cursors,
@@ -480,14 +490,57 @@ function rowTokens(row) {
   return (row.input || 0) + (row.output || 0) + (row.cacheRead || 0) + (row.cacheWrite || 0) + (row.cacheWrite1h || 0)
 }
 
+/** 時間 → 當地那天的零點 @param {number} ts */
+function dayStart(ts) {
+  const date = new Date(ts)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
 /**
- * 每格各模型的 token，順序跟「依模型」一樣（token 多的在前）。
- * @param {Record<string, number>} perModel
- * @param {string[]} keys
- * @returns {number[]}
+ * 星期 × 小時（當地時間）：第 `星期 * 24 + 幾點` 格是那個時段的 `[tokens, 花費, 請求]`，星期日是 0。
+ * @param {Array<object>} rows 帶 `costUsd` 的桶子
+ * @returns {number[][]}
  */
-function modelMix(perModel, keys) {
-  return keys.map((key) => perModel[key] || 0)
+function byHourOfWeek(rows) {
+  const cells = Array.from({ length: 7 * 24 }, () => [0, 0, 0])
+  for (const row of rows) {
+    const date = new Date(row.ts)
+    const cell = cells[date.getDay() * 24 + date.getHours()]
+    cell[0] += rowTokens(row)
+    cell[1] += row.costUsd || 0
+    cell[2] += row.requests || 0
+  }
+  return cells
+}
+
+/**
+ * 每一天的 `[當地零點, tokens, 花費, 請求]`，由舊到新，沒用的日子不列。
+ * @param {Array<object>} rows 帶 `costUsd` 的桶子
+ * @returns {number[][]}
+ */
+function byDay(rows) {
+  const days = new Map()
+  for (const row of rows) {
+    const ts = dayStart(row.ts)
+    const day = days.get(ts) || [ts, 0, 0, 0]
+    day[1] += rowTokens(row)
+    day[2] += row.costUsd || 0
+    day[3] += row.requests || 0
+    days.set(ts, day)
+  }
+  return [...days.values()].sort((a, b) => a[0] - b[0])
+}
+
+/**
+ * 快取省下多少：同樣的提示全部照輸入價算，跟實際的差額。沒有單價的不算。
+ * @param {object} row
+ * @param {object | null} price
+ */
+function cacheSaving(row, price) {
+  const actual = pricing.costOf(row, price)
+  if (actual === null) return 0
+  const input = row.input + row.cacheRead + row.cacheWrite + row.cacheWrite1h
+  return pricing.costOf({ ...row, input, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 }, price) - actual
 }
 
 /**
@@ -497,11 +550,11 @@ function modelMix(perModel, keys) {
  * @param {Array<object>} rows
  * @param {number} from
  * @param {number} to
- * @param {'hour'|'day'|'week'} bucket
+ * @param {'hour'|'h6'|'day'|'week'} bucket
  * @returns {Array<object>}
  */
 function fillSeries(rows, from, to, bucket) {
-  const step = bucket === 'hour' ? HOUR_MS : bucket === 'week' ? 7 * DAY_MS : DAY_MS
+  const step = { hour: HOUR_MS, h6: SIX_HOURS_MS, week: 7 * DAY_MS }[bucket] || DAY_MS
   // 週桶從週一開始：1970-01-01 是週四，往後 4 天才是第一個週一
   const base = bucket === 'week' ? 4 * DAY_MS : 0
   // 日／週桶要切在「當地」零點：直接取 DAY_MS 的整數倍是 UTC 零點，臺灣凌晨 0～8 點會算進前一天
@@ -518,7 +571,10 @@ function fillSeries(rows, from, to, bucket) {
     addTotals(item, row)
     if (row.model) {
       item.byModel ||= {}
-      item.byModel[row.model] = (item.byModel[row.model] || 0) + rowTokens(row)
+      const cell = item.byModel[row.model] ||= [0, 0, 0]
+      cell[0] += rowTokens(row)
+      cell[1] += row.costUsd || 0
+      cell[2] += row.requests || 0
     }
     item.costUsd += row.costUsd || 0
     // 沒有單價的不是 0 元：記下來，浮動提示才不會寫成 $0
@@ -556,9 +612,7 @@ function withCost(bucket, custom) {
 }
 
 /**
- * 統計。renderer 只送 range key，小時數與分桶格式由這裡決定。
- * @param {{ range?: string, provider?: string }} [query]
- * @returns {Promise<object>}
+ * @returns {ReturnType<typeof import('./models-dev').createModelsDev> | null}
  */
 let modelsDevPrices = null
 /** 單價以 models.dev 自動更新的原廠報價為準（內建表是離線時的底）；沒設 userData（測試）就不連網 */
@@ -603,9 +657,15 @@ function resolveRange(query) {
   return { rangeKey, from: range.hours ? now - range.hours * HOUR_MS : 0, to: now, bucket: range.bucket }
 }
 
+/**
+ * 統計。renderer 只送 range key，小時數與分桶格式由這裡決定。
+ * @param {{ range?: string, provider?: string, from?: string, to?: string, fine?: boolean }} [query]
+ *   `fine`：桌面版的圖表，7 天切成一格 6 小時（手機版照舊一天一格）
+ * @returns {Promise<object>}
+ */
 async function stats(query = {}) {
   await modelsDev()?.ensure()
-  const s = await getStore()
+  const s = getStore()
   const custom = pricing.sanitizeCustomPrices(s.get('customPrices', {}))
   const { rangeKey, from, to, bucket: rangeBucket } = resolveRange(query)
 
@@ -614,9 +674,17 @@ async function stats(query = {}) {
     ? query.provider
     : ''
 
-  const rows = [...all.values()]
-    .filter((bucket) => bucket.ts >= from && bucket.ts < to && (!providerFilter || bucket.provider === providerFilter))
+  const priced = [...all.values()]
+    .filter((bucket) => !providerFilter || bucket.provider === providerFilter)
     .map((bucket) => withCost(bucket, custom))
+  const between = (start, end) => priced.filter((row) => row.ts >= start && row.ts < end)
+  const rows = between(from, to)
+  // 上一段同樣長的時間，用來比多了還是少了；「全部」沒有上一段
+  const before = from ? between(from - (to - from), from).reduce((sum, row) => {
+    addTotals(sum, row)
+    sum.costUsd += row.costUsd || 0
+    return sum
+  }, emptyTotals()) : null
 
   const summary = {
     requests: 0,
@@ -627,7 +695,8 @@ async function stats(query = {}) {
     cacheWrite: 0,
     cacheWrite1h: 0,
     costUsd: 0,
-    uncostedRequests: 0
+    uncostedRequests: 0,
+    cacheSavedUsd: 0
   }
   const byModel = new Map()
   const byProvider = new Map()
@@ -646,6 +715,7 @@ async function stats(query = {}) {
       uncosted.add(row.model)
     } else {
       summary.costUsd += row.costUsd
+      summary.cacheSavedUsd += cacheSaving(row, pricing.priceFor(row.model, custom))
     }
 
     for (const [map, key] of [[byModel, row.model], [byProvider, row.provider]]) {
@@ -672,10 +742,11 @@ async function stats(query = {}) {
   // 不用 Math.min(...rows)：「全部」的小時桶會多到超過參數上限
   const seriesFrom = from || rows.reduce((min, row) => Math.min(min, row.ts), to)
   // 「全部」超過圖表格數上限就改成一週一格，不然最早那段會被切掉
-  const bucket = rangeBucket === 'day' && (to - seriesFrom) / DAY_MS >= MAX_SERIES_POINTS ? 'week' : rangeBucket
+  const spanDays = (to - seriesFrom) / DAY_MS
+  const bucket = rangeBucket !== 'day' ? rangeBucket : spanDays >= MAX_SERIES_POINTS ? 'week' : query.fine && spanDays <= 14 ? 'h6' : 'day'
   const uncostedList = [...uncosted].sort()
   const models = [...byModel.values()].sort((a, b) => b.tokens - a.tokens)
-  const mixModels = models.map((item) => item.key)
+  const modelIndex = new Map(models.map((item, index) => [item.key, index]))
   return {
     range: rangeKey,
     bucket,
@@ -686,9 +757,15 @@ async function stats(query = {}) {
     summary,
     // 自訂範圍的 to 是隔天零點（不含），序列只畫到前一刻
     series: fillSeries(rows, seriesFrom, to - 1, bucket)
-      .map(({ byModel: perModel = {}, ...item }) => ({ ...item, mix: modelMix(perModel, mixModels) })),
-    // 每格 `mix` 依序對應這幾顆模型
-    mixModels,
+      .map(({ byModel: perModel = {}, ...item }) => ({
+        ...item,
+        // 這一格用到的模型：`[models 裡的第幾顆, tokens, 花費, 請求]`
+        mix: Object.entries(perModel).map(([key, cell]) => [modelIndex.get(key), ...cell])
+      })),
+    before: before?.requests ? before : null,
+    hours: byHourOfWeek(rows),
+    // 不管選哪段時間都給整年的，畫每日活動用
+    days: byDay(priced).slice(-MAX_DAYS),
     models,
     providers: PROVIDERS.map((item) => ({
       key: item.key,
@@ -720,7 +797,7 @@ function earliestTs(buckets, provider) {
  * 來源檔已經不在了，那段要靠舊桶子留著（`keepOrphans`）。
  */
 async function reset() {
-  const s = await getStore()
+  const s = getStore()
   s.set({ cursors: {}, dbCursors: {}, rulesVersion: 0 })
   return true
 }

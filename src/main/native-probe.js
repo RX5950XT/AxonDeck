@@ -94,10 +94,11 @@ function runProbe(exe, args, opts = {}) {
  * @param {string} exe
  * @param {string[]} args
  * @param {unknown} input
+ * @param {{ onSpawn?: (child: import('child_process').ChildProcess) => void }} [opts]
  * @returns {Promise<any>}
  */
-async function runProbeJson(exe, args, input) {
-  return JSON.parse((await runProbe(exe, args, { input: JSON.stringify(input) })).toString('utf8'))
+async function runProbeJson(exe, args, input, opts = {}) {
+  return JSON.parse((await runProbe(exe, args, { ...opts, input: JSON.stringify(input) })).toString('utf8'))
 }
 
 module.exports = { resolveProbeExe, probeCommand, runProbe, runProbeJson }

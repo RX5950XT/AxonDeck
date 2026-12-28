@@ -4,7 +4,7 @@
  */
 
 const TAB_KEY = 'ccToolsTab'
-const TABS = ['memory', 'mcp', 'skills', 'plugins', 'agents', 'hooks']
+const TABS = ['models', 'memory', 'mcp', 'skills', 'plugins', 'agents', 'hooks']
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const ICONS = {
   trash: ['M4 7h16', 'M9.5 7V4.5h5V7', 'M6.5 7l.8 12.5h9.4L17.5 7', 'M10.3 10.8v5.4', 'M13.7 10.8v5.4'],
@@ -43,7 +43,7 @@ export function icon(name) {
 }
 
 /** @returns {string} 現在畫面上的分頁 */
-function activeTab() {
+export function activeTab() {
   return missing.has(wanted) ? 'skills' : wanted
 }
 
@@ -56,7 +56,9 @@ function renderTabs() {
     btn.setAttribute('aria-pressed', String(on))
   }
   for (const view of root().querySelectorAll('.cc-view')) view.classList.toggle('hidden', view.dataset.tab !== active)
-  filterInput().classList.toggle('hidden', active === 'memory')
+  filterInput().classList.toggle('hidden', active === 'memory' || active === 'models')
+  // 模型管理一頁就列出兩家，用不到「選哪個 AI」
+  document.getElementById('ccHomes').classList.toggle('hidden', active === 'models')
   applyFilter()
 }
 
@@ -146,14 +148,14 @@ function toggleSwitch(item) {
       input.disabled = false
     } else if (document.activeElement === document.body) {
       // 清單整份重畫了，把鍵盤焦點放回同一個開關
-      document.querySelector(`:is(.cc-view:not(.hidden), #ocProviderList) [data-id="${CSS.escape(item.id)}"] .switch`)?.focus({ preventScroll: true })
+      document.querySelector(`.cc-view:not(.hidden) [data-id="${CSS.escape(item.id)}"] .switch`)?.focus({ preventScroll: true })
     }
   })
   return input
 }
 
-/** 綁分頁與篩選，只叫一次 */
-export function bindToolsView() {
+/** 綁分頁與篩選，只叫一次 @param {(tab: string) => void} onTab 切到另一頁時 */
+export function bindToolsView(onTab) {
   root().querySelector('.cc-tabs').addEventListener('click', (event) => {
     const tab = event.target.closest('.cc-tab')?.dataset.tab
     if (!tab || tab === activeTab()) return
@@ -162,6 +164,7 @@ export function bindToolsView() {
     filterInput().value = ''
     clearMessages()
     renderTabs()
+    onTab(tab)
   })
   filterInput().addEventListener('input', applyFilter)
   renderTabs()

@@ -25,6 +25,7 @@ import { nextZoomState } from './explorer-zoom.js'
 import { initResizer } from './pane-resize.js'
 import { syncCustomSelects } from './custom-select.js'
 import { setIcon } from './ws-tool-icons.js'
+import { dayString, rangeLabel, toggleRangeCalendar } from './range-calendar.js'
 import {
   BROWSE_PAGE_SIZE as BROWSE_PAGE_SIZE_IMPORT,
   normalizeBrowseState as normalizeBrowseStateImport,
@@ -697,7 +698,7 @@ function bindOnce() {
   $('exList')?.addEventListener('wheel', onListWheel, { passive: false })
   $('exList')?.addEventListener('scroll', onListScroll, { passive: true })
   $('exSearch')?.addEventListener('input', onSearchInput)
-  for (const id of ['exSearchType', 'exSearchMinSize', 'exSearchMaxSize', 'exSearchFrom', 'exSearchTo', 'exSearchLocation']) {
+  for (const id of ['exSearchType', 'exSearchMinSize', 'exSearchMaxSize', 'exSearchLocation']) {
     $(id)?.addEventListener('input', onSearchFilterChange)
     $(id)?.addEventListener('change', onSearchFilterChange)
   }
@@ -716,9 +717,11 @@ function bindOnce() {
   $('exSecondScopeBtn')?.addEventListener('click', () => {
     setSecondScope(secondPane.searchMode === 'global' ? 'filter' : 'global')
   })
-  for (const name of ['Type', 'MinSize', 'MaxSize', 'From', 'To', 'Location']) {
+  for (const name of ['Type', 'MinSize', 'MaxSize', 'Location']) {
     $(`exSecondSearch${name}`)?.addEventListener('input', onSecondSearchFilterChange)
   }
+  bindDateFilter('exSearchDates', onSearchFilterChange)
+  bindDateFilter('exSecondSearchDates', onSecondSearchFilterChange)
   $('exSecondViewListBtn')?.addEventListener('click', () => setSecondView('list'))
   $('exSecondViewGridBtn')?.addEventListener('click', () => setSecondView('grid'))
   $('exSecondSearch')?.addEventListener('input', (e) => {
@@ -2500,13 +2503,13 @@ function applyTabState(tab) {
   for (const [id, value] of [
     ['exSearchMinSize', state.searchFilters?.minSize],
     ['exSearchMaxSize', state.searchFilters?.maxSize],
-    ['exSearchFrom', state.searchFilters?.fromMs ? new Date(state.searchFilters.fromMs).toISOString().slice(0, 10) : ''],
-    ['exSearchTo', state.searchFilters?.toMs ? new Date(state.searchFilters.toMs).toISOString().slice(0, 10) : ''],
     ['exSearchLocation', state.searchFilters?.location || '']
   ]) {
     const input = $(id)
     if (input) input.value = value == null ? '' : String(value)
   }
+  const dayOf = (ms) => (ms ? dayString(new Date(ms)) : '')
+  paintDateFilter($('exSearchDates'), dayOf(state.searchFilters?.fromMs), dayOf(state.searchFilters?.toMs))
   const rightRaw = raw.rightPane || tab?.rightPane
   if (rightRaw) {
     const right = normalizeRightPaneState(rightRaw)
@@ -3052,6 +3055,31 @@ function clearSearch() {
   paintList()
 }
 
+/** 修改日期按鈕：選到的起訖日記在 data-from／data-to @param {HTMLElement | null} btn @param {string} from @param {string} to */
+function paintDateFilter(btn, from, to) {
+  if (!btn) return
+  btn.dataset.from = from
+  btn.dataset.to = to
+  btn.textContent = rangeLabel(from, to)
+}
+
+/** @param {string} id @param {() => void} onChange */
+function bindDateFilter(id, onChange) {
+  const btn = $(id)
+  btn?.addEventListener('click', () => {
+    const { from = '', to = '' } = btn.dataset
+    toggleRangeCalendar({
+      anchor: btn, clearable: true,
+      // 舊版存下的篩選可能只有一頭，日曆畫不出來，當成還沒選
+      from: to && from, to: from && to,
+      onPick: (start, end) => {
+        paintDateFilter(btn, start, end)
+        onChange()
+      }
+    })
+  })
+}
+
 /**
  * 兩欄各有一組篩選條件，差別只在 id 前綴。
  * @param {'left' | 'right'} [which]
@@ -3063,8 +3091,8 @@ function searchFilters(which = 'left') {
     return Number.isFinite(value) && value >= 0 ? value : null
   }
   const type = at('Type')?.value
-  const date = (name, end = false) => {
-    const raw = String(at(name)?.value || '')
+  const date = (key, end = false) => {
+    const raw = at('Dates')?.dataset[key]
     if (!raw) return null
     const value = Date.parse(`${raw}${end ? 'T23:59:59.999' : 'T00:00:00.000'}`)
     return Number.isFinite(value) ? value : null
@@ -3080,8 +3108,8 @@ function searchFilters(which = 'left') {
     type: ['file', 'folder', 'image', 'video', 'audio', 'document'].includes(type) ? type : 'all',
     minSize: number('MinSize'),
     maxSize: number('MaxSize'),
-    fromMs: date('From'),
-    toMs: date('To', true),
+    fromMs: date('from'),
+    toMs: date('to', true),
     location: String(at('Location')?.value || '').trim(),
     root
   }

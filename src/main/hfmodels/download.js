@@ -96,8 +96,9 @@ async function readRange(url, headers, start, end, total, validator, fetchImpl, 
     return Buffer.concat(chunks, received)
   } catch (error) {
     // 分段失敗就沿用已寫好的前段，退回單連線；取消仍直接結束。
-    if (!signal.aborted) error.code = 'DOWNLOAD_RANGE_RETRY'
-    throw error
+    // 逾時丟出來的是 DOMException，它的 code 不能改寫，所以包一層新的。
+    if (signal.aborted) throw error
+    throw Object.assign(new Error('分段下載失敗', { cause: error }), { code: 'DOWNLOAD_RANGE_RETRY' })
   } finally {
     if (response?.body && !response.body.locked) await response.body.cancel().catch(() => {})
   }

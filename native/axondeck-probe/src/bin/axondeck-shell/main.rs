@@ -124,7 +124,7 @@ fn win_main() {
             .map(|arr| {
                 arr.iter()
                     .filter_map(|v| v.as_str().map(String::from))
-                    .take(64)
+                    .take(5000) // 跟 explorer/paths.js 的 MAX_SELECTION 一樣；超過的在那邊就擋掉
                     .collect()
             })
             .unwrap_or_default()

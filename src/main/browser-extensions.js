@@ -457,21 +457,23 @@ function createBrowserExtensions({ session, dir, fetch, chromeVersion, aliasPrel
 
   /** 管理頁改快速鍵：value = { name, input?: 按鍵, clear?: true, global?: boolean } */
   async function setShortcut(ext, value) {
+    const isMac = process.platform === 'darwin'
+    const shown = (key) => (isMac ? key.replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧').replaceAll('+', '') : key)
     const command = ext.shortcuts.find((c) => c.name === value?.name)
     if (!command) throw new Error('找不到這個快速鍵')
     const key = value.clear ? '' : (value.input ? shortcutFromInput(value.input) : command.key)
-    if (!key && !value.clear) throw new Error('請按 Ctrl 或 Alt（可再加 Shift）加上字母、數字或方向鍵')
+    if (!key && !value.clear) throw new Error(`請按 ${isMac ? '⌘ 或 ⌥（可再加 ⇧）' : 'Ctrl 或 Alt（可再加 Shift）'}加上字母、數字或方向鍵`)
     const global = !!key && (typeof value.global === 'boolean' ? value.global : command.global)
     const owner = key && list().flatMap((row) => row.shortcuts.map((c) => ({ ...c, ext: row })))
       .find((c) => c.key === key && !(c.ext.id === ext.id && c.name === command.name))
-    if (owner) throw new Error(`${key} 已經給「${owner.ext.name}」的「${owner.description}」使用`)
+    if (owner) throw new Error(`${shown(key)} 已經給「${owner.ext.name}」的「${owner.description}」使用`)
     const previous = saved(ext.id).commands
     await saveState(ext.id, { commands: { ...previous, [command.name]: { key, global } } })
     commands.refresh()
     if (global && !commands.isRegistered(key)) {
       await saveState(ext.id, { commands: previous })
       commands.refresh()
-      throw new Error(`${key} 已被其他程式占用，不能設成全域`)
+      throw new Error(`${shown(key)} 已被其他程式占用，不能設成全域`)
     }
   }
 

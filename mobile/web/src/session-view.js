@@ -226,10 +226,12 @@ export function createSessionView({ page, onTitle, onOpenTerminal }) {
 
   async function send({ text, files }) {
     const saved = []
+    const mine = spot
     for (const row of files) {
       toast(`正在傳「${row.name}」`)
       saved.push(await upload(row.file))
     }
+    if (spot !== mine) throw new Error('檔案還沒傳完就換了對話，沒有送出。訊息還在原本那個對話的輸入框。')
     const whole = [text, ...saved.map((file) => (/\s/.test(file) ? `"${file}"` : file))].filter(Boolean).join('\n')
     const live = row()
     if (!live) { await resume(whole); return }

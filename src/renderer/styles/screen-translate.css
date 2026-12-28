@@ -21,6 +21,10 @@ body {
   user-select: none;
   -webkit-app-region: drag;
 }
+/* Linux 沒有整窗半透明：改成背景透光；擷取的瞬間整個消失，才不會拍到自己 */
+.linux body { background: color-mix(in srgb, var(--bg) 92%, transparent); }
+.linux body:has(#translation[data-empty="true"]) { background: color-mix(in srgb, var(--bg) 55%, transparent); }
+.capturing body { visibility: hidden; background: transparent !important; box-shadow: none; transition: none; }
 
 header {
   display: flex;

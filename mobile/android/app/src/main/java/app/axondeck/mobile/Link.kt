@@ -8,6 +8,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -30,6 +31,7 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
     @Volatile var state = "connecting"; private set
     @Volatile var pingSeconds = 50L
     private var pinger: ScheduledFuture<*>? = null
+    @Volatile private var retry = RETRY_MS
     private var refusals = 0
 
     fun start() { thread(name = "axon-link") { run() } }
@@ -43,6 +45,7 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
 
     /** 換了網路、畫面打開：不等重試時間，現在就連 */
     fun nudge(force: Boolean = false) {
+        retry = RETRY_MS
         if (force) socket?.runCatching { close() }
         synchronized(lock) { lock.notifyAll() }
     }
@@ -58,7 +61,9 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
 
     private fun enqueue(work: () -> Unit) {
         if (!running) return
-        sender.execute { try { work() } catch (_: IOException) { socket?.runCatching { close() } } }
+        try {
+            sender.execute { try { work() } catch (_: IOException) { socket?.runCatching { close() } } }
+        } catch (_: RejectedExecutionException) { /* 剛好在這一刻被關掉：這句本來就送不出去 */ }
     }
 
     private fun write(kind: Int, body: ByteArray = ByteArray(0)) {
@@ -73,7 +78,6 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
     }
 
     private fun run() {
-        var wait = 1000L
         while (running) {
             val began = System.currentTimeMillis()
             try { session() } catch (error: Exception) { android.util.Log.i("AxonDeck", "連線斷了：$error") }
@@ -82,11 +86,11 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
             send = null
             pinger?.cancel(false)
             if (!running) return
-            if (System.currentTimeMillis() - began > 20_000) wait = 1000L
+            if (System.currentTimeMillis() - began > 20_000) retry = RETRY_MS
             change(if (refusals >= REFUSED_AFTER) "refused" else "offline")
-            val pause = if (refusals >= REFUSED_AFTER) 60_000L else wait + Random.nextLong(400)
+            val pause = if (refusals >= REFUSED_AFTER) 60_000L else retry + Random.nextLong(400)
+            retry = minOf(retry * 2, 60_000L)
             synchronized(lock) { lock.wait(pause) }
-            wait = minOf(wait * 2, 60_000L)
         }
     }
 
@@ -154,6 +158,7 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
     }
 
     private companion object {
+        const val RETRY_MS = 1000L
         const val HELLO = 1
         const val JOIN = 3
         const val LINKED = 5

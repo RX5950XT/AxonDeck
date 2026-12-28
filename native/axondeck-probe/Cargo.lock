@@ -22,6 +22,7 @@ name = "axondeck-probe"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "libc",
  "libloading",
  "memchr",
  "objc2-application-services",

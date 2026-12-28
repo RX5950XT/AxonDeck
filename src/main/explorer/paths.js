@@ -19,6 +19,8 @@ const { fail } = require('../user-error')
 const DRIVE_ABS = /^[A-Za-z]:\\/
 const POSIX_ABS = /^\//
 const MAX_PATH = 32767
+/** 右鍵選單、拖出去一次最多幾個。超過就不給做，不能悄悄只處理前面幾個（壓縮完刪原檔就少了） */
+const MAX_SELECTION = 5000
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/
 const IPV4 = /^(\d{1,3})(\.(\d{1,3})){3}$/
 
@@ -358,6 +360,7 @@ function samePath(a, b, platformName = process.platform) {
 }
 
 module.exports = {
+  MAX_SELECTION,
   DRIVE_ABS,
   POSIX_ABS,
   MAX_PATH,

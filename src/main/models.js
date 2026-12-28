@@ -146,7 +146,7 @@ function llamaVulkanRuntime() {
   // darwin：官方 tar.gz 跟 Linux 一樣外包一層 `llama-bXXXX/`
   const arch = HOST.arch === 'arm64' ? 'arm64' : 'x64'
   return {
-    labelSuffix: 'Metal',
+    labelSuffix: arch === 'arm64' ? 'Metal' : 'CPU', // 官方的 Intel 版沒有編進 Metal
     totalBytes: arch === 'arm64' ? 16295309 : 12035739,
     files: [`llama-${LLAMA_BUILD}-bin-macos-${arch}.tar.gz`],
     check: ['llama-server'],

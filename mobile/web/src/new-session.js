@@ -73,6 +73,8 @@ export function addProject({ onAdded }) {
   let here = ''
   let release = null
 
+  /** Windows 是磁碟代號，Mac、Linux 是掛載的位置 */
+  const driveName = ({ letter, path }) => (/^[A-Z]:/i.test(path) ? `${letter} 磁碟` : path === '/' ? '整台電腦' : path.split('/').pop())
   const SKIP = new Set(['recyclebin', 'thispc'])
   async function roots() {
     here = ''
@@ -86,7 +88,7 @@ export function addProject({ onAdded }) {
     const known = row.places.filter((place) => !SKIP.has(place.path))
     list.replaceChildren(
       ...known.map((place) => listRow({ label: place.label, note: place.path, icon: 'folder', more: true, run: () => void enter(place.path) })),
-      ...row.drives.map((drive) => listRow({ label: `${drive.letter} 磁碟`, icon: 'desktop', more: true, run: () => void enter(drive.path) }))
+      ...row.drives.map((drive) => listRow({ label: driveName(drive), icon: 'desktop', more: true, run: () => void enter(drive.path) }))
     )
   }
   async function enter(dir) {

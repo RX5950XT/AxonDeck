@@ -15,7 +15,7 @@
  * chat completions，沒必要讓使用者把同一組網址金鑰填兩次。
  */
 
-import { electronAPI, showToast } from './app.js'
+import { electronAPI, showToast, openSettingsPage, switchPage } from './app.js'
 
 /** 兩包 llama.cpp 擇一即可；裝了 CUDA 就不必再裝 Vulkan */
 const LLAMA_RUNTIME_KEYS = ['llamaruntimecuda', 'llamaruntime']
@@ -280,8 +280,31 @@ export function readinessHint(select, options) {
   const chosen = options.find((o) => o.value === select?.value)
   if (!chosen || chosen.ready) return ''
   return chosen.value.startsWith(CLOUD_VALUE)
-    ? '供應商未設好，請到設定 → 模型設定補上。'
-    : '模型未安裝，請到 Local SI → 推薦下載。'
+    ? '雲端供應商還沒設好'
+    : '模型還沒下載'
+}
+
+/**
+ * 還沒準備好時一句話＋一顆直接帶過去的按鈕；沒事就整條收起來。
+ * @param {HTMLElement | null} host
+ * @param {string[]} messages `readinessHint` 的結果
+ */
+export function paintReadiness(host, messages) {
+  if (!host) return
+  const texts = [...new Set(messages.filter(Boolean))]
+  host.classList.toggle('hidden', !texts.length)
+  host.replaceChildren(...texts.map((text) => {
+    const cloud = text.startsWith('雲端')
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn btn-secondary btn-sm'
+    button.textContent = cloud ? '前往設定' : '前往下載'
+    button.addEventListener('click', () => (cloud ? openSettingsPage('cloud') : switchPage('hfmodels', 'recommend')))
+    const item = document.createElement('span')
+    item.className = 'notice-item'
+    item.append(text, button)
+    return item
+  }))
 }
 
 /**

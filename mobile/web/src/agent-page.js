@@ -12,6 +12,7 @@ const OPEN_FOLDERS = 'axon.folders'
 const LAST_SPOT = 'axon.spot'
 /** 離開不到這麼久，重開就回到剛才的對話（Android 會把背景的 App 收掉） */
 const COME_BACK_MS = 30 * 60 * 1000
+const GONE_AFTER_MS = 3000
 
 function lastSpot() {
   try {
@@ -110,7 +111,7 @@ export function createAgentPage(page, { topbar, goto }) {
       const mine = rows.filter((row) => test(statusOf(row).key))
       if (!mine.length) return []
       const list = el('div', 'rows')
-      list.append(...mine.map((row) => terminalRow(row, () => openTerminal(row), { project: true })))
+      list.append(...mine.map((row) => terminalRow(row, () => openTerminal(row), { project: true, group: label })))
       return [el('h3', 'section', label), list]
     })
     if (!parts.length) parts.push(!store.loaded && link.state === 'ready' ? skeleton(6) : empty('電腦上沒有開著的工作階段', '開一個新對話，或從左邊選專案接續舊的。', button({ icon: 'plus', label: '開新對話', className: 'btn btn-primary', run: startNew })))
@@ -169,10 +170,13 @@ export function createAgentPage(page, { topbar, goto }) {
     if (drawer?.shown) paintSide()
   }
 
+  const missing = () => view === 'session' && session.spot?.terminal && store.loaded && link.state === 'ready' && !terminalOf(session.spot.terminal)
+  let doubt = 0
   onDesk(() => {
-    if (view === 'session' && session.spot?.terminal && store.loaded && link.state === 'ready' && !terminalOf(session.spot.terminal)) {
-      // 剛開好的那顆可能還沒進清單；第二次還是沒有才是真的被關了
-      if (session.spot.checked) { haptic('tick'); go('home') } else session.spot.checked = true
+    // 剛開好的那顆可能還沒進清單；過一會兒還是沒有才是真的被關了
+    if (missing() && !doubt) {
+      const { terminal } = session.spot
+      doubt = window.setTimeout(() => { doubt = 0; if (missing() && session.spot.terminal === terminal) { haptic('tick'); go('home') } }, GONE_AFTER_MS)
     }
     paint()
   })
@@ -187,9 +191,12 @@ export function createAgentPage(page, { topbar, goto }) {
     hide() { if (view === 'session') { keepSpot(); session.pause() } native('watching', '') },
     /** 別的 App 分享進來的：先選要給哪個工作階段 */
     share(next) {
-      shared = next
       const rows = sortTerminals(store.terminals.filter((row) => row.preset !== 'shell'))
-      choose('交給哪一個？', rows.map((row) => ({ label: titleOf(row), note: projectOf(row.projectId)?.name, icon: row.preset, run: () => openTerminal(row) })))
+      // 選了才收下：關掉選單就算了，不能塞進之後打開的對話
+      choose('交給哪一個？', [
+        ...rows.map((row) => ({ label: titleOf(row), note: projectOf(row.projectId)?.name, icon: row.preset, run: () => { shared = next; openTerminal(row) } })),
+        { label: '開新對話', icon: 'plus', run: () => { shared = next; startNew() } }
+      ])
     }
   }
 }

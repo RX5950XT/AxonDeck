@@ -10,9 +10,11 @@
 | 系統匣與開機啟動 | `icon.ico` + Registry 搬遷 | `icon_32.png` (18×18) 選單列圖示、`app.setLoginItemSettings({ openAsHidden: true })` |
 | 終端機 | ConPTY + PowerShell/cmd/WSL | Unix PTY + `zsh`（預設）／`bash`／`fish`／`pwsh`、Unix domain socket（`$TMPDIR` 避開 104-byte 限制）、互動式 `sudo -s`（支援 Touch ID）、POSIX `axondeck-edit` Ctrl+G 橋接、`⌘C/⌘V/⌘K`（不搶 `Ctrl+C` SIGINT） |
 | 檔案總管 | UFFS + `$Recycle.Bin` + .NET 殼層 sidecar | **Spotlight (`mdfind`)** 整機搜尋、`~/.Trash`（`shell.trashItem` + 還原中繼紀錄）、**Quick Look (`qlmanage -t`)** 縮圖與預覽、`/Volumes` 掛載監看、`ditto` ZIP 壓縮、Finder 顯示／取得資訊 |
-| 系統監控與使用時長 | WMI / `axondeck-probe.exe` | 原生 `darwin-probe`（`vm_stat`、`vm.swapusage`、`netstat -ibn`、`ps`、`.app` 應用程式分組、`system_profiler`、`pmset`）＋ JXA `NSWorkspace`／`IOHIDSystem` 前景與閒置觀測 |
+| 系統監控與使用時長 | WMI / `axondeck-probe.exe` | 原生 `darwin-probe`（`vm_stat`、`vm.swapusage`、`netstat -ibn`、`ps`、`.app` 應用程式分組、`system_profiler`、`pmset`；各程式的執行緒、記憶體與讀寫量走 `axondeck-probe proc-io`）＋ JXA `NSWorkspace`／`IOHIDSystem` 前景與閒置觀測 |
 | 本機 AI (Local SI) | llama.cpp Vulkan / CUDA | **llama.cpp macOS Metal**（Apple Silicon 統一記憶體自動配置 ~75% 作為 Metal GPU 顯存）、原生 `axondeck-probe` Rust 加速（用量掃描、全文搜尋、目錄大小、磁碟樹、狀態列、Claude Hook） |
 | 帳號與反代 | Windows Credential Manager | **macOS Keychain** (`/usr/bin/security`) 讀取 Antigravity 與 Claude Code 憑證、macOS Chrome/Edge/Brave Grok Cloudflare 通行證、`sec-ch-ua-platform: "macOS"` |
+| 額度條 | `.credentials.json`／Credential Manager | 登入鑰匙圈：Claude Code 的 `Claude Code-credentials`、Antigravity 的 `gemini`／`antigravity`（go-keyring 編碼） |
+| 快捷鍵與提示 | `Ctrl`／`Alt` | `⌘`／`⌥`：提示由 `key-hint.js` 自動換寫法；上一頁／下一頁是 `⌘[`／`⌘]`，切分頁仍是 `⌃Tab` |
 | 語音輸入與翻譯 | 右 Alt + `Ctrl+V` | Right Option (`⌥`) 全域熱鍵 + `⌘V` 貼上（含 AppleScript 退路）；文字翻譯照常，螢幕翻譯與 PDF 翻譯不開放（見下方平台差異） |
 | Axon 看畫面與操控 | PrintWindow＋UIA＋SendInput、CreateDesktop 隱藏桌面 | `desktopCapturer`＋輔助使用（AX）＋CGEvent（`native/axondeck-probe/src/desktop/macos/`）；沒有隱藏桌面，改用背景視窗與背景瀏覽器 |
 | Axon 喚醒詞 | sherpa-onnx＋WASAPI | sherpa-onnx universal2＋AudioQueue（`axondeck-studio`） |

@@ -193,7 +193,7 @@ function renderGpuModels(list) {
   const box = $('hfGpuModels')
   if (!box) return
   const rows = Array.isArray(list) ? list : []
-  box.replaceChildren(el('span', 'hf-setting-label', '顯卡上的模型'), ...(rows.length
+  box.replaceChildren(el('span', 'settings-subsection-title', '顯卡上的模型'), ...(rows.length
     ? rows.map((row) => el('span', `hf-chip ${row.partial ? 'is-warn' : 'is-good'}`,
       row.partial ? `${row.label}（部分在顯卡）` : row.label))
     : [el('span', 'setting-hint', '沒有')]))

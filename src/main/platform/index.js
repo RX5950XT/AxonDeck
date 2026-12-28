@@ -31,6 +31,8 @@ module.exports = {
   fallbackRoot: () => current.fallbackRoot(),
   /** 是否為本平台可接受的絕對路徑字串（不碰磁碟） */
   looksAbsolute: (raw) => current.looksAbsolute(raw),
+  /** 還能用的記憶體（位元組） */
+  freeMemoryBytes: () => (isDarwin ? darwin.freeMemoryBytes() : require('node:os').freemem()),
   /** 可執行檔副檔名（Windows 為 `.exe`，macOS／Linux 為空字串） */
   exeExt: isWindows ? '.exe' : '',
   /** 加上平台可執行檔副檔名 */

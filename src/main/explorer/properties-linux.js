@@ -184,12 +184,12 @@ async function info(target) {
 }
 
 /**
- * 多選：每個項目的內容（最多 64 個）。
+ * 多選：每個項目的內容。
  * @param {unknown} list
  */
 async function infoMany(list) {
   const items = []
-  for (const target of (Array.isArray(list) ? list : []).slice(0, 64)) {
+  for (const target of (Array.isArray(list) ? list : []).slice(0, paths.MAX_SELECTION)) {
     try { items.push(await info(target)) } catch { /* 剛被刪掉的略過 */ }
   }
   if (!items.length) throw paths.fail('NOT_FOUND', '找不到這個檔案')
@@ -251,7 +251,7 @@ async function totalSize(list, token, opts = {}) {
     emit(false)
   }
   try {
-    for (const target of (Array.isArray(list) ? list : [list]).slice(0, 64)) {
+    for (const target of (Array.isArray(list) ? list : [list]).slice(0, paths.MAX_SELECTION)) {
       await walk(paths.resolveExisting(target), null)
     }
   } finally {

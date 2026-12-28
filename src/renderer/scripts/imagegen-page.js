@@ -126,12 +126,12 @@ function emptyStateFor(status) {
       : '這台沒有偵測到 NVIDIA 顯示卡；Miroxen 只支援 RTX 30／40／50 系列。' }
   }
   if (!status.installed) {
-    return { title: '還沒安裝圖片影像引擎', text: '到 Local SI 的「執行環境」安裝 Miroxen 引擎（約 700 MB），之後 Miroxen 發新版可以在這裡直接更新。',
-      action: '前往執行環境', onAction: () => switchPage('hfmodels', 'runtime') }
+    return { title: '還沒安裝圖片影像引擎', text: 'Miroxen 引擎，約 700 MB',
+      action: '前往安裝', onAction: () => switchPage('hfmodels', 'runtime') }
   }
   if (!status.models.some((model) => model.downloaded)) {
-    return { title: '還沒有生成模型', text: '到 Local SI 的「推薦」下載圖片（Qwen-Image-2.1）或影音（MiniMax-H3）模型。圖片建議先下 Turbo。',
-      action: '前往推薦', onAction: () => switchPage('hfmodels', 'recommend') }
+    return { title: '還沒有生成模型', text: '圖片建議先下載 Qwen-Image-2.1 Turbo',
+      action: '前往下載', onAction: () => switchPage('hfmodels', 'recommend') }
   }
   return null
 }

@@ -2,12 +2,12 @@
 #page-studio [hidden] { display: none !important; }
 #page-studio :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 
-.studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 16px; align-items: start; max-width: 1280px; margin: 0 auto; color: var(--text-primary); }
+.studio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: var(--page-gap); align-items: start; max-width: 1280px; margin: 0 auto; color: var(--text-primary); }
 .studio-notice { grid-column: 1 / -1; margin: 0; padding: 12px 16px; border-radius: var(--radius-md); background: var(--accent-soft); font-size: 14px; line-height: 1.6; }
-.studio-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 18px 20px 20px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-subtle); }
+.studio-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 18px 16px; border: 1px solid var(--glass-border); border-radius: var(--radius-lg); background: var(--surface-subtle); }
 
 .studio-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
-.studio-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.studio-head h2 { margin: 0; font-size: var(--title-md); font-weight: 700; }
 .studio-state { margin: 0; color: var(--text-secondary); font-size: 13px; }
 .studio-state[data-live="true"] { color: var(--success); font-weight: 600; }
 .studio-power { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 13px; cursor: pointer; }
@@ -18,7 +18,7 @@
 .studio-setup li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
 .studio-setup li + li { border-top: 1px solid var(--border-light); }
 .studio-step-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; line-height: 1.6; color: var(--text-secondary); }
-.studio-step-text strong { color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.studio-step-text strong { color: var(--text-primary); font-size: var(--title-sm); font-weight: 700; }
 .studio-setup .btn { flex: none; min-width: 72px; }
 .studio-link { padding: 0; border: 0; background: none; color: var(--accent-primary); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .studio-problem { margin: 0; color: var(--danger); font-size: 13px; line-height: 1.6; }

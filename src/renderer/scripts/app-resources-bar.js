@@ -9,9 +9,11 @@ import { electronAPI } from './app.js'
 import { formatBytes } from './disk-treemap.js'
 
 const POLL_MS = 5000
-const MEMORY_NOTE = '記憶體是各程序獨占的量（認可大小），共用的部分不重複算。'
+/** 直接列出的列數，其餘收進「其他」 */
+const TOP_ROWS = 6
 
 let open = false
+let restOpen = false
 let timer = 0
 /** @type {any} */
 let last = null
@@ -30,65 +32,61 @@ function paintButton() {
   value.textContent = last ? `${formatCpu(last.total.cpu)} · ${formatBytes(last.total.memory)}` : ''
 }
 
-/** @param {{ label: string, cpu: number, memory: number, count: number }} group */
+/** 一列一部分：底色的長短就是記憶體占比；CPU 有在動才寫。 */
 function row(group, maxMemory) {
   const item = document.createElement('div')
   item.className = 'res-row'
-  item.setAttribute('role', 'row')
+  item.title = `${group.label}：${group.count} 個程序`
+  item.style.setProperty('--fill', `${maxMemory > 0 ? Math.max(1, group.memory / maxMemory * 100) : 0}%`)
   const name = document.createElement('span')
   name.className = 'res-name'
-  name.setAttribute('role', 'cell')
   name.textContent = group.label
-  name.title = `${group.label}（${group.count} 個程序）`
-  const count = document.createElement('span')
-  count.className = 'res-count'
-  count.setAttribute('role', 'cell')
-  count.textContent = `×${group.count}`
   const cpu = document.createElement('span')
-  cpu.className = 'res-num'
-  cpu.setAttribute('role', 'cell')
-  cpu.textContent = formatCpu(group.cpu)
+  cpu.className = 'res-cpu'
+  cpu.textContent = group.cpu >= 0.1 ? formatCpu(group.cpu) : ''
   const mem = document.createElement('span')
-  mem.className = 'res-num'
-  mem.setAttribute('role', 'cell')
+  mem.className = 'res-mem'
   mem.textContent = formatBytes(group.memory)
-  const meter = document.createElement('span')
-  meter.className = 'res-meter'
-  meter.setAttribute('aria-hidden', 'true')
-  const fill = document.createElement('span')
-  fill.style.width = `${maxMemory > 0 ? Math.max(2, group.memory / maxMemory * 100) : 0}%`
-  meter.append(fill)
-  item.append(name, count, cpu, mem, meter)
+  item.append(name, cpu, mem)
+  return item
+}
+
+/** 前幾名直接列，零碎的收起來 */
+function restRows(groups, maxMemory) {
+  const box = document.createElement('details')
+  box.className = 'mon-more'
+  box.open = restOpen
+  box.addEventListener('toggle', () => { restOpen = box.open })
+  const summary = document.createElement('summary')
+  summary.textContent = '其他'
+  const count = document.createElement('span')
+  count.className = 'mon-count'
+  count.textContent = formatBytes(groups.reduce((sum, g) => sum + g.memory, 0))
+  summary.append(count)
+  box.append(summary, ...groups.map((g) => row(g, maxMemory)))
+  return box
+}
+
+/** @param {string} label @param {string} value */
+function stat(label, value) {
+  const item = document.createElement('span')
+  item.textContent = label
+  const strong = document.createElement('strong')
+  strong.textContent = value
+  item.append(strong)
   return item
 }
 
 function paintList() {
   const list = byId('resList')
-  if (!list) return
-  if (!last) {
-    list.replaceChildren()
-    return
-  }
-  const head = document.createElement('div')
-  head.className = 'res-row res-head'
-  head.setAttribute('role', 'row')
-  for (const text of ['部分', '程序', 'CPU', '記憶體']) {
-    const cell = document.createElement('span')
-    cell.setAttribute('role', 'columnheader')
-    cell.textContent = text
-    head.append(cell)
-  }
+  if (!list || !last) return
   const maxMemory = Math.max(0, ...last.groups.map((g) => g.memory))
-  list.replaceChildren(head, ...last.groups.map((g) => row(g, maxMemory)))
+  const rest = last.groups.slice(TOP_ROWS)
+  list.replaceChildren(...last.groups.slice(0, TOP_ROWS).map((g) => row(g, maxMemory)), ...(rest.length ? [restRows(rest, maxMemory)] : []))
   const total = byId('resTotal')
-  if (total) total.textContent = `共 ${last.total.count} 個程序 · CPU ${formatCpu(last.total.cpu)} · 記憶體 ${formatBytes(last.total.memory)}`
-  const note = byId('resNote')
-  if (note) {
-    const age = last.childrenAt ? Math.round((Date.now() - last.childrenAt) / 1000) : -1
-    note.textContent = age < 0
-      ? `${MEMORY_NOTE} CPU 是佔整台電腦的比例。終端機、本機模型這些子程序要等系統監控取樣器跑起來才算得到。`
-      : `${MEMORY_NOTE} CPU 是佔整台電腦的比例。終端機、本機模型這些子程序的讀數是 ${age} 秒前的（系統監控在背景時約 30 秒更新一次）。`
-  }
+  if (!total) return
+  total.replaceChildren(stat('CPU', formatCpu(last.total.cpu)), stat('記憶體', formatBytes(last.total.memory)))
+  total.title = `${last.total.count} 個程序。CPU 是占整台電腦的比例；記憶體不重複算共用的部分。`
 }
 
 async function refresh() {
@@ -98,9 +96,14 @@ async function refresh() {
     last = res.data
   } catch (error) {
     const note = byId('resNote')
-    if (note && open) note.textContent = error.message || '讀不到資源佔用'
+    if (note && open) {
+      note.hidden = false
+      note.textContent = error.message || '讀不到資源佔用'
+    }
     return
   }
+  const note = byId('resNote')
+  if (note) note.hidden = true
   paintButton()
   if (open) paintList()
 }

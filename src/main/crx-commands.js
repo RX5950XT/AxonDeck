@@ -3,6 +3,7 @@
  * 擴充功能的鍵盤快速鍵（chrome.commands）：manifest 的 `commands` 加上使用者在管理頁改的（存在 extension-state.json 的 `commands`）。
  * 瀏覽器分頁裡按下去：`_execute_action` 開工具列 popup，其他送 `commands.onCommand`；範圍選「全域」的改用 globalShortcut。
  * 快捷鍵規則照 Chrome：要有 Ctrl 或 Alt（不能兩個一起），可加 Shift；媒體鍵單按。
+ * 存檔一律寫 Ctrl；Mac 上 Ctrl 指的是 ⌘（也跟 Chrome 一樣），真的按 ⌃ 不收。
  */
 const { globalShortcut, BrowserWindow } = require('electron')
 
@@ -13,7 +14,8 @@ const NAMED = ['Comma', 'Period', 'Home', 'End', 'PageUp', 'PageDown', 'Space', 
 const CODE_KEYS = { Comma: 'Comma', Period: 'Period', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', Space: 'Space',
   Insert: 'Insert', Delete: 'Delete', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
   MediaTrackNext: 'MediaNextTrack', MediaPlayPause: 'MediaPlayPause', MediaTrackPrevious: 'MediaPrevTrack', MediaStop: 'MediaStop' }
-const ACCELERATOR_KEYS = { Comma: ',', Period: '.', MediaPrevTrack: 'MediaPreviousTrack' }
+const IS_MAC = process.platform === 'darwin'
+const ACCELERATOR_KEYS = { ...(IS_MAC && { Ctrl: 'Command' }),  Comma: ',', Period: '.', MediaPrevTrack: 'MediaPreviousTrack' }
 
 /** Chrome 的快捷鍵字串 → 固定寫法（Ctrl+Alt+Shift+鍵）；不合規則回 '' */
 function normalizeShortcut(value) {
@@ -21,7 +23,7 @@ function normalizeShortcut(value) {
   let key = ''
   for (const part of String(value || '').split('+').map((s) => s.trim()).filter(Boolean)) {
     const lower = part.toLowerCase()
-    if (lower === 'ctrl' || lower === 'control') mods.add('Ctrl')
+    if (['ctrl', 'control', 'command'].includes(lower)) mods.add('Ctrl')
     else if (lower === 'alt') mods.add('Alt')
     else if (lower === 'shift') mods.add('Shift')
     else if (key) return ''
@@ -32,13 +34,13 @@ function normalizeShortcut(value) {
   return [...['Ctrl', 'Alt', 'Shift'].filter((m) => mods.has(m)), key].join('+')
 }
 
-/** 按鍵事件（before-input-event 的 input，或頁面送來的 { code, control, alt, shift }）→ 快捷鍵；不是合法組合回 '' */
-function shortcutFromInput(input) {
-  if (!input || input.meta) return ''
+/** 按鍵事件（before-input-event 的 input，或頁面送來的 { code, control, meta, alt, shift }）→ 快捷鍵；不是合法組合回 '' */
+function shortcutFromInput(input, mac = IS_MAC) {
+  if (!input || (mac ? input.control : input.meta)) return ''
   const code = String(input.code || '')
   const key = CODE_KEYS[code] || /^Key([A-Z])$/.exec(code)?.[1] || /^Digit(\d)$/.exec(code)?.[1] || ''
   if (!key) return ''
-  return normalizeShortcut([input.control && 'Ctrl', input.alt && 'Alt', input.shift && 'Shift', key].filter(Boolean).join('+'))
+  return normalizeShortcut([(mac ? input.meta : input.control) && 'Ctrl', input.alt && 'Alt', input.shift && 'Shift', key].filter(Boolean).join('+'))
 }
 
 const toAccelerator = (shortcut) => shortcut.split('+').map((k) => ACCELERATOR_KEYS[k] || k).join('+')
@@ -58,7 +60,7 @@ function manifestCommands(manifest) {
     .map(([name, details]) => {
       const suggested = details.suggested_key
       return { name, description: String(details.description || '').slice(0, 200),
-        suggested: normalizeShortcut(typeof suggested === 'string' ? suggested : (suggested?.windows ?? suggested?.default)) }
+        suggested: normalizeShortcut(typeof suggested === 'string' ? suggested : ((IS_MAC ? suggested?.mac : suggested?.windows) ?? suggested?.default)) }
     })
     .sort((a, b) => Number(isAction(b.name)) - Number(isAction(a.name)))
 }

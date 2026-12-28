@@ -144,6 +144,7 @@ function absPath(target) {
  * @returns {Promise<{ token: number, items: object[] }>}
  */
 async function menu(spec) {
+  if (Array.isArray(spec?.paths) && spec.paths.length > paths.MAX_SELECTION) return { token: 0, items: [] }
   if (process.platform === 'darwin') return require('./shell-darwin').menu(spec)
   if (!platform.isWindows) return require('./shell-linux').menu(spec)
   const s = await ensure()
@@ -151,7 +152,7 @@ async function menu(spec) {
   try {
     const input = spec && typeof spec === 'object' ? spec : {}
     const list = []
-    for (const item of Array.isArray(input.paths) ? input.paths.slice(0, 64) : []) {
+    for (const item of Array.isArray(input.paths) ? input.paths : []) {
       try {
         list.push(absPath(item))
       } catch {
@@ -192,7 +193,8 @@ async function menu(spec) {
  */
 async function invoke(token, cmd, dir) {
   if (process.platform === 'darwin') {
-    return { invoked: await require('./shell-darwin').invoke(token, cmd) }
+    const done = await require('./shell-darwin').invoke(token, cmd)
+    return done?.error ? { error: done.error } : { invoked: done }
   }
   if (!platform.isWindows) return require('./shell-linux').invoke(token, cmd)
   const s = await ensure()

@@ -75,9 +75,8 @@ function createLinuxMtp(deps) {
       const base = String(dev.name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 120) || '裝置'
       let name = base
       for (let n = 2; next.has(name.toLowerCase()); n += 1) name = `${base} (${n})`
-      // 舊的那筆已掛載就沿用狀態，不重掛
-      const prev = devices.get(name.toLowerCase())
-      next.set(name.toLowerCase(), { ...dev, name, mounted: dev.mounted || Boolean(prev && prev.root === dev.root && prev.mounted) })
+      // 只信這次問到的掛載狀態：沿用舊的話，手機拔掉再插就永遠不重掛、一直讀不到
+      next.set(name.toLowerCase(), { ...dev, name })
       out.push({ name, path: PREFIX + name, type: dev.type || '手機' })
     }
     devices = next
@@ -237,7 +236,7 @@ function createLinuxMtp(deps) {
     const tick = budget()
     const taken = await localNames(destination)
     const created = []
-    for (const item of sources.slice(0, 500)) {
+    for (const item of sources) {
       const { where, entry } = await stat(item, { fresh: true })
       created.push(await pullTree(where, entry, destination, taken, tick, 0))
     }
@@ -270,7 +269,7 @@ function createLinuxMtp(deps) {
   async function copyIn(sources, toDir) {
     const where = parse(toDir)
     if (!where.segs.length) throw fail('BAD_PATH', '請先點進手機的儲存空間再貼上')
-    const from = sources.slice(0, 500).map((item) => {
+    const from = sources.map((item) => {
       if (typeof item === 'string' && item.slice(0, PREFIX.length).toLowerCase() === PREFIX) {
         throw fail('BAD_PATH', '手機跟手機之間請先複製到電腦')
       }

@@ -8,30 +8,35 @@ const models = require('../models')
 const { readResponseText } = require('../usage/shared')
 const { splitText } = require('../pdf-translate/protocol')
 const { fail, capture, changed } = require('./capture')
+const { isWayland } = require('../axon/capture')
+const { mathText } = require('./latex')
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+const sampleOf = (image) => image.resize({ width: 160, height: 96 }).toBitmap()
+
 /**
- * Linux：沒有 content protection，擷取前把取景框透明度降到 0，讓 desktopCapturer 拍到底下的畫面。
- * Windows 維持原本 setContentProtection 的行為，不閃爍。
+ * Linux 沒有 content protection，`setOpacity` 也沒有作用：視窗用透明背景，擷取的瞬間讓內容整個消失，
+ * 才拍得到底下的字（不然會拿自己的譯文去辨識）。為了不要一直閃，先拍一張含視窗的比對，底下有變才重拍。
+ * @returns {Promise<Electron.NativeImage | null>} null＝跟上次一樣
  */
-async function captureExcludingWindow(win, region) {
-  if (process.platform === 'win32' || !win || win.isDestroyed()) return capture(region)
-  const opacity = typeof win.getOpacity === 'function' ? win.getOpacity() : 1
+async function captureExcludingWindow(job) {
+  const region = job.win.getContentBounds()
+  if (process.platform === 'win32') return capture(region)
+  const seen = sampleOf(await capture(region))
+  // 底下的變化隔著視窗只剩一成多，門檻跟著降
+  if (job.image && !changed(job.seen, seen, 0.0003)) return null
+  job.seen = seen
+  const clear = (on) => job.win.webContents.executeJavaScript(`document.documentElement.classList.toggle('capturing', ${on});
+    new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`)
   try {
-    if (typeof win.setOpacity === 'function') win.setOpacity(0)
-    else win.hide()
-    await delay(80)
+    await clear(true)
+    await delay(60) // 等桌面把這一格合成出去
     return await capture(region)
   } finally {
-    if (!win.isDestroyed()) {
-      if (typeof win.setOpacity === 'function') win.setOpacity(opacity || 1)
-      if (!win.isVisible()) win.showInactive()
-    }
+    if (!job.win.isDestroyed()) await clear(false).catch(() => {})
   }
 }
-
-const { mathText } = require('./latex')
 
 const LANGUAGES = new Set(['zh-TW', 'zh-CN', 'en', 'ja', 'ko'])
 const MIN_SIZE = { width: 240, height: 110 }
@@ -84,8 +89,7 @@ function translatorSnapshot() {
 
 /**
  * 取景框是蓋在字上的半透明視窗。Windows 用 `setContentProtection` 把自己排除；
- * Linux 沒有對應 API，改在擷取前把視窗透明度設為 0，拍完再恢復（短暫閃一下）。
- * Wayland 還可能走 xdg-desktop-portal 的螢幕擷取授權。
+ * Linux（X11）見 `captureExcludingWindow`。Wayland 每拍一次都要使用者選一次畫面，沒辦法連續看，不開放。
  */
 const UNSUPPORTED_MESSAGE = '這個平台暫不支援螢幕翻譯。'
 
@@ -97,6 +101,7 @@ function open(options) {
   if (closing) throw fail('BUSY', '取景視窗正在關閉，請稍候再開啟')
   // macOS 沒有 Unlimited-OCR-2 要的 patched llama.cpp，不開放
   if (process.platform !== 'win32' && process.platform !== 'linux') throw fail('UNSUPPORTED', UNSUPPORTED_MESSAGE)
+  if (isWayland()) throw fail('UNSUPPORTED', 'Wayland 桌面不讓程式連續看畫面，螢幕翻譯用不了。登入畫面改選 X11（Xorg）就可以用。')
   const missing = ['unlimitedocr2q8'].filter((key) => !models.isDownloaded(key))
   if (!['llamaruntime', 'llamaruntimecuda'].some((key) => models.isDownloaded(key))) missing.push('llamaruntime')
   if (missing.length) throw fail('NOT_INSTALLED', '請先到 Local SI 安裝 Unlimited-OCR-2 與 llama.cpp 執行環境')
@@ -115,11 +120,12 @@ function createWindow(job) {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(520, area.width), height = Math.min(200, area.height)
   const win = new BrowserWindow({ x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2),
-    width, height, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, show: false, frame: false, transparent: false,
+    width, height, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, show: false, frame: false, transparent: process.platform === 'linux',
     resizable: true, maximizable: false, fullscreenable: false, minimizable: false, alwaysOnTop: true, skipTaskbar: true,
     hasShadow: false, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: config.preload } })
   job.win = win
-  appTheme.follow(win)
+  // 透明視窗不能上底色（Linux），顏色由頁面自己畫
+  if (process.platform !== 'linux') appTheme.follow(win)
   if (process.platform !== 'darwin') win.setMenu(null)
   if (typeof win.setBackgroundMaterial === 'function' && process.platform === 'win32') {
     win.setBackgroundMaterial('none')
@@ -202,9 +208,10 @@ async function cycle(job) {
   if (Date.now() - job.lastMoved < 700 || !job.win.isVisible()) return
   job.controller = new AbortController()
   const signal = job.controller.signal
-  const image = await captureExcludingWindow(job.win, job.win.getContentBounds())
+  const image = await captureExcludingWindow(job)
   signal.throwIfAborted()
-  const sample = image.resize({ width: 160, height: 96 }).toBitmap()
+  if (!image) return
+  const sample = sampleOf(image)
   if (!changed(job.image, sample)) { publish(job, { stage: job.view.source ? 'watching' : 'empty' }); return }
   publish(job, { stage: 'ocr', error: '' })
   const source = await recognize(image, signal)

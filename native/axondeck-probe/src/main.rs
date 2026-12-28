@@ -10,6 +10,7 @@
 //! - `axondeck-probe search <root> …` ＝ 專案全文搜尋（`workspace/search.js`），搜尋字串走 stdin。
 //! - `axondeck-probe walk <root> …` ＝ 專案檔案清單（檔名搜尋、快速開檔；`workspace/search.js`）。
 //! - `axondeck-probe procs-json` ＝ 終端機認 AI 對話用的整機程序清單（`terminal/agent-processes.js`）。
+//! - `axondeck-probe proc-io` ＝ macOS 每個程式的執行緒、記憶體與磁碟讀寫量（`sysmon/darwin-probe.js`）。
 //! - `axondeck-probe drives` ＝ 檔案頁「本機」的磁碟清單（`explorer/drives.js#driveInfo`）。
 //! - `axondeck-probe who-locks <path>` ＝ 刪不掉時查是哪支程式抓著（`delete-reason.js`）。
 //! - `axondeck-probe raise-window <reuse,…>` ＝ Ctrl+G 開出來的編輯器抬到最前面（`terminal/foreground.js`）。
@@ -60,6 +61,8 @@ mod pointer;
 mod procs;
 #[cfg(windows)]
 mod procs_json;
+#[cfg(target_os = "macos")]
+mod proc_io;
 #[cfg(windows)]
 mod raise;
 mod search;
@@ -166,6 +169,8 @@ fn main() {
         Some("walk") => std::process::exit(search::run_walk(&args[2..])),
         #[cfg(windows)]
         Some("procs-json") => std::process::exit(procs_json::run()),
+        #[cfg(target_os = "macos")]
+        Some("proc-io") => std::process::exit(proc_io::run()),
         #[cfg(windows)]
         Some("drives") => std::process::exit(drives::run()),
         #[cfg(windows)]

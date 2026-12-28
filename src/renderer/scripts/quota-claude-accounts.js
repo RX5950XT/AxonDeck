@@ -5,6 +5,7 @@
 
 import { electronAPI, showToast } from './app.js'
 import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 
 const usage = electronAPI.usage
 const ccswitch = electronAPI.ccswitch
@@ -50,7 +51,7 @@ function button(label, title, onClick) {
   node.title = title
   node.setAttribute('aria-label', title)
   node.disabled = Boolean(busy)
-  node.addEventListener('click', onClick)
+  node.addEventListener('click', () => onClick(node))
   return node
 }
 
@@ -67,7 +68,7 @@ export function profileActions(profile) {
   const main = profile.status === 'disconnected'
     ? button('重新登入', `重新登入 ${who}`, () => void login())
     : button(busy === profile.id ? '切換中…' : '切換', `切換到 ${who}`, () => void switchTo(profile))
-  return actionRow(button('移除', `移除 ${who}`, () => void remove(profile)), main)
+  return actionRow(button('移除', `移除 ${who}`, (node) => void remove(profile, node)), main)
 }
 
 /** 卡片最下面：加帳號，登入中變成取消 */
@@ -112,9 +113,8 @@ async function switchTo(profile) {
   })
 }
 
-async function remove(profile) {
-  const ok = await askConfirm(`移除 ${profile.email || '這個帳號'}？`, { desc: '只從 AxonDeck 拿掉，之後可以再登入加回來。', confirmText: '移除', danger: true })
-  if (!ok) return
+async function remove(profile, node) {
+  if (!pressTwice(node, '確定移除？')) return
   await run('remove', async () => {
     const { state } = await call(usage.claudeRemove(profile.id), '移除帳號失敗')
     host.applyState(state)

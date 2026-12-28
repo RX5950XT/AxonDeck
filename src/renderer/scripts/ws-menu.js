@@ -6,6 +6,8 @@
  * 鍵盤：上下鍵走、右鍵／Enter 進子選單、左鍵退回、Esc 關掉並把焦點還回去。
  */
 
+import { platformWords } from './key-hint.js'
+
 /** @type {HTMLElement | null} */
 let open = null
 /** @type {(() => void) | null} */
@@ -144,7 +146,7 @@ function paintItems(host, items) {
     if (item.checked !== undefined) btn.setAttribute('aria-checked', String(Boolean(item.checked)))
     const text = document.createElement('span')
     text.className = 'ws-menu-label'
-    text.textContent = item.label
+    text.textContent = platformWords(item.label)
     btn.appendChild(text)
     if (item.hint) {
       const hint = document.createElement('span')

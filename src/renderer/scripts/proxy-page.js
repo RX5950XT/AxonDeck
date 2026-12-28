@@ -1,5 +1,5 @@
 import { electronAPI, showToast } from './app.js'
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 
 /**
  * 反向代理設定頁的共用骨架（AGY、Grok 共用，樣式一律 agy-*）。
@@ -644,11 +644,7 @@ export function createProxyPage(config) {
 
   async function regenerateKey() {
     // 換金鑰會讓所有已接上的客戶端立刻失效，先確認
-    const yes = await askConfirm('要換一把新的 API Key 嗎？', {
-      desc: '現有客戶端會全部立刻失效，得重新填一次。',
-      confirmText: '重新產生'
-    })
-    if (!yes) return
+    if (!pressTwice(byId('RegenerateBtn'), '確定換掉？', '換了之後，現有客戶端都要重新填金鑰')) return
     await withBusy(async () => {
       const next = await call('regenerateKey')
       if (next) showToast('已產生新的 API Key', 'success')
@@ -675,8 +671,7 @@ export function createProxyPage(config) {
   }
 
   async function clearLogs() {
-    const yes = await askConfirm('清空所有流量日誌？', { desc: '此動作無法復原。', confirmText: '清空', danger: true })
-    if (!yes) return
+    if (!pressTwice(byId('ClearLogsBtn'), '確定清空？', '清空後找不回來')) return
     await withBusy(async () => {
       const result = await call('clearLogs')
       if (result?.ok) showToast('流量日誌已清空', 'success')

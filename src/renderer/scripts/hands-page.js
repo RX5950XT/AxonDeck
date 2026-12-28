@@ -6,7 +6,7 @@
  */
 import '../styles/hands.css'
 import { electronAPI, openSettingsPage, showToast, switchPage } from './app.js'
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { bindTablistKeys } from './tablist-keys.js'
 
@@ -130,7 +130,7 @@ function renderCameras() {
   select.replaceChildren(...next.options.map(([text, value]) => new Option(text, value)))
   select.value = next.value
   select.disabled = false
-  $('handsCameraNote').textContent = next.lost ? '上次選的鏡頭沒接上，先用第一顆實體鏡頭。' : 'AxonDeck 別的功能也在用鏡頭時，會自動共用同一顆。'
+  $('handsCameraNote').textContent = next.lost ? '上次選的鏡頭沒接上，先用第一顆實體鏡頭。' : ''
   syncCustomSelects()
 }
 
@@ -151,7 +151,7 @@ function renderStart() {
   button.disabled = !supported || phase === 'starting'
   button.textContent = phase === 'downloading' ? `取消下載 ${percent()}`
     : phase === 'starting' ? '啟動中…' : downloadMb ? '下載並開啟' : '開啟手勢滑鼠'
-  $('handsDownloadNote').textContent = downloadMb ? `第一次要先下載約 ${downloadMb} MB 的辨識模型。` : ''
+  $('handsDownloadNote').textContent = downloadMb ? `第一次會下載 ${downloadMb} MB` : ''
   $('handsStageHint').hidden = phase === 'on'
   // 按鈕停用或收起來會把鍵盤焦點弄丟，移到作用一樣的開關上
   if (focused && (button.disabled || phase === 'on')) $('handsOn').focus()
@@ -160,7 +160,7 @@ function renderStart() {
 function renderPractice() {
   const { supported, phase } = status
   $('handsPracticeOff').hidden = !supported || phase === 'on'
-  $('handsPracticeOffText').textContent = phase === 'off' ? '先開啟手勢滑鼠再練習。' : '正在開啟，等一下就能練習。'
+  $('handsPracticeOffText').textContent = phase === 'off' ? '開啟後就能練習' : '正在開啟…'
   $('handsPracticeStart').hidden = phase !== 'off'
   $('handsArena').inert = phase !== 'on'
   if (activeStep === 'lift') renderLift()
@@ -493,8 +493,8 @@ async function saveSpeed() {
   if (speedDraft === speed) { speedDraft = null; render() }
 }
 
-async function resetPractice() {
-  if (practiceDone.size && !await askConfirm('重新開始練習？', { desc: '已經過關的紀錄會清掉。', confirmText: '重練' })) return
+function resetPractice() {
+  if (practiceDone.size && !pressTwice($('handsPracticeReset'), '清掉重來？')) return
   practiceDone = new Set()
   liftSeen = { lift: false, talk: false }
   savePracticeDone()
@@ -523,7 +523,7 @@ function bind() {
     tab.addEventListener('click', () => setPracticeStep(tab.dataset.step))
   }
   bindTablistKeys($('handsPracticeTabs'))
-  $('handsPracticeReset').addEventListener('click', () => void resetPractice())
+  $('handsPracticeReset').addEventListener('click', resetPractice)
   navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (visible && status) void attempt(api.status()) })
   api.onEvent((event) => {
     if (event.type === 'frame') {

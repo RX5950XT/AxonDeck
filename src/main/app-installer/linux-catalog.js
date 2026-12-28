@@ -9,9 +9,10 @@ const { CATALOG } = require('./catalog')
 
 /** @type {Record<string, { apt?: string, dnf?: string, zypper?: string, pacman?: string, flatpak?: string, note?: string }>} */
 const LINUX_SOURCES = {
-  discord: { apt: 'discord', dnf: 'discord', zypper: 'discord', pacman: 'discord', flatpak: 'com.discordapp.Discord' },
-  steam: { apt: 'steam-installer', dnf: 'steam', zypper: 'steam', pacman: 'steam', flatpak: 'com.valvesoftware.Steam' },
-  rustdesk: { apt: 'rustdesk', dnf: 'rustdesk', zypper: 'rustdesk', pacman: 'rustdesk', flatpak: 'com.rustdesk.RustDesk' },
+  // 官方套件庫裡沒有的就不寫（Debian／Ubuntu、Fedora 沒有 discord，各家都沒有 rustdesk），改用 Flatpak
+  discord: { zypper: 'discord', pacman: 'discord', flatpak: 'com.discordapp.Discord' },
+  steam: { apt: 'steam-installer', zypper: 'steam', pacman: 'steam', flatpak: 'com.valvesoftware.Steam' },
+  rustdesk: { flatpak: 'com.rustdesk.RustDesk' },
   bambu: { flatpak: 'com.bambulab.BambuStudio' },
   'freecad-tw': {
     apt: 'freecad', dnf: 'freecad', zypper: 'freecad', pacman: 'freecad', flatpak: 'org.freecad.FreeCAD',

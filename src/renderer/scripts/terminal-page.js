@@ -26,6 +26,7 @@ import { SearchAddon } from '../../../node_modules/@xterm/addon-search/lib/addon
 import { Unicode11Addon } from '../../../node_modules/@xterm/addon-unicode11/lib/addon-unicode11.mjs'
 import { WebglAddon } from '../../../node_modules/@xterm/addon-webgl/lib/addon-webgl.mjs'
 import { CONPTY_UNICODE } from './term-width.js'
+import { zoomKey } from './key-hint.js'
 
 /**
  * 終端機頁。
@@ -1593,7 +1594,7 @@ function initTerminalPage() {
 
   // ── 字級：Ctrl+滾輪。掛在 host 上而不是各分頁，並排時滾哪一格都一樣 ──
   hostEl?.addEventListener('wheel', (event) => {
-    if (!event.ctrlKey) return
+    if (!zoomKey(event)) return
     event.preventDefault()
     applyFontSize(fontSize + (event.deltaY < 0 ? 1 : -1))
   }, { passive: false })

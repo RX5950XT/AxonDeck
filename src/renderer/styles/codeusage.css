@@ -277,9 +277,9 @@
 
 .cu-card-title {
   margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  color: var(--text-primary);
+  font-size: var(--title-md);
+  font-weight: 700;
 }
 
 .cu-card-meta {

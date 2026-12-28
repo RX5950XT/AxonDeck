@@ -73,6 +73,17 @@
     "uiohook-napi": "^1.5.5",
     "undici": "7.30.5"
   },
+  "overrides": {
+    "dompurify": "3.5.1",
+    "ws": "8.23.2",
+    "fast-uri": "3.1.9",
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
+    "conf": {
+      "semver": "7.8.6"
+    }
+  },
   "build": {
     "appId": "com.voiceink.app",
     "productName": "AxonDeck",
@@ -234,6 +245,7 @@
         }
       ],
       "extendInfo": {
+        "NSCameraUseContinuityCameraDeviceType": true,
         "NSAudioCaptureUsageDescription": "AxonDeck 需要錄下電腦播放的聲音，才能做系統音訊的即時字幕與錄音。",
         "NSMicrophoneUsageDescription": "AxonDeck 需要存取麥克風以提供語音輸入、Axon 即時語音與喚醒詞、即時字幕與錄音轉錄功能。",
         "NSCameraUsageDescription": "手勢滑鼠要看你的手、Axon 多螢幕扭頭跟隨要看你面向哪塊螢幕，畫面只在這台電腦上算；內嵌網頁與瀏覽器視訊時也會用到。",

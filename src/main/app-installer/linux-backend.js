@@ -16,8 +16,8 @@ const TERMINALS = [
   ['x-terminal-emulator', ['-e']],
   ['gnome-terminal', ['--']],
   ['konsole', ['-e']],
-  ['xfce4-terminal', ['-e']],
-  ['kgx', ['-e']],
+  ['xfce4-terminal', ['-x']],
+  ['kgx', ['--']],
   ['alacritty', ['-e']],
   ['kitty', []],
   ['wezterm', ['start']]
@@ -150,7 +150,7 @@ function parseFlatpak(text) {
   return String(text || '').split(/\r?\n/).map((line) => {
     const cells = line.split('\t').map((s) => s.trim())
     if (cells.length < 2 || cells[0].toLowerCase() === 'application') return null
-    return { id: cells[0], name: cells[2] || cells[0], version: cells[1] || '', source: 'flatpak' }
+    return { id: cells[0], name: cells[2] || cells[0], version: cells[1] || '', source: 'flatpak', scope: cells[3] || 'user' }
   }).filter(Boolean)
 }
 
@@ -223,7 +223,7 @@ async function listInstalled(opts = {}) {
     rows.push(...parsePacman(r.stdout))
   }
   if (info.flatpak) {
-    const r = await runFn('flatpak', ['list', '--app', '--columns=application,version,name'])
+    const r = await runFn('flatpak', ['list', '--app', '--columns=application,version,name,installation'])
     rows.push(...parseFlatpak(r.stdout))
   }
   const desktops = (opts.listDesktopApps || listDesktopApps)(opts)
@@ -232,12 +232,37 @@ async function listInstalled(opts = {}) {
   for (const row of desktops) {
     const id = String(row.id || '').toLowerCase()
     const name = String(row.name || '').toLowerCase()
-    if (have.has(id) || haveName.has(name)) continue
+    if (have.has(id) || haveName.has(name)) {
+      // 有開啟捷徑的套件才是「程式」；清單靠這個跟一般函式庫分開
+      const owner = rows.find((item) => String(item.id || '').toLowerCase() === id)
+      if (owner && owner.source !== 'desktop') Object.assign(owner, { name: row.name, desktop: row.desktop })
+      continue
+    }
     have.add(id)
     haveName.add(name)
     rows.push(row)
   }
   return rows
+}
+
+/** `S | Name | Summary | Type` */
+function parseZypperSearch(text) {
+  return String(text || '').split(/\n/).map((line) => {
+    const cells = line.split('|').map((s) => s.trim())
+    if (cells.length < 3 || /^[-+|]+$/.test(line) || /^name$/i.test(cells[1])) return null
+    return { id: cells[1], name: cells[1], description: cells[2] || '', source: 'zypper' }
+  }).filter(Boolean)
+}
+
+/** `vlc.x86_64 : 說明`（dnf4）或 ` vlc.x86_64<TAB>說明`（dnf5） */
+function parseDnfSearch(text) {
+  const seen = new Set()
+  return String(text || '').split(/\n/).map((line) => {
+    const m = /^\s*([A-Za-z0-9][\w.+-]*)\.(?:x86_64|noarch|aarch64|i[36]86)\s*:?\s+(\S.*)$/.exec(line)
+    if (!m || seen.has(m[1])) return null
+    seen.add(m[1])
+    return { id: m[1], name: m[1], description: m[2].trim(), source: 'dnf' }
+  }).filter(Boolean)
 }
 
 async function search(query, opts = {}) {
@@ -253,14 +278,11 @@ async function search(query, opts = {}) {
       if (m) rows.push({ id: m[1], name: m[1], description: m[2], source: 'apt' })
     }
   } else if (info.native === 'dnf' || info.native === 'zypper') {
-    const exe = info.native
-    const r = await runFn(exe, info.native === 'zypper' ? ['--non-interactive', 'search', '--', q] : ['search', '-C', q])
-    for (const line of String(r.stdout || '').split(/\n/)) {
-      const cells = line.split('|').map((s) => s.trim())
-      if (cells.length >= 3 && !/^[-+|]+$/.test(line) && !/name/i.test(cells[1] || '')) {
-        rows.push({ id: cells[1], name: cells[1], description: cells[2] || '', source: info.native })
-      }
-    }
+    const zypper = info.native === 'zypper'
+    // dnf 先查本機快取（快），沒有快取才連網
+    let r = await runFn(info.native, zypper ? ['--non-interactive', 'search', '--', q] : ['search', '-C', q])
+    if (!zypper && !parseDnfSearch(r.stdout).length) r = await runFn('dnf', ['search', q])
+    rows.push(...(zypper ? parseZypperSearch(r.stdout) : parseDnfSearch(r.stdout)))
   } else if (info.native === 'pacman') {
     const r = await runFn('pacman', ['-Ss', '--', q])
     const lines = String(r.stdout || '').split(/\n/)
@@ -284,5 +306,5 @@ async function search(query, opts = {}) {
 module.exports = {
   GRAPHICAL_SUDO, detect, hasCommand, nativeArgs, flatpakArgs, privilegeCommand,
   assertNotSilentSudo, run, spawnDetached, listInstalled, search,
-  parseDpkg, parseRpm, parsePacman, parseFlatpak, parseDesktopFile, listDesktopApps, applicationDirs
+  parseDnfSearch, parseZypperSearch, parseDpkg, parseRpm, parsePacman, parseFlatpak, parseDesktopFile, listDesktopApps, applicationDirs
 }

@@ -69,7 +69,7 @@ async function insertIntoOwnWindow(payload, deps = {}) {
 /**
  * @param {string} text
  * @param {{ load?: () => { uIOhook: object }, delayMs?: number,
- *   getFocusedWindow?: () => object | null }} [deps] 測試用注入
+ *   getFocusedWindow?: () => object | null, terminal?: boolean }} [deps] 前三個是測試用注入；terminal＝前景是終端機
  * @returns {Promise<{ ok: boolean, error?: string, chars?: number, viaWindow?: boolean }>}
  */
 async function insertText(text, deps = {}) {
@@ -110,7 +110,8 @@ async function insertText(text, deps = {}) {
       }
     } else {
       try {
-        uIOhook.keyTap(V, [CTRL])
+        // Linux 的終端機把 Ctrl+V 留給 shell，貼上是 Ctrl+Shift+V
+        uIOhook.keyTap(V, process.platform === 'linux' && deps.terminal ? [CTRL, SHIFT] : [CTRL])
       } catch {
         // 有些程式不吃 Ctrl+V（部分終端機、遊戲）；Shift+Insert 是第二條通用貼上路徑
         uIOhook.keyTap(INSERT, [SHIFT])

@@ -79,7 +79,8 @@ async function firstWords(terminal, { id, preset }, { command, text }) {
   } finally { output.delete(id) }
 }
 
-/** 終端機標題：拿掉 CLI 放在最前面的轉圈符號 */
-const titleOf = (row) => String((row.renamed && row.title) || row.agentTitle || row.osTitle || row.title || '').replace(/^[\s·*✢✳✶✻✽◐◑◒◓\u2801-\u28ff]+\s+/u, '')
+/** 終端機標題：拿掉 CLI 放在最前面的轉圈符號；殼層把自己的執行檔路徑當標題時不算數 */
+const SHELL_PATH = /[\\/](?:(?:pwsh|powershell|cmd|wsl)\.exe|bash|zsh|fish|sh)$/i
+const titleOf = (row) => String((row.renamed && row.title) || row.agentTitle || (!SHELL_PATH.test(row.osTitle || '') && row.osTitle) || row.title || '').replace(/^[\s·*✢✳✶✻✽◐◑◒◓\u2801-\u28ff]+\s+/u, '')
 
 module.exports = { titleOf, type, firstWords, startModel, noteOutput }

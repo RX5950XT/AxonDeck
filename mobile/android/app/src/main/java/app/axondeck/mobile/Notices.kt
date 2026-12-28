@@ -34,13 +34,18 @@ object Notices {
         context.getSystemService(NotificationManager::class.java).notify(tag, 2, note)
     }
 
+    /** 系統沒給通知權限時跳了也看不到，不能說「已經跳了」 */
+    fun need(context: Context) {
+        if (!context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) throw Refused("手機沒有允許 AxonDeck 跳通知，請使用者到手機 AxonDeck 的設定打開")
+    }
+
     fun clear(context: Context, tag: String) = context.getSystemService(NotificationManager::class.java).cancel(tag, 2)
 }
 
 /** 讀這支手機的通知；使用者要在系統設定打開才會有 */
 class NoticeService : NotificationListenerService() {
     override fun onListenerConnected() { current = this; Ui.abilities?.invoke() }
-    override fun onListenerDisconnected() { current = null }
+    override fun onListenerDisconnected() { current = null; Ui.abilities?.invoke() }
 
     companion object {
         @Volatile private var current: NoticeService? = null

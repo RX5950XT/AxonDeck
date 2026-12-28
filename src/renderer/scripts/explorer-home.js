@@ -3,6 +3,8 @@
  *
  * 只畫畫面，資料與導覽由 explorer-page.js 給。零 innerHTML。
  */
+import { primaryKey } from './key-hint.js'
+
 
 const DRIVE_ICON = { 2: '🔌', 3: '🖴', 4: '🖧', 5: '💿' }
 
@@ -69,7 +71,7 @@ function card(spec, onOpen, bindDrop, onMenu) {
   sub.textContent = spec.sub
   body.append(name, sub)
   btn.append(icon, body)
-  btn.addEventListener('click', (e) => onOpen(spec.path, e.ctrlKey))
+  btn.addEventListener('click', (e) => onOpen(spec.path, primaryKey(e)))
   btn.addEventListener('auxclick', (e) => {
     if (e.button !== 1) return
     e.preventDefault()

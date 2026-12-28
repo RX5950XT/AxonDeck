@@ -1,3 +1,5 @@
+import { keyHint } from './key-hint.js'
+
 const readers = new WeakMap()
 
 export function sessionTitleExcerpt(text) {
@@ -114,7 +116,7 @@ export function initAiSessionFind(root, body) {
     input.select()
   }
   bar.append(input, count)
-  state.previous = addButton('↑', '上一筆（Shift+Enter）', () => navigate(-1))
+  state.previous = addButton('↑', keyHint('上一筆（Shift+Enter）'), () => navigate(-1))
   state.next = addButton('↓', '下一筆（Enter）', () => navigate(1))
   addButton('關閉', '關閉搜尋（Esc）', () => close(state, true))
   button.onclick = open

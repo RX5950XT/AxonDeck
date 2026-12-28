@@ -68,6 +68,29 @@ const { matchBrowserShortcut } = require('../src/main/browser-shortcuts')
     matchBrowserShortcut({ type: 'keyDown', key: 'i', code: 'KeyI', meta: true, alt: true, control: false, shift: false }, 'darwin'),
     { scope: 'page', action: 'devtools' }
   )
+  assert.deepEqual(macCmd('g', 'KeyG'), { scope: 'host', action: 'find-next' })
+  // 移動游標的鍵不可以被當成上一頁
+  assert.equal(macCmd('ArrowLeft', 'ArrowLeft'), null)
+  assert.equal(macCmd('ArrowLeft', 'ArrowLeft', { meta: false, alt: true }), null)
+}
+
+// 2-1. 擴充功能快速鍵：Mac 的 ⌘ 就是 Chrome 寫的 Ctrl
+{
+  const { shortcutFromInput } = require('../src/main/crx-commands')
+  assert.equal(shortcutFromInput({ code: 'KeyY', meta: true, shift: true }, true), 'Ctrl+Shift+Y')
+  assert.equal(shortcutFromInput({ code: 'KeyY', control: true, shift: true }, true), '')
+  assert.equal(shortcutFromInput({ code: 'KeyY', control: true, shift: true }, false), 'Ctrl+Shift+Y')
+}
+
+// 2-2. Antigravity 登入：agy 用 go-keyring 存在 gemini／antigravity，內容多包一層編碼
+{
+  const { parseCredential, readAntigravityCredentialDarwin } = require('../src/main/usage/antigravity')
+  const canon = JSON.stringify({ token: { access_token: 'AT', refresh_token: 'RT', expiry: '2099-01-01T00:00:00Z' } })
+  const read = (secret) => readAntigravityCredentialDarwin((service, account) => (service === 'gemini' && account === 'antigravity' ? secret : ''))
+  for (const secret of [canon, `go-keyring-base64:${Buffer.from(canon).toString('base64')}`, `go-keyring-encoded:${Buffer.from(canon).toString('hex')}`]) {
+    assert.equal(parseCredential(read(secret)).accessToken, 'AT')
+  }
+  assert.equal(read(''), null)
 }
 
 // 3. macOS 系統監控解析器（vm_stat / swapusage / netstat / ps / pmset / displays）
@@ -249,6 +272,35 @@ const mirrors = require('../src/main/update-mirrors')
   fs.writeFileSync(path.join(dir, 'latest-mac.yml'), `version: 1.90.0\nfiles:\n  - url: AxonDeck-1.90.0-arm64.zip\n    sha512: ${hash}\n`)
   const list = checkMac.verifyArtifacts({ arch: 'arm64', version: '1.90.0' }, dir)
   assert.equal(list.length, 3)
+}
+
+// 11. Metal 裝置、可用記憶體、nvm 版本、Homebrew 去重與失敗原因、多選壓縮、sysctl
+{
+  const { parseDevices } = require('../src/main/hfmodels/hardware')
+  const { eligibleDevices } = require('../src/main/gpu-capability')
+  const real = Object.getOwnPropertyDescriptor(process, 'platform')
+  const devices = parseDevices('Available devices:\n  MTL0: Apple M2 (5461 MiB, 5460 MiB free)\n  MTL1: Apple Paravirtual device (8192 MiB, 8192 MiB free)\n  BLAS0: Accelerate (0 MiB, 0 MiB free)')
+  assert.deepEqual([devices[0].id, devices[0].backend], ['MTL0', 'Metal'])
+  try {
+    Object.defineProperty(process, 'platform', { ...real, value: 'darwin' })
+    assert.deepEqual(eligibleDevices(devices).map((d) => d.id), ['MTL0'], '8GB Mac 走 GPU，虛擬機的 GPU 不走')
+  } finally {
+    Object.defineProperty(process, 'platform', real)
+  }
+
+  const free = darwin.freeMemoryBytes({ free: 100 * 1024, fileBacked: 2048 * 1024, purgeable: 0 })
+  assert.ok(free >= Math.min(require('node:os').totalmem(), 2148 * 1024 * 1024), '檔案快取要算進可用記憶體')
+
+  const home = tempDir('macos-nvm-')
+  for (const v of ['v9.11.2', 'v22.3.0', 'v18.20.4']) fs.mkdirSync(path.join(home, '.nvm', 'versions', 'node', v), { recursive: true })
+  assert.ok(darwin.augmentedPath('', home).includes('v22.3.0'), 'nvm 要照數字挑最新版')
+
+  const [cask] = darwinInstaller.parseBrewInventory(JSON.stringify({ casks: [{ token: 'iterm2', name: ['iTerm2'], artifacts: [{ app: ['iTerm.app'] }, { zap: [] }] }] }), '')
+  assert.deepEqual(cask.appNames, ['iTerm'])
+  assert.equal(darwinInstaller.plistString('<key>CFBundleShortVersionString</key>\n\t<string>1.2</string>', 'CFBundleShortVersionString'), '1.2')
+  assert.match(darwinInstaller.brewFailure('sudo: a terminal is required to read the password', ['install', '--cask', 'x'], 1), /brew install --cask x/)
+
+  assert.deepEqual(darwinProbe.parseSysctl('hw.physicalcpu: 8\nkern.hv_support: 1\nbad'), { 'hw.physicalcpu': 8, 'kern.hv_support': 1 })
 }
 
 console.log('test-macos-port: all assertions passed')

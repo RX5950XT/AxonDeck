@@ -348,7 +348,7 @@ function renderAsk() {
     box.dataset.askId = ask?.id || ''
     box.replaceChildren(...(ask ? askNodes(ask, (value) => void reply(value)) : []))
   }
-  $('axonInput').placeholder = ask?.kind === 'question' ? '打字回答，或按上面的選項' : '交代一件事…（可拖檔案、貼圖片、反白文字追問）'
+  $('axonInput').placeholder = ask?.kind === 'question' ? '打字回答，或按上面的選項' : '交代一件事…'
   if (!ask) return
   const left = asks.filter((row) => row.threadId === current).length - 1
   const more = box.querySelector('.axon-ask-more')
@@ -596,10 +596,8 @@ async function removeChannel(channel) {
   if (await change(api.removeChannel(channel.id)) && current === channel.id) void openThread(DAILY)
 }
 
+/** 底下的頻道不會刪，只是移到未分類，所以不問 */
 async function removeCategory(category) {
-  const count = state.channels.filter((row) => row.categoryId === category.id).length
-  const desc = count ? `底下的 ${count} 個頻道不會被刪掉，會移到未分類。` : '這個分類裡面目前沒有頻道。'
-  if (!await askConfirm(`刪除分類「${category.name}」？`, { desc, confirmText: '刪除', danger: true })) return
   await change(api.removeCategory(category.id))
 }
 

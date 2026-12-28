@@ -1,7 +1,9 @@
+import { IS_MAC, keyHint, primaryKey } from './key-hint.js'
+
 const api = window.browserExtensionsAPI
 const params = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = params.get('theme') || 'dark'
-if (/^Mac/.test(navigator.platform)) document.documentElement.dataset.platform = 'darwin'
+if (IS_MAC) document.documentElement.dataset.platform = 'darwin'
 api.onTheme((theme) => { document.documentElement.dataset.theme = theme })
 let selected = params.get('extension') || '', rows = [], busy = false, removing = ''
 let view = params.get('view') === 'shortcuts' ? 'shortcuts' : 'list', recording = null
@@ -48,13 +50,13 @@ function shortcutRow(row, command) {
   const line = document.createElement('div'); line.className = 'shortcut-row'
   const name = document.createElement('span'); name.className = 'shortcut-name'; name.textContent = command.description
   const mine = recording?.id === row.id && recording.name === command.name
-  const key = button(mine ? (recording.partial || '請按下快速鍵…') : (command.key || '未設定'), () => {
+  const key = button(mine ? (recording.partial || '請按下快速鍵…') : (keyHint(command.key) || '未設定'), () => {
     recording = { id: row.id, name: command.name, partial: '' }; paint()
     shortcutView.querySelector('.shortcut-key.recording')?.focus()
-    message('按下想要的組合（Ctrl 或 Alt，可再加 Shift，再加一個鍵）；Esc 取消')
+    message(`${IS_MAC ? '⌘ 或 ⌥' : 'Ctrl 或 Alt'}＋一個鍵；Esc 取消`)
   })
-  key.className = 'shortcut-key'; key.dataset.label = command.key || '未設定'; key.classList.toggle('recording', mine); key.classList.toggle('empty', !command.key && !mine)
-  key.setAttribute('aria-label', `變更「${command.description}」的快速鍵，目前${command.key || '未設定'}`)
+  key.className = 'shortcut-key'; key.dataset.label = keyHint(command.key) || '未設定'; key.classList.toggle('recording', mine); key.classList.toggle('empty', !command.key && !mine)
+  key.setAttribute('aria-label', `變更「${command.description}」的快速鍵，目前${keyHint(command.key) || '未設定'}`)
   const clear = button('清除', () => void run(row.id, 'shortcut', { name: command.name, clear: true }, '已清除快速鍵'), !command.key)
   clear.className = 'shortcut-clear'
   const scope = document.createElement('select'); scope.disabled = busy || !command.key
@@ -79,13 +81,14 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault(); event.stopPropagation()
   if (event.key === 'Escape') { recording = null; paint(); message('已取消'); return }
   if (MODIFIERS.has(event.key)) {
-    recording.partial = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift'].filter(Boolean).join('+') + '+'
+    const names = IS_MAC ? ['⌘', '⌥', '⇧'] : ['Ctrl', 'Alt', 'Shift']
+    recording.partial = names.filter((_, i) => [primaryKey(event), event.altKey, event.shiftKey][i]).join(IS_MAC ? '' : '+') + (IS_MAC ? '' : '+')
     const field = shortcutView.querySelector('.shortcut-key.recording')
-    if (field) field.textContent = recording.partial
+    if (field) field.textContent = recording.partial || '請按下快速鍵…'
     return
   }
   const { id, name } = recording; recording = null
-  void run(id, 'shortcut', { name, input: { code: event.code, control: event.ctrlKey, alt: event.altKey, shift: event.shiftKey } }, '快速鍵已更新，立即生效')
+  void run(id, 'shortcut', { name, input: { code: event.code, control: event.ctrlKey, meta: event.metaKey, alt: event.altKey, shift: event.shiftKey } }, '快速鍵已更新，立即生效')
 }, true)
 // 錄的時候點別的地方＝取消
 document.addEventListener('pointerdown', (event) => {

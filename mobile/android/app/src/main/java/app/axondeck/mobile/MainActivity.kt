@@ -12,9 +12,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
@@ -56,7 +58,10 @@ class MainActivity : ComponentActivity() {
     private var pendingTarget: JSONObject? = null
     private var pendingShare: JSONObject? = null
     private var unlocked = false
+    /** 開機到現在的時間：調手機時鐘騙不過 */
     private var leftAt = 0L
+    /** 正在問的那一次；離開又回來時，舊的那次晚到的「取消」不算數 */
+    private var asking: CancellationSignal? = null
 
     private var filesWanted: ValueCallback<Array<Uri>>? = null
     private var photo: Uri? = null
@@ -79,7 +84,6 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, back)
         openPage()
         take(intent)
-        if (vault.computer() != null) LinkService.start(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,7 +95,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Ui.show(this)
         Ui.abilities = ::tellAbilities
-        LinkService.onScreen(true)
+        // 關掉「在背景保持連線」的人，離開時服務就停了
+        if (LinkService.running || vault.computer() == null) LinkService.onScreen(true) else LinkService.start(this)
         lockIfNeeded()
         tellAbilities()
         Ui.event("native:visible", true)
@@ -99,7 +104,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        leftAt = System.currentTimeMillis()
+        leftAt = SystemClock.elapsedRealtime()
+        asking?.cancel()
+        asking = null
         if (!Ui.hide(this)) return
         Ui.abilities = null
         LinkService.onScreen(false)
@@ -111,6 +118,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         Ui.detach(this)
         web.destroy()
+        saver.close()
         super.onDestroy()
     }
 
@@ -152,9 +160,12 @@ class MainActivity : ComponentActivity() {
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 Ui.detach(this@MainActivity)
+                page = null
+                val shown = view.visibility
                 frame.removeView(view)
                 view.destroy()
                 openPage()
+                web.visibility = shown
                 return true
             }
         }
@@ -163,7 +174,14 @@ class MainActivity : ComponentActivity() {
                 filesWanted?.onReceiveValue(null)
                 filesWanted = wanted
                 val intent = if (params.isCaptureEnabled) camera() else params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-                return runCatching { pickFiles.launch(intent) }.onFailure { filesWanted?.onReceiveValue(null); filesWanted = null }.isSuccess
+                runCatching { pickFiles.launch(intent) }.onFailure {
+                    filesWanted = null
+                    photo = null
+                    wanted.onReceiveValue(null)
+                    android.widget.Toast.makeText(this@MainActivity, "手機沒有可以用的相機或檔案 App", android.widget.Toast.LENGTH_LONG).show()
+                }
+                // 已經回覆過了：再回 false，系統會再回一次而整個 App 關掉
+                return true
             }
         }
         WebViewCompat.addWebMessageListener(web, "axonNative", setOf("https://$HOST")) { _, message, _, isMainFrame, reply ->
@@ -207,7 +225,9 @@ class MainActivity : ComponentActivity() {
     private fun sharedDir() = File(cacheDir, "shared").apply { mkdirs() }
 
     private fun camera(): Intent {
-        val file = File(File(cacheDir, "camera").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.jpg")
+        val folder = File(cacheDir, "camera").apply { mkdirs() }
+        folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY_MS }?.forEach { it.delete() }
+        val file = File(folder, "photo-${System.currentTimeMillis()}.jpg")
         photo = FileProvider.getUriForFile(this, "$packageName.files", file)
         return Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     }
@@ -246,21 +266,28 @@ class MainActivity : ComponentActivity() {
             "openLink" -> openOutside(Uri.parse(args.optString(0)))
             "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, args.optString(0)), null))
             "copy" -> getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("AxonDeck", args.optString(0)))
-            "saveFile" -> saveFile(args.optString(0), args.optString(1))
+            "savePart" -> savePart(args.getJSONObject(0))
             else -> android.util.Log.w("AxonDeck", "不認得的呼叫：$name")
         }
     }
 
     private val saver by lazy { PhoneTools(this) }
 
-    /** 從電腦抓來的檔案存進「下載」 */
-    private fun saveFile(name: String, data: String) = kotlin.concurrent.thread {
-        val saved = runCatching {
-            val id = saver.run("file_begin", JSONObject().put("name", name))
-            saver.run("file_part", JSONObject().put("id", id).put("data", data))
-            saver.run("file_end", JSONObject().put("id", id))
+    /** 從電腦抓來的檔案存進「下載」；一段一段來（一次整份，大檔會把記憶體吃光），存好一段才回報、網頁才給下一段 */
+    private fun savePart(row: JSONObject) = kotlin.concurrent.thread {
+        val answer = JSONObject().put("key", row.optInt("key"))
+        var id = row.optString("id")
+        try {
+            if (id.isEmpty()) id = saver.fileBegin(row.optString("name"))
+            saver.filePart(id, Base64.decode(row.optString("data"), Base64.DEFAULT))
+            answer.put("id", id)
+            if (row.optBoolean("last")) answer.put("name", saver.fileEnd(id))
+        } catch (error: Exception) {
+            android.util.Log.w("AxonDeck", "檔案存不進去", error)
+            saver.fileDrop(id)
+            answer.put("error", (error as? Refused)?.message ?: "手機沒有存成，再試一次。")
         }
-        Ui.event("native:saved", JSONObject().put("ok", saved.isSuccess).put("name", name).put("message", saved.exceptionOrNull()?.message.orEmpty()))
+        Ui.event("native:saved", answer)
     }
 
     private fun haptic(kind: String) {
@@ -275,8 +302,17 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    private var lightBars = false
+
+    /** 啟動畫面收掉時系統會改回它自己的深色字，拿到焦點後再設一次 */
+    override fun onWindowFocusChanged(focused: Boolean) {
+        super.onWindowFocusChanged(focused)
+        if (focused) bars(lightBars)
+    }
+
     /** 亮色主題時狀態列要用深色字 */
     private fun bars(light: Boolean) {
+        lightBars = light
         WindowCompat.getInsetsController(window, web).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light }
     }
 
@@ -350,13 +386,16 @@ class MainActivity : ComponentActivity() {
 
     private fun lockIfNeeded() {
         secure(vault.setting("secure", false))
-        if (!vault.setting("lock", false) || (unlocked && System.currentTimeMillis() - leftAt < 60_000)) { web.visibility = View.VISIBLE; return }
+        // 手機後來拿掉螢幕鎖的話沒有東西可以驗，擋著就永遠打不開
+        val locked = vault.setting("lock", false) && getSystemService(KeyguardManager::class.java).isDeviceSecure
+        if (!locked || (unlocked && SystemClock.elapsedRealtime() - leftAt < 60_000)) { web.visibility = View.VISIBLE; return }
         unlocked = false
         web.visibility = View.INVISIBLE
+        val mine = CancellationSignal().also { asking = it }
         BiometricPrompt.Builder(this).setTitle("打開 AxonDeck").setAllowedAuthenticators(Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL).build()
-            .authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true; web.visibility = View.VISIBLE }
-                override fun onAuthenticationError(code: Int, text: CharSequence) { if (!unlocked) moveTaskToBack(true) }
+            .authenticate(mine, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { asking = null; unlocked = true; web.visibility = View.VISIBLE }
+                override fun onAuthenticationError(code: Int, text: CharSequence) { if (asking === mine) moveTaskToBack(true) }
             })
     }
 
@@ -364,7 +403,7 @@ class MainActivity : ComponentActivity() {
 
     private fun take(intent: Intent) {
         if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "axondeck" && !vault.used(intent.data.toString())) askPair(intent.data.toString())
-        intent.getStringExtra("target")?.let { deliver("native:target", JSONObject(it)) { row -> pendingTarget = row } }
+        intent.getStringExtra("target")?.let { runCatching { JSONObject(it) }.getOrNull() }?.let { deliver("native:target", it) { row -> pendingTarget = row } }
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) receiveShare(intent)
         setIntent(Intent())
     }
@@ -382,13 +421,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun copyShared(uri: Uri, index: Int): JSONObject {
-        val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "檔案"
+        val (name, size) = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) to it.getLong(1) else null } ?: (null to 0L)
+        require(size <= MAX_SHARE) { "TOO_BIG" }
         val file = File(sharedDir(), "$index-${System.currentTimeMillis()}")
-        contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use(input::copyTo) }
-        return JSONObject().put("url", "https://$HOST/shared/${file.name}").put("name", name).put("type", contentResolver.getType(uri).orEmpty())
+        (contentResolver.openInputStream(uri) ?: error("NO_STREAM")).use { input -> file.outputStream().use(input::copyTo) }
+        return JSONObject().put("url", "https://$HOST/shared/${file.name}").put("name", name ?: "檔案").put("type", contentResolver.getType(uri).orEmpty())
     }
 
     private companion object {
+        const val DAY_MS = 24 * 60 * 60 * 1000L
+        const val MAX_SHARE = 200L * 1024 * 1024
         const val HOST = "appassets.androidplatform.net"
         const val VISUAL_POLICY = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'"
         val SETTINGS = mapOf("haptics" to true, "keepLink" to true, "noticeWork" to true, "noticeAxon" to true, "lock" to false, "secure" to false)

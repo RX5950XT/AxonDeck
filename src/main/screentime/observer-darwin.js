@@ -66,7 +66,9 @@ function parseFrontmost(raw) {
 function createDarwinObserver(deps = {}) {
   const onTick = deps.onTick || (() => {})
   const execFn = deps.execFn || execText
-  const intervalMs = Number(deps.intervalMs) > 0 ? Number(deps.intervalMs) : 1000
+  // 每次都要另開一支 osascript，3 秒看一次就好；實際隔多久由 seconds 帶出去，時長不會少算
+  const intervalMs = Number(deps.intervalMs) > 0 ? Number(deps.intervalMs) : 3000
+  let lastAt = 0
   let timer = null
   let running = false
   let inFlight = false
@@ -80,12 +82,17 @@ function createDarwinObserver(deps = {}) {
         execFn('/usr/sbin/ioreg', ['-c', 'IOHIDSystem'])
       ])
       const front = parseFrontmost(appRaw)
+      const now = Date.now()
+      // 睡眠醒來會隔很久：那段不算；第一次還沒有上一次可比，算 1 秒
+      const seconds = lastAt ? Math.max(1, Math.min(intervalMs * 2, now - lastAt) / 1000) : 1
+      lastAt = now
       if (front && front.name) {
         onTick({
           name: front.name,
           path: front.path,
           pid: front.pid,
-          idleMs: parseHidIdleMs(hidRaw)
+          idleMs: parseHidIdleMs(hidRaw),
+          seconds
         })
       }
     } catch { /* 單輪略過 */ } finally {
@@ -107,6 +114,7 @@ function createDarwinObserver(deps = {}) {
     start() {
       if (running) return
       running = true
+      lastAt = 0
       void tick().finally(schedule)
     },
     stop() {

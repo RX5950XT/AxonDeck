@@ -62,6 +62,9 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
       const project = await projectOf(target?.project)
       const found = await find(project.path, target.agent, target.session)
       spot = async () => ({ agent: target.agent, sessionId: target.session, found })
+      // 找檔案的空檔可能已經斷線，或又換看另一段：舊的那份不收掉會一直讀下去
+      if (!link.open) return false
+      unfollow(link)
     }
     const tag = String(target?.tag || '')
     follows.set(link, { spot, stop: transcript.follow({ locate: spot, onTurns: (payload) => link.event('remote:turns', { ...payload, tag }) }) })
@@ -90,9 +93,20 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
     if (!['running', 'idle'].includes(state)) await onlyOnce(session.preset, session.agentSessionId || session.claudeSessionId)
   }
 
+  /** 每條連線最後一次說要看（或不看了）哪一格 @type {WeakMap<any, object>} */
+  const wanted = new WeakMap()
+  function unwatch(link) {
+    wanted.delete(link)
+    screens.unwatch(link)
+  }
+
   async function watch(link, id, cols, rows) {
+    const mine = {}
+    wanted.set(link, mine)
     const session = await require('../terminal/store').get(String(id))
     if (session) await wakeable(link, session)
+    // 檢查的空檔手機已經離開或斷線：這時才佔住寬度，電腦那格會一直是手機的窄度
+    if (wanted.get(link) !== mine || !link.open) return null
     return screens.watch(link, id, cols, rows)
   }
 
@@ -125,7 +139,7 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
       return { session: spot.sessionId, turns: page.turns, before: page.before }
     },
     'remote:watch': watch,
-    'remote:unwatch': (link) => { screens.unwatch(link); return true },
+    'remote:unwatch': (link) => { unwatch(link); return true },
     'remote:size': (link, cols, rows) => screens.resize(link, cols, rows),
     'remote:start': start,
     'remote:uploadBegin': (link, name) => files.begin(name),
@@ -150,7 +164,7 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
     run: (link, method, args) => own[method](link, ...args),
     leave(link) {
       unfollow(link)
-      screens.unwatch(link)
+      unwatch(link)
     }
   }
 }

@@ -5,6 +5,10 @@ const { CATALOG, CATEGORIES, catalogFor, categoryFor, iconSiteFor } = require('.
 const { catalogLinux, sourceFor } = require('./linux-catalog')
 const backend = require('./linux-backend')
 
+/** 大型程式下載常超過五分鐘；時間到了硬砍會留下裝一半的東西 */
+const INSTALL_TIMEOUT_MS = 60 * 60_000
+const FLATHUB = 'https://dl.flathub.org/repo/flathub.flatpakrepo'
+
 function identityOf(row) {
   return `${row.source}:${row.id}`
 }
@@ -27,7 +31,8 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
       name: row.name, id: row.id, version: row.version, source: row.source, architecture: row.architecture || '',
       scope: row.scope || '', key: row.key, catalogKey: entry?.key || row.catalogKey || '',
       site: entry ? iconSiteFor({ id: entry.id, name: entry.name }) : '', category: categoryFor({ id: row.id, name: row.name }),
-      available, canUninstall: true, canCleanup: false, canUpgrade: !!available, note: row.note || ''
+      available, canUninstall: row.source !== 'desktop', canCleanup: false, canUpgrade: !!available,
+      note: row.note || (row.source === 'desktop' ? '不是用套件管理員裝的，請用它自己的方式移除。' : '')
     }
   }
 
@@ -79,7 +84,7 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
           identity: identityOf(row),
           key: crypto.createHash('sha256').update(identityOf(row) + '\0' + (row.version || '')).digest('hex').slice(0, 24)
         }
-      }).filter((row) => row.source === 'desktop' || row.source === 'flatpak' || row.catalogKey)
+      }).filter((row) => row.source === 'desktop' || row.source === 'flatpak' || row.desktop || row.catalogKey)
       checkedAt = Date.now()
     })()
     emit()
@@ -115,8 +120,8 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
     if (request.action === 'uninstall' && !state.canUninstall) throw Object.assign(new Error('UNSUPPORTED'), { userMessage: '這筆程式目前無法執行此操作。' })
     if (request.action === 'upgrade' && !state.canUpgrade) throw Object.assign(new Error('UNSUPPORTED'), { userMessage: '這筆程式目前無法執行此操作。' })
     const entry = CATALOG.find((item) => item.key === row.catalogKey)
-    const src = entry ? sourceFor(entry, info().native, info().flatpak) : { package: row.id, channel: row.source }
-    return { ...row, entry, package: src.package || row.id, channel: src.channel || row.source }
+    // 用什麼裝的就用什麼移除／更新，不能照目錄猜（例如官方 .deb 裝的 Discord，目錄寫的是 Flatpak）
+    return { ...row, entry, package: row.id, channel: row.source }
   }
 
   async function execute(request, target, update) {
@@ -130,7 +135,7 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
       const channel = target.channel
       const pkg = target.package
       const [exe0, args0] = channel === 'flatpak'
-        ? backend.flatpakArgs(request.action, pkg, true)
+        ? backend.flatpakArgs(request.action, pkg, target.scope !== 'system')
         : backend.nativeArgs(channel, request.action, pkg)
       const privileged = backend.privilegeCommand(exe0, args0, { detect: info() })
       backend.assertNotSilentSudo(privileged.exe, privileged.args)
@@ -145,7 +150,11 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
       })
       const runFn = privileged.visibleSudo
         ? (spawnCommand || backend.spawnDetached)
-        : (runCommand || ((exe, args) => backend.run(exe, args)))
+        : (runCommand || ((exe, args) => backend.run(exe, args, { timeout: INSTALL_TIMEOUT_MS })))
+      if (channel === 'flatpak' && request.action === 'install') {
+        // Fedora、Mint 的 flathub 只加在系統那份，用使用者身分裝會說找不到來源
+        await runFn('flatpak', ['remote-add', '--user', '--if-not-exists', 'flathub', FLATHUB])
+      }
       const result = await runFn(privileged.exe, privileged.args)
       if (privileged.visibleSudo) {
         update({ phase: 'checking', progress: null, message: '已開啟終端機，請完成後按重新整理確認。' })

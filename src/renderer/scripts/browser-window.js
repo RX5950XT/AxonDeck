@@ -4,6 +4,9 @@
  */
 
 import { createBrowserActions } from './browser-actions.js'
+import { applyKeyHints, keyHint } from './key-hint.js'
+
+applyKeyHints()
 
 const api = /** @type {any} */ (window).browserWindowAPI
 const params = new URLSearchParams(location.search)
@@ -32,7 +35,7 @@ api.onState((state) => {
   $('bwBack').disabled = !state.canGoBack
   $('bwFwd').disabled = !state.canGoForward
   $('bwReload').textContent = state.loading ? '✕' : '⟳'
-  $('bwReload').title = state.loading ? '停止載入' : '重新整理 (F5)'
+  $('bwReload').title = state.loading ? '停止載入' : keyHint('重新整理 (F5)')
   if (!state.loading) refreshActions() // 徽章跟著網頁走
 })
 

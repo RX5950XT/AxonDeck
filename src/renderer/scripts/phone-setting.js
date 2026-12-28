@@ -1,7 +1,9 @@
 /** 設定頁「手機連線」：開關、配對用的 QR、配對過的手機、中繼站。 */
 
 import qrcode from 'qrcode-generator'
-import { askConfirm, askInput, showAlert } from './app-dialog.js'
+import { showToast } from './app.js'
+import { editInline, isInlineEditing } from './inline-edit.js'
+import { pressTwice } from './press-twice.js'
 
 const api = window.electronAPI.remote
 const byId = (id) => document.getElementById(id)
@@ -22,7 +24,7 @@ let countdown = 0
 async function run(request, title) {
   const result = await request.catch(() => null)
   if (result?.ok) { render(result.data); return true }
-  await showAlert(title, { desc: result?.error?.message || '再試一次。' })
+  showToast(`${title}：${result?.error?.message || '再試一次。'}`, 'error', 6000)
   render(current)
   return false
 }
@@ -52,7 +54,7 @@ function bind() {
     setTimeout(() => { event.target.textContent = '複製配對碼' }, 1600)
   })
   api.onStatus(render)
-  api.onPaired(({ name }) => void showAlert('配對好了', { desc: `「${name}」可以連到這台電腦了。` }))
+  api.onPaired(({ name }) => showToast(`配對好了，「${name}」可以連到這台電腦了`))
 }
 
 function render(status) {
@@ -63,6 +65,8 @@ function render(status) {
   if (document.activeElement !== byId('phoneRelayHost')) byId('phoneRelayHost').value = status.address
   byId('phoneRelayKey').placeholder = status.hasKey ? '已填好，要換再打新的' : '至少 24 個字'
   renderPairing(status.pairing)
+  // 正在改名、或正等第二下確認：先別把那一列換掉
+  if (isInlineEditing() || byId('phoneDevices').querySelector('.is-armed')) return
   byId('phoneDevices').replaceChildren(...(status.devices.length ? status.devices.map(deviceRow) : [emptyRow()]))
 }
 
@@ -117,19 +121,20 @@ function deviceRow(device) {
   const button = (label, onClick) => {
     const node = make('button', 'btn btn-secondary btn-sm', label)
     node.type = 'button'
-    node.addEventListener('click', onClick)
+    node.addEventListener('click', () => void onClick(node))
     control.append(node)
   }
   if (device.online) button('讓它響', async () => {
     const result = await api.ringDevice(device.id)
-    if (!result?.ok) await showAlert('手機沒有響', { desc: result?.error?.message || '再試一次。' })
+    if (!result?.ok) showToast(`手機沒有響：${result?.error?.message || '再試一次。'}`, 'error', 6000)
   })
   button('改名', async () => {
-    const name = await askInput('手機名稱', { value: device.name, confirmText: '改名' })
+    const name = await editInline(title, { value: device.name, label: '手機名稱' })
     if (name) await run(api.renameDevice(device.id, name), '沒有改成')
+    else render(current)
   })
-  button('解除', async () => {
-    if (await askConfirm(`要解除「${device.name}」嗎？`, { desc: '它會馬上斷線，之後要重新配對才連得進來。', confirmText: '解除', danger: true })) await run(api.removeDevice(device.id), '沒有解除成')
+  button('解除', async (node) => {
+    if (pressTwice(node, '確定解除？', '解除後會馬上斷線，要重新配對才連得進來')) await run(api.removeDevice(device.id), '沒有解除成')
   })
   row.append(text, control)
   return row

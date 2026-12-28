@@ -10,7 +10,8 @@ const PROTOCOL = 1
 const HOST_PIPE_PREFIX = 'voiceink-terminal-v'
 // 舊 runtime 裡的 exe 也要檢查鎖定並清理，不能因改名永久累積。
 const LEGACY_HOST_EXE = 'VoiceInkTerminalHost.exe'
-const HOST_FILES = ['host.js', 'host-runtime.js', 'pty.js', 'store.js', 'status.js', 'admin.js', 'admin-host.js']
+const HOST_FILES = ['host.js', 'host-runtime.js', 'pty.js', 'store.js', 'status.js', 'admin.js', 'admin-host.js',
+  ...(process.platform === 'linux' ? ['linux-containers.js', 'root-linux.js'] : [])]
 const RUNTIME_FILES = ['icudtl.dat', 'snapshot_blob.bin', 'v8_context_snapshot.bin']
 const NAV_FILE = 'opencode/navigation.mjs'
 
@@ -63,11 +64,20 @@ function connection(userData, create = false) {
   const config = JSON.parse(fs.readFileSync(file, 'utf8'))
   if (config.protocol !== PROTOCOL || !/^[a-f0-9]{64}$/.test(config.token)) throw hostError('HOST_CONFIG')
   const name = crypto.createHash('sha256').update(root.toLowerCase()).digest('hex').slice(0, 24)
-  // macOS 的 Unix socket 路徑上限只有 104 bytes；改放系統暫存目錄（$TMPDIR 本身是 per-user 0700）
-  const pipe = process.platform === 'win32'
-    ? `\\\\.\\pipe\\${HOST_PIPE_PREFIX}${PROTOCOL}-${name}`
-    : path.join(require('node:os').tmpdir(), `ad-term-${PROTOCOL}-${name.slice(0, 12)}.sock`)
-  return { root, token: config.token, protocol: PROTOCOL, pipe }
+  return { root, token: config.token, protocol: PROTOCOL, pipe: pipePath(root, name) }
+}
+
+/**
+ * macOS 的 Unix socket 路徑上限只有 104 bytes，放系統暫存目錄（$TMPDIR 本身是 per-user 0700）。
+ * Linux 的 /tmp 大家共用，別的帳號可以搶先佔住這個名字騙走通行證：放自己的 0700 資料夾，
+ * 真的太長（上限 108 bytes）才退回暫存目錄。
+ */
+function pipePath(root, name) {
+  if (process.platform === 'win32') return `\\\\.\\pipe\\${HOST_PIPE_PREFIX}${PROTOCOL}-${name}`
+  const file = `ad-term-${PROTOCOL}-${name.slice(0, 12)}.sock`
+  const own = path.join(root, file)
+  if (process.platform === 'linux' && Buffer.byteLength(own) < 108) return own
+  return path.join(require('node:os').tmpdir(), file)
 }
 
 /**
@@ -104,9 +114,18 @@ function runtimeName(execPath = process.execPath) {
  */
 function nativeHostExe() {
   if (process.env.AXONDECK_TERM_HOST === 'electron') return ''
-  // Linux MVP：跳過 ConPTY／axondeck-term；終端機走 in-process node-pty
+  // axondeck-term 是 ConPTY 專用；Mac／Linux 用 Electron 的 Node 模式跑 host.js
   if (process.platform !== 'win32') return ''
   return require('../native-probe').resolveProbeExe({ name: 'axondeck-term.exe' })
+}
+
+/**
+ * AppImage 的執行檔在一個掛載點裡，App 一關就卸載，宿主會跟著死：把 Electron 本體也複製出來。
+ * deb／rpm 與開發版的執行檔一直都在，直接用。
+ */
+function copiesElectron(execPath) {
+  const mount = process.platform === 'linux' && process.env.APPIMAGE ? process.env.APPDIR : ''
+  return Boolean(mount) && execPath.startsWith(mount + path.sep)
 }
 
 /** 原生檔案不能鎖住安裝目錄；執行環境按內容分版，運行中的版本永不覆寫。 */
@@ -116,8 +135,10 @@ function stageRuntime(root, execPath = process.execPath) {
   // 跑 staged JS 腳本與 unpacked node-pty 即可，省 250MB 複製也不破簽章。
   if (process.platform !== 'win32') {
     const { name, version, ptyRoot } = runtimeName(execPath)
+    const copied = copiesElectron(execPath)
     const dir = path.join(root, name)
-    if (!fs.existsSync(path.join(dir, 'ready'))) {
+    const exe = copied ? path.join(dir, 'AxonDeckTerminalHost') : execPath
+    if (!fs.existsSync(path.join(dir, 'ready')) || !fs.existsSync(exe)) {
       if (fs.existsSync(dir)) require('../safe-rm').removeTreeSync(dir)
       const staging = fs.mkdtempSync(path.join(root, 'runtime-building-'))
       try {
@@ -138,6 +159,12 @@ function stageRuntime(root, execPath = process.execPath) {
           const nativeRoot = unpacked(path.resolve(path.dirname(require.resolve(platPkg)), '..'))
           fs.cpSync(nativeRoot, path.join(modules, path.basename(platPkg)), { recursive: true })
         } catch { /* fallback: prebuilt inside node-pty */ }
+        if (copied) {
+          fs.copyFileSync(execPath, path.join(staging, 'AxonDeckTerminalHost'))
+          for (const file of [...RUNTIME_FILES, 'libffmpeg.so']) {
+            fs.copyFileSync(path.join(path.dirname(execPath), file), path.join(staging, file))
+          }
+        }
         fs.writeFileSync(path.join(staging, 'ready'), version)
         fs.renameSync(staging, dir)
       } catch (error) {
@@ -146,7 +173,9 @@ function stageRuntime(root, execPath = process.execPath) {
       }
     }
     if (fs.lstatSync(dir).isSymbolicLink() || fs.realpathSync.native(dir) !== dir) throw hostError('HOST_PATH')
-    return { exe: execPath, entry: path.join(dir, 'host.js'), dir, native: false }
+    // 複製出來的那份一版 200 多 MB：沒人在跑的舊版要收（跑著的執行檔寫不開，會跳過）
+    if (copied) pruneRuntimes(root, name)
+    return { exe, entry: path.join(dir, 'host.js'), dir, native: false }
   }
   const { name, version, ptyRoot, native } = runtimeName(execPath)
   const dir = path.join(root, name)

@@ -20,6 +20,7 @@ import { electronAPI, showToast } from './app.js'
 import { askConfirm } from './app-dialog.js'
 import { createListReorder } from './list-reorder.js'
 import { accountFooter, bindClaudeAccounts, profileActions } from './quota-claude-accounts.js'
+import { keyHint } from './key-hint.js'
 
 const PROVIDERS = [
   ['claude-code', 'Claude Code', '#c87955'],
@@ -414,7 +415,7 @@ function describeAccount(account, windows) {
   const meta = PROVIDER_META.get(account.provider)
   const parts = [meta?.label || account.provider, STATUS_LABELS[deriveStatus(account)]]
   for (const window of windows) parts.push(`${formatWindowTitle(window)} 已用 ${percentage(window)}%`)
-  return `${parts.join('，')}。按 Enter 看詳情，Alt+左右鍵調整順序`
+  return keyHint(`${parts.join('，')}。按 Enter 看詳情，Alt+左右鍵調整順序`)
 }
 
 function createChip(account, bar, reorder) {
@@ -693,7 +694,7 @@ function setDrawer(name) {
   if (name === 'providers') void import('./ccswitch-page.js').then((mod) => mod.refreshProviders({ drawer: true }))
   if (name === 'stats') void import('./code-usage-page.js').then((mod) => mod.refreshCodeUsagePage())
   const monitorOpen = name === 'resources'
-  void import('./workspace-page.js').then((mod) => mod.setPortsOpen(monitorOpen))
+  void import('./port-panel.js').then((mod) => mod.setPortsOpen(monitorOpen))
   void import('./app-resources-bar.js').then((mod) => mod.setResourcesOpen(monitorOpen))
 }
 
@@ -838,7 +839,7 @@ function scheduleAutosave() {
     hint.classList.add('is-saved')
     window.clearTimeout(savedHintTimer)
     savedHintTimer = window.setTimeout(() => {
-      hint.textContent = '改了自動儲存・順序在額度條上拖曳'
+      hint.textContent = '自動儲存・拖曳額度條可排序'
       hint.classList.remove('is-saved')
     }, 1600)
   }, 250)

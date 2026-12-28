@@ -5,7 +5,7 @@ import { agentIcon, agentName, onDesk, projectOf, sortTerminals, store } from '.
 import { newSession } from './new-session.js'
 import { terminalRow } from './rows.js'
 import { sizeText } from './shims/axon-files.js'
-import { download, toBase64 } from './transfer.js'
+import { download, saveToPhone } from './transfer.js'
 import { ago, askConfirm, askInput, attempt, button, choose, el, empty, listRow, onBack, openViewer, sheet, skeleton, toast } from './ui.js'
 
 const TABS = [['talks', '對話'], ['files', '檔案'], ['changes', '變更']]
@@ -77,8 +77,9 @@ export function createProjectView({ onOpenTerminal, onOpenHistory, onGone }) {
     body.replaceChildren(skeleton(8))
     const data = await attempt(desk('workspace:listDir', id, dir))
     if (mine !== turn) return
+    if (!data) { body.replaceChildren(empty('這個資料夾讀不到', '可能搬走了，或電腦沒有權限。', button({ label: '再試一次', className: 'btn', run: () => show('files') }))); return }
     const list = el('div', 'rows')
-    const entries = [...(data?.entries || [])].sort((a, b) => Number(b.dir) - Number(a.dir) || Number(Boolean(a.ignored)) - Number(Boolean(b.ignored)))
+    const entries = [...data.entries].sort((a, b) => Number(b.dir) - Number(a.dir) || Number(Boolean(a.ignored)) - Number(Boolean(b.ignored)))
     const enter = (next) => { dir = next; if (dir) release ||= onBack(up); show('files') }
     const up = () => enter(dir.includes('/') ? dir.slice(0, dir.lastIndexOf('/')) : '')
     if (dir) list.append(listRow({ label: dir, icon: 'back', run: up }))
@@ -96,7 +97,7 @@ export function createProjectView({ onOpenTerminal, onOpenHistory, onGone }) {
     box.append(skeleton(8))
     sheet({ title: name, body: [box], tall: true })
     const ext = name.split('.').pop()
-    const save = button({ label: '存到手機', className: 'btn', run: async () => { const file = await attempt(download(id, rel)); if (file) native('saveFile', file.name, await toBase64(file.blob)) } })
+    const save = button({ label: '存到手機', className: 'btn', run: async () => { const file = await attempt(download(id, rel)); const saved = file && await attempt(saveToPhone(file)); if (saved) toast(`「${saved}」存到手機的「下載」了`) } })
     if (IMAGE.test(ext)) {
       const file = await attempt(download(id, rel))
       if (!file) return

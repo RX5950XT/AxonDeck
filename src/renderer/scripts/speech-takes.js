@@ -4,7 +4,8 @@
  */
 import { drawWave, svgIcon } from './speech-wave.js'
 import { formatTime } from './speech-script.js'
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
+import { keyHint } from './key-hint.js'
 
 const RATE = 24000
 const $ = (id) => document.getElementById(id)
@@ -147,7 +148,7 @@ export function createTakeDock({ call, onRedo, onError }) {
       const n = index + 1
       row.querySelector('.seg-play').setAttribute('aria-label', `播放第 ${n} 句`)
       row.querySelector('.seg-edit').setAttribute('aria-label', `修改第 ${n} 句`)
-      row.querySelector('.seg-edit').title = '修改這句的文字，再按重做（Ctrl+Enter）'
+      row.querySelector('.seg-edit').title = keyHint('修改這句的文字，再按重做（Ctrl+Enter）')
       row.querySelector('.seg-redo').setAttribute('aria-label', `重做第 ${n} 句`)
       row.querySelector('.seg-redo').title = '用目前的聲音設定重新生成這一句，其他句不變'
       return row
@@ -188,7 +189,7 @@ export function createTakeDock({ call, onRedo, onError }) {
       area.value = segment.text
       area.rows = 2
       area.maxLength = 10000
-      area.setAttribute('aria-label', `第 ${index + 1} 句的文字（Ctrl+Enter 重做，Esc 取消）`)
+      area.setAttribute('aria-label', keyHint(`第 ${index + 1} 句的文字（Ctrl+Enter 重做，Esc 取消）`))
       row.querySelector('.seg-text').replaceWith(area)
       area.focus()
       return
@@ -243,8 +244,6 @@ export function createTakeDock({ call, onRedo, onError }) {
   }
 
   async function removeTake(id) {
-    const n = takes.length - takes.findIndex((take) => take.id === id)
-    if (!await askConfirm(`刪除版本 ${n}？`, { desc: '這個版本的音檔會從這台電腦移除。', confirmText: '刪除', danger: true })) return
     if (current?.id === id) { player.pause(); current = null }
     await call('removeTake', { id })
     await refresh()
@@ -254,7 +253,9 @@ export function createTakeDock({ call, onRedo, onError }) {
     const row = event.target.closest('.speech-take')
     if (!row) return
     const id = row.dataset.id
-    const task = event.target.closest('.take-delete') ? removeTake(id) : pick(id, Boolean(event.target.closest('.take-play')))
+    const remove = event.target.closest('.take-delete')
+    if (remove && !pressTwice(remove, '再按一次刪除')) return
+    const task = remove ? removeTake(id) : pick(id, Boolean(event.target.closest('.take-play')))
     task.catch(onError)
   })
   // 版本清單：方向鍵在版本之間移動並切換（清單會換行成多欄，左右也能用）

@@ -12,6 +12,7 @@ const path = require('path')
 const crypto = require('crypto')
 const { decode, decodeAs, encode, DECODERS } = require('./text-encoding')
 const { DEV_URL } = require('./dev-url')
+const { closeOnCommandW } = require('./platform/macos-menu')
 const appTheme = require('./app-theme')
 const { BrowserWindow, ipcMain, dialog, clipboard } = require('electron')
 const fsp = require('./raw-fs').promises
@@ -113,6 +114,7 @@ function createWindow(file) {
   if (!isMac) win.setMenu(null)
   appTheme.follow(win, { overlayHeight: isMac ? 0 : BAR_HEIGHT })
   options.secure(win)
+  closeOnCommandW(win)
   const id = win.webContents.id
   const entry = { win, file, dirty: false, closing: false, encoding: 'utf8', siteId: crypto.randomBytes(8).toString('hex') }
   entries.set(id, entry)

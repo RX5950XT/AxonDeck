@@ -39,6 +39,7 @@ import { openQuickOpen, isOpen as isQuickOpenOpen } from './ws-quickopen.js'
 import { createWorktreeFlow } from './ws-worktree-flow.js'
 import { createWorktreeList, treeLabel } from './ws-worktree-list.js'
 import { createWorkspaceCommands, workspaceCommandItems } from './ws-commands.js'
+import { IS_MAC, keyHint } from './key-hint.js'
 
 /**
  * 專案工作區：左側欄的「專案」清單（每列可展開 AI 記錄）＋ 右側欄的面板（檔案總管／Git）。
@@ -410,7 +411,7 @@ function showProjectMenu(at, row, item) {
     { label: '在此開啟終端機', onSelect: () => void launchProjectTerminal(item, false) },
     ...(adminCopy().supported ? [{ label: adminCopy().context, onSelect: () => void launchProjectTerminal(item, true) }] : []),
     { label: '重新命名', onSelect: () => startRename(row, item) },
-    { label: '移至資料夾…', onSelect: () => projectFolders.moveMenu(row, item, at) },
+    { label: '移至分類…', onSelect: () => projectFolders.moveMenu(row, item, at) },
     { label: '從清單移除…', danger: true, onSelect: () => void removeProject(item) }
   ])
 }
@@ -427,7 +428,8 @@ async function removeProject(item) {
     const running = sessions.filter((session) => session.state === 'running' || session.state === 'idle')
     const names = running.slice(0, 8).map((session) => terminalTabTitle(session) || '終端機')
     if (running.length > names.length) names.push(`…還有 ${running.length - names.length} 個`)
-    const yes = await askConfirm(`把「${item.name}」從清單移除？`, {
+    // 檔案不會動、隨時加得回來；有終端機要一起收掉才問
+    const yes = !sessions.length || await askConfirm(`把「${item.name}」從清單移除？`, {
       desc: '資料夾和檔案會留在電腦上。' + (running.length
         ? `${NEWLINE}這 ${running.length} 個終端機會關掉，正在跑的工作會中斷：${NEWLINE}${names.join(NEWLINE)}`
         : ''),
@@ -1846,11 +1848,11 @@ async function clipboardCount() {
  */
 function clipMenuItems(project, rels, toDir, count) {
   const items = rels.length ? [
-    { label: '剪下（Ctrl+X）', onSelect: () => void clipEntries(project, rels, 'cut') },
-    { label: '複製（Ctrl+C）', onSelect: () => void clipEntries(project, rels, 'copy') }
+    { label: keyHint('剪下（Ctrl+X）'), onSelect: () => void clipEntries(project, rels, 'cut') },
+    { label: keyHint('複製（Ctrl+C）'), onSelect: () => void clipEntries(project, rels, 'copy') }
   ] : []
   // count -1＝Windows 檔案總管複製的（main 只知道有，不知道幾個）
-  const label = count > 0 ? `貼上 ${count} 個項目（Ctrl+V）` : count < 0 ? '貼上 Windows 複製的檔案（Ctrl+V）' : '貼上（Ctrl+V）'
+  const label = keyHint(count > 0 ? `貼上 ${count} 個項目（Ctrl+V）` : count < 0 ? '貼上系統剪貼簿的檔案（Ctrl+V）' : '貼上（Ctrl+V）')
   return [...items, { label, disabled: !count, onSelect: () => requestPaste(project, toDir) }]
 }
 
@@ -1862,7 +1864,7 @@ function clipMenuItems(project, rels, toDir, count) {
 async function clipEntries(project, rels, mode) {
   try {
     const full = []
-    for (const rel of rels.slice(0, 50)) {
+    for (const rel of rels) {
       full.push(await call(electronAPI.workspace.reveal(project.id, rel), '找不到這個項目'))
     }
     await call(electronAPI.explorer.setClipboard(full, mode), '無法放入剪貼簿')
@@ -2085,94 +2087,6 @@ function renderSearchHits(project, found) {
   if (found.truncated) {
     host.appendChild(note(found.hits.length >= SEARCH_MAX_HITS ? '命中太多，只列出前面一部分。' : '檔案太多，沒有全部掃完。'))
   }
-}
-
-// ===== 本機 Port =====
-
-const PORTS_POLL_MS = 5000
-let portsOpen = false
-let portsTimer = 0
-let portsLoaded = false
-let lastPortsKey = ''
-
-/**
- * 抽屜打開時立刻查一次並定時自動更新，收起來就停；畫面上不留手動重新整理鈕。
- * @param {boolean} next
- */
-export function setPortsOpen(next) {
-  portsOpen = Boolean(next)
-  window.clearInterval(portsTimer)
-  portsTimer = 0
-  if (!portsOpen) return
-  void renderPorts()
-  portsTimer = window.setInterval(() => {
-    if (portsOpen && !document.hidden) void renderPorts({ silent: true })
-  }, PORTS_POLL_MS)
-}
-
-/**
- * 這台機器正在聽的本機 TCP 埠。跟專案無關，與資源佔用整合在底下額度條的「Port · 資源」抽屜——
- * dev server 起來之後點一下就用內建瀏覽器開。
- * @param {{ silent?: boolean }} [options]
- */
-export async function renderPorts({ silent = false } = {}) {
-  const host = el.portList
-  if (!host) return
-  if (!portsLoaded && !silent) host.replaceChildren(note('查詢中…'))
-  let ports
-  try {
-    ports = await call(electronAPI.workspace.listPorts(), '查不到 Port')
-  } catch {
-    if (!portsLoaded) host.replaceChildren()
-    return
-  }
-  const key = JSON.stringify(ports)
-  if (portsLoaded && key === lastPortsKey) return
-  portsLoaded = true
-  lastPortsKey = key
-  host.replaceChildren()
-  if (!ports.length) {
-    host.appendChild(note('現在沒有本機服務在監聽。'))
-    return
-  }
-  // 開得起來的網頁擺上面；其他服務（資料庫、系統服務…）只列出來，點了也開不起來
-  const groups = [
-    ['網頁', ports.filter((item) => item.web)],
-    ['其他服務', ports.filter((item) => !item.web)]
-  ]
-  for (const [title, rows] of groups) {
-    if (!rows.length) continue
-    const head = document.createElement('div')
-    head.className = 'ws-port-group'
-    head.textContent = `${title}（${rows.length}）`
-    host.appendChild(head)
-    for (const item of rows) host.appendChild(portRow(item))
-  }
-}
-
-/**
- * @param {{ port: number, pid: number, process: string, web: boolean }} item
- * @returns {HTMLElement}
- */
-function portRow(item) {
-  const row = document.createElement('div')
-  row.className = item.web ? 'ws-port-row' : 'ws-port-row is-static'
-  const port = document.createElement('span')
-  port.className = 'ws-port-num'
-  port.textContent = String(item.port)
-  const name = document.createElement('span')
-  name.className = 'ws-port-proc'
-  name.textContent = item.process || `PID ${item.pid}`
-  row.append(port, name)
-  if (!item.web) return row
-  const open = document.createElement('button')
-  open.type = 'button'
-  open.className = 'btn btn-secondary btn-sm ws-port-open'
-  open.textContent = '開啟'
-  open.title = `用內建瀏覽器開 http://127.0.0.1:${item.port}`
-  open.addEventListener('click', () => void openBrowserTab(`http://127.0.0.1:${item.port}`))
-  row.append(open)
-  return row
 }
 
 /** 用 App 的「檔案」頁開這個專案的根目錄。 */
@@ -2484,8 +2398,8 @@ function gitMainAction(status) {
   const staged = files.filter(isStagedFile).length
   const unpushed = unpushedOf(status)
   if (conflicts) return { text: `先解決 ${conflicts} 個衝突`, title: '衝突改好後，按那一列的＋標成已解決', run: null }
-  if (staged) return { text: `提交已暫存的 ${staged} 個檔案`, title: '只提交「已暫存」那一組（Ctrl+Enter）', run: commitStaged }
-  if (files.length) return { text: `提交 ${files.length} 個檔案`, title: '全部變更一起提交（Ctrl+Enter）', run: commitStaged }
+  if (staged) return { text: `提交已暫存的 ${staged} 個檔案`, title: keyHint('只提交「已暫存」那一組（Ctrl+Enter）'), run: commitStaged }
+  if (files.length) return { text: `提交 ${files.length} 個檔案`, title: keyHint('全部變更一起提交（Ctrl+Enter）'), run: commitStaged }
   if (status?.behind) return { text: `拉取 ↓${status.behind}`, title: `遠端多了 ${status.behind} 筆`, run: pullCurrent }
   if (status?.branch && !status.upstream) return { text: '發布分支', title: '這個分支還沒在遠端：推上去', run: pushCurrent }
   if (status?.branch && unpushed) return { text: `推送 ↑${unpushed}`, title: `把 ${unpushed} 筆提交推上遠端`, run: pushCurrent }
@@ -2795,8 +2709,21 @@ async function autoOpenWorktrees(project, seq) {
   const btn = document.querySelector('.ws-git-sec[data-sec="worktree"] .ws-git-sec-toggle')
   const body = document.getElementById('wsGitSecWorktree')
   if (!isCurrentProject(project, seq) || !btn || !body || typeof gitSections.worktree === 'boolean') return
-  setGitSection(btn, body, trees.length > 1)
+  // 正在填「新增工作樹」就別收起來
+  setGitSection(btn, body, trees.length > 1 || Boolean(body.querySelector('.inline-form')))
   renderGitSection('worktree')
+}
+
+/** 把「工作樹」那一段露出來（指令面板也叫得到，當下可能在別的面板或收著） */
+function openWorktreeSection() {
+  if (panel !== 'git') setPanel('git')
+  const btn = document.querySelector('.ws-git-sec[data-sec="worktree"] .ws-git-sec-toggle')
+  const body = document.getElementById('wsGitSecWorktree')
+  if (body.hidden) {
+    setGitSection(btn, body, true)
+    renderGitSection('worktree')
+  }
+  return body
 }
 
 /**
@@ -3242,7 +3169,8 @@ function onGlobalKeydown(event) {
   }
   const project = currentProject()
   if (!project || key === 't') return
-  if (document.activeElement?.closest('#termHost')) return
+  // Mac 的 ⌘ 組合不會進 shell，焦點在終端機裡也照收
+  if (document.activeElement?.closest('#termHost') && !(IS_MAC && event.metaKey)) return
   if (key === 'w') {
     event.preventDefault()
     void closeActiveTab()
@@ -3330,7 +3258,7 @@ function initWorkspacePage() {
   worktreeFlow = createWorktreeFlow({
     api: electronAPI.workspace, currentProject, reloadList, selectProject,
     getPresets: async () => (await call(electronAPI.terminal.catalog(), '讀不到終端機種類')).presets,
-    runSetup: runInTerminal, newAgent: newPresetTerminal
+    runSetup: runInTerminal, newAgent: newPresetTerminal, formHost: openWorktreeSection
   })
 
   createWorkspaceCommands({
@@ -3363,7 +3291,6 @@ function initWorkspacePage() {
   initWorktreeList()
   el.reviewRef = document.getElementById('wsReviewRef')
   el.reviewFiles = document.getElementById('wsReviewFiles')
-  el.portList = document.getElementById('wsPortList')
   el.search = document.getElementById('wsSearch')
   el.searchInput = document.getElementById('wsSearchInput')
   el.searchResults = document.getElementById('wsSearchResults')

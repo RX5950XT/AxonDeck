@@ -13,7 +13,7 @@ const SKIP_FS = new Set([
   'autofs', 'binfmt_misc', 'bpf', 'cgroup', 'cgroup2', 'configfs', 'debugfs',
   'devpts', 'devtmpfs', 'efivarfs', 'fusectl', 'hugetlbfs', 'mqueue', 'proc',
   'pstore', 'rpc_pipefs', 'securityfs', 'sysfs', 'tmpfs', 'tracefs',
-  'nsfs', 'ramfs', 'overlay'
+  'nsfs', 'ramfs', 'overlay', 'squashfs', 'fuse.snapfuse', 'fuse.portal', 'fuse.gvfsd-fuse'
 ])
 
 function fallbackRoot() {
@@ -92,7 +92,19 @@ function readMounts() {
   if (home && home.startsWith('/') && !byPath.has(home)) {
     // 家目錄若不是獨立掛載，仍列成快捷磁碟列會重複；只在 listPlaces 出現即可
   }
-  return [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path))
+  return dropSameDisk([...byPath.values()]).sort((a, b) => a.path.localeCompare(b.path))
+}
+
+/** 同一顆磁碟切成好幾個掛載點（btrfs 子磁碟區、bind mount）只留使用者會去的，其他跟 `/` 是同一份容量 */
+function dropSameDisk(mounts) {
+  const userFacing = (p) => p === '/' || p === '/home' || /^\/(mnt|media|run\/media)\//.test(p)
+  const seen = new Set(mounts.filter((m) => userFacing(m.path)).map((m) => m.source))
+  return mounts.filter((m) => {
+    if (userFacing(m.path) || !m.source.startsWith('/dev/')) return true
+    if (seen.has(m.source)) return false
+    seen.add(m.source)
+    return true
+  })
 }
 
 /** mountinfo 把空白寫成 \040 */
@@ -122,6 +134,8 @@ module.exports = {
   looksAbsolute,
   trashDirs,
   readMounts,
+  dropSameDisk,
+  unescapeMount,
   mountLetter,
   SKIP_FS
 }

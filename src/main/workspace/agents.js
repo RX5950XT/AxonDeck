@@ -52,7 +52,9 @@ const ID_RE = /^[A-Za-z0-9_-]{6,64}$/
 /** 別的工作台（Orca）的資料夾。它會用自己的 runtime home 代跑 Claude／Codex。 */
 const ORCA_DATA = process.platform === 'darwin'
   ? path.join(os.homedir(), 'Library', 'Application Support', 'orca')
-  : path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'orca')
+  : process.platform === 'win32'
+    ? path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'orca')
+    : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'orca')
 
 /**
  * 去掉不存在的、解開連結、去重。順序＝優先序（環境變數最前面）。

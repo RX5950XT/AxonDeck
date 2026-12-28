@@ -58,23 +58,21 @@ function readKeychain(dir) {
   }
 }
 
-/** 帳號名要跟 Claude Code 用的一樣，不然會另外多出一筆 @param {object} creds @returns {boolean} */
-function writeKeychain(creds) {
-  return require('../platform/darwin').keychainWrite(keychainService(), process.env.USER || os.userInfo().username, JSON.stringify(creds))
+/** 帳號名要跟 Claude Code 用的一樣，不然會另外多出一筆 @param {object} creds @param {string} [dir] @returns {boolean} */
+function writeKeychain(creds, dir) {
+  return require('../platform/darwin').keychainWrite(keychainService(dir), process.env.USER || os.userInfo().username, JSON.stringify(creds))
 }
 
+/** 預設的 `~/.claude` 在鑰匙圈裡沒有路徑雜湊，另外指定的才有 @param {string} configDir */
+const keychainDirOf = (configDir) => (configDir === path.join(os.homedir(), '.claude') ? '' : configDir)
+
 async function readCredentialsWithSource(configDir) {
-  try {
-    const raw = await fs.readFile(path.join(configDir, '.credentials.json'), 'utf8')
-    const parsed = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad credentials')
-    return { creds: parsed, fromKeychain: false }
-  } catch (err) {
-    // macOS：Claude Code 預設將 OAuth token 存於系統 Keychain（"Claude Code-credentials"）
-    const creds = err?.code === 'ENOENT' ? readKeychain() : null
-    if (creds) return { creds, fromKeychain: true }
-    throw err
-  }
+  // Mac 的 Claude Code 先看鑰匙圈、檔案只是備援；順序不同會讀到早就過期的舊檔
+  const creds = readKeychain(keychainDirOf(configDir))
+  if (creds) return { creds, fromKeychain: true }
+  const parsed = JSON.parse(await fs.readFile(path.join(configDir, '.credentials.json'), 'utf8'))
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad credentials')
+  return { creds: parsed, fromKeychain: false }
 }
 
 async function readCredentials(configDir) {
@@ -200,7 +198,7 @@ async function writeBack(configDir, postedRefreshToken, update) {
   const onDisk = current.claudeAiOauth?.refreshToken
   if (!current.claudeAiOauth || (onDisk !== '' && onDisk !== postedRefreshToken)) return false
   const next = { ...current, claudeAiOauth: { ...current.claudeAiOauth, ...update } }
-  if (fromKeychain) return writeKeychain(next)
+  if (fromKeychain) return writeKeychain(next, keychainDirOf(configDir))
   const tmp = `${file}.axondeck-${process.pid}-${Date.now()}.tmp`
   try {
     await fs.writeFile(tmp, JSON.stringify(next), { encoding: 'utf8', mode: 0o600 })
@@ -264,8 +262,10 @@ module.exports = {
   configDirOf,
   ensureFreshToken,
   isExpiring,
+  keychainDirOf,
   keychainService,
   postRefresh,
+  readCredentials,
   readKeychain,
   writeKeychain,
   _resetForTests: () => { inflight = null }

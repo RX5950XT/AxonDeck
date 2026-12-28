@@ -7,8 +7,9 @@
 import '../styles/explorer.css'
 import '../styles/explorer-operations.css'
 import { electronAPI, showToast, switchPage, openFolderInWorkspace } from './app.js'
-import { askConfirm, askInput, deleteOrExplain } from './app-dialog.js'
+import { askConfirm, deleteOrExplain } from './app-dialog.js'
 import { editInline } from './inline-edit.js'
+import { openInlineForm } from './inline-form.js'
 import { showMenu } from './ws-menu.js'
 import { createListReorder } from './list-reorder.js'
 import { paintDetail as paintDetailPane } from './explorer-detail.js'
@@ -23,6 +24,7 @@ import { handleLinuxShellResult, isLinuxShellResult } from './explorer-linux.js'
 import { nextZoomState } from './explorer-zoom.js'
 import { initResizer } from './pane-resize.js'
 import { syncCustomSelects } from './custom-select.js'
+import { setIcon } from './ws-tool-icons.js'
 import {
   BROWSE_PAGE_SIZE as BROWSE_PAGE_SIZE_IMPORT,
   normalizeBrowseState as normalizeBrowseStateImport,
@@ -47,6 +49,7 @@ import {
   clearDrop,
   showExplorerMenu
 } from './explorer-dnd.js'
+import { IS_MAC, copyDragKey, keyHint, platformWords, primaryKey, zoomKey } from './key-hint.js'
 
 const SEARCH_DEBOUNCE_MS = 180
 /** 虛擬位置：Windows 那樣的「本機」首頁（跟 recyclebin 同一種，不是真路徑）。 */
@@ -457,7 +460,7 @@ function paintSortControls(select, dirBtn, { searching, key, desc, disabled = fa
   }
   const dir = /** @type {HTMLButtonElement | null} */ (dirBtn)
   if (dir) {
-    dir.textContent = desc ? '↓' : '↑'
+    setIcon(dir, desc ? 'down' : 'up')
     dir.disabled = disabled || key === 'rank'
   }
 }
@@ -473,7 +476,7 @@ function folderSearchMode() {
 function paintScopeButton(btn, global) {
   if (!btn) return
   const folder = folderSearchMode()
-  btn.textContent = global ? (folder ? '📂' : '🌐') : '📁'
+  setIcon(btn, global && !folder ? 'browser' : 'folder')
   if (folder) {
     btn.title = global
       ? '搜尋目前資料夾樹（按一下改成只篩這一層）'
@@ -850,7 +853,7 @@ function bindOnce() {
 function crumbsOf(full) {
   if (!full) return []
   if (pathKey(full) === THIS_PC) return [{ label: '本機', path: THIS_PC }]
-  if (pathKey(full) === RECYCLE_CWD) return [{ label: '資源回收筒', path: RECYCLE_CWD }]
+  if (pathKey(full) === RECYCLE_CWD) return [{ label: platformWords('資源回收筒'), path: RECYCLE_CWD }]
   if (isPhonePath(full)) {
     // 本機 ▸ Pixel 6a ▸ 內部共用儲存空間 ▸ DCIM
     const parts = full.slice(4).split('\\').filter(Boolean)
@@ -904,7 +907,7 @@ function beginEditPath() {
   editingPath = true
   crumbs.hidden = true
   input.hidden = false
-  input.value = inHome() ? '本機' : inRecycle() ? '資源回收筒' : cwd
+  input.value = inHome() ? '本機' : inRecycle() ? platformWords('資源回收筒') : cwd
   input.focus()
   input.select()
 }
@@ -1050,7 +1053,7 @@ function stepZoom(delta) {
 
 /** @param {WheelEvent} e */
 function onListWheel(e) {
-  if (!e.ctrlKey || e.altKey || e.metaKey) return
+  if (!zoomKey(e) || e.altKey || (e.ctrlKey && e.metaKey)) return
   // 不擋的話 Chromium 會把整個畫面縮放（連側欄、工具列一起變小）
   e.preventDefault()
   stepZoom(e.deltaY)
@@ -1130,7 +1133,7 @@ function paintSideList(host, items) {
     })
     btn.addEventListener('click', (e) => {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return
-      if (e.ctrlKey) void newTab(item.path)
+      if (primaryKey(e)) void newTab(item.path)
       else if (rightActive()) void secondNavigate(item.path)
       else void navigate(item.path)
     })
@@ -1181,7 +1184,7 @@ function paintList() {
   const rows = listed()
   if (empty) {
     empty.hidden = rows.length > 0
-    empty.textContent = inSearch() || filterQuery() ? '沒有符合的檔案' : inRecycle() ? '資源回收筒是空的' : '這個資料夾是空的'
+    empty.textContent = inSearch() || filterQuery() ? '沒有符合的檔案' : inRecycle() ? platformWords('資源回收筒是空的') : '這個資料夾是空的'
   }
   // 篩過的清單跟 entries 的索引對不上，虛擬捲動（照位置補載頁面）只給完整清單用；
   // 方格的 spacer 會變成一個 grid 格子撐高第一排，所以方格只畫已載入的，捲到底再補頁
@@ -1227,7 +1230,6 @@ function toggleDetailPane() {
   if (!detail || !button) return
   const collapsed = detail.classList.toggle('is-collapsed')
   button.setAttribute('aria-pressed', collapsed ? 'false' : 'true')
-  button.textContent = collapsed ? '顯示詳情' : '收合詳情'
   // 欄位收起來了，它那條把手也要收——留著會變成一條拖不動的線。
   const handle = $('exDetailResizer')
   if (handle) handle.hidden = collapsed
@@ -1537,7 +1539,7 @@ function setSecondView(next) {
 
 /** Ctrl+滾輪在右欄也是一級一級換大小，跟左欄共用 `explorer-zoom.js` 的級距。 */
 function onSecondWheel(e) {
-  if (!e.ctrlKey) return
+  if (!zoomKey(e)) return
   e.preventDefault()
   const next = nextZoomState({ view: secondPane.view, tile: secondPane.tile }, e.deltaY)
   if (next.view === secondPane.view && next.tile === secondPane.tile) return
@@ -1629,6 +1631,8 @@ function paintSecondPane() {
   const list = $('exSecondList')
   if (!pane || !list || inlineEditing) return
   pane.hidden = !dualPane
+  // 開機還原雙欄也走這裡，按鈕才不會是暗的
+  $('exDualBtn')?.setAttribute('aria-pressed', String(dualPane))
   const handle = $('exSecondResizer')
   if (handle) handle.hidden = !dualPane
   if (!dualPane) return
@@ -1771,6 +1775,12 @@ function secondRowEl(entry) {
   return row
 }
 
+/** 交給系統的原生拖放；太多個或讀不到就說原因，不然看起來像沒反應 */
+async function dragOut(items) {
+  const res = await electronAPI.explorer.startDrag(items)
+  if (res?.ok === false) showToast(res.error?.message || '拖不出去', 'error')
+}
+
 /** 右欄拖出去走跟左欄一樣的原生拖放，才拖得進別的程式。 */
 function onSecondDragStart(e, entry) {
   setActivePane('right')
@@ -1782,7 +1792,7 @@ function onSecondDragStart(e, entry) {
   const items = [...secondPane.selected].filter(Boolean)
   if (!items.length) return
   e.preventDefault()
-  void electronAPI.explorer.startDrag(items)
+  void dragOut(items)
 }
 
 function onSecondContext(e) {
@@ -2379,18 +2389,20 @@ function paintCmdBarInto(bar, which) {
     addCmd(bar, which, '永久刪除', () => void deleteItems(items), { disabled: !has || deviceTop, danger: true })
     return
   }
-  addCmd(bar, which, '開啟', () => void openEntry(items[0]), { disabled: !one })
-  addCmd(bar, which, '顯示位置', () => void revealItems(items), { disabled: !has })
-  addCmd(bar, which, '複製路徑', () => copyPaths(items), { disabled: !has })
+  // 開啟＝點兩下，顯示位置在右鍵選單；這裡只留常用的，一顆一個圖示
   addCmd(bar, which, '複製', () => void clipboard(items, 'copy'), { disabled: !has })
   addCmd(bar, which, '剪下', () => void clipboard(items, 'cut'), { disabled: !has })
   addCmd(bar, which, '貼上', () => void pasteHere(), { disabled: paneInHome(which) })
-  addCmd(bar, which, '重新命名', () => void renameItem(items[0]), { disabled: !one })
-  addCmd(bar, which, '批次改名', () => void batchRenameItems(items), { disabled: items.length < 2 })
+  if (items.length > 1) addCmd(bar, which, '批次改名', () => void batchRenameItems(items))
+  else addCmd(bar, which, '重新命名', () => void renameItem(items[0]), { disabled: !one })
+  addCmd(bar, which, '複製路徑', () => copyPaths(items), { disabled: !has })
   addCmd(bar, which, '刪除', () => void deleteItems(items), { disabled: !has, danger: true })
   if (has && items.every(isZipFile)) addCmd(bar, which, '全部解壓縮', () => void extractItems(items.map((i) => i.path)))
   addCmd(bar, which, '內容', () => void showProperties(items))
 }
+
+/** 看圖就懂的用圖示；還原、清空、解壓縮這種少見的留字 */
+const CMD_ICONS = { 複製: 'copy', 剪下: 'cut', 貼上: 'paste', 重新命名: 'pencil', 批次改名: 'pencil', 複製路徑: 'link', 刪除: 'trash', 內容: 'info' }
 
 /**
  * 動作本身（貼上、改名、刪除…）看的是作用欄，所以按鈕要先把作用欄切成自己這一欄，
@@ -2402,8 +2414,14 @@ function paintCmdBarInto(bar, which) {
 function addCmd(bar, which, label, fn, opts = {}) {
   const btn = document.createElement('button')
   btn.type = 'button'
-  btn.className = opts.danger ? 'btn btn-danger btn-sm' : 'btn btn-secondary btn-sm'
-  btn.textContent = label
+  const icon = CMD_ICONS[label]
+  btn.className = icon ? 'btn-icon' : 'btn btn-secondary btn-sm'
+  btn.classList.toggle('is-danger', Boolean(opts.danger))
+  if (icon) {
+    btn.title = label
+    btn.setAttribute('aria-label', label)
+    setIcon(btn, icon)
+  } else btn.textContent = label
   btn.disabled = Boolean(opts.disabled)
   btn.addEventListener('click', () => {
     setActivePane(which)
@@ -2507,7 +2525,7 @@ function applyTabState(tab) {
 function tabTitle(target) {
   const key = pathKey(target)
   if (key === THIS_PC) return '本機'
-  if (key === RECYCLE_CWD) return '資源回收筒'
+  if (key === RECYCLE_CWD) return platformWords('資源回收筒')
   if (IS_POSIX && String(target || '') === '/') return diskLabelOf('/')
   const norm = String(target || '').replace(/[\\/]+$/, '')
   if (/^[A-Za-z]:$/.test(norm)) return norm
@@ -2787,18 +2805,20 @@ async function loadDir(dirPath, opts = {}) {
   // 這個資料夾自己記的排序／檢視；讀成功才套上，失敗時畫面還是上一個資料夾的樣子
   const pref = folderPrefs(dirPath)
   let data
+  let failure = '讀不到這個資料夾'
   pageRequestSeq += 1
   loadedOffsets = new Set()
   try {
     data = await listDirectoryPage(dirPath, { sort: pref.sort, desc: pref.sortDesc, showHidden }, 0)
-  } catch {
+  } catch (error) {
     data = null
+    failure = error?.message || failure
   }
   if (seq !== navSeq) return false
   if (!data) {
     navTarget = cwd
     // 啟動還原用 silent：資料夾已消失時不要跳出紅字，必要時改回「本機」
-    if (!opts.silent) showToast('讀不到這個資料夾', 'error')
+    if (!opts.silent) showToast(failure, 'error')
     if (opts.fallbackHome && pathKey(dirPath) !== THIS_PC) return loadHome({ ...opts, fallbackHome: false })
     return false
   }
@@ -3217,7 +3237,7 @@ async function copyImageAsBitmap(items) {
   if (!first?.path || !canCopyImage(items)) return
   try {
     await call(electronAPI.explorer.copyImage(first.path), '複製圖片失敗')
-    showToast('已複製圖片，去對話框按 Ctrl+V 貼上')
+    showToast(keyHint('已複製圖片，去對話框按 Ctrl+V 貼上'))
   } catch {
     // toast 已顯示
   }
@@ -3939,26 +3959,34 @@ async function addFolderPlace() {
 }
 
 async function addNasPlace() {
-  const unc = await askInput('新增網路磁碟', {
-    desc: '例如 \\\\nas\\share，可再填磁碟代號對應成網路磁碟。',
-    placeholder: '\\\\伺服器\\分享'
+  // Mac／Linux 沒有磁碟代號；帳密由系統的視窗問
+  const windows = electronAPI.platform === 'win32'
+  openInlineForm((form) => $('exPlaces')?.after(form), {
+    label: '新增網路磁碟',
+    fields: [
+      { key: 'unc', label: '網路位置', placeholder: windows ? '\\\\nas\\share' : 'smb://nas/share', required: true },
+      ...(windows ? [{ key: 'letter', label: '磁碟代號', placeholder: '磁碟代號（可不填）', maxLength: 2, hint: '填 D–Z 會變成一顆磁碟；不填只加到側欄' }] : [])
+    ],
+    confirmText: '連線',
+    onSubmit: connectNas
   })
-  if (!unc) return
-  const letter = await askInput('磁碟代號（可留空）', {
-    desc: '留空只加到側欄。填 D–Z 會用 net use 對應成磁碟。',
-    placeholder: '例如 Z'
-  })
+}
+
+/** @param {{ unc?: string, letter?: string }} spec @returns {Promise<boolean>} 有沒有接上 */
+async function connectNas(spec) {
   try {
     places = await call(
-      electronAPI.explorer.connectShare({ unc, letter: letter || '' }),
+      electronAPI.explorer.connectShare(spec),
       '連不上這個網路磁碟'
     )
     const nextDisks = await electronAPI.explorer.listDrives()
     if (nextDisks && nextDisks.ok) disks = nextDisks.data || disks
     paintSidebar(places, disks)
     showToast('已加入網路位置')
+    return true
   } catch {
     // toast 已顯示
+    return false
   }
 }
 
@@ -4185,14 +4213,14 @@ function onDragStart(e, entry) {
   // 交給 Windows 自己的拖放，才拖得進別的程式（瀏覽器上傳框、桌面）。
   // 原生拖放一啟動，HTML5 那條就得讓位：兩邊一起來 Windows 只認先啟動的那個。
   e.preventDefault()
-  void electronAPI.explorer.startDrag(items)
+  void dragOut(items)
 }
 
 function onListDragOver(e) {
   if (e.target.closest('.ex-row')) return
   if (!hasExplorerDrag(e)) return
   e.preventDefault()
-  setDropEffect(e, e.ctrlKey ? 'copy' : 'move')
+  setDropEffect(e, copyDragKey(e) ? 'copy' : 'move')
 }
 
 function onListDrop(e) {
@@ -4309,8 +4337,8 @@ function onPageKey(e) {
   if (imageViewerOpen() || previewOpen()) return
   if (document.querySelector('.ws-menu, dialog[open]')) return
   const key = e.key.toLowerCase()
-  const isMac = window.electronAPI?.isMac === true
-  const mod = isMac ? e.metaKey : e.ctrlKey
+  const isMac = IS_MAC
+  const mod = primaryKey(e)
   if (mod && ['t', 'w'].includes(key)) {
     e.preventDefault()
     if (key === 't') void newTab()

@@ -82,6 +82,19 @@
   --shadow-sm: 0 12px 36px rgba(0, 0, 0, 0.18);
   --shadow-card: 0 24px 80px rgba(0, 0, 0, 0.24);
 
+  /* 尺寸：按鈕、輸入框、下拉同一個高；小顆的用在工具列與清單裡 */
+  --control-h: 34px;
+  --control-h-sm: 28px;
+  --page-pad: 20px;
+  --page-gap: 12px;
+
+  /* 文字層級：中文字體只有細／粗兩種，粗體只留給標題（700），差別靠大小拉開。
+     大標題＝一頁或一大區；中標題＝一張卡片、一個面板；小標題＝卡片裡的一組。
+     項目名稱 14px 不加粗、欄位名稱 13px 次要色、清單分組 12px 灰字。 */
+  --title-lg: 22px;
+  --title-md: 17px;
+  --title-sm: 14px;
+
   --radius-sm: 8px;
   --radius-md: 10px;
   --radius-lg: 12px;

@@ -14,8 +14,7 @@
  *          有圖形 polkit agent 就跳視窗，沒有就退回 tty 上的文字 agent
  * App 本身已經是 root 就直接開 shell。
  *
- * Linux 的終端機在主程序內跑（service.js 的 IN_PROCESS），pty.js 只在 Linux 才 require 這支，
- * 所以不必進 host-runtime.js 的 HOST_FILES（Windows 的背景宿主不會載到它）。
+ * 會跟著複製進背景宿主（host-runtime.js 的 HOST_FILES，只有 Linux）：載入時不可 require 清單外的模組。
  */
 
 const fs = require('node:fs')

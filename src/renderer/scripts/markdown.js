@@ -163,7 +163,8 @@ function scrollToAnchor(from, name) {
 }
 
 /**
- * 連結：外連只收 http(s)／mailto；`#` 捲到標題；專案內的相對路徑只留文字；其他協定降級成原文
+ * 連結：外連只收 http(s)／mailto；`#` 捲到標題；專案內的相對路徑只留文字；
+ * 電腦上的完整路徑（AI 常寫 `file:///…`）也只留文字，路徑放 title；其他協定降級成原文
  * @param {Node} parent
  * @param {string} label
  * @param {string} url
@@ -174,6 +175,7 @@ function appendLink(parent, label, url, imageBase) {
   if (url.startsWith('#') && url.length > 1) node = anchorLink(url)
   else if (SAFE_PROTO.test(url)) node = externalLink(url)
   else if (label && !HAS_SCHEME.test(url)) node = localLink(url)
+  else if (label && /^(file:|[a-z]:[\\/])/i.test(url)) node = pathLabel(url)
   else {
     appendText(parent, `[${label}](${url})`)
     return
@@ -182,14 +184,16 @@ function appendLink(parent, label, url, imageBase) {
   parent.appendChild(node)
 }
 
+function pathLabel(url) {
+  const span = el('span', 'md-link-local')
+  span.setAttribute('title', url)
+  return span
+}
+
 /** 指向別的檔案的相對路徑：呼叫端有給 openLink 就做成連結交給它開（路徑怎麼解、能不能開由它決定），沒給只留文字 */
 function localLink(url) {
   const opener = doc.openLink
-  if (!opener) {
-    const span = el('span', 'md-link-local')
-    span.setAttribute('title', url)
-    return span
-  }
+  if (!opener) return pathLabel(url)
   const a = el('a', 'md-link')
   a.setAttribute('href', url)
   a.setAttribute('title', url)

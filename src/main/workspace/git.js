@@ -53,7 +53,9 @@ async function run(cwd, args, input, maxChars = Infinity) {
       GIT_ASKPASS: '',
       SSH_ASKPASS: '',
       GCM_INTERACTIVE: 'Never',
-      GIT_OPTIONAL_LOCKS: '0'
+      GIT_OPTIONAL_LOCKS: '0',
+      // Linux／macOS 的 git 會照系統語言翻譯訊息，下面靠英文字樣分辨失敗原因
+      LANGUAGE: 'en'
     }
   })
   if (res.error === 'TIMEOUT') throw fail('GIT_TIMEOUT', 'git 沒有在時間內回應')

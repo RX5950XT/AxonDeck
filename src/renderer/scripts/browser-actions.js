@@ -6,6 +6,8 @@
  * 不 import app.js：彈出視窗只有工具列，載整份 App 會把功能頁全部初始化一遍。
  */
 
+import { IS_MAC, primaryKey } from './key-hint.js'
+
 /**
  * @typedef {{
  *   extensionActions: (guestId: number | null) => Promise<any[]>,
@@ -27,13 +29,15 @@ const MEDIA_KEYS = new Set(['MediaNextTrack', 'MediaPlayPause', 'MediaPrevTrack'
 
 /** @param {KeyboardEvent} event */
 function shortcutFromEvent(event) {
-  if (event.metaKey) return ''
+  // 存的寫法一律是 Ctrl，Mac 上指 ⌘（main 的 crx-commands.js 同一套）
+  const ctrl = primaryKey(event)
+  if (IS_MAC ? event.ctrlKey : event.metaKey) return ''
   const code = String(event.code || '')
   const key = CODE_KEYS[code] || /^Key([A-Z])$/.exec(code)?.[1] || /^Digit(\d)$/.exec(code)?.[1] || ''
   if (!key) return ''
-  if (MEDIA_KEYS.has(key)) return (event.ctrlKey || event.altKey || event.shiftKey) ? '' : key
-  if (event.ctrlKey === event.altKey) return ''
-  return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+')
+  if (MEDIA_KEYS.has(key)) return (ctrl || event.altKey || event.shiftKey) ? '' : key
+  if (ctrl === event.altKey) return ''
+  return [ctrl && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+')
 }
 
 /**
@@ -96,7 +100,7 @@ export function createBrowserActions(host, guestId, api = window.electronAPI?.wo
   })
   // 焦點在外層工具列／網址列時也要吃得到擴充功能快速鍵（沒釘選時 host 會 hidden，所以看父層工具列是否可見）
   document.addEventListener('keydown', (event) => {
-    if (event.isComposing || event.keyCode === 229 || event.repeat || event.metaKey || !shortcuts.size) return
+    if (event.isComposing || event.keyCode === 229 || event.repeat || !shortcuts.size) return
     const bar = host.parentElement
     if (!host.isConnected || !bar || bar.offsetParent === null || bar.closest('[hidden], .hidden, .is-parked, [inert]')) return
     if (document.querySelector('dialog[open]')) return

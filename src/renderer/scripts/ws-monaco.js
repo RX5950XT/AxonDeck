@@ -568,6 +568,28 @@ export function diffCursor() {
 }
 
 /**
+ * 在並排 diff 右邊的某一行底下掛一塊 DOM（逐行意見的輸入格）。
+ * @param {number} line
+ * @param {HTMLElement} node
+ * @returns {() => void} 收掉
+ */
+export function mountDiffNote(line, node) {
+  const modified = diffEditor?.getModifiedEditor?.()
+  if (!modified) return () => {}
+  const widget = {
+    getId: () => 'axondeck.diff-note',
+    getDomNode: () => node,
+    // 1＝行的上面、2＝行的下面（ContentWidgetPositionPreference）
+    getPosition: () => ({ position: { lineNumber: line, column: 1 }, preference: [2, 1] })
+  }
+  modified.revealLineInCenterIfOutsideViewport(line)
+  modified.addContentWidget(widget)
+  // 立刻排好位置，裡面的輸入格才接得到焦點
+  modified.render(true)
+  return () => modified.removeContentWidget(widget)
+}
+
+/**
  * 跑一個 Monaco 內建動作（尋找、取代…）。編輯器還沒起來就回 false，
  * 呼叫端可以退回自己那套。
  *

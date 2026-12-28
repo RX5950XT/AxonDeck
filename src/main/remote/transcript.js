@@ -107,10 +107,19 @@ function follow({ locate, onTurns }) {
     }
     const { size } = await fsp.stat(current.found.file)
     if (size < end) { await begin(current); return }
-    const cut = splitLines(await readRange(current.found.file, end, Math.min(size, end + PAGE_MAX_BYTES)), end, true)
-    end = cut.last
-    const turns = cut.lines.flatMap((line) => linesToTurns(current.agent, line.text, line.offset))
-    if (turns.length) onTurns({ session: current.sessionId, turns })
+    // 一行可以比一次讀的量還長（貼了好幾張圖）：讀不到換行就加大，不然會永遠卡在同一行
+    for (let room = PAGE_MAX_BYTES; end < size && !stopped;) {
+      const to = Math.min(size, end + room)
+      const cut = splitLines(await readRange(current.found.file, end, to), end, true)
+      if (cut.last === end) {
+        if (to === size) break
+        room *= 2
+        continue
+      }
+      end = cut.last
+      const turns = cut.lines.flatMap((line) => linesToTurns(current.agent, line.text, line.offset))
+      if (turns.length) onTurns({ session: current.sessionId, turns })
+    }
   }
 
   let empty = false

@@ -1,5 +1,5 @@
 # AxonDeck todo
-最後更新：2026-12-27
+最後更新：2026-12-28
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
@@ -50,7 +50,12 @@
 - 更新／發版：步驟與應有檔案清單見 AGENTS「發行流程」。Android 正式簽章的金鑰與密碼走環境變數（`AXONDECK_KEYSTORE`、`AXONDECK_KEYSTORE_PASSWORD`、`AXONDECK_KEY_ALIAS`），金鑰弄丟就出不了能蓋過舊版的 APK；沒設時會改用 debug 簽章，發版前要驗。
 - 三平台：平台層 `src/main/platform/{windows,darwin,linux}.js`；終端機 Windows named pipe 宿主、macOS Unix socket Electron 宿主、Linux 主程序 node-pty（`HOST_FILES` 載入時不可 require 清單外模組）。CI：`ci-macos.yml`（macos-15／macos-15-intel：打包＋ad-hoc＋`smoke-macos.js`＋`e2e-macos.js --local-ai`）、`ci-linux.yml`（Ubuntu lint＋單元測試）；Windows 本機驗。Mac 細節 `docs/macos-port.md`（Breeze 自編放 HF `RX5950XT/Breeze-TTS-2-macOS`，Metal 掛了自動改 CPU）；Linux 發行 `docs/linux-release.md`、感測器 `docs/linux-sensors.md`。Mac 不開放生圖、螢幕／PDF 翻譯（OCR 要 patched llama.cpp）、超頻、收音與鏡頭；Linux 不開放超頻、虛擬鏡頭，OCR 要自編。新寫平台判斷照 AGENTS 寫三分支。
 
+- 四平台稽核（2026-12-28，還沒發行）：Linux 專案監看改 `workspace/watch-linux.js`（只看資料夾、跳過 node_modules）；一次選取上限統一 `explorer/paths.js` 的 `MAX_SELECTION`；埠號面板 Windows 用 `netstat -ano`（加 `-p TCP` 會漏掉只聽 `::1` 的 Vite）；螢幕翻譯在 Linux 用透明視窗＋擷取瞬間藏內容（`setOpacity` 在 Linux 無效，透明視窗不可套 `appTheme.follow`），Wayland 不開放。Linux 版在 WSL 的 Xvfb＋xfwm4 逐頁實跑過。從 pwsh 7 啟動會繼承它的 `PSModulePath`、害 5.1 的 `Expand-Archive` 失敗還回報成功，`main.js` 開頭已濾掉。
+- 介面重整（2026-12-28，還沒發行）：Port 面板獨立成 `port-panel.js`（網頁一塊一塊可點、其他服務依程式歸組；`workspace/ports.js` 會帶網頁 `<title>`）；圖示按鈕寫 `data-ic="名稱"`、程式裡換圖用 `setIcon()`（`ws-tool-icons.js`，畫在 `::before`，改文字不會清掉）；高度與留白用 `themes.css` 的 `--control-h`／`--control-h-sm`／`--page-pad`／`--page-gap`；缺模型或金鑰用 `paintReadiness()`／`.translate-banner` 給一句話＋直達按鈕，不寫「請到某頁」。少跳視窗：名字原地打（`inline-edit.js`）、幾格一起填用 `inline-form.js`、簡單確認按兩下（`press-twice.js`），`askInput` 已拿掉。離螢幕截圖用 CDP `Page.captureScreenshot`，`capturePage` 會裁掉右邊。
+- 平台對齊（2026-12-28，還沒發行）：Linux 終端機改獨立宿主（WSL 用真 Electron 驗過 deb 與 AppImage 兩種）；Linux 處理程序的 GPU／VRAM 走 `sysmon/gpu-procs-linux.js`（fdinfo＋`nvidia-smi pmon`，只用假資料驗過）；Mac 處理程序的 I/O、執行緒走 `proc-io`（只過型別檢查，等 `ci-macos`）；Mac／Linux 網路磁碟走 `explorer/network-share.js`（系統問帳密、等掛載，沒接過真 NAS）。Mac 的 OCR 版 llama.cpp 與 Linux 的 OCR／Miroxen 引擎都還沒有現成檔可下載。
+
 ## 待辦
+- [ ] 待 Mac 實機：額度條讀鑰匙圈（Claude、Antigravity 的 `gemini`／`antigravity` 項目）、⌘ 快捷鍵與 ⌥ 拖曳複製（2026-12-28 只在 Windows 模擬過）。
 - [ ] Axon 與手勢滑鼠（設計見 `docs/axon-page.md`，功能都已完成）待實機：Mac 與 Linux 真桌面（Wayland 問不到「誰在最前面、多久沒動」，背景操作不等人）、Mac 真鏡頭與手感、前景操控的真人操作。
 - [ ] 手機版待真機驗：掃 QR 的鏡頭畫面、拍照與相簿、鬧鐘、播放鍵、開機自動接回、從檔案安裝時的「受限制的設定」。
 ### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast）

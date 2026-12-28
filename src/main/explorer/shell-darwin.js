@@ -25,10 +25,13 @@ const CMD_GETINFO = 3
 const CMD_OPEN_TERMINAL = 4
 const CMD_COMPRESS_ZIP = 5
 const CMD_COPY_PATH = 6
+const ZIP_TIMEOUT_MS = 30 * 60_000
 
 function runFile(exe, args, timeoutMs = 10_000) {
   return new Promise((resolve, reject) => {
-    execFile(exe, args, { timeout: timeoutMs, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 },
+    // 從 Finder 開的 App 沒有語系，中文檔名進壓縮檔會變亂碼
+    const env = { ...process.env, LC_ALL: 'en_US.UTF-8', COPYFILE_DISABLE: '1' }
+    execFile(exe, args, { timeout: timeoutMs, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, env },
       (err, stdout) => (err ? reject(err) : resolve(String(stdout || ''))))
   })
 }
@@ -40,7 +43,7 @@ function runFile(exe, args, timeoutMs = 10_000) {
 async function menu(spec) {
   const input = spec && typeof spec === 'object' ? spec : {}
   const list = []
-  for (const item of Array.isArray(input.paths) ? input.paths.slice(0, 64) : []) {
+  for (const item of Array.isArray(input.paths) ? input.paths : []) {
     try { list.push(paths.resolveExisting(item)) } catch { /* 略過 */ }
   }
   let dir = ''
@@ -73,6 +76,35 @@ async function menu(spec) {
 }
 
 /**
+ * 選取的全部壓成一個 ZIP，回報做不到的原因（空字串＝成功）。
+ * 單一項目用 ditto（保留 Mac 的附加資訊），多個用 bsdtar 才收得進同一包。
+ * @param {string[]} list
+ * @returns {Promise<string>}
+ */
+async function compressZip(list) {
+  const names = list.map((item) => path.basename(item))
+  if (new Set(names).size !== names.length) return '選取的項目有同名的，請分開壓縮'
+  const parent = path.dirname(list[0])
+  const base = list.length === 1 ? names[0] : '封存'
+  let outZip = path.join(parent, `${base}.zip`)
+  for (let n = 2; fs.existsSync(outZip) && n <= 999; n += 1) outZip = path.join(parent, `${base} (${n}).zip`)
+  try {
+    if (list.length === 1) await runFile('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', list[0], outZip], ZIP_TIMEOUT_MS)
+    else await runFile('/usr/bin/bsdtar', zipArgs(list, outZip), ZIP_TIMEOUT_MS)
+    return ''
+  } catch {
+    await fsp.unlink(outZip).catch(() => {}) // 壓到一半的檔打不開，不留
+    return '壓縮失敗，請確認磁碟空間與這個資料夾的寫入權限'
+  }
+}
+
+/** 名稱前加 `./`：開頭是 `-` 或 `@` 的檔名才不會被當成參數 @param {string[]} list @param {string} outZip */
+function zipArgs(list, outZip) {
+  const from = (item, i) => (i && path.dirname(list[i - 1]) === path.dirname(item) ? [] : ['-C', path.dirname(item)])
+  return ['--format', 'zip', '-cf', outZip, ...list.flatMap((item, i) => [...from(item, i), `./${path.basename(item)}`])]
+}
+
+/**
  * 執行 macOS 右鍵選單動作。
  * @param {number} token
  * @param {number} cmd
@@ -91,6 +123,7 @@ async function invoke(token, cmd) {
     }
     if (cmd === CMD_QUICKLOOK) {
       const child = spawn('/usr/bin/qlmanage', ['-p', ...entry.paths.slice(0, 8)], { detached: true, stdio: 'ignore' })
+      child.on('error', (error) => console.error('[explorer] 快速查看開不起來:', error?.code || error))
       child.unref()
       return true
     }
@@ -112,14 +145,8 @@ async function invoke(token, cmd) {
       return true
     }
     if (cmd === CMD_COMPRESS_ZIP) {
-      const parent = path.dirname(target)
-      const base = path.basename(target)
-      let outZip = path.join(parent, `${base}.zip`)
-      for (let n = 2; fs.existsSync(outZip) && n <= 999; n += 1) {
-        outZip = path.join(parent, `${base} (${n}).zip`)
-      }
-      await runFile('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', target, outZip], 60_000)
-      return true
+      const error = await compressZip(entry.paths.length ? entry.paths : [target])
+      return error ? { error } : true
     }
     if (cmd === CMD_COPY_PATH) {
       clipboard.writeText(entry.paths.join('\n') || entry.dir)
@@ -167,6 +194,7 @@ module.exports = {
   invoke,
   release,
   thumbnail,
+  zipArgs,
   CMD_REVEAL,
   CMD_QUICKLOOK,
   CMD_GETINFO,

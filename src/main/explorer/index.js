@@ -228,10 +228,10 @@ async function removePlace(rawId) {
 }
 
 async function connectShare(raw) {
-  if (process.platform === 'darwin') {
-    throw paths.fail('NOT_SUPPORTED', 'macOS 請在 Finder 按 ⌘K（連接伺服器）掛載網路磁碟，掛載後會出現在 /Volumes')
-  }
   const input = raw && typeof raw === 'object' ? raw : {}
+  if (!platform.isWindows) {
+    return addPlace(await require('./network-share').connect(input.unc, (url) => shell.openExternal(url)))
+  }
   const unc = paths.resolveAbs(input.unc || input.path)
   if (!paths.isUnc(unc)) throw paths.fail('BAD_PATH', '這不是網路路徑')
   const letter = places.sanitizeLetter(input.letter)
@@ -558,7 +558,9 @@ async function dragIcon(target) {
  */
 async function startDrag(list, sender) {
   const files = []
-  for (const item of (Array.isArray(list) ? list : []).slice(0, 100)) {
+  if (!Array.isArray(list)) return false
+  if (list.length > paths.MAX_SELECTION) throw paths.fail('TOO_MANY', `一次最多拖 ${paths.MAX_SELECTION} 個`)
+  for (const item of list) {
     try {
       // 壓縮檔裡／手機裡的先弄到暫存：OS 的拖放只認磁碟上真的檔案（手機的資料夾會被跳過）
       if (mtp.isMtp(item)) {

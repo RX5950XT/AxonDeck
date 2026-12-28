@@ -429,10 +429,6 @@
   margin: 0;
 }
 
-#quotaDrawerProviders .cc-panel-title {
-  font-size: 14px;
-}
-
 #quotaDrawerProviders .cc-list {
   gap: 4px;
 }
@@ -451,76 +447,71 @@
   font-size: 13px;
 }
 
-/* Port 與資源整合抽屜的分段 */
-.quota-monitor-section {
+/* Port 與資源（port-panel.js、app-resources-bar.js） */
+.quota-drawer.is-narrow .quota-drawer-panel { gap: 24px; }
+.mon-section { display: flex; flex-direction: column; gap: 10px; }
+.mon-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.mon-title { margin: 0; font-size: var(--title-md); font-weight: 700; }
+
+/* 沒那麼重要的收在這裡面：預設收合，標題右邊是數量 */
+.mon-more > summary {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.quota-monitor-section + .quota-monitor-section {
-  padding-top: 12px;
-  border-top: 1px solid var(--border-light);
-}
-
-/* 資源：部分｜程序數｜CPU｜記憶體，記憶體佔比條排在該列下面 */
-.res-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.res-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px 48px 72px;
   align-items: center;
-  gap: 4px 8px;
-  min-height: 26px;
-  padding: 2px 8px;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
-}
-
-.res-row:not(.res-head):hover {
-  background-color: var(--surface-hover);
-}
-
-.res-head {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.res-name {
-  overflow: hidden;
-  color: var(--text-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.res-count,
-.res-num {
   color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+  font-size: 12px;
+  list-style: none;
+  cursor: pointer;
 }
+.mon-more > summary::-webkit-details-marker { display: none; }
+.mon-more > summary::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 150ms var(--ease-out);
+}
+.mon-more[open] > summary::before { transform: rotate(45deg); }
+.mon-more > summary:hover { background: var(--surface-hover); color: var(--text-primary); }
+.mon-more > summary:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.mon-count { margin-left: auto; font-variant-numeric: tabular-nums; }
 
-.res-head > :not(:first-child) {
-  text-align: right;
-}
+/* 網頁：整塊就是按鈕 */
+.port-list { display: flex; flex-direction: column; gap: 6px; }
+.port-tile { display: flex; align-items: center; gap: 4px; padding-right: 8px; border-radius: var(--radius-control); background: var(--surface-subtle); transition: background-color 150ms var(--ease-out); }
+.port-tile:hover { background: var(--surface-hover); }
+.port-open { display: flex; align-items: center; flex: 1; gap: 12px; min-width: 0; padding: 10px 4px 10px 12px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.port-open:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.port-num { flex: none; min-width: 52px; padding: 5px 8px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text-primary); font-family: var(--font-mono); font-size: 13px; font-weight: 600; text-align: center; }
+.port-text { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.port-title { font-weight: 600; overflow-wrap: anywhere; }
+.port-sub { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.port-go { display: inline-flex; color: var(--text-secondary); }
+.port-open:hover .port-go { color: var(--text-primary); }
+.port-copy { width: 30px; height: 30px; }
+.port-empty { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 18px 12px; border: 1px dashed var(--border-color); border-radius: var(--radius-control); color: var(--text-secondary); font-size: 13px; }
+.port-skeleton { height: 56px; border-radius: var(--radius-control); background: var(--surface-subtle); animation: port-wait 1.1s ease-in-out infinite alternate; }
+@keyframes port-wait { to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .port-skeleton { animation: none; } }
 
-.res-meter {
-  grid-column: 1 / -1;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--bg-tertiary);
-}
+.port-others { display: grid; grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); gap: 8px 14px; margin: 0; padding: 6px 10px 4px 23px; font-size: 12px; }
+.port-others dt { padding-top: 2px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.port-others dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.port-chip { padding: 1px 7px; border-radius: 6px; background: var(--surface-subtle); color: var(--text-primary); font-family: var(--font-mono); font-variant-numeric: tabular-nums; user-select: text; }
 
-.res-meter > span {
-  display: block;
-  height: 100%;
-  background: var(--accent-primary);
-}
+/* 資源：一列一部分，底色長短＝記憶體占比 */
+.res-total { display: flex; gap: 14px; color: var(--text-secondary); font-size: 12px; }
+.res-total strong { margin-left: 5px; color: var(--text-primary); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.res-list, .res-list .mon-more[open] { display: flex; flex-direction: column; gap: 3px; }
+.res-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 68px; align-items: center; gap: 10px; min-height: 30px; padding: 2px 10px; border-radius: var(--radius-sm); background: linear-gradient(to right, var(--accent-soft) var(--fill, 0%), var(--surface-subtle) var(--fill, 0%)); font-size: 12.5px; }
+.res-name { overflow-wrap: anywhere; }
+.res-cpu, .res-mem { color: var(--text-secondary); font-variant-numeric: tabular-nums; text-align: right; }
+.res-mem { color: var(--text-primary); }
 
 .quota-bar-side {
   display: flex;

@@ -9,6 +9,7 @@ import {
   electronAPI,
   cleanIpcError,
   openSettingsPage,
+  switchPage,
   resolveTranslateModelKey
 } from './app.js'
 import {
@@ -22,6 +23,7 @@ import {
 } from './model-picker.js'
 import { initPdfTranslate, refreshPdfTranslate, isPdfRunning, detachPdfFile } from './pdf-translate.js'
 import { registerRetireGuard } from './page-windows.js'
+import { setIcon } from './ws-tool-icons.js'
 
 /** @type {{ value: string, label: string, ready: boolean }[]} */
 let modelOpts = []
@@ -38,13 +40,6 @@ async function refreshModelBar() {
   modelOpts = translateOptions(status.models || {}, settings)
   fillSelect(select, modelOpts, currentTranslateValue(settings))
   updateCharCount()
-  const hint = document.getElementById('translateModelHint')
-  if (hint) {
-    const msg = readinessHint(select, modelOpts)
-    hint.textContent = msg
-    hint.classList.toggle('is-warning', !!msg)
-    hint.classList.toggle('hidden', !msg)
-  }
 }
 
 /**
@@ -168,9 +163,10 @@ export function initTranslatePage() {
     error: document.getElementById('translateError')
   }
 
-  el.openSettingsBtn?.addEventListener('click', () => openSettingsPage('cloud'))
+  el.openSettingsBtn?.addEventListener('click', () => (
+    settings?.translator === 'cloud' ? openSettingsPage('cloud') : switchPage('hfmodels', 'recommend')
+  ))
   el.modelSelect = document.getElementById('translatePageModel')
-  el.modelHint = document.getElementById('translateModelHint')
   el.modelSelect?.addEventListener('change', async () => {
     await applyTranslateChoice(el.modelSelect.value)
     warnNotReady(readinessHint(el.modelSelect, modelOpts))
@@ -271,7 +267,7 @@ export async function prewarmTranslatePage() {
 
   const gen = ++prewarmGen
   prewarmInFlight = true
-  if (el.status) el.status.textContent = '翻譯：準備模型…'
+  if (el.status) el.status.textContent = '準備模型…'
   try {
     const r = await electronAPI.engine.acquire('translate', { asr: false, llm: true })
     if (gen !== prewarmGen) {
@@ -355,26 +351,21 @@ async function syncEngineForSettings() {
 async function refreshUiState() {
   settings = settings || (await getSettings())
   const translator = settings.translator === 'cloud' ? 'cloud' : 'local'
-  let statusLabel = '翻譯：檢查中…'
   let canTranslate = false
   let bannerMsg = ''
 
   if (translator === 'local') {
-    statusLabel = '翻譯：本地 LLM'
     const st = await electronAPI.models.status().catch(() => null)
     const llmKey = resolveTranslateModelKey(settings, st?.models)
     if (!st?.models?.[llmKey]?.downloaded) {
-      bannerMsg = '本地翻譯模型未下載，請到 Local SI → 推薦下載。'
-      statusLabel = '翻譯：本地 LLM（模型未下載）'
+      bannerMsg = '翻譯模型還沒下載'
     } else {
       canTranslate = true
     }
   } else {
     const cloud = resolveCloudTranslate(settings)
-    statusLabel = cloud.modelId ? `翻譯：雲端 · ${cloud.modelId}` : '翻譯：雲端 LLM'
     if (!cloud.ready) {
-      bannerMsg = '雲端翻譯尚未設定完整，請到設定 → 模型設定確認 API URL、API Key 與模型。'
-      statusLabel = '翻譯：雲端 LLM（未設定）'
+      bannerMsg = '雲端翻譯還沒設好'
     } else {
       canTranslate = true
     }
@@ -383,8 +374,10 @@ async function refreshUiState() {
   if (el.banner) {
     el.banner.classList.toggle('hidden', !bannerMsg)
     if (el.bannerText && bannerMsg) el.bannerText.textContent = bannerMsg
+    if (el.openSettingsBtn) el.openSettingsBtn.textContent = translator === 'cloud' ? '前往設定' : '前往下載'
   }
-  if (el.status) el.status.textContent = statusLabel
+  // 平常不寫：用哪顆模型上面的下拉已經看得到，只有準備中才說一聲
+  if (el.status) el.status.textContent = ''
   if (el.runBtn) {
     if (isTranslating) {
       el.runBtn.disabled = false
@@ -649,7 +642,8 @@ function setSpeakBtnState(pane, active) {
   const btn = pane === 'input' ? el.speakInputBtn : el.speakOutputBtn
   if (!btn) return
   btn.setAttribute('aria-pressed', active ? 'true' : 'false')
-  btn.textContent = active ? '⏹ 停止' : '🔊 朗讀'
+  btn.textContent = active ? '停止' : '朗讀'
+  setIcon(btn, active ? 'stop' : 'speaker')
 }
 
 /**

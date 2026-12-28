@@ -306,8 +306,8 @@
 
 /* 模型名不截字：截成「…」的那筆等於沒有那筆資料 */
 .hf-result-name {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -331,7 +331,7 @@
 
 .hf-detail-title {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--title-lg);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -350,9 +350,9 @@
 .hf-options > summary,
 .hf-readme h3 {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: var(--title-sm);
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .hf-options > summary {
@@ -397,8 +397,8 @@
 
 .hf-panel h2 {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--title-md);
+  font-weight: 700;
 }
 
 .hf-model-head {
@@ -417,7 +417,7 @@
 
 .hf-model-name {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
   /* 模型 id 很長而且沒有空白可斷；截成「…」等於看不到是哪一顆 */
   overflow-wrap: anywhere;
 }
@@ -473,8 +473,8 @@
 }
 
 .hf-variant-quant {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -656,6 +656,8 @@
   padding: 8px 0;
 }
 
+.hf-gpu-head b { font-weight: 500; }
+
 .hf-gpu-head {
   display: flex;
   justify-content: space-between;
@@ -685,8 +687,8 @@
 
 .hf-log summary {
   cursor: pointer;
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 700;
+  font-size: var(--title-sm);
 }
 
 .hf-log pre {
@@ -780,8 +782,8 @@
 }
 
 .hf-setting-label {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .hf-setting-value {
@@ -848,8 +850,8 @@
 
 .hf-field > span {
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .hf-field-wide {

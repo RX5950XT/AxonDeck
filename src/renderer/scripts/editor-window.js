@@ -11,6 +11,9 @@ import { mountBigText } from './big-text-view.js'
 import { showMenu } from './ws-menu.js'
 import { initPreview, paintPreview as paintPreviewKind, previewDelay, syncPreviewTo } from './editor-preview.js'
 import { ENCODING_LABELS, mountStatus, paintEncoding, paintEol } from './editor-status.js'
+import { applyKeyHints, keyHint } from './key-hint.js'
+
+applyKeyHints()
 
 const api = /** @type {any} */ (window).electronAPI.editorFile
 if (/** @type {any} */ (window).electronAPI?.platform) {
@@ -235,7 +238,7 @@ async function reload() {
 /** 狀態列「以其他編碼重新開啟」：亂碼時換一個編碼解 */
 async function reopen(encoding) {
   if (state.dirty) {
-    const discard = await askConfirm('還有沒儲存的修改', { desc: '用其他編碼重新開啟會捨棄這些修改（之後仍可按 Ctrl+Z 拿回來）。', confirmText: '重新開啟', danger: true })
+    const discard = await askConfirm('還有沒儲存的修改', { desc: `用其他編碼重新開啟會捨棄這些修改（之後仍可按 ${keyHint('Ctrl+Z')} 拿回來）。`, confirmText: '重新開啟', danger: true })
     if (!discard) return
   }
   const result = await api.load(encoding)
@@ -323,11 +326,11 @@ function moreMenu() {
   const minimap = readPref(MINIMAP_KEY, 'on') === 'on'
   const whitespace = readPref(WHITESPACE_KEY, 'off') === 'on'
   showMenu({ x: rect.right - 240, y: rect.bottom + 4 }, [
-    { label: '開啟檔案…', hint: 'Ctrl+O', onSelect: () => void openPicked() },
-    { label: '另存新檔…', hint: 'Ctrl+Shift+S', disabled: !ready, onSelect: () => void saveAs() },
+    { label: '開啟檔案…', hint: keyHint('Ctrl+O'), onSelect: () => void openPicked() },
+    { label: '另存新檔…', hint: keyHint('Ctrl+Shift+S'), disabled: !ready, onSelect: () => void saveAs() },
     { sep: true },
     { label: state.diff ? '關閉比較' : '比較未儲存的變更', disabled: !ready, onSelect: () => void compareWithSaved() },
-    { label: '尋找與取代', hint: 'Ctrl+H', disabled: !ready, onSelect: () => runAction('editor.action.startFindReplaceAction') },
+    { label: '尋找與取代', hint: keyHint('Ctrl+H'), disabled: !ready, onSelect: () => runAction('editor.action.startFindReplaceAction') },
     { label: '指令選擇區', hint: 'F1', disabled: !ready, onSelect: () => runAction('editor.action.quickCommand') },
     { sep: true },
     { label: '縮圖地圖', checked: minimap, disabled: !ready, onSelect: () => toggleOption(MINIMAP_KEY, !minimap, (on) => ({ minimap: { enabled: on } })) },
@@ -373,7 +376,7 @@ function bindUi() {
     // 連按兩次結束不要疊兩個詢問
     if (asking) return
     asking = true
-    const discard = await askConfirm('還有沒儲存的修改', { desc: '關閉後這些修改會不見。想留下就先按取消，再按 Ctrl+S 儲存。', confirmText: '不儲存，直接關閉', danger: true })
+    const discard = await askConfirm('還有沒儲存的修改', { desc: `關閉後這些修改會不見。想留下就先按取消，再按 ${keyHint('Ctrl+S')} 儲存。`, confirmText: '不儲存，直接關閉', danger: true })
     asking = false
     if (discard) api.close()
   })

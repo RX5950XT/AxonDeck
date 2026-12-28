@@ -3,8 +3,8 @@
 body { margin: 0; padding: 24px; background: var(--app-bg); color: var(--text-primary); font: 14px/1.6 var(--font-sans); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-h1 { margin: 0; font-size: 24px; font-weight: 600; }
-h2 { margin: 0 0 8px; font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: var(--title-lg); font-weight: 700; }
+h2 { margin: 0 0 8px; font-size: var(--title-md); font-weight: 700; overflow-wrap: anywhere; }
 #status { margin: 10px 0 20px; min-height: 23px; color: var(--text-secondary); }
 #status.error { color: var(--danger); }
 main { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 28px; }
@@ -30,7 +30,7 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .views button[aria-selected=true] { border-bottom-color: var(--accent-primary); color: var(--text-primary); font-weight: 600; }
 #shortcutView { display: flex; flex-direction: column; gap: 16px; max-width: 880px; }
 .shortcut-card { border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-glass); padding: 16px 20px; }
-.shortcut-card h2 { font-size: 16px; margin: 0 0 6px; }
+.shortcut-card h2 { font-size: var(--title-sm); margin: 0 0 6px; }
 .shortcut-row { display: grid; grid-template-columns: minmax(0, 1fr) 200px auto 150px; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border-color); }
 .shortcut-row:first-of-type { border-top: 0; }
 .shortcut-name { overflow-wrap: anywhere; }

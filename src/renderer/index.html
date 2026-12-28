@@ -299,7 +299,7 @@
 
                 <section class="cc-view hidden" data-tab="plugins" aria-label="外掛">
                   <div class="cc-view-head">
-                    <p class="cc-view-note">一個外掛可以包好幾個 Skills、子代理、MCP 和自動動作。</p>
+                    <p class="cc-view-note">Skills、子代理、MCP 的組合包</p>
                     <button type="button" id="ccAddPluginBtn" class="btn btn-primary btn-sm">安裝外掛</button>
                   </div>
                   <div class="cc-view-body">
@@ -322,7 +322,7 @@
 
                 <section class="cc-view hidden" data-tab="hooks" aria-label="Hooks">
                   <div class="cc-view-head">
-                    <p class="cc-view-note">Hooks 是「碰到某件事就自動跑一個程式」。這裡只能看，要改就改設定檔。</p>
+                    <p class="cc-view-note">事件發生時自動執行的程式；要改請編輯設定檔</p>
                   </div>
                   <div class="cc-view-body">
                     <div class="cc-groups cc-extra" data-kind="hooks" aria-live="polite"></div>
@@ -361,7 +361,7 @@
                     id="chatInput"
                     class="chat-input"
                     rows="1"
-                    placeholder="輸入訊息…（可貼上或拖入圖片）"
+                    placeholder="輸入訊息…"
                   ></textarea>
                   <div class="chat-composer-bar">
                     <button
@@ -431,11 +431,11 @@
                         class="btn-icon"
                         title="管理系統提示"
                         aria-label="管理系統提示"
-                      >⚙</button>
+                       data-ic="settings"></button>
                     </div>
                     <select id="chatModelSelect" class="select chat-model-select" aria-label="聊天模型"></select>
                     <span class="composer-spacer"></span>
-                    <span class="composer-hint" id="chatComposerHint">Enter 送出 · Shift+Enter 換行</span>
+                    <span class="composer-hint" id="chatComposerHint"><kbd class="keycap">Enter</kbd> 送出　<kbd class="keycap">Shift+Enter</kbd> 換行</span>
                     <button type="button" id="chatSendBtn" class="btn btn-primary chat-send-btn">送出</button>
                   </div>
                   <input
@@ -461,11 +461,11 @@
               ></div>
               <aside id="chatBrowser" class="chat-browser chat-browser-part" aria-label="瀏覽器" hidden>
                 <div class="ws-browser-bar">
-                  <button type="button" id="chatBrowserBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁">←</button>
-                  <button type="button" id="chatBrowserReloadBtn" class="btn-icon" title="重新整理" aria-label="重新整理">⟳</button>
+                  <button type="button" id="chatBrowserBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁" data-ic="back"></button>
+                  <button type="button" id="chatBrowserReloadBtn" class="btn-icon" title="重新整理" aria-label="重新整理" data-ic="refresh"></button>
                   <span id="chatBrowserUrl" class="chat-browser-url"></span>
                   <button type="button" id="chatBrowserExternalBtn" class="btn-icon" title="用系統瀏覽器開" aria-label="用系統瀏覽器開"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg></button>
-                  <button type="button" id="chatBrowserCloseBtn" class="btn-icon" title="關閉" aria-label="關閉瀏覽器">✕</button>
+                  <button type="button" id="chatBrowserCloseBtn" class="btn-icon" title="關閉" aria-label="關閉瀏覽器" data-ic="close"></button>
                 </div>
                 <div id="chatBrowserFrame" class="ws-browser-frame"></div>
               </aside>
@@ -490,9 +490,7 @@
                       aria-label="新增分頁"
                       aria-haspopup="true"
                       aria-expanded="false"
-                    >
-                      ＋
-                    </button>
+                     data-ic="plus"></button>
                   </div>
                 </div>
 
@@ -509,15 +507,15 @@
                     maxlength="200"
                   />
                   <span class="term-find-count" id="termFindCount" aria-live="polite"></span>
-                  <button type="button" id="termFindPrev" class="btn-icon" title="上一個（Shift+Enter）" aria-label="上一個">↑</button>
-                  <button type="button" id="termFindNext" class="btn-icon" title="下一個（Enter）" aria-label="下一個">↓</button>
-                  <button type="button" id="termFindClose" class="btn-icon" title="關閉（Esc）" aria-label="關閉搜尋">✕</button>
+                  <button type="button" id="termFindPrev" class="btn-icon" title="上一個（Shift+Enter）" aria-label="上一個" data-ic="up"></button>
+                  <button type="button" id="termFindNext" class="btn-icon" title="下一個（Enter）" aria-label="下一個" data-ic="down"></button>
+                  <button type="button" id="termFindClose" class="btn-icon" title="關閉（Esc）" aria-label="關閉搜尋" data-ic="close"></button>
                 </div>
 
                 <div class="ws-surfaces" id="wsSurfaces">
                   <div id="termEmpty" class="term-empty">
                     <h2>工作區</h2>
-                    <p class="page-desc">加一個資料夾開始，或按「＋」開終端機。</p>
+                    <p class="page-desc">加入資料夾，或按「＋」開終端機</p>
                   </div>
                   <div id="termHost" class="term-host hidden"></div>
 
@@ -566,10 +564,10 @@
                         <div class="ws-find-row">
                           <input type="text" id="wsFindInput" class="input input-sm ws-find-input" placeholder="尋找…" aria-label="尋找" />
                           <span class="ws-find-count" id="wsFindCount">0/0</span>
-                          <button type="button" id="wsFindPrevBtn" class="btn-icon ws-find-btn" title="上一個 (Shift+Enter)" aria-label="上一個結果">↑</button>
-                          <button type="button" id="wsFindNextBtn" class="btn-icon ws-find-btn" title="下一個 (Enter)" aria-label="下一個結果">↓</button>
-                          <button type="button" id="wsFindToggleReplaceBtn" class="btn-icon ws-find-btn" title="切換取代 (Ctrl+H)" aria-label="顯示取代">⇄</button>
-                          <button type="button" id="wsFindCloseBtn" class="btn-icon ws-find-btn" title="關閉 (Esc)" aria-label="關閉尋找">✕</button>
+                          <button type="button" id="wsFindPrevBtn" class="btn-icon ws-find-btn" title="上一個 (Shift+Enter)" aria-label="上一個結果" data-ic="up"></button>
+                          <button type="button" id="wsFindNextBtn" class="btn-icon ws-find-btn" title="下一個 (Enter)" aria-label="下一個結果" data-ic="down"></button>
+                          <button type="button" id="wsFindToggleReplaceBtn" class="btn-icon ws-find-btn" title="切換取代 (Ctrl+H)" aria-label="顯示取代" data-ic="proxy"></button>
+                          <button type="button" id="wsFindCloseBtn" class="btn-icon ws-find-btn" title="關閉 (Esc)" aria-label="關閉尋找" data-ic="close"></button>
                         </div>
                         <div class="ws-replace-row" id="wsReplaceRow" hidden>
                           <input type="text" id="wsReplaceInput" class="input input-sm ws-find-input" placeholder="取代為…" aria-label="取代" />
@@ -658,15 +656,9 @@
                   -->
                   <div id="wsBrowser" class="ws-browser" hidden>
                     <div class="ws-browser-bar">
-                      <button type="button" id="wsBrowserBackBtn" class="btn-icon" title="上一頁 (Alt+←)" aria-label="上一頁" disabled>
-                        ←
-                      </button>
-                      <button type="button" id="wsBrowserFwdBtn" class="btn-icon" title="下一頁 (Alt+→)" aria-label="下一頁" disabled>
-                        →
-                      </button>
-                      <button type="button" id="wsBrowserReloadBtn" class="btn-icon" title="重新整理 (Ctrl+R / F5)" aria-label="重新整理">
-                        ⟳
-                      </button>
+                      <button type="button" id="wsBrowserBackBtn" class="btn-icon" title="上一頁 (Alt+←)" aria-label="上一頁" disabled data-ic="back"></button>
+                      <button type="button" id="wsBrowserFwdBtn" class="btn-icon" title="下一頁 (Alt+→)" aria-label="下一頁" disabled data-ic="forward"></button>
+                      <button type="button" id="wsBrowserReloadBtn" class="btn-icon" title="重新整理 (Ctrl+R / F5)" aria-label="重新整理" data-ic="refresh"></button>
                       <input
                         type="url"
                         id="wsBrowserUrl"
@@ -675,9 +667,7 @@
                         aria-label="網址"
                       />
                       <div id="wsBrowserActions" class="ws-browser-actions" role="group" aria-label="擴充功能圖示" hidden></div>
-                      <button type="button" id="wsBrowserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能">
-                        🧩
-                      </button>
+                      <button type="button" id="wsBrowserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能" data-ic="puzzle"></button>
                       <button type="button" id="wsBrowserDevBtn" class="btn-icon" title="開發人員工具 (F12)" aria-label="開發人員工具">
                         ⛭
                       </button>
@@ -688,9 +678,9 @@
                     <div class="ws-browser-find" id="wsBrowserFind" hidden role="search">
                       <input type="text" class="input input-sm ws-browser-find-input" id="wsBrowserFindInput" placeholder="在網頁中尋找" aria-label="在網頁中尋找" maxlength="200" />
                       <span class="ws-browser-find-count" id="wsBrowserFindCount" aria-live="polite"></span>
-                      <button type="button" id="wsBrowserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個">↑</button>
-                      <button type="button" id="wsBrowserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個">↓</button>
-                      <button type="button" id="wsBrowserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找">✕</button>
+                      <button type="button" id="wsBrowserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個" data-ic="up"></button>
+                      <button type="button" id="wsBrowserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個" data-ic="down"></button>
+                      <button type="button" id="wsBrowserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找" data-ic="close"></button>
                     </div>
                     <!-- 真的瀏覽器：每個分頁一顆 <webview>，由 JS 建立放進這個容器
                          （partition 持久＝登入狀態留著；popup 交給 main 的系統瀏覽器） -->
@@ -747,9 +737,7 @@
                 <div class="ws-right-body" id="wsPanelFiles" role="tabpanel" hidden>
                   <div class="ws-right-head">
                     <span class="ws-right-project" id="wsFilesProject"></span>
-                    <button type="button" id="wsFilesRevealBtn" class="btn-icon" title="在檔案頁開啟" aria-label="在 App 的檔案頁開啟這個專案">
-                      🗁
-                    </button>
+                    <button type="button" id="wsFilesRevealBtn" class="btn-icon" title="在檔案頁開啟" aria-label="在 App 的檔案頁開啟這個專案" data-ic="folder"></button>
                     <button type="button" id="wsFilesSearchBtn" class="btn-icon" title="在專案裡搜尋" aria-label="在專案裡搜尋" aria-pressed="false">
                       <svg viewBox="0 0 24 24" aria-hidden="true">
                         <circle cx="10.5" cy="10.5" r="6" />
@@ -808,7 +796,7 @@
                     <section class="ws-git-sec" data-sec="worktree">
                       <div class="ws-git-sec-head">
                         <button type="button" class="ws-git-sec-toggle" aria-expanded="false" aria-controls="wsGitSecWorktree">工作樹</button>
-                        <button type="button" id="wsWorktreeAddBtn" class="btn-icon" title="新增工作樹" aria-label="新增工作樹">＋</button>
+                        <button type="button" id="wsWorktreeAddBtn" class="btn-icon" title="新增工作樹" aria-label="新增工作樹" data-ic="plus"></button>
                       </div>
                       <div class="ws-git-sec-body" id="wsGitSecWorktree" hidden>
                         <div class="ws-worktrees" id="wsWorktrees" aria-label="git 工作樹"></div>
@@ -873,21 +861,20 @@
                       <section class="cc-panel" aria-labelledby="ocTitle">
                         <div class="cc-panel-head">
                           <h2 id="ocTitle" class="cc-panel-title">OpenCode</h2>
-                          <button type="button" id="ocAddBtn" class="btn btn-secondary btn-sm">＋ 供應商</button>
+                          <button type="button" id="ocAddBtn" class="btn btn-secondary btn-sm" data-ic="plus">供應商</button>
                         </div>
-                        <p class="cc-panel-note">OpenCode 自己的供應商與模型，跟「模型設定」分開。</p>
                         <div class="cc-slots">
                           <label for="ocModelSelect">預設模型</label><select id="ocModelSelect" class="select"></select>
                         </div>
                         <div id="ocProviderList" class="cc-list" role="list" aria-label="OpenCode 供應商"></div>
-                        <p id="ocLoading" class="cc-panel-note" role="status">正在問 OpenCode 有哪些模型…</p>
-                        <p id="ocEmpty" class="cc-panel-note hidden">OpenCode 還沒有供應商，按「＋ 供應商」新增。</p>
+                        <p id="ocLoading" class="cc-panel-note" role="status">讀取中…</p>
+                        <p id="ocEmpty" class="cc-panel-note hidden">還沒有供應商</p>
                         <p id="ocPath" class="cc-panel-desc"></p>
                       </section>
                     </div>
                     <div class="quota-drawer-panel cu-root" id="quotaDrawerStats" role="region" aria-label="用量統計" hidden>
                       <div class="cu-dash-head">
-                        <h2 id="cuTitle" class="cc-panel-title">用量統計</h2>
+                        <h2 id="cuTitle" class="cc-tools-title">用量統計</h2>
                         <span id="cuSyncedAt" class="cu-synced">尚未掃描</span>
                         <div class="cu-head-actions">
                             <div id="cuRangeGroup" class="agy-range" role="group" aria-label="統計時間範圍">
@@ -945,30 +932,28 @@
                         </section>
                         </div>
                       </div>
-                      <p id="cuFootnote" class="cu-footnote">花費依 API 公開單價估算；訂閱方案扣的是額度，不是這筆錢。</p>
+                      <p id="cuFootnote" class="cu-footnote">花費為 API 單價估算，非訂閱扣款</p>
                     </div>
                     <!-- Port 與資源：App 各部分吃掉的 CPU／記憶體 ＋ 本機正在監聽的 TCP 埠（皆自動更新） -->
                     <div class="quota-drawer-panel" id="quotaDrawerResources" role="region" aria-label="本機 Port 與資源佔用" hidden>
-                      <section class="quota-monitor-section" aria-label="AxonDeck 資源佔用">
-                        <div class="cu-dash-head">
-                          <h2 class="cc-panel-title">AxonDeck 資源佔用</h2>
-                          <span id="resTotal" class="cu-synced"></span>
-                        </div>
-                        <div id="resList" class="res-list" role="table" aria-label="各部分資源"></div>
-                        <p id="resNote" class="cu-footnote"></p>
+                      <section class="mon-section" aria-label="本機 Port">
+                        <h2 class="mon-title">Port</h2>
+                        <div class="port-list" id="wsPortList"><span class="port-skeleton"></span><span class="port-skeleton"></span></div>
                       </section>
-                      <section class="quota-monitor-section" aria-label="本機正在監聽">
-                        <div class="cu-dash-head">
-                          <h2 class="cc-panel-title">本機正在監聽</h2>
+                      <section class="mon-section" aria-label="AxonDeck 資源佔用">
+                        <div class="mon-head">
+                          <h2 class="mon-title">AxonDeck</h2>
+                          <span id="resTotal" class="res-total"></span>
                         </div>
-                        <div class="ws-port-list" id="wsPortList" aria-label="本機 Port"></div>
+                        <div id="resList" class="res-list"></div>
+                        <p id="resNote" class="live-error" role="alert" hidden></p>
                       </section>
                     </div>
                     <!-- 額度顯示設定：⚙ 打開的小面板，改了就自動存（quota-bar.js），點外面就收 -->
                     <div class="quota-drawer-panel usage-panel" id="quotaDrawerSettings" role="region" aria-labelledby="usageSettingsTitle" hidden>
                       <header class="usage-panel-head">
                         <h2 id="usageSettingsTitle" class="cc-panel-title">額度顯示設定</h2>
-                        <span id="usageSettingsState" class="usage-panel-hint" role="status" aria-live="polite">改了自動儲存・順序在額度條上拖曳</span>
+                        <span id="usageSettingsState" class="usage-panel-hint" role="status" aria-live="polite">自動儲存</span>
                       </header>
                       <section class="usage-section" aria-labelledby="usageProvidersTitle">
                         <h3 id="usageProvidersTitle" class="usage-section-title">顯示的工具</h3>
@@ -978,7 +963,7 @@
                         <h3 id="usageBarTitle" class="usage-section-title">條上顯示</h3>
                         <div id="usageBarToggles" class="usage-chips"></div>
                         <div class="setting-row usage-row">
-                          <label for="usageAgyPools" class="setting-row-title">Antigravity 顯示哪一池</label>
+                          <label for="usageAgyPools" class="setting-row-title">Antigravity</label>
                           <select id="usageAgyPools" class="select usage-select">
                             <option value="both">Gemini＋Claude</option>
                             <option value="gemini">只有 Gemini</option>
@@ -991,14 +976,14 @@
                         <label class="setting-row usage-row">
                           <span class="setting-row-text">
                             <span class="setting-row-title">額度快重置提醒</span>
-                            <span class="setting-row-desc">週／月額度 6 小時內重置還沒用完、Codex／Antigravity 重置次數快過期時跳通知</span>
+                            <span class="setting-row-desc">快重置還沒用完時通知</span>
                           </span>
                           <input type="checkbox" id="usageResetReminder" class="switch" />
                         </label>
                       </section>
                       <section class="usage-section" aria-labelledby="usageWarmTitle">
                         <h3 id="usageWarmTitle" class="usage-section-title">5 小時窗口預熱</h3>
-                        <p class="usage-section-desc">自動偵測：5 小時窗口一重置、還沒開始算，就送一句「hi」讓它馬上計時（App 要開著）。</p>
+                        <p class="usage-section-desc">重置後自動送一句「hi」開始計時</p>
                         <div id="usageWarmToggles" class="settings-rows"></div>
                       </section>
                     </div>
@@ -1022,7 +1007,7 @@
                   </div>
                   <div class="quota-bar-side">
                     <span class="quota-last-sync" id="quotaLastSync" role="status" aria-live="polite">尚未同步</span>
-                    <button type="button" id="quotaSettingsBtn" class="btn-icon quota-bar-btn" title="顯示設定" aria-label="額度顯示設定" aria-expanded="false" aria-controls="quotaDrawer">⚙</button>
+                    <button type="button" id="quotaSettingsBtn" class="btn-icon quota-bar-btn" title="顯示設定" aria-label="額度顯示設定" aria-expanded="false" aria-controls="quotaDrawer" data-ic="settings"></button>
                   </div>
                   <div id="quotaPopover" class="quota-popover" popover="manual" aria-label="額度詳情"></div>
                   <p id="quotaSortStatus" class="visually-hidden" aria-live="polite"></p>
@@ -1061,22 +1046,28 @@
               ></div>
               <div class="ws-browser browser-main" id="browserMain">
                 <div class="ws-browser-bar">
-                  <button type="button" id="browserBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁" disabled>←</button>
-                  <button type="button" id="browserFwdBtn" class="btn-icon" title="下一頁" aria-label="下一頁" disabled>→</button>
-                  <button type="button" id="browserReloadBtn" class="btn-icon" title="重新整理" aria-label="重新整理">⟳</button>
+                  <button type="button" id="browserBackBtn" class="btn-icon" title="上一頁 (Alt+←)" aria-label="上一頁" disabled data-ic="back"></button>
+                  <button type="button" id="browserFwdBtn" class="btn-icon" title="下一頁 (Alt+→)" aria-label="下一頁" disabled data-ic="forward"></button>
+                  <button type="button" id="browserReloadBtn" class="btn-icon" title="重新整理 (F5)" aria-label="重新整理" data-ic="refresh"></button>
                   <input type="text" id="browserUrl" class="input input-sm ws-browser-url" placeholder="輸入網址或搜尋（Google AI Mode）" aria-label="網址或搜尋" />
                   <div id="browserActions" class="ws-browser-actions" role="group" aria-label="擴充功能圖示" hidden></div>
-                  <button type="button" id="browserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能">🧩</button>
+                  <button type="button" id="browserExtBtn" class="btn-icon" title="擴充功能" aria-label="擴充功能" data-ic="puzzle"></button>
                   <button type="button" id="browserExternalBtn" class="btn-icon" title="用系統瀏覽器開" aria-label="用系統瀏覽器開"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg></button>
                 </div>
                 <div class="ws-browser-find" id="browserFind" hidden role="search">
                   <input type="text" class="input input-sm ws-browser-find-input" id="browserFindInput" placeholder="在網頁中尋找" aria-label="在網頁中尋找" maxlength="200" />
                   <span class="ws-browser-find-count" id="browserFindCount" aria-live="polite"></span>
-                  <button type="button" id="browserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個">↑</button>
-                  <button type="button" id="browserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個">↓</button>
-                  <button type="button" id="browserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找">✕</button>
+                  <button type="button" id="browserFindPrev" class="btn-icon" title="上一個 (Shift+Enter)" aria-label="上一個" data-ic="up"></button>
+                  <button type="button" id="browserFindNext" class="btn-icon" title="下一個 (Enter)" aria-label="下一個" data-ic="down"></button>
+                  <button type="button" id="browserFindClose" class="btn-icon" title="關閉 (Esc)" aria-label="關閉尋找" data-ic="close"></button>
                 </div>
-                <div id="browserFrame" class="ws-browser-frame"></div>
+                <div id="browserFrame" class="ws-browser-frame">
+                  <div class="ws-browser-error" id="browserError" hidden role="alert">
+                    <p class="ws-browser-error-title">開不了這個網頁</p>
+                    <p class="ws-browser-error-note" id="browserErrorNote"></p>
+                    <button type="button" id="browserRetryBtn" class="btn btn-secondary btn-sm">再試一次</button>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
@@ -1091,14 +1082,14 @@
               <div class="ex-tabs">
                 <div class="ex-tab-strip" id="exTabStrip" role="tablist" aria-label="檔案分頁"></div>
                 <button type="button" id="exTabAddBtn" class="btn-icon ex-tab-add"
-                        title="新增分頁（Ctrl+T）" aria-label="新增分頁">＋</button>
+                        title="新增分頁（Ctrl+T）" aria-label="新增分頁" data-ic="plus"></button>
               </div>
               <header class="ex-toolbar">
                 <div class="ex-nav-btns" role="group" aria-label="瀏覽">
-                  <button type="button" id="exBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁" disabled>←</button>
-                  <button type="button" id="exForwardBtn" class="btn-icon" title="下一頁" aria-label="下一頁" disabled>→</button>
-                  <button type="button" id="exUpBtn" class="btn-icon" title="上一層" aria-label="上一層">↑</button>
-                  <button type="button" id="exRefreshBtn" class="btn-icon" title="重新整理（F5）" aria-label="重新整理">⟳</button>
+                  <button type="button" id="exBackBtn" class="btn-icon" title="上一頁" aria-label="上一頁" disabled data-ic="back"></button>
+                  <button type="button" id="exForwardBtn" class="btn-icon" title="下一頁" aria-label="下一頁" disabled data-ic="forward"></button>
+                  <button type="button" id="exUpBtn" class="btn-icon" title="上一層" aria-label="上一層" data-ic="up"></button>
+                  <button type="button" id="exRefreshBtn" class="btn-icon" title="重新整理（F5）" aria-label="重新整理" data-ic="refresh"></button>
                 </div>
                 <div class="ex-pathbar" id="exPathBar" title="點一下可輸入路徑">
                   <nav id="exCrumbs" class="ex-crumbs" aria-label="目前路徑"></nav>
@@ -1111,12 +1102,12 @@
                   <span id="exSearchHint" class="ex-search-hint" role="status"></span>
                 </div>
                 <button type="button" id="exScopeBtn" class="btn-icon ex-second-scope"
-                        aria-pressed="true" title="搜尋整機檔案" aria-label="搜尋範圍：整機">🌐</button>
+                        aria-pressed="true" title="搜尋整機檔案" aria-label="搜尋範圍：整機" data-ic="browser"></button>
               </header>
               <div class="ex-cmdrow">
                 <div class="ex-cmdbar" id="exCmdBar" role="toolbar" aria-label="檔案操作"></div>
                 <details class="ex-search-filters" id="exSearchFilters">
-                  <summary>篩選</summary>
+                  <summary class="btn-icon" title="篩選" aria-label="篩選" data-ic="filter"></summary>
                   <div class="ex-search-filter-popover">
                     <label>類型
                       <select id="exSearchType" class="select">
@@ -1137,27 +1128,27 @@
                   </div>
                 </details>
                 <div class="ex-toolbar-actions">
-                  <button type="button" id="exNewFolderBtn" class="btn btn-secondary btn-sm">新增資料夾</button>
-                  <button type="button" id="exNewFileBtn" class="btn btn-secondary btn-sm">新增檔案</button>
+                  <button type="button" id="exNewFolderBtn" class="btn-icon" title="新增資料夾" aria-label="新增資料夾" data-ic="folder-plus"></button>
+                  <button type="button" id="exNewFileBtn" class="btn-icon" title="新增檔案" aria-label="新增檔案" data-ic="file-plus"></button>
                   <button type="button" id="exEmptyBinBtn" class="btn btn-secondary btn-sm" hidden>清空資源回收筒</button>
                   <select id="exSort" class="select ex-second-sort" aria-label="排序">
                     <option value="name">名稱</option>
                     <option value="date">修改時間</option>
                     <option value="size">大小</option>
                   </select>
-                  <button type="button" id="exSortDir" class="btn-icon" title="排序方向" aria-label="排序方向">↑</button>
-                  <button type="button" id="exFolderSizesBtn" class="btn btn-secondary btn-sm" aria-pressed="false" title="背景計算每個資料夾的大小，可依大小排序">資料夾大小</button>
-                  <button type="button" id="exViewListBtn" class="btn-icon" title="清單" aria-label="清單檢視" aria-pressed="true">☰</button>
-                  <button type="button" id="exViewGridBtn" class="btn-icon" title="圖示" aria-label="圖示檢視" aria-pressed="false">▦</button>
-                  <button type="button" id="exDualBtn" class="btn btn-secondary btn-sm" aria-pressed="false">雙欄</button>
-                  <button type="button" id="exDetailToggleBtn" class="btn btn-secondary btn-sm" aria-pressed="true">收合詳情</button>
+                  <button type="button" id="exSortDir" class="btn-icon" title="排序方向" aria-label="排序方向" data-ic="up"></button>
+                  <button type="button" id="exFolderSizesBtn" class="btn-icon" aria-pressed="false" title="算出每個資料夾多大" aria-label="資料夾大小" data-ic="pie"></button>
+                  <button type="button" id="exViewListBtn" class="btn-icon" title="清單" aria-label="清單檢視" aria-pressed="true" data-ic="list"></button>
+                  <button type="button" id="exViewGridBtn" class="btn-icon" title="圖示" aria-label="圖示檢視" aria-pressed="false" data-ic="grid"></button>
+                  <button type="button" id="exDualBtn" class="btn-icon" aria-pressed="false" title="雙欄" aria-label="雙欄" data-ic="columns"></button>
+                  <button type="button" id="exDetailToggleBtn" class="btn-icon" aria-pressed="true" title="詳情" aria-label="詳情" data-ic="panel-right"></button>
                 </div>
               </div>
               <div class="ex-body">
                 <aside class="ex-sidebar" id="exSidebar">
                   <div class="ex-side-head">
                     <p class="ex-side-label">位置</p>
-                    <button type="button" id="exPlaceAddBtn" class="btn-icon" title="新增位置" aria-label="新增位置">+</button>
+                    <button type="button" id="exPlaceAddBtn" class="btn-icon" title="新增位置" aria-label="新增位置" data-ic="plus"></button>
                   </div>
                   <div id="exPlaces" class="ex-side-list" role="list"></div>
                   <p class="ex-side-label">磁碟</p>
@@ -1185,14 +1176,14 @@
                   <div class="ex-tabs ex-second-tabs">
                     <div class="ex-tab-strip" id="exSecondTabStrip" role="tablist" aria-label="右欄分頁"></div>
                     <button type="button" id="exSecondTabAddBtn" class="btn-icon ex-tab-add"
-                            title="新增右欄分頁" aria-label="新增右欄分頁">＋</button>
+                            title="新增右欄分頁" aria-label="新增右欄分頁" data-ic="plus"></button>
                   </div>
                   <header class="ex-second-head">
                     <div class="ex-second-row">
                       <div class="ex-second-nav">
-                        <button type="button" id="exSecondBack" class="btn-icon" title="上一頁" aria-label="右欄上一頁" disabled>←</button>
-                        <button type="button" id="exSecondForward" class="btn-icon" title="下一頁" aria-label="右欄下一頁" disabled>→</button>
-                        <button type="button" id="exSecondUp" class="btn-icon" title="上一層" aria-label="右欄上一層">↑</button>
+                        <button type="button" id="exSecondBack" class="btn-icon" title="上一頁" aria-label="右欄上一頁" disabled data-ic="back"></button>
+                        <button type="button" id="exSecondForward" class="btn-icon" title="下一頁" aria-label="右欄下一頁" disabled data-ic="forward"></button>
+                        <button type="button" id="exSecondUp" class="btn-icon" title="上一層" aria-label="右欄上一層" data-ic="up"></button>
                       </div>
                       <div id="exSecondDrives" class="ex-second-drives" role="group" aria-label="右欄磁碟"></div>
                       <div class="ex-pathbar ex-second-pathbar" id="exSecondPathBar" title="點一下可輸入路徑">
@@ -1205,9 +1196,9 @@
                       <input type="search" id="exSecondSearch" class="input" placeholder="篩選目前資料夾…" aria-label="右欄搜尋" autocomplete="off">
                       <span id="exSecondSearchHint" class="ex-search-hint" role="status"></span>
                       <button type="button" id="exSecondScopeBtn" class="btn-icon ex-second-scope"
-                              aria-pressed="false" title="只篩這個資料夾" aria-label="搜尋範圍：只篩這個資料夾">📁</button>
+                              aria-pressed="false" title="只篩這個資料夾" aria-label="搜尋範圍：只篩這個資料夾" data-ic="folder"></button>
                       <details class="ex-search-filters ex-second-filters" id="exSecondSearchFilters" hidden>
-                        <summary>篩選</summary>
+                        <summary class="btn-icon" title="篩選" aria-label="篩選" data-ic="filter"></summary>
                         <div class="ex-search-filter-popover">
                           <label>類型
                             <select id="exSecondSearchType" class="select">
@@ -1232,9 +1223,9 @@
                         <option value="date">修改時間</option>
                         <option value="size">大小</option>
                       </select>
-                      <button type="button" id="exSecondSortDir" class="btn-icon" title="右欄排序方向" aria-label="右欄排序方向">↑</button>
-                      <button type="button" id="exSecondViewListBtn" class="btn-icon" title="清單" aria-label="右欄清單檢視" aria-pressed="true">☰</button>
-                      <button type="button" id="exSecondViewGridBtn" class="btn-icon" title="圖示" aria-label="右欄圖示檢視" aria-pressed="false">▦</button>
+                      <button type="button" id="exSecondSortDir" class="btn-icon" title="右欄排序方向" aria-label="右欄排序方向" data-ic="up"></button>
+                      <button type="button" id="exSecondViewListBtn" class="btn-icon" title="清單" aria-label="右欄清單檢視" aria-pressed="true" data-ic="list"></button>
+                      <button type="button" id="exSecondViewGridBtn" class="btn-icon" title="圖示" aria-label="右欄圖示檢視" aria-pressed="false" data-ic="grid"></button>
                     </div>
                   </header>
                   <div class="ex-cmdbar ex-second-cmdbar" id="exSecondCmdBar" role="toolbar" aria-label="右欄檔案操作"></div>
@@ -1308,7 +1299,7 @@
                     <div id="hfSearchResults" class="hf-results" role="listbox"
                          aria-label="搜尋結果" aria-live="polite"></div>
                     <div id="hfDetail" class="hf-detail" aria-live="polite">
-                      <p class="setting-hint">點左邊模型，看 README 與每個量化的大小與可行性。</p>
+                      <p class="setting-hint">選一個模型看詳情</p>
                     </div>
                   </div>
                 </section>
@@ -1334,7 +1325,6 @@
                       </select>
                       <button type="button" id="hfLoadBtn" class="btn btn-secondary" disabled>載入</button>
                     </div>
-                    <p class="setting-hint" id="hfServerHint">聊天頁的本機模型會自動連這裡（有金鑰保護，外部程式用不了）。</p>
                     <dl class="hf-specs hidden" id="hfServerSpecs"></dl>
                     <dl class="hf-specs hidden" id="hfUsageSpecs"></dl>
                   </section>
@@ -1367,7 +1357,6 @@
                       <span id="modelsPathText" class="models-path-text" title="點擊開啟模型資料夾">…</span>
                       <button type="button" id="openModelsFolderBtn" class="btn btn-secondary btn-sm">開啟資料夾</button>
                     </div>
-                    <p class="setting-hint">語音轉文字與翻譯頁用的模型；要用哪一顆在各功能頁上方選。</p>
                     <div id="modelList" class="model-list" aria-live="polite"></div>
                   </section>
 
@@ -1379,7 +1368,7 @@
                     <div class="hf-infer-grid">
                       <div>
                         <div class="hf-occupancy" role="group" aria-label="占用">
-                          <span class="hf-setting-label">占用</span>
+                          <span class="settings-subsection-title">占用</span>
                           <div id="hfOccupancy" class="hf-gpu-meters" aria-label="CPU 與記憶體占用">
                             <p class="setting-hint">讀取占用…</p>
                           </div>
@@ -1406,7 +1395,7 @@
                         <div class="hf-setting-row hf-token-setting">
                           <div class="hf-setting-text">
                             <span class="hf-setting-label">Hugging Face Token</span>
-                            <span class="setting-hint">只有 gated repo 需要。</span>
+                            <span class="setting-hint">下載受限模型才需要</span>
                           </div>
                           <div class="hf-token-row">
                             <input type="password" id="hfTokenInput" class="input" placeholder="hf_…"
@@ -1472,7 +1461,7 @@
                   <button type="button" id="axonRightClose" class="chat-list-btn" title="收起收藏欄" aria-label="收起收藏欄"></button>
                 </div>
                 <div class="axon-right-body">
-                  <p id="axonBookmarkEmpty" class="axon-right-empty">在回答底下點「收藏」，就能把重要內容收在這裡。</p>
+                  <p id="axonBookmarkEmpty" class="axon-right-empty">點回答下方的「收藏」</p>
                   <div id="axonBookmarkList" class="axon-bm-list"></div>
                 </div>
               </aside>
@@ -1480,8 +1469,8 @@
               <div class="chat-main axon-main" id="axonMain">
                 <div id="axonChatView" class="axon-chat-view">
                   <div id="axonBanner" class="translate-banner" role="status" hidden>
-                    <span>還沒有可以用的模型。到設定 → 模型設定新增供應商與模型就能開始。</span>
-                    <button type="button" id="axonOpenSettings" class="btn btn-secondary btn-sm">前往設定</button>
+                    <span>先接上一個模型</span>
+                    <button type="button" id="axonOpenSettings" class="btn btn-primary btn-sm">前往設定</button>
                   </div>
                   <div id="axonMessages" class="chat-messages axon-messages" role="log" aria-label="對話內容" tabindex="-1"></div>
                   <div id="axonAsk" class="axon-ask" role="region" aria-live="assertive" aria-label="Axon 要問你" hidden></div>
@@ -1494,14 +1483,14 @@
                     </div>
                     <div class="axon-voice-meta">
                       <span id="axonVoiceStatus" class="axon-voice-status">連線中…</span>
-                      <span id="axonVoiceHint" class="axon-voice-hint">再按一次麥克風或說結束即可關閉</span>
+                      <span id="axonVoiceHint" class="axon-voice-hint">再按一次麥克風結束</span>
                     </div>
                     <span id="axonVoiceWatchTag" class="axon-voice-watch-tag" hidden>持續看畫面中</span>
                   </div>
                   <div class="chat-composer" id="axonComposer">
                     <div id="axonQuotes" class="axon-quotes" aria-label="已引用追問的段落" hidden></div>
                     <div id="axonAttachments" class="axon-chips" hidden></div>
-                    <textarea id="axonInput" class="chat-input" rows="1" aria-label="交代 Axon 做事" placeholder="交代一件事…（可拖檔案、貼圖片、反白文字追問）"></textarea>
+                    <textarea id="axonInput" class="chat-input" rows="1" aria-label="交代 Axon 做事" placeholder="交代一件事…"></textarea>
                     <div class="chat-composer-bar">
                       <button type="button" id="axonAttach" class="composer-btn" title="附加檔案" aria-label="附加檔案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.5 12 20a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" /></svg></button>
                       <button type="button" id="axonModelBtn" class="axon-model-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="axonModelPopover">
@@ -1522,12 +1511,12 @@
                     <header class="axon-subpage-head">
                       <div>
                         <h1 id="axonSchedulesTitle">排程</h1>
-                        <p id="axonScheduleNote">AxonDeck 開著就會自動執行（縮到右下角也算）；沒開而錯過的，下次打開會補做一次。</p>
+                        <p id="axonScheduleNote">AxonDeck 開著時自動執行，錯過的下次補做</p>
                       </div>
                       <span id="axonScheduleSummary" class="axon-subpage-badge"></span>
                     </header>
                     <div id="axonScheduleEmpty" class="axon-empty-card">
-                      <p>目前沒有排程。在任何對話直接交代時間與事項即可建立，例如：</p>
+                      <p>在對話裡直接說就會建立：</p>
                       <div id="axonScheduleExamples" class="axon-example-list"></div>
                     </div>
                     <ul id="axonScheduleList" class="axon-schedules"></ul>
@@ -1551,7 +1540,7 @@
                         <div class="axon-set-card-head">
                           <div>
                             <h2><label for="axonMemory">長期記憶</label></h2>
-                            <p>記下你的習慣與喜好，主對話與所有頻道共用；一行一句，不要放密碼。</p>
+                            <p>一行一句，所有對話共用；別放密碼</p>
                           </div>
                           <span id="axonMemoryCounter" class="axon-subpage-badge"></span>
                         </div>
@@ -1565,14 +1554,13 @@
                         <div class="axon-set-group-head">
                           <div>
                             <h2>模型與語音</h2>
-                            <p>同步自「設定 → 模型設定」裡標記對應用途的模型。</p>
                           </div>
                           <button type="button" id="axonGoModelSettings" class="btn btn-secondary btn-sm">管理模型</button>
                         </div>
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <label for="axonVoiceModel" class="axon-set-label">即時語音模型</label>
-                            <small>端到端語音通話使用（例如 gemini-4-live）</small>
+                            <small>例如 gemini-4-live</small>
                           </div>
                           <div class="axon-set-item-ctrl">
                             <select id="axonVoiceModel" class="select"></select>
@@ -1581,7 +1569,6 @@
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <label for="axonVoiceName" class="axon-set-label">語音聲線</label>
-                            <small>即時語音回覆的聲音風格</small>
                           </div>
                           <div class="axon-set-item-ctrl">
                             <select id="axonVoiceName" class="select"></select>
@@ -1591,7 +1578,7 @@
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <label for="axonImageModel" class="axon-set-label">生圖模型</label>
-                            <small>未設定時會停用對話生圖</small>
+                            <small>沒選就不能生圖</small>
                           </div>
                           <div class="axon-set-item-ctrl">
                             <select id="axonImageModel" class="select"></select>
@@ -1600,7 +1587,6 @@
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <span class="axon-set-label">完整對話紀錄</span>
-                            <small>主對話與各頻道的原文紀錄與圖庫</small>
                           </div>
                           <div class="axon-set-item-ctrl axon-set-item-ctrl-auto">
                             <button type="button" id="axonRecords" class="btn btn-secondary btn-sm">打開資料夾</button>
@@ -1613,14 +1599,14 @@
                         <div class="axon-set-group-head">
                           <div>
                             <h2>懸浮視窗</h2>
-                            <p id="axonOverlayNote">隨時在任何視窗上方叫出主對話，支援打字、看畫面與語音。</p>
+                            <p id="axonOverlayNote">在任何視窗上方叫出主對話</p>
                           </div>
                           <button type="button" id="axonOpenOverlay" class="btn btn-primary btn-sm">立即開啟</button>
                         </div>
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <span class="axon-set-label">喚出快捷鍵</span>
-                            <small id="axonHotkeyNote">點一下按鈕再按下組合鍵（例如 Alt+`）</small>
+                            <small id="axonHotkeyNote">例如 Alt+`</small>
                           </div>
                           <div class="axon-set-item-ctrl axon-set-item-ctrl-auto">
                             <button type="button" id="axonHotkeyBtn" class="btn btn-secondary btn-sm axon-hotkey-btn">未設定（點此錄製）</button>
@@ -1631,7 +1617,7 @@
                           <div class="axon-set-item-top">
                             <div class="axon-set-item-meta">
                               <span class="axon-set-label">多螢幕扭頭跟隨</span>
-                              <small id="axonGazeNote">依視線把懸浮視窗切到正在看的螢幕，全程本機處理不存畫面</small>
+                              <small id="axonGazeNote">看哪個螢幕就跟到哪；畫面不離開本機</small>
                             </div>
                             <div class="axon-set-tools">
                               <span id="axonGazeState" class="axon-subpage-badge">已關閉</span>
@@ -1656,7 +1642,7 @@
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <span class="axon-set-label">看畫面螢幕亮邊</span>
-                            <small id="axonGlowNote">查看螢幕時亮起柔和光邊提醒，不進截圖、不擋滑鼠</small>
+                            <small id="axonGlowNote">AI 在看螢幕時亮起光邊</small>
                           </div>
                           <div class="axon-set-tools">
                             <button type="button" id="axonTestGlow" class="btn btn-secondary btn-sm">測試</button>
@@ -1668,14 +1654,13 @@
                         <div class="axon-set-group-head">
                           <div>
                             <h2>語音喚醒與播報</h2>
-                            <p>喊出喚醒詞立刻叫出懸浮語音，排程到點可自動唸出提醒。</p>
                           </div>
                         </div>
                         <div class="axon-set-item axon-set-item-stack">
                           <div class="axon-set-item-top">
                             <div class="axon-set-item-meta">
                               <span class="axon-set-label">本機喚醒詞</span>
-                              <small>全程本機辨識、聲音不上雲端；只在即時通話時自動暫停</small>
+                              <small>聲音不離開這台電腦</small>
                             </div>
                             <div class="axon-set-tools">
                               <span id="axonWakeState" class="axon-subpage-badge">尚未下載</span>
@@ -1699,7 +1684,7 @@
                                 <div class="axon-wake-meter" aria-hidden="true"><div id="axonWakeMeterFill" class="axon-wake-meter-fill"></div></div>
                               </div>
                               <div class="axon-set-tools">
-                                <button type="button" id="axonWakeInstall" class="btn btn-primary btn-sm">下載模型（約 45 MB）</button>
+                                <button type="button" id="axonWakeInstall" class="btn btn-primary btn-sm">下載（45 MB）</button>
                                 <button type="button" id="axonWakeRemove" class="btn btn-secondary btn-sm" hidden>移除模型</button>
                               </div>
                             </div>
@@ -1709,7 +1694,7 @@
                         <div class="axon-set-item">
                           <div class="axon-set-item-meta">
                             <span class="axon-set-label">排程語音播報</span>
-                            <small>提醒到點時以語音唸出內容（通話中改由 Live 口頭插播）</small>
+                            <small>到點時唸出提醒</small>
                           </div>
                           <input type="checkbox" id="axonRemindVoice" class="switch" aria-label="開啟排程提醒語音唸出" />
                         </div>
@@ -1720,7 +1705,6 @@
                         <div class="axon-set-card-head">
                           <div>
                             <h2>擴充工具（MCP）</h2>
-                            <p>與「AI 設定」頁共用，需要時才按需連線。</p>
                           </div>
                           <div class="axon-set-tools">
                             <input type="search" id="axonMcpFilter" class="input axon-filter-input" placeholder="篩選工具…" aria-label="篩選 MCP 工具" />
@@ -1750,7 +1734,7 @@
                         <div class="axon-set-group-head">
                           <div>
                             <h2>搜尋金鑰（選填）</h2>
-                            <p>不填即使用免費額度；額度用完時會自動改用這裡的金鑰。</p>
+                            <p>免費額度用完才會用到</p>
                           </div>
                         </div>
                         <div class="axon-set-item">
@@ -1828,7 +1812,7 @@
                   <span id="handsLivePose" class="hands-live-pill" hidden></span>
                   <span id="handsStats" class="hands-live-stats" hidden></span>
                   <div id="handsStageHint" class="hands-stage-empty">
-                    <p>伸出食指就能當滑鼠用。畫面全程只在本機算，不存檔、不上傳。</p>
+                    <p>伸出食指當滑鼠；畫面不離開本機</p>
                     <p id="handsDownloadNote"></p>
                     <button type="button" id="handsStartBtn" class="btn btn-primary btn-sm">開啟手勢滑鼠</button>
                   </div>
@@ -1842,7 +1826,7 @@
                     <button type="button" id="handsPracticeReset" class="btn btn-secondary btn-sm">重練</button>
                   </header>
                   <div id="handsPracticeOff" class="hands-practice-off">
-                    <span id="handsPracticeOffText">先開啟手勢滑鼠再練習。</span>
+                    <span id="handsPracticeOffText">開啟後就能練習</span>
                     <button type="button" id="handsPracticeStart" class="btn btn-secondary btn-sm">開啟</button>
                   </div>
                   <nav id="handsPracticeTabs" class="hands-practice-tabs" role="tablist" aria-label="練習關卡">
@@ -1870,7 +1854,7 @@
                       <span>追蹤鏡頭</span>
                       <select class="select" id="handsCamera" disabled><option value="">讀取鏡頭中…</option></select>
                     </label>
-                    <small id="handsCameraNote" class="hands-share-note">AxonDeck 別的功能也在用鏡頭時，會自動共用同一顆。</small>
+                    <small id="handsCameraNote" class="hands-share-note"></small>
                   </div>
                 </section>
                 <section class="hands-card hands-guide" aria-label="手勢一覽">
@@ -1884,7 +1868,7 @@
                     <div data-state="lift"><dt><span class="hands-move-dot"></span>手張開</dt><dd>提起暫停</dd></div>
                     <div data-state="talk"><dt><span class="hands-move-dot"></span>打電話手勢（拇指小指伸）</dt><dd>語音輸入</dd></div>
                   </dl>
-                  <p class="hands-hint">連按兩下 Esc 隨時停止 · 碰一下真滑鼠暫停 2 秒</p>
+                  <p class="hands-hint"><kbd class="keycap">Esc</kbd> <kbd class="keycap">Esc</kbd> 停止　碰真滑鼠暫停 2 秒</p>
                 </section>
               </aside>
             </div>
@@ -1902,12 +1886,12 @@
                 </header>
                 <ul id="studioCameraSetup" class="studio-setup" hidden>
                   <li data-step="download"><span class="studio-step-text"><strong>下載去背與找臉模型</strong><span id="studioCameraSize"></span></span><button type="button" class="btn btn-primary btn-sm" data-action="download-camera">下載</button></li>
-                  <li data-step="install"><span class="studio-step-text"><strong>安裝虛擬鏡頭</strong><span>Windows 會問一次要不要允許。裝好後，Discord 等視訊軟體的鏡頭清單會一直有「AxonDeck Camera」可以選。</span></span><button type="button" class="btn btn-primary btn-sm" data-action="install-camera">安裝</button></li>
+                  <li data-step="install"><span class="studio-step-text"><strong>安裝虛擬鏡頭</strong><span>Windows 會問一次要不要允許</span></span><button type="button" class="btn btn-primary btn-sm" data-action="install-camera">安裝</button></li>
                 </ul>
                 <p id="studioCameraProblem" class="studio-problem" role="alert" hidden></p>
                 <div class="studio-stage" id="studioStage">
                   <img id="studioPreview" alt="鏡頭預覽" hidden />
-                  <p id="studioStageHint">預覽只在這台電腦顯示，按下才會開鏡頭。</p>
+                  <p id="studioStageHint">預覽只有你看得到</p>
                 </div>
                 <div class="studio-stage-bar">
                   <button type="button" class="btn btn-secondary btn-sm" id="studioPreviewBtn" aria-pressed="false" disabled>開啟預覽</button>
@@ -1934,13 +1918,13 @@
                 <details class="studio-more">
                   <summary>進階設定</summary>
                   <div class="studio-fields">
-                    <label class="studio-field"><span class="studio-label">去背品質</span><select class="select" data-kind="camera" data-key="quality"><option value="auto">自動（顯示卡太忙就改輕量）</option><option value="gpu">高品質（用顯示卡）</option><option value="light">輕量（用處理器）</option></select></label>
+                    <label class="studio-field"><span class="studio-label">去背品質</span><select class="select" data-kind="camera" data-key="quality"><option value="auto">自動</option><option value="gpu">高品質（用顯示卡）</option><option value="light">輕量（用處理器）</option></select></label>
                     <label class="studio-field" data-for="gpu"><span class="studio-label">顯示卡</span><select class="select" data-kind="camera" data-key="gpu"></select></label>
                     <label class="studio-field"><span class="studio-label">左右翻轉</span><input type="checkbox" class="switch" data-kind="camera" data-key="mirror" /></label>
                     <div class="studio-field" id="studioShareCamera"><span class="studio-label">多個程式同時用</span><button type="button" class="btn btn-secondary btn-sm" data-action="camera-settings">開啟 Windows 設定</button></div>
                     <div class="studio-field" id="studioRemoveCamera"><span class="studio-label">虛擬鏡頭</span><button type="button" class="btn btn-secondary btn-sm" data-action="uninstall-camera">從這台電腦移除</button></div>
                   </div>
-                  <p id="studioShareHint" class="studio-hint">要讓兩個程式同時用虛擬鏡頭：在 Windows 設定點「AxonDeck Camera」，按「進階相機選項」的「編輯」，打開「允許多個應用程式同時使用相機」。</p>
+                  <p id="studioShareHint" class="studio-hint">AxonDeck Camera › 進階相機選項 › 允許多個應用程式同時使用</p>
                 </details>
               </section>
               <!-- 右：麥克風 -->
@@ -1961,7 +1945,7 @@
                 </div>
                 <div class="studio-sample">
                   <button type="button" class="btn btn-secondary" id="studioSampleBtn" disabled>錄 5 秒試聽</button>
-                  <p id="studioSampleHint" class="studio-hint">說幾句話，比較處理前後的差別。錄音聽完就丟，不會存檔。</p>
+                  <p id="studioSampleHint" class="studio-hint">比較處理前後；錄音不會存檔</p>
                   <div id="studioSampleResult" class="studio-sample-result" hidden>
                     <label><span>處理前</span><audio id="studioBefore" controls></audio></label>
                     <label><span>處理後</span><audio id="studioAfter" controls></audio></label>
@@ -2111,15 +2095,13 @@
                   <section class="fan-card fan-chassis-card">
                     <header class="fan-card-head">
                       <h2>機殼配置</h2>
-                      <span class="fan-card-hint">斜上方視角示意圖</span>
                     </header>
                     <div id="fanChassis" class="fan-chassis"></div>
-                    <p class="fan-hint">位置靠聽的：用「識別」讓那顆全速轉幾秒。</p>
+                    <p class="fan-hint">按「識別」聽是哪一顆在轉</p>
                   </section>
                   <section class="fan-card fan-list-card">
                     <header class="fan-card-head">
                       <h2>風扇通道</h2>
-                      <span class="fan-card-hint">點一列展開設定</span>
                     </header>
                     <div id="fanList" class="fan-list"></div>
                     <div id="fanEditor" class="fan-editor" hidden></div>
@@ -2157,7 +2139,7 @@
                 <div class="sysmon-stress-grid">
                   <section class="sysmon-stress-card">
                     <h2>CPU 壓力測試</h2>
-                    <p class="sysmon-stress-desc">多執行緒純運算壓滿核心；5 分鐘自動停止。</p>
+                    <p class="sysmon-stress-desc">壓滿所有核心，5 分鐘自動停止</p>
                     <div class="sysmon-stress-row">
                       <label for="sysmonCpuThreads">執行緒數</label>
                       <input id="sysmonCpuThreads" type="range" min="1" max="64" step="1" value="1" />
@@ -2173,7 +2155,7 @@
                   <section class="sysmon-stress-card">
                     <h2>GPU 壓力測試</h2>
                     <p class="sysmon-stress-desc">
-                      著色器壓滿 GPU，可另配 VRAM。畫面卡頓是正常的；5 分鐘自動停止。
+                      壓滿顯示卡，畫面會卡；5 分鐘自動停止
                     </p>
                     <div id="sysmonGpuPick" class="sysmon-gpu-pick" hidden></div>
                     <div class="sysmon-stress-row">
@@ -2204,7 +2186,7 @@
 
                   <section class="sysmon-stress-card">
                     <h2>記憶體壓力測試</h2>
-                    <p class="sysmon-stress-desc">配置並持續寫入記憶體；停止即釋放。</p>
+                    <p class="sysmon-stress-desc">持續寫入記憶體</p>
                     <div class="sysmon-stress-row">
                       <label for="sysmonMemSize">配置容量</label>
                       <input id="sysmonMemSize" type="range" min="1" max="64" step="1" value="4" />
@@ -2219,7 +2201,7 @@
 
                   <section class="sysmon-stress-card">
                     <h2>磁碟測速</h2>
-                    <p class="sysmon-stress-desc">序列讀寫，測試檔跑完自動刪除；讀取值含系統快取。</p>
+                    <p class="sysmon-stress-desc">循序讀寫，跑完自動清掉測試檔</p>
                     <div class="sysmon-stress-row">
                       <label for="sysmonBenchDisk">測試位置</label>
                       <select id="sysmonBenchDisk" class="select">
@@ -2241,7 +2223,7 @@
                     <div id="sysmonBenchResult" class="sysmon-bench-result" role="status" aria-live="polite"></div>
                   </section>
                 </div>
-                <p class="oc-hint" id="ocHint">PBO／Curve Optimizer／功耗與時脈牆；只這次開機有效，過熱即還原。</p>
+                <p class="oc-hint" id="ocHint">只在這次開機有效，過熱自動還原</p>
                 <div class="oc-layout">
                   <section class="oc-card" id="ocCpuCard">
                     <header class="oc-card-head">
@@ -2370,7 +2352,7 @@
                   <option value="auto">自動偵測（不翻譯）</option>
                 </select>
               </div>
-              <p id="fileModelHint" class="setting-hint scope-models-hint hidden" role="status"></p>
+              <p id="fileModelHint" class="notice scope-models-hint hidden" role="status"></p>
             </div>
 
             <div class="stt-column stt-column-file">
@@ -2379,10 +2361,10 @@
             <!-- 拖放區域 -->
             <div id="dropZone" class="drop-zone">
               <div class="drop-zone-content">
-                <span class="drop-icon" aria-hidden="true">📂</span>
+                <span class="drop-icon" aria-hidden="true" data-ic="folder"></span>
                 <div class="drop-copy">
-                  <p class="drop-text">拖放音訊檔案到這裡</p>
-                  <p class="drop-hint" title="支援 MP3, WAV, M4A, FLAC, OGG, AAC, WEBM">MP3、WAV、M4A、FLAC…，或從錄音清單拖過來</p>
+                  <p class="drop-text">拖入音訊檔</p>
+                  <p class="drop-hint" title="支援 MP3, WAV, M4A, FLAC, OGG, AAC, WEBM">MP3、WAV、M4A…</p>
                 </div>
                 <button id="selectFileBtn" class="btn btn-secondary btn-sm">選擇檔案</button>
               </div>
@@ -2397,14 +2379,12 @@
             <!-- 檔案資訊 -->
             <div id="fileInfo" class="file-info hidden">
               <div class="file-details">
-                <span class="file-icon">🎵</span>
+                <span class="file-icon" data-ic="speaker"></span>
                 <div class="file-meta">
                   <p class="file-name">filename.mp3</p>
                   <p class="file-size">2.5 MB</p>
                 </div>
-                <button id="clearFileBtn" class="btn-icon" type="button" title="移除檔案" aria-label="移除檔案">
-                  ❌
-                </button>
+                <button id="clearFileBtn" class="btn-icon" type="button" title="移除檔案" aria-label="移除檔案" data-ic="close"></button>
               </div>
             </div>
 
@@ -2532,11 +2512,13 @@
                       <span class="dict-switch-track" aria-hidden="true"></span>
                       <span class="dict-switch-label">啟用語音輸入</span>
                     </label>
-                    <p class="setting-hint">
-                      按住右 <kbd>Alt</kbd> 講話，放開貼上；點一下＝開始／結束，<kbd>Esc</kbd> 取消。
-                    </p>
+                    <ul class="dict-keys" aria-label="用法">
+                      <li>按住 <kbd class="keycap">右 Alt</kbd> 說話，放開貼上</li>
+                      <li>點一下 <kbd class="keycap">右 Alt</kbd> 開始／結束</li>
+                      <li><kbd class="keycap">Esc</kbd> 取消</li>
+                    </ul>
                     <p id="dictationHotkeyTipLinux" class="setting-hint dict-hotkey-note" hidden>
-                      <strong>X11：</strong>只能監聽右 Alt、無法攔截，前景程式也會收到這顆鍵。<strong>Wayland：</strong>只在 XWayland 視窗位於前景時有效。
+                      <strong>X11：</strong>前景程式也會收到右 Alt<strong>Wayland：</strong>只在 XWayland 視窗位於前景時有效。
                     </p>
                     <p id="dictationHotkeyNote" class="setting-hint dict-hotkey-note" hidden></p>
                   </div>
@@ -2609,7 +2591,7 @@
           <!-- 翻譯 -->
           <section id="page-speech" class="page" aria-label="文字轉語音">
             <div class="speech-workbench">
-              <div id="speechInstallNotice" class="speech-notice" hidden><span>這台電腦還沒有語音模型。下載後就能離線生成；也可以在右邊改用雲端。</span><button id="speechModelsBtn" type="button" class="btn btn-secondary btn-sm">前往 Local SI 推薦</button></div>
+              <div id="speechInstallNotice" class="speech-notice" hidden><span>先下載語音模型，或在右邊改用雲端</span><button id="speechModelsBtn" type="button" class="btn btn-secondary btn-sm">下載模型</button></div>
               <form id="speechForm" class="speech-studio" data-mode="design" data-script="whole" data-engine="local">
                 <!-- 左：稿子。上排選生成方式與工具，底部是字數與生成鈕 -->
                 <div id="speechEditor" class="speech-doc">
@@ -2639,7 +2621,7 @@
                     </div>
                   </div>
                   <div id="speechPronounce" class="speech-pronounce" hidden>
-                    <p class="speech-hint">生成前會把左邊的字換成右邊的念法，原稿不變。選取文字後按「讀音」可直接帶入。</p>
+                    <p class="speech-hint">左邊的字會念成右邊；原稿不變</p>
                     <ul id="speechPronounceList" class="speech-pronounce-list"></ul>
                     <div class="speech-pronounce-add"><input id="speechPronounceWord" class="input" maxlength="50" placeholder="原字，例如 重慶" aria-label="原字" /><span aria-hidden="true">念成</span><input id="speechPronounceSound" class="input" maxlength="50" placeholder="同音字，例如 崇慶" aria-label="念成" /><button id="speechPronounceAdd" type="button" class="btn btn-secondary btn-sm">加入</button></div>
                   </div>
@@ -2648,7 +2630,7 @@
                     <label for="speechText" id="speechTextLabel" class="visually-hidden">想說的話</label>
                     <textarea id="speechText" maxlength="100000" placeholder="寫下想讓聲音說的話…" aria-describedby="speechTextHint"></textarea>
                     <div id="speechCues" class="speech-cues" hidden>
-                      <p id="speechCuesEmpty" class="speech-cues-empty">匯入 SRT、VTT 或 ASS 字幕。台詞前寫「名字：」或字幕本身有角色欄，就能替每個角色配不同的聲音。</p>
+                      <p id="speechCuesEmpty" class="speech-cues-empty">匯入 SRT、VTT、ASS；「名字：台詞」可分角色</p>
                       <p id="speechCuesInfo" class="speech-hint" hidden></p>
                       <ol id="speechCueList" class="speech-cue-list"></ol>
                     </div>
@@ -2656,7 +2638,7 @@
                       <span id="speechCount" class="speech-count">0 / 100000</span>
                       <label id="speechStreamLabel" class="speech-stream"><input id="speechStream" type="checkbox" checked />邊生成邊播放</label>
                       <div class="speech-run">
-                        <span class="speech-kbd" aria-hidden="true">Ctrl + Enter</span>
+                        <kbd class="keycap speech-kbd" aria-hidden="true">Ctrl+Enter</kbd>
                         <button id="speechCancel" class="btn btn-secondary" type="button" hidden>停止</button>
                         <button id="speechGenerate" class="btn btn-primary speech-generate" type="submit" disabled aria-keyshortcuts="Control+Enter">生成語音</button>
                       </div>
@@ -2678,20 +2660,19 @@
                       </div>
                       <div id="speechSpeakers" class="speech-speakers" hidden>
                         <h3>角色聲音</h3>
-                        <p class="speech-hint">沒指定的角色用下方的聲音。指定保存的聲音後，該角色一律用那個聲音。</p>
+                        <p class="speech-hint">沒指定的角色用下方的聲音</p>
                         <ul id="speechSpeakerList"></ul>
                       </div>
                       <div id="speechDescribe" class="speech-field">
                         <label for="speechInstruction" id="speechInstructionLabel">描述你想要的聲音</label>
-                        <div id="speechPresets" class="speech-presets"><div class="speech-preset-head"><span>範本：點名稱套用，▶ 試聽</span><div class="speech-preset-lang" role="group" aria-label="範本語言"><button type="button" data-lang="zh" aria-pressed="true">中文</button><button type="button" data-lang="en" aria-pressed="false">English</button></div></div><ul id="speechPresetList"></ul></div>
+                        <div id="speechPresets" class="speech-presets"><div class="speech-preset-head"><span>範本</span><div class="speech-preset-lang" role="group" aria-label="範本語言"><button type="button" data-lang="zh" aria-pressed="true">中文</button><button type="button" data-lang="en" aria-pressed="false">English</button></div></div><ul id="speechPresetList"></ul></div>
                         <textarea id="speechInstruction" class="input" rows="4" maxlength="4000" placeholder="溫暖清晰的年輕女性聲音，像在和朋友聊天。"></textarea>
-                        <p class="speech-hint">聲音描述和台詞用同一種語言，效果較好。</p>
                       </div>
                       <div id="speechReference" class="speech-field" hidden>
                         <label id="speechVoiceLabel">選一個聲音</label>
                         <ul id="speechVoiceList" class="speech-voice-list" role="radiogroup" aria-labelledby="speechVoiceLabel"></ul>
-                        <div id="speechNewReference" class="speech-new-voice"><div id="speechReferenceInput"></div><label for="speechRefText">錄音裡說了什麼（自動辨識）</label><textarea id="speechRefText" class="input" rows="3" maxlength="10000" placeholder="選檔或錄音後自動辨識，可再手動修改；要和錄音裡說的一字不差。"></textarea><div class="speech-voice-row"><input id="speechVoiceName" class="input" maxlength="64" placeholder="取個名字（英數、-、_）" aria-label="聲音名稱" /><button id="speechSaveVoice" type="button" class="btn btn-secondary btn-sm">保存聲音</button></div><p class="speech-hint">5～20 秒、乾淨少雜音最好。保存後下次直接點選，不用再上傳。</p></div>
-                        <div id="speechToneGroup" class="speech-field"><label for="speechTone">語氣（可不填）</label><textarea id="speechTone" class="input" rows="2" maxlength="4000" placeholder="例如：慢慢說，語氣平靜而認真，最後一句帶一點笑意。"></textarea><p class="speech-hint">不填就照原聲說；填了會照這個語氣念。</p></div>
+                        <div id="speechNewReference" class="speech-new-voice"><div id="speechReferenceInput"></div><label for="speechRefText">錄音裡說了什麼（自動辨識）</label><textarea id="speechRefText" class="input" rows="3" maxlength="10000" placeholder="選檔或錄音後自動辨識，可再手動修改；要和錄音裡說的一字不差。"></textarea><div class="speech-voice-row"><input id="speechVoiceName" class="input" maxlength="64" placeholder="取個名字（英數、-、_）" aria-label="聲音名稱" /><button id="speechSaveVoice" type="button" class="btn btn-secondary btn-sm">保存聲音</button></div><p class="speech-hint">5～20 秒、少雜音最好</p></div>
+                        <div id="speechToneGroup" class="speech-field"><label for="speechTone">語氣（可不填）</label><textarea id="speechTone" class="input" rows="2" maxlength="4000" placeholder="例如：慢慢說，語氣平靜而認真，最後一句帶一點笑意。"></textarea><p class="speech-hint">不填就照原聲</p></div>
                       </div>
                       <details class="speech-advanced"><summary>進階設定</summary><div class="speech-params">
                         <label>指令強度（CFG）<input id="speechCfg" class="input" type="number" min="0" max="10" step="0.1" value="1" /></label>
@@ -2703,15 +2684,15 @@
                         <label>每段字數<input id="speechSplit" class="input" type="number" min="0" max="10000" value="600" /></label>
                         <label>生成上限<input id="speechMaxTokens" class="input" type="number" min="0" max="30000" value="750" /></label>
                         <label id="speechAcousticGroup" hidden>保留旋律<input id="speechAcoustic" class="input" type="number" min="0" max="15" value="0" /></label>
-                      </div><p class="speech-hint">CFG 越高越遵循指令，也可能讓聲音變粗糙。笑聲等表情可試 2～3；變聲的保留旋律只建議用於歌聲，超過 2 可能失真。重做單句時會自動換一個隨機種子。</p></details>
-                      <p class="speech-license">音訊只在這台電腦處理。Breeze 模型及生成內容限研究與非商業用途；克隆前請取得聲音使用權。<a href="https://huggingface.co/BreezeBlue/Breeze-TTS-2" target="_blank" rel="noreferrer">模型授權</a></p>
+                      </div><p class="speech-hint">CFG 建議：表情 2～3，變聲 2 以下。保留旋律適合歌聲。</p></details>
+                      <p class="speech-license">Breeze 限研究與非商業用途；克隆前請取得聲音使用權。<a href="https://huggingface.co/BreezeBlue/Breeze-TTS-2" target="_blank" rel="noreferrer">模型授權</a></p>
                     </div>
                     <div id="speechCloudVoice" class="speech-voice-section" hidden>
-                      <div id="cloudSpeechEmpty" class="speech-notice"><span>還沒有文字轉語音的雲端模型。到設定 → 模型設定，把用途選成「文字轉語音」。</span><button id="cloudSpeechSettings" type="button" class="btn btn-secondary btn-sm">前往設定</button></div>
+                      <div id="cloudSpeechEmpty" class="speech-notice"><span>先新增一個「文字轉語音」用途的模型</span><button id="cloudSpeechSettings" type="button" class="btn btn-secondary btn-sm">前往設定</button></div>
                       <div class="speech-field"><label for="cloudSpeechModel">模型</label><select id="cloudSpeechModel" class="input"></select></div>
-                      <div class="speech-field"><label for="cloudSpeechVoice">聲音名稱</label><input id="cloudSpeechVoice" class="input" value="alloy" maxlength="120" /><p class="speech-hint">填供應商支援的聲音 ID，例如 alloy。</p></div>
-                      <div class="speech-field"><label for="cloudSpeechSpeed">語速</label><input id="cloudSpeechSpeed" class="input" type="number" min="0.25" max="4" step="0.05" value="1" /><p class="speech-hint">1 是正常速度。</p></div>
-                      <p class="speech-license">雲端每次最多 4096 字，台詞會送到選取的供應商。結果一樣存成版本。</p>
+                      <div class="speech-field"><label for="cloudSpeechVoice">聲音名稱</label><input id="cloudSpeechVoice" class="input" value="alloy" maxlength="120" /><p class="speech-hint">供應商的聲音 ID，例如 alloy</p></div>
+                      <div class="speech-field"><label for="cloudSpeechSpeed">語速</label><input id="cloudSpeechSpeed" class="input" type="number" min="0.25" max="4" step="0.05" value="1" /></div>
+                      <p class="speech-license">台詞會送到選取的供應商，每次最多 4096 字</p>
                     </div>
                   </div>
                 </aside>
@@ -2725,7 +2706,7 @@
                   <button id="speechPlay" class="speech-play" type="button" aria-label="播放" disabled></button>
                   <div class="speech-dock-info">
                     <h2 id="speechResultTitle">你的聲音會出現在這裡</h2>
-                    <p><span id="speechTime" class="speech-time">00:00 / 00:00</span><span id="speechProgress" role="status" aria-live="polite">寫下台詞，按「生成語音」。</span></p>
+                    <p><span id="speechTime" class="speech-time">00:00 / 00:00</span><span id="speechProgress" role="status" aria-live="polite">寫好台詞就能生成</span></p>
                   </div>
                   <canvas id="speechWave" class="speech-wave-canvas speech-dock-wave" tabindex="0" aria-label="語音波形：點一下跳到該位置，空白鍵播放，左右鍵快轉 5 秒"></canvas>
                   <div class="speech-dock-tools">
@@ -2762,7 +2743,6 @@
                 <details class="translate-voice" name="translateTopbar">
                   <summary id="translateVoiceTitle">EdgeTTS</summary>
                   <div class="settings-card">
-                    <p class="settings-section-desc">需要連網。改了立刻生效。</p>
                     <div class="setting-group">
                       <label for="ttsRateInput">語速 <span id="ttsRateLabel" class="setting-value-label">1.0×</span></label>
                       <input
@@ -2774,35 +2754,34 @@
                         step="5"
                         value="0"
                       />
-                      <p class="setting-hint">0.5×（慢）— 1.0×（預設）— 2.0×（快）</p>
                     </div>
                     <div id="ttsVoicesFields" class="tts-voices-fields">
                       <div class="setting-group">
                         <label for="ttsVoiceZhTw">繁體中文</label>
                         <div class="tts-voice-row">
                           <select id="ttsVoiceZhTw" class="select select-full" data-tts-lang="zh-TW"></select>
-                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="zh-TW" aria-label="預覽繁體中文語音">▶ 試聽</button>
+                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="zh-TW" aria-label="預覽繁體中文語音" data-ic="play">試聽</button>
                         </div>
                       </div>
                       <div class="setting-group">
                         <label for="ttsVoiceZhCn">簡體中文</label>
                         <div class="tts-voice-row">
                           <select id="ttsVoiceZhCn" class="select select-full" data-tts-lang="zh-CN"></select>
-                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="zh-CN" aria-label="預覽簡體中文語音">▶ 試聽</button>
+                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="zh-CN" aria-label="預覽簡體中文語音" data-ic="play">試聽</button>
                         </div>
                       </div>
                       <div class="setting-group">
                         <label for="ttsVoiceEn">English</label>
                         <div class="tts-voice-row">
                           <select id="ttsVoiceEn" class="select select-full" data-tts-lang="en"></select>
-                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="en" aria-label="預覽 English 語音">▶ 試聽</button>
+                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="en" aria-label="預覽 English 語音" data-ic="play">試聽</button>
                         </div>
                       </div>
                       <div class="setting-group">
                         <label for="ttsVoiceJa">日本語</label>
                         <div class="tts-voice-row">
                           <select id="ttsVoiceJa" class="select select-full" data-tts-lang="ja"></select>
-                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="ja" aria-label="預覽日本語語音">▶ 試聽</button>
+                          <button type="button" class="btn btn-secondary btn-sm tts-preview-btn" data-tts-preview="ja" aria-label="預覽日本語語音" data-ic="play">試聽</button>
                         </div>
                       </div>
                     </div>
@@ -2817,13 +2796,13 @@
                         <span class="dict-switch-track" aria-hidden="true"></span>
                         <span class="dict-switch-label">內建學術名詞庫</span>
                       </label>
-                      <p id="translateGlossaryBuiltinHint" class="setting-hint">國家教育研究院學術名詞（數理化、天文地科、生命科學、材料、電機、資訊、機械、土木、化工、航太等 45 科，約 55 萬條片語），依政府資料開放授權條款使用。一詞多譯時，雲端模型依上下文挑；Index-Translate 只套用譯法唯一的詞。</p>
+                      <p id="translateGlossaryBuiltinHint" class="setting-hint">國家教育研究院 45 科、55 萬條，依政府資料開放授權條款使用</p>
                     </div>
                     <div class="setting-group">
-                      <label for="translateGlossaryInput">自訂術語（優先於內建），每行一個：英文=繁中</label>
+                      <label for="translateGlossaryInput">自訂術語（每行一個：英文=繁中）</label>
                       <textarea id="translateGlossaryInput" class="input translate-glossary-input" rows="12" maxlength="50000"
                         spellcheck="false" aria-describedby="translateGlossaryHint"></textarea>
-                      <p id="translateGlossaryHint" class="setting-hint">原文出現這個詞才套用，目標語言是繁體中文時有效。雲端模型與 Index-Translate 適用；LinguaForge 不支援。離開文字框就儲存。</p>
+                      <p id="translateGlossaryHint" class="setting-hint">翻成繁中時套用；LinguaForge 不支援</p>
                     </div>
                     <button type="button" id="translateGlossaryReset" class="btn btn-secondary btn-sm">恢復內建清單</button>
                   </div>
@@ -2835,11 +2814,10 @@
               <span id="translateBannerText">翻譯未開啟</span>
               <button type="button" id="translateOpenSettingsBtn" class="btn btn-secondary btn-sm">前往設定</button>
             </div>
-            <p id="translateModelHint" class="setting-hint model-bar-hint hidden" role="status"></p>
 
             <div class="translate-lang-bar">
               <div class="option-group">
-                <label id="translateSourceLangLabel">來源語言</label>
+                <label id="translateSourceLangLabel" class="visually-hidden">來源語言</label>
                 <div id="translateSourceLang" class="segmented lang-seg" role="group" aria-labelledby="translateSourceLangLabel">
                   <button type="button" class="seg-btn" data-value="auto">自動</button>
                   <button type="button" class="seg-btn" data-value="zh-TW">繁體中文（臺灣）</button>
@@ -2848,9 +2826,9 @@
                   <button type="button" class="seg-btn" data-value="ja">日本語</button>
                 </div>
               </div>
-              <button type="button" id="translateSwapBtn" class="btn btn-secondary translate-swap-btn" title="交換來源與目標語言" aria-label="交換來源與目標語言">⇄</button>
+              <button type="button" id="translateSwapBtn" class="btn btn-secondary translate-swap-btn" title="交換來源與目標語言" aria-label="交換來源與目標語言" data-ic="proxy"></button>
               <div class="option-group">
-                <label id="translateTargetLangLabel">目標語言</label>
+                <label id="translateTargetLangLabel" class="visually-hidden">目標語言</label>
                 <div id="translateTargetLang" class="segmented lang-seg" role="group" aria-labelledby="translateTargetLangLabel">
                   <button type="button" class="seg-btn" data-value="zh-TW">繁體中文（臺灣）</button>
                   <button type="button" class="seg-btn" data-value="zh-CN">簡體中文</button>
@@ -2873,16 +2851,16 @@
                   placeholder="輸入或貼上要翻譯的文字…"
                 ></textarea>
                 <div class="pane-toolbar">
-                  <button type="button" id="pdfTranslatePick" class="btn btn-secondary btn-sm">＋ 檔案</button>
-                  <button type="button" id="translateCopyInputBtn" class="btn btn-secondary btn-sm">📋 複製</button>
-                  <button type="button" id="translateSpeakInputBtn" class="btn btn-secondary btn-sm" aria-pressed="false">🔊 朗讀</button>
+                  <button type="button" id="pdfTranslatePick" class="btn btn-secondary btn-sm" data-ic="plus">檔案</button>
+                  <button type="button" id="translateCopyInputBtn" class="btn btn-secondary btn-sm" data-ic="copy">複製</button>
+                  <button type="button" id="translateSpeakInputBtn" class="btn btn-secondary btn-sm" aria-pressed="false" data-ic="speaker">朗讀</button>
                   <button type="button" id="translateClearInputBtn" class="btn btn-secondary btn-sm">清空</button>
                 </div>
                 <div class="file-attach">
                   <div id="pdfTranslateChip" class="file-chip" hidden>
                     <span id="pdfTranslateFile" class="file-chip-name"></span>
                     <button type="button" id="pdfTranslateRun" class="btn btn-primary btn-sm">翻譯檔案</button>
-                    <button type="button" id="pdfTranslateRemove" class="file-chip-remove" aria-label="移除附件">×</button>
+                    <button type="button" id="pdfTranslateRemove" class="file-chip-remove" aria-label="移除附件" data-ic="close"></button>
                   </div>
                   <div id="pdfTranslateOptions" class="file-options" hidden>
                     <label class="file-option">頁碼
@@ -2911,8 +2889,8 @@
                   placeholder="譯文會顯示在這裡"
                 ></textarea>
                 <div class="pane-toolbar">
-                  <button type="button" id="translateCopyOutputBtn" class="btn btn-secondary btn-sm">📋 複製</button>
-                  <button type="button" id="translateSpeakOutputBtn" class="btn btn-secondary btn-sm" aria-pressed="false" disabled title="請先翻譯">🔊 朗讀</button>
+                  <button type="button" id="translateCopyOutputBtn" class="btn btn-secondary btn-sm" data-ic="copy">複製</button>
+                  <button type="button" id="translateSpeakOutputBtn" class="btn btn-secondary btn-sm" aria-pressed="false" disabled title="請先翻譯" data-ic="speaker">朗讀</button>
                 </div>
                 <div id="pdfTranslateRoot" class="file-attach" aria-live="polite" hidden>
                   <progress id="pdfTranslateProgress" class="pdf-translate-progress" aria-label="檔案翻譯進度" hidden></progress>
@@ -2927,9 +2905,10 @@
               <button type="button" id="translateRunBtn" class="btn btn-primary">
                 翻譯
               </button>
-              <p class="setting-hint translate-hint">Ctrl+Enter 翻譯，長文自動分段；PDF 或圖片可＋檔案、拖入或貼上，按「翻譯檔案」輸出成 PDF，處理時仍可翻譯文字。</p>
+              <kbd class="keycap" aria-hidden="true">Ctrl+Enter</kbd>
+              <p class="setting-hint translate-hint">可拖入 PDF、圖片</p>
             </div>
-            <p id="translateStatus" class="translate-status">翻譯：檢查中…</p>
+            <p id="translateStatus" class="translate-status"></p>
             <p id="translateError" class="live-error hidden" role="alert"></p>
           </section>
 
@@ -2969,7 +2948,6 @@
                   <section class="settings-section" id="set-basic" data-section="basic">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">基本</h2>
-                      <p class="settings-section-desc">管理更新與啟動方式，變更會自動儲存。</p>
                     </header>
                     <div class="settings-card settings-basic-card">
                       <section class="settings-group" aria-labelledby="setUpdateTitle">
@@ -2988,7 +2966,6 @@
                           <label class="setting-row">
                             <span class="setting-row-text">
                               <span class="setting-row-title">自動下載新版本</span>
-                              <span class="setting-row-desc">下載完成後，結束 AxonDeck 時安裝</span>
                             </span>
                             <input id="autoUpdateInput" class="switch" type="checkbox" />
                           </label>
@@ -3000,14 +2977,14 @@
                           <label class="setting-row">
                             <span class="setting-row-text">
                               <span class="setting-row-title">關閉視窗時繼續在背景執行</span>
-                              <span class="setting-row-desc">AGY 反代不會中斷，token 也會自動續期。要結束請用系統匣圖示的「結束 AxonDeck」。</span>
+                              <span class="setting-row-desc">從系統匣圖示才會真的結束</span>
                             </span>
                             <input id="closeToTrayInput" class="switch" type="checkbox" />
                           </label>
                           <label class="setting-row">
                             <span class="setting-row-text">
                               <span class="setting-row-title">開機時自動啟動</span>
-                              <span class="setting-row-desc">直接縮在系統匣，不開視窗。</span>
+                              <span class="setting-row-desc">不開視窗，縮在系統匣</span>
                             </span>
                             <input id="startAtLoginInput" class="switch" type="checkbox" />
                           </label>
@@ -3020,7 +2997,6 @@
                   <section class="settings-section" id="set-appearance" data-section="appearance">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">外觀</h2>
-                      <p class="settings-section-desc">調整應用程式與終端機的主題，變更會立即套用並自動儲存。</p>
                     </header>
                     <div class="settings-card settings-basic-card">
                       <section class="settings-group" aria-labelledby="setThemeTitle">
@@ -3125,7 +3101,7 @@
                   <section class="settings-section" id="set-phone" data-section="phone">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">手機連線</h2>
-                      <p class="settings-section-desc">用手機的 AxonDeck 接著跟這台電腦的 AI 對話。內容只有你的手機和這台電腦看得懂，中繼站也看不到。</p>
+                      <p class="settings-section-desc">在手機上接著用這台電腦的 AI；全程加密</p>
                     </header>
                     <div class="settings-card settings-basic-card">
                       <section class="settings-group" aria-label="連線">
@@ -3160,7 +3136,7 @@
                       </section>
                       <section class="settings-group" aria-labelledby="phoneRelayTitle">
                         <h3 id="phoneRelayTitle" class="settings-group-title">中繼站</h3>
-                        <p class="setting-row-desc">手機不在家時，靠一台一直開著的伺服器把兩邊接起來。架設方式在專案的 native/axondeck-relay。</p>
+                        <p class="setting-row-desc">在外面也能連；架設方式見 native/axondeck-relay</p>
                         <div class="settings-rows">
                           <div class="setting-row">
                             <label class="setting-row-text" for="phoneRelayHost"><span class="setting-row-title">位址</span></label>
@@ -3179,14 +3155,13 @@
                   <section class="settings-section" id="set-cloud" data-section="cloud">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">模型設定</h2>
-                      <p class="settings-section-desc">所有模型都在這裡設一次，Claude Code、Axon、聊天、翻譯、語音共用。</p>
                       <p id="cloudSaveStatus" class="setting-hint" role="status" aria-live="polite">修改後自動儲存</p>
                     </header>
                     <div class="settings-card settings-basic-card">
                       <section class="settings-group" aria-labelledby="setProvidersTitle">
                         <div class="cloud-group-head">
                           <h3 id="setProvidersTitle" class="settings-group-title">供應商</h3>
-                          <button type="button" id="cloudAddProviderBtn" class="btn btn-secondary btn-sm">＋ 供應商</button>
+                          <button type="button" id="cloudAddProviderBtn" class="btn btn-secondary btn-sm" data-ic="plus">供應商</button>
                         </div>
                         <div id="cloudProviderList" class="cloud-provider-list"></div>
                       </section>
@@ -3209,7 +3184,7 @@
                           <label class="setting-row">
                             <span class="setting-row-text">
                               <span class="setting-row-title">1M 上下文</span>
-                              <span class="setting-row-desc">會用到的模型都支援才開，不支援的模型對話變長會出錯</span>
+                              <span class="setting-row-desc">全部模型都支援才能開</span>
                             </span>
                             <input id="claudeContext1mCheck" class="switch" type="checkbox" />
                           </label>
@@ -3227,7 +3202,7 @@
                     <div class="agy-shell">
                       <header class="agy-header">
                         <div class="agy-heading">
-                          <p class="page-desc">把 Antigravity、SuperGrok 與 ChatGPT（Codex 登入的 OAuth）額度轉成 OpenAI／Anthropic／Responses API，同一個端點與金鑰：<code class="agy-code-inline">grok-*</code> 走 Grok、<code class="agy-code-inline">gpt-*</code> 走 ChatGPT、其餘走 Antigravity，只列有登入的那幾家。只聽 127.0.0.1，需帶金鑰。</p>
+                          <p class="page-desc">把訂閱額度變成本機 API：<code class="agy-code-inline">grok-*</code> 走 Grok、<code class="agy-code-inline">gpt-*</code> 走 ChatGPT、其餘走 Antigravity</p>
                         </div>
                         <div class="agy-actions" role="group" aria-label="服務操作">
                           <button type="button" id="agyRefreshBtn" class="btn btn-secondary btn-sm">重新整理</button>
@@ -3278,7 +3253,7 @@
                         <p id="agyTestResult" class="agy-test-result" role="status" aria-live="polite" hidden></p>
 
                         <details class="agy-clients">
-                          <summary class="agy-clients-summary">客戶端怎麼填？（Claude Code／CC Switch、OpenAI 相容工具）</summary>
+                          <summary class="agy-clients-summary">客戶端怎麼填</summary>
                           <div class="agy-clients-body">
                             <div class="agy-client">
                               <p class="agy-client-tag">Claude Code · CC Switch</p>
@@ -3357,7 +3332,6 @@
                       <section class="agy-panel agy-models" aria-labelledby="agyModelsTitle">
                         <div class="agy-panel-head">
                           <h2 id="agyModelsTitle" class="agy-panel-title">可用模型</h2>
-                          <p class="agy-panel-desc">即時向上游查詢；點模型 ID 可複製。</p>
                         </div>
                         <div class="agy-models-bar">
                           <button type="button" id="agyModelsRefreshBtn" class="btn btn-secondary btn-sm">
@@ -3410,7 +3384,7 @@
                             <tbody id="agyLogRows"></tbody>
                           </table>
                         </div>
-                        <p id="agyLogEmpty" class="agy-empty">尚無流量記錄。啟動服務並讓客戶端送出第一個請求後就會出現。</p>
+                        <p id="agyLogEmpty" class="agy-empty">還沒有請求</p>
                         </div>
                       </section>
                     </div>
@@ -3420,14 +3394,13 @@
                   <section class="settings-section" id="set-cli" data-section="cli">
                     <header class="settings-section-head">
                       <h2 class="settings-section-title">CLI 版本</h2>
-                      <p class="settings-section-desc">五家 AI 命令列工具的版本與安裝更新。</p>
                     </header>
                     <div class="settings-card">
                       <div class="cc-panel-head">
-                        <span class="settings-subsection-title">已安裝版本</span>
+                        <span class="settings-group-title">已安裝版本</span>
                         <button type="button" id="ccCheckVersionBtn" class="btn btn-secondary btn-sm">重新檢查</button>
                       </div>
-                      <p class="setting-hint" id="ccCliInstallHint">安裝與更新會在背景執行；缺少必要環境時會自動安裝。</p>
+                      <p class="setting-hint" id="ccCliInstallHint">在背景執行，缺的環境會一起裝</p>
                       <div id="ccVersionList" class="cc-list" role="list" aria-live="polite"></div>
                     </div>
                   </section>
@@ -3436,7 +3409,7 @@
                   <section class="settings-section" id="set-install" data-section="install">
                     <header class="settings-section-head install-heading">
                       <div><h2 class="settings-section-title">安裝</h2>
-                        <p class="settings-section-desc">常用程式與這台電腦的應用程式，在這裡一起管理。</p></div>
+</div>
                       <button type="button" class="btn btn-secondary btn-sm" id="installRefresh">重新整理</button>
                     </header>
                     <div class="install-toolbar">
@@ -3455,7 +3428,7 @@
                     <p class="install-error" id="installError" role="alert" hidden></p>
                     <div id="installJobs" class="install-jobs" aria-label="安裝工作" hidden></div>
                     <div id="installList" class="install-list" aria-label="應用程式"></div>
-                    <p class="setting-hint" id="installFootHint">操作會在背景執行，可以切換到其他頁面。需要管理員權限時，Windows 仍會要求授權；不支援靜默操作的程式會回報失敗。可更新清單只包含來源能確認的新版本。</p>
+                    <p class="setting-hint" id="installFootHint">在背景執行，可以切到其他頁</p>
                   </section>
                 </div>
 
@@ -3470,7 +3443,7 @@
       <dialog id="chatPromptDialog" data-page-content="chat" class="app-dialog" aria-label="管理系統提示">
         <div class="dialog-head">
           <h2 class="dialog-title">系統提示</h2>
-          <p class="dialog-desc">可存多組，聊天頁工具列隨時切換。</p>
+          <p class="dialog-desc">存好後在聊天工具列切換</p>
         </div>
         <div class="prompt-editor">
           <div class="prompt-list-pane">
@@ -3572,7 +3545,7 @@
             <label for="ccMcpSpecInput">定義（JSON）</label>
             <textarea id="ccMcpSpecInput" class="input cc-json" rows="8" spellcheck="false"></textarea>
             <p id="ccMcpSpecHint" class="setting-hint">
-              stdio 要有 command；http／sse 要有 url。Windows 上的 npx／node 會自動包成 cmd /c。
+              stdio 要有 command；http／sse 要有 url。
             </p>
           </div>
         </div>
@@ -3599,7 +3572,7 @@
       <dialog id="ccAgentDialog" data-page-content="chat" class="app-dialog" aria-labelledby="ccAgentDialogTitle">
         <div class="dialog-head">
           <h2 id="ccAgentDialogTitle" class="dialog-title">新增子代理</h2>
-          <p class="dialog-desc">子代理是 AI 的小幫手：遇到適合的工作，主 AI 會交給它做。</p>
+          <p class="dialog-desc">主 AI 會把適合的工作交給它</p>
         </div>
         <div class="cc-dialog-body">
           <div class="setting-group" id="ccAgentNameGroup">
@@ -3626,7 +3599,7 @@
       <dialog id="ccPluginDialog" data-page-content="chat" class="app-dialog" aria-labelledby="ccPluginDialogTitle">
         <div class="dialog-head">
           <h2 id="ccPluginDialogTitle" class="dialog-title">安裝外掛</h2>
-          <p class="dialog-desc">外掛會在你的電腦上執行程式，只裝信得過的。</p>
+          <p class="dialog-desc">外掛會執行程式，只裝信得過的</p>
         </div>
         <div class="cc-dialog-body">
           <div class="setting-group">

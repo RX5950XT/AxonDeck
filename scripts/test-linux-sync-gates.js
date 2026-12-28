@@ -60,7 +60,6 @@ function miroxen() {
 function screenTranslate() {
   const src = fs.readFileSync(path.join(root, 'src/main/screen-translate/index.js'), 'utf8')
   assert.match(src, /captureExcludingWindow/)
-  assert.match(src, /setOpacity\(0\)/)
   assert.doesNotMatch(src, /if \(process\.platform !== 'win32'\) throw fail\('UNSUPPORTED', UNSUPPORTED_MESSAGE\)/)
 }
 

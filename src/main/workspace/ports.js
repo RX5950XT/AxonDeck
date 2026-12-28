@@ -27,6 +27,8 @@ const SYSTEM32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
 const MAX_PORTS = 200
 /** HTTP 探測逾時：本機服務該立刻回，等不到就當不是網頁 */
 const PROBE_MS = 1200
+/** 找 `<title>` 最多讀這麼多字 */
+const MAX_TITLE_SCAN = 64 * 1024
 /** 這些埠是 Windows 自己的服務，列出來只是雜訊 */
 const NOISE_PORTS = new Set([135, 139, 445, 5040, 7680])
 
@@ -63,7 +65,7 @@ function parseAddress(addr) {
 }
 
 /**
- * 解析 `netstat -ano -p TCP`。欄位是空白分隔的四／五格：
+ * 解析 `netstat -ano`（不加 `-p TCP`：那樣只列 IPv4，只聽 `::1` 的 dev server 會不見）。欄位是空白分隔的四／五格：
  * `TCP  <本機>  <外部>  LISTENING  <PID>`
  *
  * @param {string} raw
@@ -107,21 +109,51 @@ function parseTasklist(raw) {
 }
 
 /**
- * 這個埠開起來是不是一個真的網頁：對 127.0.0.1 送一個 GET，2xx 且是 HTML、或 3xx 轉址才算。
+ * 這個埠開起來是不是一個真的網頁：對 localhost 送一個 GET（Vite 這類預設只聽 ::1，寫死 127.0.0.1 會漏掉），2xx 且是 HTML、或 3xx 轉址才算。
  * 4xx／5xx（系統服務、Discord RPC）和 JSON／純文字 API（Ollama）開了只是一片錯誤或一行字，不算。
- * 只收標頭就斷線，不讀內容；非 HTTP 服務會回亂碼或不回，一律當不是網頁。
+ * 是網頁就多讀開頭一小段拿 `<title>`（面板靠它認出是哪個專案），讀到或讀滿就斷線；
+ * 非 HTTP 服務會回亂碼或不回，一律當不是網頁。
  * @param {number} port
- * @returns {Promise<boolean>}
+ * @returns {Promise<{ web: boolean, title: string }>}
  */
 function probeHttp(port) {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: PROBE_MS, agent: false }, (res) => {
-      res.destroy()
-      resolve(isWebPage(res.statusCode, res.headers['content-type']))
+    const req = http.get({ host: 'localhost', port, path: '/', timeout: PROBE_MS, agent: false }, (res) => {
+      const web = isWebPage(res.statusCode, res.headers['content-type'])
+      let html = ''
+      const done = () => {
+        clearTimeout(limit)
+        resolve({ web, title: pageTitle(html) })
+        res.destroy()
+      }
+      const limit = setTimeout(done, PROBE_MS)
+      if (!web || res.statusCode !== 200) return done()
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => {
+        html += chunk
+        if (html.length > MAX_TITLE_SCAN || /<\/title>/i.test(html)) done()
+      })
+      res.on('end', done)
+      res.on('error', done)
     })
     req.on('timeout', () => req.destroy())
-    req.on('error', () => resolve(false))
+    req.on('error', () => resolve({ web: false, title: '' }))
   })
+}
+
+/** @param {string} html */
+function pageTitle(html) {
+  const raw = /<title[^>]*>([^<]*)<\/title>/i.exec(html)?.[1] || ''
+  const named = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }
+  return raw.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => named[name]).replace(/\s+/g, ' ').trim().slice(0, 80)
+}
+
+async function windowsListening() {
+  const [netstat, tasks] = await Promise.all([
+    run(path.join(SYSTEM32, 'netstat.exe'), ['-ano']),
+    run(path.join(SYSTEM32, 'tasklist.exe'), ['/FO', 'CSV', '/NH'])
+  ])
+  return { ports: parseNetstat(netstat), names: parseTasklist(tasks) }
 }
 
 /**
@@ -129,14 +161,6 @@ function probeHttp(port) {
  * @param {string | undefined} contentType
  * @returns {boolean}
  */
-async function windowsListening() {
-  const [netstat, tasks] = await Promise.all([
-    run(path.join(SYSTEM32, 'netstat.exe'), ['-ano', '-p', 'TCP']),
-    run(path.join(SYSTEM32, 'tasklist.exe'), ['/FO', 'CSV', '/NH'])
-  ])
-  return { ports: parseNetstat(netstat), names: parseTasklist(tasks) }
-}
-
 function isWebPage(status, contentType) {
   if (!status) return false
   if (status >= 300 && status < 400) return true
@@ -232,7 +256,7 @@ function parseLsof(raw) {
 
 /**
  * 目前在聽的本機埠，依埠號小到大；`web` 是開得起來的網頁。
- * @returns {Promise<Array<{ port: number, pid: number, process: string, web: boolean }>>}
+ * @returns {Promise<Array<{ port: number, pid: number, process: string, web: boolean, title: string }>>}
  */
 async function list() {
   let rows = []
@@ -251,7 +275,7 @@ async function list() {
       .map(([port, pid]) => ({ port, pid, process: names.get(pid) || '' }))
   }
   const web = await Promise.all(rows.map((row) => probeHttp(row.port)))
-  return rows.map((row, i) => ({ ...row, web: web[i] }))
+  return rows.map((row, i) => ({ ...row, ...web[i] }))
 }
 
 module.exports = {

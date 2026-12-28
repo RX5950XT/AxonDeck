@@ -1,4 +1,5 @@
 const { electronAPI } = window
+document.documentElement.classList.toggle('linux', electronAPI.platform === 'linux')
 const pauseButton = document.getElementById('pause')
 const modeButton = document.getElementById('displayMode')
 const statusLabel = document.getElementById('status')

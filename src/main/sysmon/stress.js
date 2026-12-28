@@ -18,6 +18,7 @@
 const os = require('os')
 const { Worker } = require('worker_threads')
 const { spawn } = require('child_process')
+const platform = require('../platform')
 
 /** 安全閥：跟 GPU 壓力測試同一個上限 */
 const MAX_MS = 5 * 60 * 1000
@@ -206,7 +207,7 @@ function createStressRunner() {
       stopMemory()
       if (run !== true) return this.status()
       const requested = clampInt(gb, 1, 512) * 1024 * 1024 * 1024
-      const budget = Math.max(CHUNK_BYTES, Math.floor(os.freemem() * MEMORY_HEADROOM))
+      const budget = Math.max(CHUNK_BYTES, Math.floor(platform.freeMemoryBytes() * MEMORY_HEADROOM))
       const target = Math.min(requested, budget)
       const totalChunks = Math.max(1, Math.floor(target / CHUNK_BYTES))
       const perChild = Math.max(1, Math.floor(CHILD_MAX_BYTES / CHUNK_BYTES))
@@ -236,7 +237,7 @@ function createStressRunner() {
           allocatedBytes,
           // 現在最多吃得下幾 GB。滑桿要靠它把預設值放在「真的滿載」的位置——
           // 寫死一個 4GB 的話，按下開始只是在 64GB 的機器上配了個零頭
-          maxGb: Math.max(1, Math.floor(os.freemem() * MEMORY_HEADROOM / (1024 ** 3))),
+          maxGb: Math.max(1, Math.floor(platform.freeMemoryBytes() * MEMORY_HEADROOM / (1024 ** 3))),
           totalGb: Math.max(1, Math.round(os.totalmem() / (1024 ** 3))),
           elapsedMs: memStartedAt ? Date.now() - memStartedAt : 0
         },

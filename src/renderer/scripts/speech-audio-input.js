@@ -3,6 +3,7 @@
  * 錄音與轉檔都在 main 做；這裡只管畫面、麥克風與選取範圍。
  */
 import { drawWave, svgIcon } from './speech-wave.js'
+import { IS_MAC } from './key-hint.js'
 
 const MAX_RECORD_SECONDS = 120
 
@@ -128,7 +129,7 @@ export function createAudioInput({ root, kind, pickId, nameId, call, onChange, o
     catch {
       return report(new Error(/Linux/.test(navigator.userAgent)
         ? '無法使用麥克風：請確認有輸入裝置，並在 PipeWire／PulseAudio 的音量設定（pavucontrol）允許輸入。'
-        : '無法使用麥克風，請到 Windows 隱私權設定允許麥克風。'))
+        : IS_MAC ? '無法使用麥克風：請到「系統設定 › 隱私權與安全性 › 麥克風」打開 AxonDeck。' : '無法使用麥克風，請到 Windows 隱私權設定允許麥克風。'))
     } finally { opening = false }
     if (disposed) return stream.getTracks().forEach((track) => track.stop())
     const chunks = []

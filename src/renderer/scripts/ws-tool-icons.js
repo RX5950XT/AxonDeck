@@ -113,6 +113,32 @@ const ICONS = {
   quote: { box: '0 0 24 24', d: ['M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z', 'M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z'] },
   'folder-plus': { box: '0 0 24 24', d: ['M12 10v6', 'M9 13h6', 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'] },
   close: { d: ['M4.5 4.5l7 7', 'M11.5 4.5l-7 7'] },
+  check: { d: ['M3.5 8.5l3 3 6-7'] },
+  // 工具列與按鈕（lucide）：圖示代替文字，名稱放 title／aria-label
+  back: { box: '0 0 24 24', d: ['m12 19-7-7 7-7', 'M19 12H5'] },
+  forward: { box: '0 0 24 24', d: ['M5 12h14', 'm12 5 7 7-7 7'] },
+  up: { box: '0 0 24 24', d: ['m5 12 7-7 7 7', 'M12 19V5'] },
+  down: { box: '0 0 24 24', d: ['M12 5v14', 'm19 12-7 7-7-7'] },
+  refresh: { box: '0 0 24 24', d: ['M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', 'M21 3v5h-5'] },
+  copy: { box: '0 0 24 24', d: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z', 'M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2'] },
+  cut: { box: '0 0 24 24', d: ['M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M8.12 8.12 12 12', 'M20 4 8.12 15.88', 'M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z', 'M14.8 14.8 20 20'] },
+  paste: { box: '0 0 24 24', d: ['M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z', 'M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2', 'M12 11v6', 'm9 14 3 3 3-3'] },
+  pencil: { box: '0 0 24 24', d: ['M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z', 'm15 5 4 4'] },
+  trash: { box: '0 0 24 24', d: ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M10 11v6', 'M14 11v6'] },
+  link: { box: '0 0 24 24', d: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'] },
+  info: { box: '0 0 24 24', d: ['M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z', 'M12 16v-4', 'M12 8h.01'] },
+  open: { box: '0 0 24 24', d: ['M15 3h6v6', 'M10 14 21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'] },
+  undo: { box: '0 0 24 24', d: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'] },
+  'file-plus': { box: '0 0 24 24', d: ['M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z', 'M14 2v4a2 2 0 0 0 2 2h4', 'M9 15h6', 'M12 18v-6'] },
+  filter: { box: '0 0 24 24', d: ['M3 6h18', 'M7 12h10', 'M10 18h4'] },
+  list: { box: '0 0 24 24', d: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'] },
+  grid: { box: '0 0 24 24', d: ['M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z', 'M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z', 'M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z', 'M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1Z'] },
+  columns: { box: '0 0 24 24', d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M12 3v18'] },
+  'panel-right': { box: '0 0 24 24', d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z', 'M15 3v18'] },
+  'pie': { box: '0 0 24 24', d: ['M21 12A9 9 0 0 0 12 3v9Z', 'M21.21 15.89A10 10 0 1 1 8 2.83'] },
+  play: { box: '0 0 24 24', d: ['m6 3 14 9-14 9V3Z'] },
+  stop: { box: '0 0 24 24', d: ['M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z'] },
+  puzzle: { box: '0 0 24 24', d: ['M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z'] },
   // Local（本機／API 對話）：lucide laptop
   local: {
     box: '0 0 24 24',
@@ -258,6 +284,33 @@ export function toolIcon(name) {
     svg.appendChild(path)
   }
   return svg
+}
+
+/** @type {Map<string, string>} */
+const masks = new Map()
+
+/**
+ * 給按鈕掛上圖示：畫在 `::before`（main.css 的 `[data-ic]`），之後改 `textContent` 也不會被清掉。
+ * @param {HTMLElement | null | undefined} target
+ * @param {string} name
+ */
+export function setIcon(target, name) {
+  const spec = ICONS[name]
+  if (!target || !spec) return
+  if (!masks.has(name)) {
+    const paint = spec.fill
+      ? 'fill="#000" fill-rule="evenodd"'
+      : `fill="none" stroke="#000" stroke-width="${spec.box ? 1.9 : 1.4}" stroke-linecap="round" stroke-linejoin="round"`
+    const svg = `<svg xmlns="${SVG_NS}" viewBox="${spec.box || '0 0 16 16'}" ${paint}>${spec.d.map((d) => `<path d="${d}"/>`).join('')}</svg>`
+    masks.set(name, `url("data:image/svg+xml,${encodeURIComponent(svg)}")`)
+  }
+  target.dataset.ic = name
+  target.style.setProperty('--ic', masks.get(name) || '')
+}
+
+/** index.html 裡標了 `data-ic` 的按鈕 */
+export function paintIcons(root = document) {
+  for (const node of root.querySelectorAll('[data-ic]')) setIcon(/** @type {HTMLElement} */ (node), /** @type {HTMLElement} */ (node).dataset.ic || '')
 }
 
 /**

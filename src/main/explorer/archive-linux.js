@@ -169,11 +169,14 @@ function runTool(exe, args, opts = {}) {
     } catch { reject(fail('SPAWN_FAILED', '壓縮工具無法執行')); return }
     let buf = ''
     const feed = (chunk) => {
-      buf += chunk.toString('utf8')
+      buf += chunk
       const parts = buf.split(/[\r\n\b]+/)
       buf = parts.pop() || ''
       for (const line of parts) if (line.trim()) opts.onLine?.(line)
     }
+    // 中文檔名會剛好被切在兩段中間
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
     child.stdout.on('data', feed)
     child.stderr.on('data', feed)
     const onAbort = () => { try { child.kill('SIGTERM') } catch { /* 已結束 */ } }

@@ -66,7 +66,7 @@ function buildTemplate(contents, params, { openUrl, isWebUrl, extraItems }) {
   groups.push([
     { label: '上一頁', enabled: nav.canGoBack(), click: () => nav.goBack() },
     { label: '下一頁', enabled: nav.canGoForward(), click: () => nav.goForward() },
-    { label: '重新整理', accelerator: 'F5', click: () => contents.reload() }
+    { label: '重新整理', accelerator: process.platform === 'darwin' ? 'Cmd+R' : 'F5', click: () => contents.reload() }
   ])
   groups.push(extraItems ? extraItems(params) : [])
   groups.push([{ label: '檢查元素', click: () => contents.inspectElement(params.x, params.y) }])

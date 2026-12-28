@@ -17,6 +17,7 @@ import {
   readScope,
   writeScope,
   readinessHint,
+  paintReadiness,
   warnNotReady
 } from './model-picker.js'
 import { syncCustomSelects } from './custom-select.js'
@@ -72,17 +73,13 @@ function updateHint(scope) {
   if (!hintId) return
   const hint = document.getElementById(hintId)
   if (!hint) return
-  const msgs = [
+  // 沒問題時整條收起來：這一行只是為了「選到還沒裝好的東西」而存在
+  paintReadiness(hint, [
     readinessHint(document.getElementById(PICKERS[scope].asr), opts[scope].asr),
     PICKERS[scope].llm
       ? readinessHint(document.getElementById(PICKERS[scope].llm), opts[scope].llm)
       : ''
-  ].filter(Boolean)
-  // 沒問題時整條收起來：這一行只是為了「選到還沒裝好的東西」而存在，
-  // 常駐一句說明文字只是把版面吃掉
-  hint.textContent = msgs.join(' ')
-  hint.classList.toggle('is-warning', msgs.length > 0)
-  hint.classList.toggle('hidden', msgs.length === 0)
+  ])
 }
 
 /**

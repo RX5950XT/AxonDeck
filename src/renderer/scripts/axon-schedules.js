@@ -1,7 +1,7 @@
 /**
  * Axon 獨立排程頁：查看與取消已排好的提醒與自動任務。
  */
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 import { el } from './axon-view.js'
 
 const $ = (id) => document.getElementById(id)
@@ -48,8 +48,8 @@ export function initSchedules({ onOpen, onCancel, onTryExample }) {
     open.type = 'button'
     cancel.type = 'button'
     open.addEventListener('click', () => onOpen(row.threadId))
-    cancel.addEventListener('click', async () => {
-      if (await askConfirm('取消這個排程？', { desc: `${row.when}：${row.text}`, confirmText: '取消排程', danger: true })) onCancel(row.id)
+    cancel.addEventListener('click', () => {
+      if (pressTwice(cancel, '確定取消？')) onCancel(row.id)
     })
     buttons.append(open, cancel)
     node.append(info, buttons)

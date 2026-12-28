@@ -8,7 +8,7 @@
 import { electronAPI, showToast, cleanIpcError } from './app.js'
 import { mergeVisibleOrder } from './usage-reorder.js'
 import { createListReorder } from './list-reorder.js'
-import { askInput } from './app-dialog.js'
+import { nameNewFolder } from './inline-edit.js'
 import { openChatMenu } from './chat-menu.js'
 import { toolIcon } from './ws-tool-icons.js'
 
@@ -282,7 +282,7 @@ export function createChatSidebar(deps) {
       ...(conv.web ? [] : [{ label: '匯出 Markdown…', onSelect: () => void exportConversation(conv) }, { separator: true }]),
       { label: '未分類', checked: !conv.folderId, onSelect: () => void moveTo(conv, '') },
       ...folders.map((f) => ({ label: f.name, checked: conv.folderId === f.id, onSelect: () => void moveTo(conv, f.id) })),
-      { label: '＋ 新資料夾並移入…', onSelect: () => void createFolder(conv) }
+      { label: '新增資料夾並移入', onSelect: () => void createFolder(conv) }
     ], point)
   }
 
@@ -319,9 +319,12 @@ export function createChatSidebar(deps) {
 
   /** @param {ConvSummary} [conv] 有給就順便把它搬進去 */
   async function createFolder(conv) {
-    const name = await askInput('新資料夾', { placeholder: '資料夾名稱', confirmText: '建立' })
-    if (name === null) return
-    const folder = await electronAPI.chat.createFolder(name.trim())
+    const name = await nameNewFolder(listEl, '資料夾名稱')
+    if (!name) {
+      if (renderPending) render()
+      return
+    }
+    const folder = await electronAPI.chat.createFolder(name)
     if (!folder) {
       showToast('資料夾數量已達上限', 'error')
       return

@@ -55,7 +55,7 @@ class PhoneTools(private val context: Context) {
         return when (tool) {
             "status" -> status()
             "notifications" -> NoticeService.recent(context)
-            "notify" -> { Notices.post(context, "axon-say", "axon", args.optString("title").ifEmpty { "Axon" }, args.optString("text")); "已經跳在手機上" }
+            "notify" -> { Notices.need(context); Notices.post(context, "axon-say", "axon", args.optString("title").ifEmpty { "Axon" }, args.optString("text")); "已經跳在手機上" }
             "say" -> say(args.optString("text"))
             "ring" -> ring()
             "clipboard_get" -> readClipboard()
@@ -70,13 +70,17 @@ class PhoneTools(private val context: Context) {
             "media" -> media(args.optString("key"))
             "location" -> location()
             "file_begin" -> fileBegin(args.optString("name"))
-            "file_part" -> { (incoming[args.optString("id")] ?: throw Refused("這個檔案沒有傳完整")).out.write(Base64.decode(args.optString("data"), Base64.DEFAULT)); true }
+            "file_part" -> { filePart(args.optString("id"), Base64.decode(args.optString("data"), Base64.DEFAULT)); true }
             "file_end" -> fileEnd(args.optString("id"))
             "observe" -> control().observe()
             "act" -> control().act(args.optJSONArray("actions") ?: JSONArray())
-            else -> { ControlService.current?.removePill(); "好" }
+            else -> { ControlService.current?.halt(); "好" }
         }
     }
+
+    /** 連線斷了：傳到一半的檔案不會再有下文 */
+    fun dropFiles() { incoming.keys.toList().forEach(::fileDrop) }
+    fun close() { dropFiles(); speech?.shutdown(); speech = null }
 
     private fun control() = ControlService.current ?: throw Refused("手機沒有打開「操作手機」，請使用者到手機 AxonDeck 的設定打開")
 
@@ -150,11 +154,16 @@ class PhoneTools(private val context: Context) {
 
     private fun say(text: String): String {
         val wait = CountDownLatch(1)
-        var ok = true
-        if (speech == null) speech = TextToSpeech(context) { ok = it == TextToSpeech.SUCCESS; wait.countDown() } else wait.countDown()
-        wait.await(8, TimeUnit.SECONDS)
-        if (!ok) { speech = null; throw Refused("手機沒有可以唸的語音") }
-        speech?.apply { language = Locale.TAIWAN; speak(text.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_ADD, null, "axon") }
+        var ok = speech != null
+        val voice = speech ?: TextToSpeech(context) { ok = it == TextToSpeech.SUCCESS; wait.countDown() }
+        if (!ok) wait.await(8, TimeUnit.SECONDS)
+        if (ok) voice.language = Locale.TAIWAN
+        if (!ok || voice.speak(text.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_ADD, null, "axon") != TextToSpeech.SUCCESS) {
+            voice.shutdown()
+            speech = null
+            throw Refused("手機沒有可以唸的語音")
+        }
+        speech = voice
         return "正在用手機唸"
     }
 
@@ -219,6 +228,7 @@ class PhoneTools(private val context: Context) {
         if (intent.resolveActivity(context.packageManager) == null && intent.`package` == null && intent.component == null) throw Refused("手機沒有可以開「$what」的 App")
         val control = ControlService.current
         if (!Ui.visible && control == null) {
+            Notices.need(context)
             Notices.post(context, "axon-open", "axon", "點一下打開", what, null, intent)
             return "App 在背景，已經在手機跳通知「點一下打開：$what」，要使用者點"
         }
@@ -228,15 +238,29 @@ class PhoneTools(private val context: Context) {
 
     /* ── 收檔案，放到「下載」 ── */
 
-    private fun fileBegin(name: String): String {
-        val values = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").takeLast(120)); put(MediaStore.Downloads.IS_PENDING, 1) }
+    fun fileBegin(name: String): String {
+        val values = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").takeLast(120).ifBlank { "檔案" }); put(MediaStore.Downloads.IS_PENDING, 1) }
         val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw Refused("手機存不進檔案")
         val id = UUID.randomUUID().toString()
         incoming[id] = Incoming(uri, context.contentResolver.openOutputStream(uri) ?: throw Refused("手機存不進檔案"))
         return id
     }
 
-    private fun fileEnd(id: String): String {
+    fun filePart(id: String, bytes: ByteArray) {
+        val row = incoming[id] ?: throw Refused("這個檔案沒有傳完整")
+        try { row.out.write(bytes) } catch (error: java.io.IOException) {
+            fileDrop(id)
+            throw Refused("手機存不下這個檔案，可能是空間滿了")
+        }
+    }
+
+    fun fileDrop(id: String) {
+        val row = incoming.remove(id) ?: return
+        runCatching { row.out.close() }
+        runCatching { context.contentResolver.delete(row.uri, null, null) }
+    }
+
+    fun fileEnd(id: String): String {
         val row = incoming.remove(id) ?: throw Refused("這個檔案沒有傳完整")
         row.out.close()
         context.contentResolver.update(row.uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)

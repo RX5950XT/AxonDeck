@@ -164,7 +164,9 @@ function createMachineSearch(deps = {}) {
   async function refresh() {
     if (refreshJob || phase !== 'ready') return refreshJob
     refreshJob = (async () => {
-      const changed = await index.refresh({ isCancelled: () => stopped })
+      const isCancelled = () => stopped
+      const moved = await index.syncRoots(rootsFn(), { isCancelled })
+      const changed = await index.refresh({ isCancelled }) + (moved ? 1 : 0)
       refreshedAt = now()
       if (changed) scheduleSave()
       return changed

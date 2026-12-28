@@ -198,7 +198,9 @@ async function processSnapshot() {
 
 /** 跟原本 execFile 一樣：失敗、逾時、輸出超量都丟例外 */
 async function run(file, args, maxChars) {
-  const res = await runProcess({ file, args, maxChars, timeoutMs: 5000 })
+  // ps 的啟動時間照系統語言寫，固定英文才解析得出來
+  const env = process.platform === 'darwin' ? { LC_ALL: 'en_US.UTF-8' } : undefined
+  const res = await runProcess({ file, args, env, maxChars, timeoutMs: 5000 })
   if (res.error || res.truncated || res.code !== 0) throw new Error('PROCESS_SNAPSHOT_FAILED')
   return res
 }

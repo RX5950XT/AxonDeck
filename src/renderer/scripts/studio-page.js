@@ -4,7 +4,7 @@
  */
 import '../styles/studio.css'
 import { electronAPI, showToast } from './app.js'
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { registerRetireGuard } from './page-windows.js'
 
@@ -141,7 +141,7 @@ function renderKind(kind, name) {
   button.disabled = !busy && (status.mic.progress != null || status.camera.progress != null)
   $(`studio${name}Size`).textContent = busy
     ? `下載中 ${item.progress}%`
-    : `約 ${Math.max(1, Math.round(item.pendingBytes / 1e6))} MB，只要下載一次，之後離線使用。`
+    : `約 ${Math.max(1, Math.round(item.pendingBytes / 1e6))} MB，只需下載一次`
   const install = installRow.querySelector('.btn')
   install.textContent = status.installing === kind ? '安裝中…' : kind === 'camera' && status.devices?.vcam === 'outdated' ? '更新' : '安裝'
   install.disabled = Boolean(status.installing)
@@ -179,9 +179,9 @@ function render() {
   $('studioMeters').hidden = !status.mic.running
   const { cable, vcamName } = status.devices || {}
   $('studioMicUse').hidden = !cable
-  $('studioMicUse').textContent = cable ? `在 Discord、Meet、Teams 等程式裡，把麥克風選成「${cable}」。` : ''
+  $('studioMicUse').textContent = cable ? `視訊軟體的麥克風選「${cable}」` : ''
   $('studioCameraUse').hidden = !vcamName
-  $('studioCameraUse').textContent = vcamName ? `在 Discord、Meet、Teams 等程式裡，把鏡頭選成「${vcamName}」。` : ''
+  $('studioCameraUse').textContent = vcamName ? `視訊軟體的鏡頭選「${vcamName}」` : ''
 }
 
 /* ── 預覽、音量、試聽 ── */
@@ -269,9 +269,8 @@ const ACTIONS = {
   'download-camera': () => toggleDownload('camera'),
   'install-cable': async () => { if (await attempt(api.installCable())) showToast('虛擬麥克風裝好了') },
   'install-camera': async () => { if (await attempt(api.installCamera())) showToast('虛擬鏡頭裝好了') },
-  'uninstall-camera': async () => {
-    const sure = await askConfirm('移除虛擬鏡頭？', { desc: '視訊軟體會看不到「AxonDeck Camera」，之後可以再裝回來。', confirmText: '移除' })
-    if (sure && await attempt(api.uninstallCamera())) showToast('虛擬鏡頭已移除')
+  'uninstall-camera': async (button) => {
+    if (pressTwice(button, '確定移除？', '移除後視訊軟體看不到「AxonDeck Camera」，之後可以再裝') && await attempt(api.uninstallCamera())) showToast('虛擬鏡頭已移除')
   },
   'cable-page': () => attempt(api.openCablePage()),
   'camera-settings': () => attempt(api.openCameraSettings())
@@ -309,8 +308,8 @@ function onBackgroundKey(event) {
 function bind() {
   page.addEventListener('input', onInput)
   page.addEventListener('click', (event) => {
-    const action = event.target.closest('[data-action]')?.dataset.action
-    if (action) void ACTIONS[action]()
+    const button = event.target.closest('[data-action]')
+    if (button) void ACTIONS[button.dataset.action](button)
   })
   $('studioBackground').addEventListener('click', (event) => {
     const { value } = event.target.dataset

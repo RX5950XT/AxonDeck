@@ -13,6 +13,7 @@
 import { nextZoom, ZOOM_MIN, ZOOM_MAX } from './ws-zoom.js'
 import { createPdfSearch } from './pdf-search.js'
 import { createToc, createTocToggle } from './doc-toc.js'
+import { IS_MAC, keyHint, zoomKey } from './key-hint.js'
 
 /** 單張 canvas 的像素上限（約 1600 萬）；超過就降低清晰度，不然 GPU 記憶體會爆 */
 const MAX_CANVAS_PIXELS = 16_777_216
@@ -115,10 +116,10 @@ function buildDom(host, numPages) {
   const next = barButton('›', '下一頁')
   const sep = document.createElement('span')
   sep.className = 'pdfv-sep'
-  const zoomOut = barButton('−', '縮小（Ctrl+滾輪）')
+  const zoomOut = barButton('−', keyHint('縮小（Ctrl+滾輪）'))
   const zoomLabel = document.createElement('span')
   zoomLabel.className = 'pdfv-zoom'
-  const zoomIn = barButton('+', '放大（Ctrl+滾輪）')
+  const zoomIn = barButton('+', keyHint('放大（Ctrl+滾輪）'))
   const fitWidth = barButton('符合寬度', '頁寬貼齊視窗')
   const fitPage = barButton('整頁', '一次看到整頁')
   const find = document.createElement('span')
@@ -126,14 +127,14 @@ function buildDom(host, numPages) {
   const findInput = document.createElement('input')
   findInput.className = 'pdfv-find-input'
   findInput.type = 'search'
-  findInput.placeholder = '搜尋（Ctrl+F）'
+  findInput.placeholder = keyHint('搜尋（Ctrl+F）')
   findInput.spellcheck = false
   findInput.setAttribute('aria-label', '在 PDF 裡搜尋')
   const findCount = document.createElement('span')
   findCount.className = 'pdfv-find-count'
   findCount.setAttribute('aria-live', 'polite')
-  const findPrev = barButton('↑', '上一個（Shift+Enter）')
-  const findNext = barButton('↓', '下一個（Enter／F3）')
+  const findPrev = barButton('↑', keyHint('上一個（Shift+Enter）'))
+  const findNext = barButton('↓', keyHint('下一個（Enter／F3）'))
   find.append(findInput, findCount, findPrev, findNext)
   bar.append(prev, pageInput, total, next, sep, zoomOut, zoomLabel, zoomIn, fitWidth, fitPage, find)
   const scroller = document.createElement('div')
@@ -613,7 +614,7 @@ function findShortcut(event, root, search) {
   if (event.defaultPrevented || event.isComposing || !root.isConnected || root.offsetParent === null) return
   const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
   const isFind = ctrl && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')
-  const isF3 = event.key === 'F3' && !event.ctrlKey && !event.altKey && !event.metaKey
+  const isF3 = (event.key === 'F3' && !event.ctrlKey && !event.altKey && !event.metaKey) || (IS_MAC && event.metaKey && !event.altKey && event.code === 'KeyG')
   if (!isFind && !isF3) return
   const active = /** @type {HTMLElement | null} */ (document.activeElement)
   const typing = active && !root.contains(active) && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))
@@ -654,7 +655,7 @@ function bindControls({ dom, goTo, zoomBy, setMode, current, onScroll }) {
   dom.zoomLabel.addEventListener('click', () => setMode('width'))
   // 不 preventDefault 的話 Chromium 會去縮放整個視窗
   dom.scroller.addEventListener('wheel', (event) => {
-    if (!event.ctrlKey) return
+    if (!zoomKey(event)) return
     event.preventDefault()
     const rect = dom.scroller.getBoundingClientRect()
     zoomBy(event.deltaY, { x: event.clientX - rect.left, y: event.clientY - rect.top })

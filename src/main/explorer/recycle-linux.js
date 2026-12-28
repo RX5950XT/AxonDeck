@@ -17,7 +17,8 @@ const { deleteError } = require('../delete-reason')
 const platform = require('../platform')
 
 const RECYCLE_CWD = 'recyclebin'
-const KEY_RE = /^xdg\|([^\\/:*?"<>|\u0000]+)$/i
+/** Linux 檔名可以有 `:`、`?`、`"`、`\` 這些字，只擋得出資料夾的 `/` */
+const KEY_RE = /^xdg\|([^/\u0000]+)$/i
 
 function isRecyclePath(raw) {
   return String(raw || '').replace(/[\\/]+$/, '').toLowerCase() === RECYCLE_CWD
@@ -65,7 +66,9 @@ function parseTrashInfo(text) {
 }
 
 function encodeTrashInfo(originalPath, deletedAtMs) {
-  const iso = new Date(deletedAtMs || Date.now()).toISOString().replace(/\.\d{3}Z$/, 'Z')
+  // 規格是「當地時間、不帶時區」；寫成 UTC 別的檔案管理員會差好幾個小時
+  const at = new Date(deletedAtMs || Date.now())
+  const iso = new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 19)
   // Path 用 percent-encoding（XDG 允許；空白等特殊字元較安全）
   const encoded = encodeURI(originalPath).replace(/#/g, '%23')
   return `[Trash Info]\nPath=${encoded}\nDeletionDate=${iso}\n`
@@ -208,7 +211,7 @@ function parseKey(recycleKey) {
   const m = KEY_RE.exec(String(recycleKey || ''))
   if (!m) throw paths.fail('BAD_PATH', '路徑不合法')
   const keyName = m[1]
-  if (keyName.includes('..') || keyName.includes('/') || keyName.includes('\\')) {
+  if (keyName === '.' || keyName === '..') {
     throw paths.fail('BAD_PATH', '路徑不合法')
   }
   const { files, info } = platform.linux.trashDirs()
@@ -216,6 +219,17 @@ function parseKey(recycleKey) {
     keyName,
     iPath: path.join(info, `${keyName}.trashinfo`),
     rPath: path.join(files, keyName)
+  }
+}
+
+/** 垃圾桶在家目錄，原本的位置可能在另一顆磁碟：搬不過去就複製完再刪 */
+async function moveBack(from, dest) {
+  try {
+    await fsp.rename(from, dest)
+  } catch (error) {
+    if (error?.code !== 'EXDEV') throw error
+    await fsp.cp(from, dest, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true, preserveTimestamps: true })
+    await paths.removeLinkOrTree(from)
   }
 }
 
@@ -258,7 +272,7 @@ async function restore(recycleKey) {
   }
   paths.resolveAbs(dest)
   try {
-    await fsp.rename(loc.rPath, dest)
+    await moveBack(loc.rPath, dest)
     await fsp.rm(loc.iPath, { force: true })
   } catch {
     throw paths.fail('RESTORE_FAILED', '還原失敗')
@@ -282,17 +296,21 @@ async function purge(recycleKey) {
 }
 
 async function empty() {
-  const listed = await list()
   let count = 0
-  for (const entry of listed.entries) {
-    try {
-      await purge(entry.recycleKey)
-      count += 1
-    } catch {
-      // 單筆失敗略過
+  // 清單一次最多 2000 筆：還有就再列一次，直到清完或這一輪一個都刪不掉
+  for (;;) {
+    const listed = await list()
+    const before = count
+    for (const entry of listed.entries) {
+      try {
+        await purge(entry.recycleKey)
+        count += 1
+      } catch {
+        // 單筆失敗略過
+      }
     }
+    if (!listed.truncated || count === before) return { count }
   }
-  return { count }
 }
 
 module.exports = {

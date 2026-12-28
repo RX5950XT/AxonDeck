@@ -272,6 +272,8 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       child = proc
       let buf = ''
       let settled = false
+      // 引擎剛好結束時寫進去會 EPIPE；沒接的話整個 App 會跳錯，原因由 close 回報
+      proc.stdin.on('error', () => {})
       // 一筆可能好幾 MB，中文字會剛好被切在兩段中間
       proc.stdout.setEncoding('utf8')
       const bootTimer = setTimeout(() => {

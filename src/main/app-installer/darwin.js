@@ -14,6 +14,8 @@ const { CATEGORIES, CATALOG, catalogFor } = require('./darwin-catalog')
 const darwin = require('../platform/darwin')
 const { fail } = require('../user-error')
 
+const BREW_UPDATE_MS = 60 * 60_000
+
 function findBrew() {
   for (const p of ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']) {
     if (fs.existsSync(p)) return p
@@ -65,6 +67,9 @@ function parseBrewInventory(infoJson, outdatedJson) {
         scope: 'user',
         available: outdatedMap.get(`cask:${id}`) || '',
         identity: `brew:cask:${id}`,
+        // 顯示名常跟 .app 檔名不同（iTerm2 → iTerm.app），掃資料夾時靠這個去重
+        appNames: (Array.isArray(c.artifacts) ? c.artifacts : []).flatMap((a) => (Array.isArray(a?.app) ? a.app : []))
+          .filter((app) => typeof app === 'string').map((app) => path.posix.basename(app, '.app')),
         canUninstall: true
       })
     }
@@ -89,6 +94,19 @@ function parseBrewInventory(infoJson, outdatedJson) {
   return rows
 }
 
+/** Info.plist（XML）裡的一個字串欄位 @param {string} xml @param {string} key */
+function plistString(xml, key) {
+  const hit = new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`).exec(String(xml || ''))
+  return hit ? hit[1].trim() : ''
+}
+
+/** brew 失敗的原因：要管理員密碼的（驅動、系統擴充）背景輸入不了，直接給可以貼到終端機的指令 @param {string} stderr @param {string[]} args @param {number|null} code */
+function brewFailure(stderr, args, code) {
+  if (/sudo|password is required|a terminal is required/i.test(stderr)) return `需要管理員密碼，請在終端機執行：brew ${args.join(' ')}`
+  const line = String(stderr || '').split('\n').map((text) => text.trim()).filter((text) => text.startsWith('Error:')).pop()
+  return line ? `Homebrew：${line.slice(6).trim().slice(0, 200)}` : `Homebrew 執行失敗（結束碼 ${code}）`
+}
+
 /** 掃描 `/Applications/*.app` 與 `~/Applications/*.app` 補齊非 Homebrew 安裝的 App。 */
 async function scanMacApps(existingNames) {
   const dirs = ['/Applications', path.join(os.homedir(), 'Applications')]
@@ -105,10 +123,10 @@ async function scanMacApps(existingNames) {
       let version = ''
       let bundleId = appName
       try {
-        const json = await execText('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plistPath], 3000)
-        const parsed = JSON.parse(json || '{}')
-        version = String(parsed.CFBundleShortVersionString || parsed.CFBundleVersion || '')
-        if (parsed.CFBundleIdentifier) bundleId = String(parsed.CFBundleIdentifier)
+        // 不轉 JSON：Info.plist 裡有日期或二進位資料時 plutil 會直接失敗
+        const xml = await execText('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', plistPath], 3000)
+        version = plistString(xml, 'CFBundleShortVersionString') || plistString(xml, 'CFBundleVersion')
+        bundleId = plistString(xml, 'CFBundleIdentifier') || appName
       } catch { /* 無 Info.plist */ }
       existingNames.add(appName.toLowerCase())
       rows.push({
@@ -136,6 +154,7 @@ function createDarwinInstaller({ notify = () => {} } = {}) {
   let jobs = []
   let scanError = ''
   let batch = null
+  let brewUpdatedAt = 0
   const icons = {}
   const iconsStamp = 0
 
@@ -199,13 +218,18 @@ function createDarwinInstaller({ notify = () => {} } = {}) {
       const brew = findBrew()
       let brewRows = []
       if (brew) {
+        // 不先更新 Homebrew 自己的清單，就永遠看不到新版；一小時內更新過就不再等
+        if (Date.now() - brewUpdatedAt > BREW_UPDATE_MS) {
+          await execText(brew, ['update', '--quiet'], 60_000)
+          brewUpdatedAt = Date.now()
+        }
         const [infoJson, outdatedJson] = await Promise.all([
           execText(brew, ['info', '--json=v2', '--installed'], 25_000),
           execText(brew, ['outdated', '--json=v2'], 25_000)
         ])
         brewRows = parseBrewInventory(infoJson, outdatedJson)
       }
-      const seenNames = new Set(brewRows.map((r) => r.name.toLowerCase()))
+      const seenNames = new Set(brewRows.flatMap((r) => [r.name, ...(r.appNames || [])]).map((name) => name.toLowerCase()))
       const appRows = await scanMacApps(seenNames)
       installed = [...brewRows, ...appRows].map((row) => ({
         ...row,
@@ -229,11 +253,13 @@ function createDarwinInstaller({ notify = () => {} } = {}) {
     if (!brew) return Promise.reject(fail('NO_BREW', '尚未安裝 Homebrew，請先至 https://brew.sh 安裝。'))
     return new Promise((resolve, reject) => {
       const child = spawn(brew, args, {
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', 'pipe'],
         env: { ...process.env, PATH: darwin.augmentedPath(process.env.PATH), HOMEBREW_NO_AUTO_UPDATE: '1' }
       })
+      let stderr = ''
+      child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-8000) })
       child.on('error', () => reject(fail('BREW_FAILED', '無法執行 Homebrew。')))
-      child.on('close', (code) => (code === 0 ? resolve() : reject(fail('BREW_FAILED', `Homebrew 執行失敗（結束碼 ${code}）`))))
+      child.on('close', (code) => (code === 0 ? resolve() : reject(fail('BREW_FAILED', brewFailure(stderr, args, code)))))
     })
   }
 
@@ -284,10 +310,14 @@ function createDarwinInstaller({ notify = () => {} } = {}) {
       emit()
       batch = null
       await refresh().catch(() => {})
-    }, () => {
+    }, async (err) => {
       batch = { total: targets.length, done: 0, failed: targets.length }
       emit()
       batch = null
+      // 整批失敗也可能更新了一部分，重讀才知道剩哪些
+      await refresh().catch(() => {})
+      scanError = err?.userMessage || '更新失敗，請稍後重試。'
+      emit()
     })
     return { ...batch }
   }
@@ -306,5 +336,7 @@ function createDarwinInstaller({ notify = () => {} } = {}) {
 module.exports = {
   createDarwinInstaller,
   parseBrewInventory,
+  plistString,
+  brewFailure,
   findBrew
 }

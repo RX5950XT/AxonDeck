@@ -3,6 +3,7 @@
  */
 
 import { showMenu } from './ws-menu.js'
+import { IS_MAC, copyDragKey, keyHint } from './key-hint.js'
 
 export const RECYCLE_CWD = 'recyclebin'
 
@@ -54,8 +55,8 @@ export function setDropEffect(event, want) {
 
 export function dropMode(event, fromPath, toDir) {
   if (pathKey(toDir) === RECYCLE_CWD) return 'trash'
-  if (event.ctrlKey) return 'copy'
-  if (event.shiftKey) return 'move'
+  if (copyDragKey(event)) return 'copy'
+  if (event.shiftKey || (IS_MAC && event.metaKey)) return 'move'
   const a = volumeOf(fromPath)
   return a && a === volumeOf(toDir) ? 'move' : 'copy'
 }
@@ -94,7 +95,7 @@ export function bindDropTarget(el, destFn, onDrop, onHover) {
     if (!hasExplorerDrag(event)) return
     event.preventDefault()
     const dest = destFn()
-    setDropEffect(event, pathKey(dest) === RECYCLE_CWD || !event.ctrlKey ? 'move' : 'copy')
+    setDropEffect(event, pathKey(dest) === RECYCLE_CWD || !copyDragKey(event) ? 'move' : 'copy')
     el.classList.add('is-drop')
     if (onHover && !timer) {
       timer = setTimeout(() => {
@@ -225,7 +226,7 @@ function showHomeMenu(at, spec) {
   ]
   if (!phone) {
     menu.push({ label: '複製路徑', onSelect: act.copyPath })
-    menu.push({ label: '內容（Alt+Enter）', onSelect: act.properties })
+    menu.push({ label: keyHint('內容（Alt+Enter）'), onSelect: act.properties })
   }
   const extra = spec.shell && typeof spec.invokeShell === 'function' ? asMenuItems(spec.shell, spec.invokeShell) : []
   if (extra.length) menu.push({ sep: true }, ...extra)
@@ -329,7 +330,7 @@ export function showExplorerMenu(at, spec) {
     menu.push({ sep: true })
     menu.push({ label: '重新整理', onSelect: act.refresh })
   }
-  if (act.properties) menu.push({ label: '內容（Alt+Enter）', onSelect: act.properties })
+  if (act.properties) menu.push({ label: keyHint('內容（Alt+Enter）'), onSelect: act.properties })
   if (spec.shell && spec.shell.length && typeof spec.invokeShell === 'function') {
     const extra = asMenuItems(spec.shell, spec.invokeShell)
     if (extra.length) {

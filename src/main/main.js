@@ -23,6 +23,9 @@ function ensureHttpDispatcher() {
 if (platform.isDarwin) {
   process.env.PATH = platform.darwin.augmentedPath(process.env.PATH)
 }
+if (platform.isWindows && process.env.PSModulePath) {
+  process.env.PSModulePath = platform.windows.legacyModulePath(process.env.PSModulePath)
+}
 
 /**
  * 管理員終端機的提權宿主模式。
@@ -284,14 +287,15 @@ const startHidden = process.argv.includes(HIDDEN_FLAG) || Boolean(startupFile)
 /** 主視窗還沒被叫出來過。叫出來一次之後就跟一般啟動一樣：重建主視窗、彈出功能頁都要看得到 */
 let stayHidden = startHidden
 /** macOS 在 app ready 之前就可能收到 Finder 點兩下的 open-file／open-url 事件 */
-let pendingMacOpenFile = ''
+/** @type {string[]} */
+let pendingMacOpenFiles = []
 let pendingMacOpenUrl = ''
 if (platform.isDarwin) {
   app.on('open-file', (event, filePath) => {
     event.preventDefault()
     if (!filePath) return
     if (app.isReady()) openMacFile(filePath)
-    else pendingMacOpenFile = filePath
+    else pendingMacOpenFiles = [...pendingMacOpenFiles, filePath]
   })
   app.on('open-url', (event, url) => {
     event.preventDefault()
@@ -1428,7 +1432,7 @@ function showMainWindow() {
 
 /** App 圖示（系統匣、工作列、Alt+Tab 共用一份；macOS 不讀 .ico，改用 PNG） */
 const APP_ICON = path.join(__dirname, platform.isWindows ? '../../assets/icon.ico' : '../../assets/icon.png')
-const TRAY_ICON_MAC = path.join(__dirname, '../../assets/icon_32.png')
+const TRAY_ICON_MAC = path.join(__dirname, '../../assets/icon_64.png')
 
 /**
  * 系統匣圖示。第一次縮到背景才建立——沒有常駐需求時不該多一顆圖示。
@@ -1438,7 +1442,9 @@ function ensureTray() {
   if (tray) return
   let icon = nativeImage.createFromPath(platform.isDarwin ? TRAY_ICON_MAC : APP_ICON)
   if (platform.isDarwin && !icon.isEmpty()) {
-    icon = icon.resize({ width: 18, height: 18 })
+    const sharp = icon.resize({ width: 36, height: 36, quality: 'best' })
+    icon = icon.resize({ width: 18, height: 18, quality: 'best' })
+    icon.addRepresentation({ scaleFactor: 2, width: 36, height: 36, buffer: sharp.toPNG() })
   }
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon)
   refreshTray()
@@ -1583,7 +1589,11 @@ function createMainWindow() {
     if (closeToTrayEnabled()) {
       event.preventDefault()
       ensureTray()
-      mainWindow.hide()
+      // Mac 全螢幕時直接藏會留下一整片黑的桌面，要先退出全螢幕
+      if (platform.isDarwin && mainWindow.isFullScreen()) {
+        mainWindow.once('leave-full-screen', () => mainWindow?.hide())
+        mainWindow.setFullScreen(false)
+      } else mainWindow.hide()
       return
     }
     // 不留在系統匣：視窗一關工作區就沒了，先把沒存的草稿寫完再真的關
@@ -3382,12 +3392,12 @@ app.on('child-process-gone', (_event, details) => {
 const aiWebPartitions = new Map()
 /** 已初始化過的分區名稱 */
 const initializedPartitions = new Set()
-/** Browser 模式首頁／新分頁用的擴充功能（Infinity New Tab Pro）；renderer 的 browser-page.js 也寫了同一個 ID */
+/** Browser 模式首頁／新分頁用的擴充功能（Infinity New Tab Pro）；renderer 的 browser-guest-src.js 也寫了同一個 ID */
 const NEWTAB_EXTENSION_ID = 'nnnkddnnlpamobajfibfdgfnbcnkgngh'
-// uBlock Origin Lite、Raindrop.io、Infinity New Tab Pro、ScriptCat、Read Frog、
+// Infinity New Tab Pro（新分頁要用，第一個裝）、uBlock Origin Lite、Raindrop.io、ScriptCat、Read Frog、
 // Bitwarden、最終啟用右鍵、Dark Reader、SponsorBlock（後加的 ID 舊使用者下次啟動也會補裝一次）
 const DEFAULT_EXTENSIONS = [
-  'ddkjiahejlhfcafbddmgiahcphecmpfh', 'ldgfbffkinooeloadekpmfoklnobpien', NEWTAB_EXTENSION_ID,
+  NEWTAB_EXTENSION_ID, 'ddkjiahejlhfcafbddmgiahcphecmpfh', 'ldgfbffkinooeloadekpmfoklnobpien',
   'ndcooeababalnlpkfedmmbbbgkljhpjf', 'modkelfkcfjpgbfmnbnllalkiogfofhb',
   'nngceckbapebfimnlniiiahkandclblb', 'emfeppdfcjnldjgmofdkbggeacapegen',
   'eimadpbcbfnmbkopoojfekhnkhdbieeh', 'mnjggcdmjocbbbhaepdhchncahnbgone'
@@ -3546,6 +3556,13 @@ ipcMain.handle('workspace:extensionActions', async (event, guestId) => {
   if (!assertMainWindowSender(event)) return []
   const ext = await ensureBrowserExtensionsReady()
   return ext.actions(senderGuest(event, guestId)?.id ?? -1)
+})
+
+// 新分頁是擴充功能的頁面：還沒裝好、被停用或移除時開了只會是一片白，畫面先問過再開
+ipcMain.handle('workspace:extensionReady', async (event, extensionId) => {
+  if (!assertMainWindowSender(event) || !/^[a-p]{32}$/.test(String(extensionId))) return false
+  await ensureBrowserExtensionsReady()
+  return Boolean(session.fromPartition('persist:wsbrowser').extensions.getExtension(extensionId))
 })
 
 ipcMain.handle('workspace:extensionActivate', async (event, guestId, extensionId, anchor) => {
@@ -3748,6 +3765,8 @@ app.whenReady().then(() => {
     })
   }
   appTheme.install(peekTheme())
+  // macOS 13 起不理 openAsHidden 與 args：登入時自動開的那次由這裡認
+  if (platform.isDarwin && app.getLoginItemSettings().wasOpenedAtLogin) stayHidden = true
   createMainWindow()
   bootLog('window created')
   // 開窗命令送給 Chromium 後再載 undici（~200ms），不卡住第一幀
@@ -3778,10 +3797,10 @@ app.whenReady().then(() => {
     }
   })
   if (startupFile) openFromShell(startupFile)
-  if (pendingMacOpenFile) {
-    const targetFile = pendingMacOpenFile
-    pendingMacOpenFile = ''
-    setImmediate(() => openMacFile(targetFile))
+  if (pendingMacOpenFiles.length) {
+    const targets = pendingMacOpenFiles
+    pendingMacOpenFiles = []
+    setImmediate(() => targets.forEach(openMacFile))
   }
   if (pendingMacOpenUrl) {
     const targetUrl = pendingMacOpenUrl
@@ -3809,6 +3828,9 @@ app.whenReady().then(() => {
     }
   })
   migrateLoginItemName()
+  if (process.platform === 'linux' && !isDev && !userDataDir) {
+    try { linuxStartup().refresh({ args: [HIDDEN_FLAG] }) } catch (err) { console.warn('[startup] autostart refresh failed:', err?.code || 'FAILED') }
+  }
   setImmediate(() => models.removeRetired())
   initStore()
     .then(() => {

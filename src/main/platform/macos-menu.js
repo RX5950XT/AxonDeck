@@ -75,4 +75,17 @@ function installMacMenu(handlers = {}) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
-module.exports = { installMacMenu }
+/**
+ * 獨立小視窗（編輯器、彈出的瀏覽器）按 ⌘W 就關：選單沒有綁 ⌘W（主視窗要留給分頁），得自己接。
+ * @param {Electron.BrowserWindow} win @param {Electron.WebContents} [contents] 焦點不在視窗本身那頁時另外給
+ */
+function closeOnCommandW(win, contents = win.webContents) {
+  if (process.platform !== 'darwin') return
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.meta || input.control || input.alt || input.shift || input.key.toLowerCase() !== 'w') return
+    event.preventDefault()
+    if (!win.isDestroyed()) win.close()
+  })
+}
+
+module.exports = { installMacMenu, closeOnCommandW }

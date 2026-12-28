@@ -8,6 +8,7 @@
 
 import { electronAPI, showToast, cleanIpcError, openInFilesPage } from './app.js'
 import { hasLlamaRuntime } from './model-picker.js'
+import { setIcon } from './ws-tool-icons.js'
 
 /** registry 的 kind → 顯示分組（執行環境在「執行環境」分頁，這裡不列） */
 const MODEL_GROUPS = [
@@ -176,7 +177,11 @@ function renderModelItem(model) {
       const unload = actionBtn('卸載', 'btn-primary', () => void unloadRecommend(model, unload))
       actions.appendChild(unload)
     }
-    actions.appendChild(actionBtn('📂', 'btn-secondary', () => void openModelsFolder(model.key)))
+    const folder = actionBtn('', 'btn-secondary', () => void openModelsFolder(model.key))
+    folder.title = '開啟資料夾'
+    folder.setAttribute('aria-label', '開啟資料夾')
+    setIcon(folder, 'folder')
+    actions.appendChild(folder)
     actions.appendChild(deleteButton(model))
   } else {
     actions.appendChild(actionBtn('下載', 'btn-primary', () => startDownload(model)))
@@ -317,7 +322,7 @@ async function onInstallCudaEnv() {
   if (fill) fill.style.width = '5%'
   if (status) {
     status.classList.remove('hidden')
-    status.textContent = '準備安裝…將跳出系統管理員確認（UAC）'
+    status.textContent = electronAPI.platform === 'win32' ? '準備安裝…將跳出系統管理員確認（UAC）' : '準備安裝…'
   }
 
   const unsub = electronAPI.system.onCudaInstallProgress?.((p) => {

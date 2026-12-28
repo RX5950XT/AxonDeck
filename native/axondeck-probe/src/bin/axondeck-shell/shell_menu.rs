@@ -103,7 +103,7 @@ impl ShellMenu {
             }
         };
         let mut children: Vec<*const ITEMIDLIST> = vec![unsafe { ILFindLastID(first.cast_const()) }];
-        for p in paths.iter().skip(1).take(63) {
+        for p in paths.iter().skip(1) {
             if let Some(full) = parse_pidl(p) {
                 pidls.push(full);
                 children.push(unsafe { ILFindLastID(full.cast_const()) });

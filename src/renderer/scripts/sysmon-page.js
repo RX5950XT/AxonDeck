@@ -19,6 +19,7 @@ import { showDiskPanel, hideDiskPanel } from './sysmon-disk.js'
 import { createProcessTable, sortProcessRows, splitProcessRows, isProcessSortKey } from './sysmon-procs.js'
 import { createSectionToc } from './sysmon-toc.js'
 import { registerRetireGuard } from './page-windows.js'
+import { IS_MAC } from './key-hint.js'
 
 const HISTORY = 120
 const state = {
@@ -959,8 +960,10 @@ function describeBlocks(s, inv) {
   const linuxInv = inv?.platform === 'linux'
   leftovers.forEach(({ g }, n) => {
     const idx = gpuBlocks.length
-    const pct = utilKeys[n] != null ? utilMap[utilKeys[n]] : (utilKeys.length ? Math.max(...utilKeys.map((k) => utilMap[k])) : 0)
-    const utilKnown = !linuxInv || utilKeys.length > 0
+    // Linux 用 PCI 位址認卡（用量只含自己帳號的程式）；認不到就是未知
+    const linuxKey = linuxInv ? utilKeys.find((k) => String(g.pnpId || '').endsWith(`@ ${k}`)) : undefined
+    const pct = linuxInv ? (utilMap[linuxKey] ?? 0) : utilKeys[n] != null ? utilMap[utilKeys[n]] : (utilKeys.length ? Math.max(...utilKeys.map((k) => utilMap[k])) : 0)
+    const utilKnown = !linuxInv || linuxKey !== undefined
     const hw = takeHw(g.name)
     const gpuFanRpm = findFan(sensors, { ...GPU_FAN, name: hw?.n || g.name })
     pushGpu({
@@ -1023,16 +1026,16 @@ function describeBlocks(s, inv) {
       id: 'gpu0',
       title: 'GPU',
       accent: 'var(--success)',
-      sub: '偵測中…',
+      sub: IS_MAC && inv ? 'Mac 顯示卡' : '偵測中…',
       value: pct,
       valueText: `${Math.round(pct)}%`,
       spark: { key: 'gpu0', value: pct, max: 100 },
       stats: [
         ['專用記憶體', fmtBytes(vram)],
-        ['資料來源', IS_LINUX ? '偵測中…' : 'Windows 計數器']
+        ['資料來源', IS_LINUX ? '偵測中…' : IS_MAC ? 'macOS IOKit' : 'Windows 計數器']
       ],
       viz: null,
-      specs: [['溫度與功耗', '需要 NVIDIA 顯示卡或完整感測器']],
+      specs: IS_MAC ? [] : [['溫度與功耗', '需要 NVIDIA 顯示卡或完整感測器']],
       groups: sensorGroups(sensors, isGpuType, 'GPU ')
     })
   }
@@ -1705,11 +1708,18 @@ function updateBody(b, desc) {
   })
 }
 
+/** Mac 讀不到 WMI／感測器那些欄位：整列拿掉，不要排一整片「—」 @param {any} block */
+function dropUnknown(block) {
+  const known = (rows) => (rows || []).filter(([, text]) => text && text !== DASH)
+  const part = (item) => ({ ...item, stats: known(item.stats), specs: known(item.specs) })
+  return { ...part(block), ...(block.devices ? { devices: block.devices.map(part) } : {}) }
+}
+
 function renderBlocks() {
   const s = state.sample
   const host = $('sysmonBlocks')
   if (!s || !host) return
-  const descs = describeBlocks(s, state.inventory)
+  const descs = IS_MAC ? describeBlocks(s, state.inventory).map(dropUnknown) : describeBlocks(s, state.inventory)
   // 還沒選過，或選到的硬體這輪不見了（例如顯示卡晚一點才偵測到）：先顯示第一種，但不蓋掉記住的選擇
   const shownBlock = descs.some((desc) => desc.id === selectedBlock) ? selectedBlock : descs[0]?.id
 

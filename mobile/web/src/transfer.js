@@ -1,5 +1,5 @@
 /** 手機 ↔ 電腦搬檔案，一段一段送。 */
-import { bytesOf, desk } from './bridge.js'
+import { bytesOf, desk, native, on } from './bridge.js'
 
 const PART = 180 * 1024
 
@@ -47,4 +47,23 @@ export async function shrink(file) {
   return canvas.toDataURL('image/jpeg', 0.86)
 }
 
-export const toBase64 = base64
+/** 存檔的編號 → 等手機說這一段存好了 @type {Map<number, (answer: any) => void>} */
+const saving = new Map()
+let saves = 0
+on('native:saved', (answer) => saving.get(answer.key)?.(answer))
+
+/** 存進手機的「下載」 @param {{ name: string, blob: Blob }} file @returns {Promise<string>} 存好的檔名 */
+export async function saveToPhone({ name, blob }) {
+  const key = ++saves
+  let id = ''
+  try {
+    for (let at = 0; ; at += PART) {
+      const last = at + PART >= blob.size
+      const data = await base64(blob.slice(at, at + PART))
+      const answer = await new Promise((resolve) => { saving.set(key, resolve); native('savePart', { key, id, name, data, last }) })
+      if (answer.error) throw new Error(answer.error)
+      if (last) return answer.name
+      id = answer.id
+    }
+  } finally { saving.delete(key) }
+}

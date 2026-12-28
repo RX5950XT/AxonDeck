@@ -1,14 +1,12 @@
 'use strict'
 
-const path = require('path')
-const { configDirOf, ensureFreshToken } = require('./claude-auth')
+const { configDirOf, ensureFreshToken, readCredentials } = require('./claude-auth')
 const { ENDPOINTS } = require('./constants')
 const {
   createBaseAccount,
   createWindow,
   fetchJson,
-  normalizeAccount,
-  readJsonFile
+  normalizeAccount
 } = require('./shared')
 
 /**
@@ -96,11 +94,12 @@ async function syncClaude({ homeDir, env = process.env, accountKey = '', nowMs =
   const account = createBaseAccount('claude-code', nowMs)
   let credentials
   try {
-    credentials = await readJsonFile(path.join(configDirOf(homeDir, env), '.credentials.json'))
+    // 不能只讀檔案：Mac 的登入放在鑰匙圈，只看檔案會當成沒登入、整顆從額度條消失
+    credentials = await readCredentials(configDirOf(homeDir, env))
   } catch (error) {
     log(`claude: credentials unavailable ${error.code || 'unknown'}`)
     account.status = 'disconnected'
-    account.notes = error.code === 'FILE_NOT_FOUND'
+    account.notes = error.code === 'ENOENT'
       ? '找不到 Claude Code OAuth 登入憑證。'
       : '暫時無法讀取 Claude Code OAuth 登入憑證，稍後自動再試。'
     return normalizeAccount(account)

@@ -61,14 +61,19 @@ export function createComposer({ placeholder, send, stop, paths, commands, tools
     if (busy && !filled() && stop) { stop(); return }
     if (sending || !filled()) return
     const message = { text: input.value.trim(), files }
+    const from = key
     sending = true
     refresh()
     try {
       await send(message)
-      input.value = ''
-      files = []
-      drawFiles()
-      hideHints()
+      // 傳檔要一陣子，這段時間可能換了對話、或又打了字：只收掉送出去的那份
+      if (from !== key) drafts.delete(from)
+      else {
+        if (input.value.trim() === message.text) input.value = ''
+        files = files.filter((row) => !message.files.includes(row))
+        drawFiles()
+        hideHints()
+      }
     } catch (error) { toast(error.message, true) }
     sending = false
     refresh()

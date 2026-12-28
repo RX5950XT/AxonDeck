@@ -273,7 +273,7 @@ async function openPath(target) {
  */
 async function copyOut(sources, destination) {
   const from = []
-  for (const item of sources.slice(0, 500)) from.push(await address(parse(item)))
+  for (const item of sources) from.push(await address(parse(item)))
   const result = await operate({ op: 'mtpCopy', from, to: { path: destination } })
   files.invalidateListCache(destination)
   return { paths: [], status: result.aborted ? 'cancelled' : 'completed', items: [] }
@@ -286,7 +286,7 @@ async function copyOut(sources, destination) {
  */
 async function copyIn(sources, toDir) {
   const where = parse(toDir)
-  const from = sources.slice(0, 500).map((item) => {
+  const from = sources.map((item) => {
     if (isMtp(item)) throw paths.fail('BAD_PATH', '手機跟手機之間請先複製到電腦')
     return { path: paths.resolveExisting(item) }
   })

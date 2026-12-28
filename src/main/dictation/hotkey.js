@@ -168,6 +168,7 @@ function createMachine(opts = {}) {
  *            uIOhook?: any, handlers?: object, stopNative?: () => void } | null} */
 let active = null
 let hookGeneration = 0
+let macAsked = false
 
 /**
  * 讓這一次的右 Alt 不再是「單獨一顆 Alt」，前景程式就不會把選單列叫出來。
@@ -205,7 +206,8 @@ async function start(deps) {
     try {
       const { systemPreferences } = require('electron')
       if (systemPreferences && typeof systemPreferences.isTrustedAccessibilityClient === 'function'
-        && !systemPreferences.isTrustedAccessibilityClient(false)) {
+        && !systemPreferences.isTrustedAccessibilityClient(!macAsked)) {
+        macAsked = true // 系統的詢問視窗每次開 App 只跳一次，之後安靜地查
         return { ok: false, error: 'MAC_ACCESSIBILITY_REQUIRED' }
       }
     } catch { /* 非 Electron 測試環境略過 */ }

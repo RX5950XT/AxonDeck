@@ -259,6 +259,11 @@ function describeAppContext(info) {
   return name
 }
 
+/** 前景是不是終端機（Linux 的終端機貼上是 Ctrl+Shift+V） @param {{ name?: string, ownWindow?: boolean } | null | undefined} info */
+function isTerminalApp(info) {
+  return !info?.ownWindow && describeAppContext(info).endsWith('（終端機／命令列）')
+}
+
 /** 純拉丁詞（英文縮寫、程式碼識別字）：比對要看詞界，中日韓文字沒有詞界可言 */
 const LATIN_TERM = /^[A-Za-z0-9][A-Za-z0-9'\-. ]*$/
 /** 詞界：拉丁詞的左右不可以再接字母或數字 */
@@ -896,6 +901,7 @@ module.exports = {
   isAllEnglish,
   recheckPrompt,
   describeAppContext,
+  isTerminalApp,
   applyDictionary,
   learnPairs,
   mergeLearned,

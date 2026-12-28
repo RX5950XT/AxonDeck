@@ -59,7 +59,7 @@ button.row:active, label.row:active { background: var(--surface-subtle); }
 .is-open > .sheet { transform: none; }
 .sheet-grip { flex: none; padding: 20px var(--gutter) 8px; position: relative; touch-action: none; }
 .sheet-grip::before { content: ''; position: absolute; top: 9px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--glass-border-strong); }
-.sheet-title { font-size: 18px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.sheet-title { font-size: 18px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .sheet-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .sheet-desc { padding: 0 var(--gutter) 14px; color: var(--text-secondary); font-size: 14.5px; overflow-wrap: anywhere; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 6px var(--gutter) 4px; }
@@ -71,7 +71,7 @@ button.row:active, label.row:active { background: var(--surface-subtle); }
 
 .field { display: flex; flex-direction: column; gap: 6px; padding-inline: var(--gutter); }
 .sheet-body > .field { margin-bottom: 14px; }
-.field-label { color: var(--text-secondary); font-size: 13.5px; font-weight: 600; }
+.field-label { color: var(--text-secondary); font-size: 13.5px; font-weight: 400; }
 .field-note { color: var(--text-secondary); font-size: 13px; }
 .field input, .field textarea, .big-text { width: 100%; min-height: var(--tap); padding: 11px 14px; border: 1px solid var(--glass-border); border-radius: var(--r-s); background: var(--surface-subtle); font-size: 16px; user-select: text; -webkit-user-select: text; outline: none; }
 .field textarea { resize: none; }
@@ -81,7 +81,7 @@ button.row:active, label.row:active { background: var(--surface-subtle); }
 .big-text.is-code { font: 13px/1.65 var(--font-mono); }
 
 .empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 32px var(--gutter); }
-.empty strong { font-size: 18px; font-weight: 600; }
+.empty strong { font-size: 18px; font-weight: 700; }
 .empty p { color: var(--text-secondary); max-width: 32em; }
 .empty .btn { margin-top: 8px; }
 .skeleton { display: flex; flex-direction: column; gap: 18px; padding: 16px var(--gutter); }

@@ -81,8 +81,8 @@ export function createMePage(page, { topbar, applyTheme }) {
       }
       const grid = el('div', 'meters')
       grid.append(...(profile.windows || []).map(windowRow))
+      // 沒給額度數字的就只留名稱與方案
       if (grid.childElementCount) card.append(grid)
-      else card.append(el('p', 'card-note', '連著，但它沒有提供額度數字。'))
     }
     return card
   }

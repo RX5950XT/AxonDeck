@@ -109,6 +109,16 @@ async function main() {
   const mixedSnap = await mixed.refresh()
   assert.deepEqual(mixedSnap.installed.map((r) => r.name).sort(), ['Thunar', 'discord'])
 
+  assert.equal(mixedSnap.installed.find((r) => r.name === 'Thunar').canUninstall, false, '不是套件裝的不給解除安裝')
+  assert.deepEqual(backend.parseDnfSearch('== Name Matched: vlc ==\nvlc.x86_64 : The player\n vlc-libs.x86_64\tLibs\n').map((r) => r.id), ['vlc', 'vlc-libs'])
+  assert.deepEqual(backend.parseZypperSearch('S | Name | Summary | Type\n--+------+---+---\n  | hostname | Tool | package\n').map((r) => r.id), ['hostname'])
+  const listed = await backend.listInstalled({
+    detect: { native: 'apt', flatpak: true },
+    run: async (exe) => ({ code: 0, stdout: exe === 'flatpak' ? 'org.a.B\t1\tB App\tsystem\n' : 'gimp\t2.10\nlibc6\t2.39\n' }),
+    listDesktopApps: () => [{ id: 'gimp', name: 'GIMP', source: 'desktop', desktop: '/usr/share/applications/gimp.desktop' }]
+  })
+  assert.deepEqual(listed.map((r) => [r.id, Boolean(r.desktop), r.scope || '']), [['gimp', true, ''], ['libc6', false, ''], ['org.a.B', false, 'system']])
+
   const job = installer.start({ action: 'install', key: 'steam' })
   assert.equal(job.action, 'install')
   await new Promise((r) => setTimeout(r, 20))

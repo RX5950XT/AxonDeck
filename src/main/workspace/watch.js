@@ -103,7 +103,9 @@ function start(projectId, root, send) {
   stop()
   let watcher
   try {
-    watcher = fs.watch(root, { recursive: true, persistent: false })
+    watcher = process.platform === 'linux'
+      ? require('./watch-linux').watchTree(root)
+      : fs.watch(root, { recursive: true, persistent: false })
   } catch {
     // 網路磁碟／不支援 recursive：renderer 改成定時重讀
     return { watching: false }

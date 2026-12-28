@@ -77,16 +77,16 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 設定走 electron-store IPC，**key 僅 allowlist**；聊天／終端機／工作區／檔案總管／AGY／語音輸入紀錄／用量統計各有獨立 store。`hfToken`、`agyEnabled`、`ocControl` 刻意不進 allowlist。
 - 模組 IPC 外殼 `src/main/ipc-invoke.js`（主視窗守衛＋`{ ok, data|error }`），**handler 各模組逐一列舉**。
 - 兩窗 `sandbox: true`；CSP 的 `font-src data:`、`worker-src blob:`（Monaco）與 `img/media/connect-src vi-media:` 不可拿掉。
-- 不准用 `window.confirm/prompt/alert`，一律 `app-dialog.js` 的 `askConfirm`／`askInput`／`showAlert`。
+- 不准用 `window.confirm/prompt/alert`，一律 `app-dialog.js` 的 `askConfirm`／`showAlert`；**能不跳就不跳**：打名字用 `inline-edit.js`（`editInline`／`nameNewFolder`）、填幾格用 `inline-form.js`、簡單確認用 `press-twice.js`（按兩下），彈窗只留給救不回來又要列清單、講後果的。
 - 從別頁開檔案頁／網址／其他功能頁一律走 app.js 的 `openInFilesPage`／`openUrlInApp`／`switchPage`：每個功能頁是獨立 renderer，直接 import 別頁模組（如 `explorer-page.js`）只改到自己這份，切過去時路徑就丟了。
 
 ## 三平台開發
 
 - 一份程式碼、三個平台同版發行。改共用邏輯以「Windows 行為不變」為前提；動到哪個平台的分支就在那個平台驗（見「驗證方式」）。
 - 平台判斷走 `src/main/platform/`（`isWindows`／`isDarwin`／`isLinux`、`exeName`、`looksAbsolute`）。**寫三個分支，不要拿 `!isWindows` 一次代表 Mac 跟 Linux**：兩邊常不同（終端機宿主、Keychain vs libsecret、Spotlight vs 資料夾搜尋、Finder vs gvfs）。平台專屬實作放 `*-darwin.js`／`*-linux.js`，進入點懶 require，別的平台不載入。
-- 終端機三條路：Windows 走 named pipe 獨立宿主（Rust 優先）、macOS 走 Unix socket 的 Electron 宿主（兩者 App 重開終端機都還在）、Linux 直接在主程序跑 node-pty（`terminal/service.js` 的 `IN_PROCESS`）。`host-runtime.js` 的 `HOST_FILES` 會被複製進宿主執行環境：這幾支**載入時不准 require 清單外的模組**（含 `../platform`），要用就懶載入或寫在地常數（Mac CI 的終端機測試會擋）。
+- 終端機都在獨立宿主裡，App 重開還在：Windows 走 named pipe（Rust 優先），macOS／Linux 走 Unix socket 的 Electron 宿主。Linux 的 socket 放自己的 `terminal-host/`（/tmp 大家共用），AppImage 要把 Electron 本體一起複製出來（掛載點隨 App 關閉消失），`HOST_FILES` 多 `linux-containers.js`、`root-linux.js`。`host-runtime.js` 的 `HOST_FILES` 會被複製進宿主執行環境：這幾支**載入時不准 require 清單外的模組**（含 `../platform`），要用就懶載入或寫在地常數（Mac CI 的終端機測試會擋）。
 - Renderer 判斷路徑用 `explorer-dnd.js` 的 `IS_POSIX`／`PATH_SEP`，main 用 `platform.looksAbsolute`；新寫的路徑檢查別只認 `C:\`。
-- 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻、收音與鏡頭（虛擬鏡頭要付費簽章的系統延伸、虛擬麥克風要音訊驅動）；Linux 的超頻、虛擬鏡頭（v4l2loopback 要 root 裝核心模組，Secure Boot 還要簽）。
+- 功能可用性改了（某平台開放或關掉）要同步 README「平台支援」表。目前不開放：macOS 的生圖（Miroxen 只有 CUDA）、螢幕／PDF 翻譯（Unlimited-OCR-2 要的 patched llama.cpp 沒有 Mac 版）、超頻、收音與鏡頭（虛擬鏡頭要付費簽章的系統延伸、虛擬麥克風要音訊驅動）；Linux 的虛擬鏡頭（v4l2loopback 要 root 裝核心模組，Secure Boot 還要簽）。
 - 蓋在畫面上的提示視窗（亮邊、膠囊、懸浮視窗、框選）三平台不同，共用做法在 `axon/capture.js`：只有 Windows 的內容保護擋得住截圖，Mac／Linux 拍之前要 `hideForCapture`；X11 顯示或移動視窗後會晚幾十毫秒把 `setIgnoreMouseEvents(true)` 悄悄重設（沒有事件），全螢幕那種要補設（`screen-glow.js` 的 `keepClickThrough`），有按鈕的改用 `setShape` 剪成只剩那塊；Wayland 不能穿透、不能定位、不能送滑鼠鍵盤。
 - `axondeck-probe` 的 `cua`／`ui-elements`：Windows 在 `src/cua*.rs`，Mac／Linux 在 `src/desktop/{macos,linux}/`，一行一個 JSON 的格式三邊要一樣；改動作或欄位要三邊一起改。macOS 沒有隱藏桌面（`axon/scope.js` 的 `HAS_HIDDEN_DESKTOP`），工具說明也要跟著平台走。手勢滑鼠的 `pointer` 跟它共用 `desktop/`：指令與「讓給真滑鼠」的規則在 `pointer.rs`／`desktop/real.rs`，平台檔只管送訊號與盯滑鼠。隱藏桌面啟動的程式都放進同一個 Job，關桌面才收得乾淨；前景動作執行中狀態膠囊要讓滑鼠穿透，背景網頁跑程式走 `mainFrame.executeJavaScript`（`webContents` 版會等整頁載完）。Axon 做事途中講的語音要等回合結束才寫進紀錄，否則會插在工具呼叫與結果中間，供應商退件。
 - 讀鏡頭在 `axondeck-studio/src/camera/`：Windows MF、macOS AVFoundation、Linux V4L2，開鏡頭一律走 `hub`／`lens`，不要另外自己開（會搶鏡頭）。macOS 系統本來就准好幾支程式一起用，所以沒有共享記憶體，也不能調曝光。macOS 的 ONNX Runtime 停在 1.17.1，新模型要先確認載得動。
@@ -166,7 +166,10 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 媒體不讀內容不轉 base64：走 `vi-media://<token>/` 協定（自解 Range）；`registerSchemesAsPrivileged` 在 ready 前；Electron 沒 PDF 檢視器，用 pdf.js。
 - Electron 自訂協定不檢查 Access-Control-Allow-Origin、也不送 Origin／`Sec-Fetch-*`：開了 `corsEnabled` 的 `vi-media` 上，opaque origin 的 iframe 照樣 fetch 得到旁邊檔案、crossOrigin 圖片讀得到像素（CSP `connect-src` 也擋不了後者）。不信任的 HTML（獨立編輯器開的任意檔案）只能走不開 CORS 的 `vi-preview`，回歸 `probe-editor-formats.js` [D]。
 - `git status --porcelain=v2 -b -z`（欄位依位置）；`git log` 用 `%x1f` 不混 `-z`；跟分支比要比 `merge-base`；`--numstat` 配 `--no-renames`。暫存區／變更的行數分開算（`--cached` vs `diff`）。
-- 內建瀏覽器：`webviewTag` 只開主視窗、guest 不掛 preload；每分頁一顆 webview，換專案停放不拆；要自寫 `webview[hidden] { display: none }`。
+- 內建瀏覽器：`webviewTag` 只開主視窗、guest 不掛 preload；每分頁一顆 webview，換專案停放不拆；要自寫 `webview[hidden] { display: none }`。新分頁是擴充功能的頁面，沒裝好前不給 `src`（先放 about:blank 會白屏又留在上一頁紀錄），由 `browser-guest-src.js` 顯示起始畫面、裝好再換。
+- 快捷鍵提示一律寫 Windows 寫法（`Ctrl+T`、`右 Alt`），JS 字串包 `keyHint()`，Mac 自動換 ⌘⌥⇧（`key-hint.js`）；瀏覽器快捷鍵只改 `shared/browser-keys.mjs`；用法用 `.keycap` 畫，不寫長句。
+- 介面少寫說明：標題講得清楚就不加副標；缺東西給一句話＋直達按鈕；費用、隱私、授權、不可逆的提醒不能省。圖示按鈕用 `data-ic`／`setIcon()`（要有 `title` 與 `aria-label`），不用 emoji 或箭頭字元。
+- 文字層級照 `themes.css` 的 `--title-lg`（一頁）／`--title-md`（一張卡、一個面板）／`--title-sm`（卡裡的一組），一律 700；項目名稱 14px／500、欄位名稱 13px／500 次要色、清單分組 12px／600 灰。中文字體只有細跟粗，600 看起來就是粗體，不要拿它當「有點重要」用。
 - Electron 43 對 `chrome-extension://` 的 OPFS（`navigator.storage.getDirectory`）一律回 SecurityError（頁面與 service worker 都是）：ScriptCat 1.5 靠它才裝得了腳本。`preload/crx-opfs.js` 原生被擋才改用 IndexedDB 頂上，別拿掉（回歸 `e2e-browser-extensions.js`）。
 - 從清單移除專案要把資料夾放手：終端機先問再關（`removeProject`）、監看收掉；專案早就不在的終端機開 App 時由 `closeOrphans` 收。Windows 上只要底下任何一層有監看或工作目錄，上層就搬不走（回收筒＝搬移），丟之前先 `explorer/watch.js` 的 `release`。
 - 刪除失敗一律走 `delete-reason.js`（Windows 靠 `axondeck-probe who-locks` 點名誰抓著，Restart Manager 不收資料夾），不要再回「刪不掉」三個字；renderer 用 `deleteOrExplain` 彈窗顯示。

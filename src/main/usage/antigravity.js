@@ -85,8 +85,33 @@ function normalizeCredentialBlob(raw) {
 }
 
 /**
+ * agy CLI 用 zalando/go-keyring 存登入；它在 Mac 上會把內容包一層再放進鑰匙圈。
+ * @param {string} secret
+ */
+function decodeKeyringSecret(secret) {
+  const text = String(secret || '').trim()
+  for (const [prefix, encoding] of [['go-keyring-base64:', 'base64'], ['go-keyring-encoded:', 'hex']]) {
+    if (text.startsWith(prefix)) return Buffer.from(text.slice(prefix.length), /** @type {BufferEncoding} */ (encoding)).toString('utf8')
+  }
+  return text
+}
+
+/**
+ * macOS 鑰匙圈：服務名 `gemini`、帳號 `antigravity`；後面幾個是舊版／IDE 用過的名稱。
+ * @param {(service: string, account?: string) => string} [read]
+ * @returns {string|null}
+ */
+function readAntigravityCredentialDarwin(read = require('../platform/darwin').keychainRead) {
+  for (const [service, account] of [['gemini', 'antigravity'], ['gemini:antigravity'], ['antigravity'], ['com.google.antigravity']]) {
+    const normalized = normalizeCredentialBlob(decodeKeyringSecret(read(service, account)))
+    if (normalized) return normalized
+  }
+  return null
+}
+
+/**
  * Linux：Secret Service（secret-tool／libsecret）→ 檔案退路。
- * 服務名 `gemini`、帳號 `antigravity`（與 Windows `gemini:antigravity` 同一對）。
+ * 服務名 `gemini`、帳號 `antigravity`（與 Windows `gemini:antigravity` 同一對）；go-keyring 的帳號欄位叫 `username`。
  * @param {{ homeDir?: string, execFile?: Function, readFile?: (p: string) => Promise<string> }} [deps]
  */
 async function readAntigravityCredentialLinux(deps = {}) {
@@ -94,14 +119,16 @@ async function readAntigravityCredentialLinux(deps = {}) {
   const run = deps.execFile || execFileAsync
   const readFile = deps.readFile || ((target) => require('../raw-fs').promises.readFile(target, 'utf8'))
 
-  try {
-    const { stdout } = await run('secret-tool', [
-      'lookup', 'service', 'gemini', 'account', 'antigravity'
-    ], { timeout: 8_000, maxBuffer: API_MAX_BYTES, encoding: 'utf8' })
-    const normalized = normalizeCredentialBlob(stdout || '')
-    if (normalized) return normalized
-  } catch {
-    // 沒裝 secret-tool／金鑰環鎖住／沒有項目 → 試檔案
+  for (const field of ['username', 'account']) {
+    try {
+      const { stdout } = await run('secret-tool', [
+        'lookup', 'service', 'gemini', field, 'antigravity'
+      ], { timeout: 8_000, maxBuffer: API_MAX_BYTES, encoding: 'utf8' })
+      const normalized = normalizeCredentialBlob(stdout || '')
+      if (normalized) return normalized
+    } catch {
+      // 沒裝 secret-tool／金鑰環鎖住／沒有項目 → 試下一種，最後試檔案
+    }
   }
 
   const candidates = [
@@ -124,11 +151,8 @@ async function readAntigravityCredentialLinux(deps = {}) {
 async function readAntigravityCredential() {
   if (process.platform === 'darwin') {
     // macOS：先讀 Keychain（Antigravity CLI／IDE 憑證），沒有再走跟 Linux 一樣的憑證檔退路
-    const darwin = require('../platform/darwin')
-    for (const service of ['gemini:antigravity', 'antigravity', 'com.google.antigravity']) {
-      const secret = darwin.keychainRead(service)
-      if (secret && parseCredential(secret)) return secret
-    }
+    const secret = readAntigravityCredentialDarwin()
+    if (secret) return secret
   }
   if (process.platform !== 'win32') {
     return readAntigravityCredentialLinux()
@@ -549,6 +573,7 @@ module.exports = {
   parseQuotaSummary,
   normalizeCredentialBlob,
   readAntigravityCredential,
+  readAntigravityCredentialDarwin,
   readAntigravityCredentialLinux,
   refreshAccessToken,
   resolveCredentialScriptPath,

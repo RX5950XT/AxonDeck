@@ -46,6 +46,18 @@ async function writeMeta(meta, dir = trashDir()) {
   } catch { /* 中繼資料寫入失敗不擋主流程 */ }
 }
 
+/** 沒開「完整磁碟取用權限」時 macOS 不讓任何程式讀 ~/.Trash：要講清楚，不能當成空的 */
+async function readTrash(dir, options) {
+  try {
+    return await fsp.readdir(dir, options)
+  } catch (error) {
+    if (error?.code === 'EPERM' || error?.code === 'EACCES') {
+      throw paths.fail('NO_PERMISSION', '看不到垃圾桶：請到「系統設定 › 隱私權與安全性 › 完整磁碟取用權限」打開 AxonDeck，再重開 App')
+    }
+    return []
+  }
+}
+
 function keyOf(name) {
   return `${KEY_PREFIX}${name}`
 }
@@ -68,12 +80,7 @@ function parseKey(recycleKey, dir = trashDir()) {
  * @param {string} [dir]
  */
 async function list(dir = trashDir()) {
-  let entries
-  try {
-    entries = await fsp.readdir(dir, { withFileTypes: true })
-  } catch {
-    return []
-  }
+  const entries = await readTrash(dir, { withFileTypes: true })
   const meta = await readMeta(dir)
   const out = []
   for (const ent of entries) {
@@ -223,12 +230,7 @@ async function purge(recycleKey, dir = trashDir()) {
  * @param {string} [dir]
  */
 async function empty(dir = trashDir()) {
-  let names
-  try {
-    names = await fsp.readdir(dir)
-  } catch {
-    return { count: 0 }
-  }
+  const names = await readTrash(dir)
   let count = 0
   for (const name of names) {
     if (SKIP_NAMES.has(name)) continue

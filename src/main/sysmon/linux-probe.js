@@ -63,6 +63,8 @@ function parseProcStat(text) {
     utime: Number(rest[11]) || 0,
     stime: Number(rest[12]) || 0,
     threads: Number(rest[17]) || 0,
+    /** PF_KTHREAD：核心自己的執行緒；/proc 裡的名字沒有 ps 加的那對方括號，只能看旗標 */
+    kernel: Boolean((Number(rest[6]) || 0) & 0x00200000),
     starttime: Number(rest[19]) || 0
   }
 }
@@ -171,7 +173,8 @@ function exePathOf(pid) {
   try { return fs.readlinkSync(`/proc/${pid}/exe`) } catch { return '' }
 }
 
-function collectTickRows() {
+/** @param {{ rows: (now: number, ts100: number) => string[] } | null} [gpuProcs] 每個程式的 GPU 用量 */
+function collectTickRows(gpuProcs = null) {
   const rows = []
   const nowMs = Date.now()
   const ts100 = Math.floor(nowMs * 10000)
@@ -233,8 +236,7 @@ function collectTickRows() {
     if (!statText) continue
     const st = parseProcStat(statText)
     if (!st) continue
-    // 核心執行緒（名稱 [kworker/…]）略過，減少噪音
-    if (st.name.startsWith('[') && st.name.endsWith(']')) continue
+    if (st.kernel) continue
     const cpuTime = Math.floor((st.utime + st.stime) * TICKS_TO_100NS)
     const io = ioBytes(pid)
     const startedAt = Math.floor(boot + (st.starttime / CLK_TCK) * 1000)
@@ -245,6 +247,7 @@ function collectTickRows() {
     )
   }
   for (const pid of collectAppPids()) rows.push(`W|${pid}`)
+  if (gpuProcs) rows.push(...gpuProcs.rows(nowMs, ts100))
   return rows
 }
 
@@ -260,18 +263,46 @@ function osRelease() {
   return map
 }
 
+const CPU_SYS = '/sys/devices/system/cpu'
+/** 對照 `metrics.js` 的 CPU_ARCH（WMI 的編號） */
+const ARCH_CODE = { x64: 9, arm64: 12, arm: 5 }
+
+/** 每一層快取的總量（KB）；同一塊快取會被好幾顆核心列到，用共用清單去重 */
+function cpuCacheKb() {
+  const seen = new Set()
+  const sum = { 1: 0, 2: 0, 3: 0 }
+  for (let cpu = 0; cpu < os.cpus().length; cpu++) {
+    for (let index = 0; index < 5; index++) {
+      const dir = `${CPU_SYS}/cpu${cpu}/cache/index${index}`
+      const level = readText(`${dir}/level`).trim()
+      const key = `${level}|${readText(`${dir}/type`).trim()}|${readText(`${dir}/shared_cpu_list`).trim()}`
+      if (!(level in sum) || seen.has(key)) continue
+      seen.add(key)
+      sum[level] += parseInt(readText(`${dir}/size`), 10) || 0
+    }
+  }
+  return sum
+}
+
 function cpuStaticRows() {
   const info = readText('/proc/cpuinfo')
   const models = [...info.matchAll(/^model name\s*:\s*(.+)$/gm)].map((m) => m[1].trim())
   const name = models[0] || os.cpus()[0]?.model || 'CPU'
   const threads = os.cpus().length || 1
-  let cores = 0
-  const coreIds = new Set()
-  for (const m of info.matchAll(/^core id\s*:\s*(\d+)/gm)) coreIds.add(m[1])
-  cores = coreIds.size || Math.max(1, Math.floor(threads / 2))
-  const mhz = Number((/^cpu MHz\s*:\s*([\d.]+)/m.exec(info) || [])[1]) || 0
-  const vendor = (/^vendor_id\s*:\s*(.+)$/m.exec(info) || [])[1] || ''
-  return [`CPU|${esc(name)}|${cores}|${threads}|${Math.round(mhz)}|0|0||${esc(vendor)}`]
+  // 兩顆 CPU 的核心編號會重複，要連插槽一起算
+  const coreIds = new Set([...info.matchAll(/^physical id\s*:\s*(\d+)[\s\S]*?^core id\s*:\s*(\d+)/gm)].map((m) => `${m[1]}:${m[2]}`))
+  const cores = coreIds.size || threads // ARM 沒有這一欄，也沒有一顆當兩顆用
+  const field = (key) => (new RegExp(`^${key}\\s*:\\s*(.+)$`, 'm').exec(info) || [])[1] || ''
+  // `cpu MHz` 是這一刻的時脈（閒著時很低），有基礎時脈就用基礎的
+  const mhz = Number(readText(`${CPU_SYS}/cpu0/cpufreq/base_frequency`)) / 1000
+    || Number(readText(`${CPU_SYS}/cpu0/acpi_cppc/nominal_freq`)) || Number(field('cpu MHz')) || 0
+  const cache = cpuCacheKb()
+  const virtual = fs.existsSync('/dev/kvm') ? 'True' : 'False'
+  return [
+    ['CPU', esc(name), cores, threads, Math.round(mhz), cache[2], cache[3], '', esc(field('vendor_id')), '', process.arch.endsWith('64') ? 64 : 32,
+      virtual, 0, '', 0, 0, 0, field('stepping'), cores, ARCH_CODE[process.arch] ?? '', 0].join('|'),
+    ...(cache[1] ? [`CACHE|3|${cache[1]}||`] : [])
+  ]
 }
 
 
@@ -387,17 +418,15 @@ function guessOverlayBacking(diskIndex, root = '') {
 function volumeRows(diskIndex) {
   const index = diskIndex || new Map()
   const rows = []
-  const mounts = readText('/proc/mounts').split('\n')
+  const { dropSameDisk, unescapeMount } = require('../platform/linux')
+  const mounts = dropSameDisk(readText('/proc/mounts').split('\n').map((line) => {
+    const [source, point, type] = line.split(/\s+/)
+    return { source, path: unescapeMount(point), fs: type || '' }
+  }).filter((mount) => mount.path.startsWith('/')))
   const seen = new Set()
   // 虛擬／容器檔案系統：只有根目錄保留（容量仍要顯示），其他略過
-  const virtFs = new Set(['proc', 'sysfs', 'devtmpfs', 'devpts', 'tmpfs', 'cgroup', 'cgroup2', 'overlay', 'squashfs', 'fuse', 'fuseblk', 'fusectl', 'tracefs', 'debugfs', 'securityfs', 'configfs', 'bpf', 'nsfs', 'ramfs', 'hugetlbfs', 'mqueue', 'efivarfs', 'binfmt_misc', 'autofs'])
-  for (const line of mounts) {
-    const p = line.split(/\s+/)
-    if (p.length < 3) continue
-    const device = p[0]
-    const mountPoint = p[1]
-    const fstype = p[2]
-    if (!mountPoint.startsWith('/')) continue
+  const virtFs = new Set(['proc', 'sysfs', 'devtmpfs', 'devpts', 'tmpfs', 'cgroup', 'cgroup2', 'overlay', 'squashfs', 'fuse', 'fusectl', 'tracefs', 'debugfs', 'securityfs', 'configfs', 'bpf', 'nsfs', 'ramfs', 'hugetlbfs', 'mqueue', 'efivarfs', 'binfmt_misc', 'autofs'])
+  for (const { source: device, path: mountPoint, fs: fstype } of mounts) {
     if (virtFs.has(fstype) || fstype.startsWith('fuse.')) {
       if (!(mountPoint === '/' && (fstype === 'overlay' || fstype === 'rootfs'))) continue
     }
@@ -756,9 +785,10 @@ function frame(kind, seq, rows) {
 /**
  * 處理一行 stdin 指令，回傳要寫到 stdout 的字串（可能多行）。
  * @param {string} line
+ * @param {Parameters<typeof collectTickRows>[0]} [gpuProcs]
  * @returns {string}
  */
-function handleCommand(line) {
+function handleCommand(line, gpuProcs = null) {
   const trimmed = String(line || '').trim()
   if (!trimmed) return ''
   const parts = trimmed.split(/\s+/)
@@ -766,7 +796,7 @@ function handleCommand(line) {
   const seq = parts[1] || '0'
   const arg = parts[2] || ''
   try {
-    if (cmd === 'tick') return frame('tick', seq, collectTickRows())
+    if (cmd === 'tick') return frame('tick', seq, collectTickRows(gpuProcs))
     if (cmd === 'static') return frame('static', seq, collectStaticRows())
     if (cmd === 'detail') return frame('detail', seq, collectDetailRows(Number(arg) || 0))
     if (cmd === 'bye') return ''
@@ -786,6 +816,7 @@ function createLinuxProbeChild() {
   const stdout = new PassThrough()
   const stderr = new PassThrough()
   const proc = new EventEmitter()
+  const gpuProcs = require('./gpu-procs-linux').createGpuProcs()
   let alive = true
   let buf = ''
 
@@ -797,6 +828,7 @@ function createLinuxProbeChild() {
     kill() {
       if (!alive) return
       alive = false
+      gpuProcs.stop()
       try { stdin.end() } catch { /* */ }
       try { stdout.end() } catch { /* */ }
       queueMicrotask(() => proc.emit('close', 0))
@@ -811,7 +843,7 @@ function createLinuxProbeChild() {
     while ((idx = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, idx)
       buf = buf.slice(idx + 1)
-      const out = handleCommand(line)
+      const out = handleCommand(line, gpuProcs)
       if (out && alive) stdout.write(out)
       if (line.trim().startsWith('bye')) {
         proc.kill()

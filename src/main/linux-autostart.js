@@ -121,6 +121,19 @@ function setEnabled(enabled, opts = {}) {
 }
 
 /**
+ * AppImage 更新後檔名會帶新版號、舊檔會被刪掉；開機啟動還指著舊檔就再也不會自己開。
+ * @param {{ env?: NodeJS.ProcessEnv, execPath?: string, args?: string[] }} [opts]
+ * @returns {boolean} 有沒有改寫
+ */
+function refresh(opts = {}) {
+  if (!isEnabled(opts)) return false
+  const text = fs.readFileSync(desktopPath(opts.env), 'utf8')
+  if (text.includes(`\nExec=${quote(resolveExec(opts.env, opts.execPath))} `)) return false
+  setEnabled(true, opts)
+  return true
+}
+
+/**
  * 卸載時只刪我們寫過的 autostart 檔，不碰使用者其他項目。
  * @param {{ env?: NodeJS.ProcessEnv }} [opts]
  */
@@ -138,5 +151,6 @@ module.exports = {
   desktopEntry,
   isEnabled,
   setEnabled,
+  refresh,
   remove
 }

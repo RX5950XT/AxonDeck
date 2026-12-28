@@ -56,7 +56,7 @@ class Vault(context: Context) {
         require(uri.scheme == "axondeck" && uri.host == "pair") { "這不是 AxonDeck 的配對碼" }
         val row = JSONObject(String(decode(uri.getQueryParameter("d") ?: "")))
         require(row.optInt("v") == 1) { "這個配對碼是比較新的版本，請更新手機的 AxonDeck" }
-        require(listOf("k", "s").all { bytes(row, it).size == 32 } && bytes(row, "r").size == 16 && row.getInt("p") in 1..65535) { "配對碼不完整，再掃一次" }
+        require(row.optString("h").isNotBlank() && listOf("k", "s").all { bytes(row, it).size == 32 } && bytes(row, "r").size == 16 && row.getInt("p") in 1..65535) { "配對碼不完整，再掃一次" }
         val own = Noise.keyPair()
         row.put("secret", encode(own.secret)).put("public", encode(own.public))
         prefs.edit().putString("next", seal(row.toString())).putString("used", mark(link)).apply()

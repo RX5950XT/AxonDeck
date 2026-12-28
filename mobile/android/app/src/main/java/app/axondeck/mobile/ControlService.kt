@@ -36,12 +36,12 @@ class ControlService : AccessibilityService() {
     private val hidePill = Runnable { removePill() }
 
     override fun onServiceConnected() { current = this; Ui.abilities?.invoke() }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { current = null; return super.onUnbind(intent) }
+    override fun onUnbind(intent: android.content.Intent?): Boolean { current = null; Ui.abilities?.invoke(); return super.onUnbind(intent) }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
     fun observe(done: String = ""): JSONObject {
-        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw Refused("手機鎖著，要使用者自己解鎖")
+        needUnlocked()
         val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
         val items = JSONArray()
         val rects = mutableListOf<Rect>()
@@ -50,6 +50,9 @@ class ControlService : AccessibilityService() {
         val shot = capture()
         return JSONObject().put("items", items).put("done", done).put("app", rootInActiveWindow?.packageName?.toString().orEmpty()).put("jpeg", shot)
     }
+
+    /** 鎖著時不看也不碰：點下去會變成在鎖定畫面亂按 */
+    private fun needUnlocked() { if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw Refused("手機鎖著，要使用者自己解鎖") }
 
     private fun collect(node: AccessibilityNodeInfo, screen: Rect, items: JSONArray, rects: MutableList<Rect>) {
         if (rects.size >= MAX_ITEMS || !node.isVisibleToUser) return
@@ -104,12 +107,14 @@ class ControlService : AccessibilityService() {
 
     fun act(steps: JSONArray): JSONObject {
         if (steps.length() == 0) throw Refused("沒有給要做的動作")
+        needUnlocked()
         stopped = false
         showPill()
         var count = 0
         try {
             for (index in 0 until steps.length()) {
                 if (stopped) throw Refused("使用者按了停止，做到第 $count 步。等他開口再繼續")
+                needUnlocked()
                 step(steps.getJSONObject(index))
                 count++
                 Thread.sleep(350)
@@ -145,7 +150,22 @@ class ControlService : AccessibilityService() {
         }
     }
 
+    /** 提示條剛好擋在要點的地方：先讓開，不然會按到自己的「停止」 */
+    private fun stepAside(top: Float): Boolean {
+        val view = pill ?: return false
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        if (top > at[1] + view.height) return false
+        main.post { view.visibility = android.view.View.INVISIBLE }
+        Thread.sleep(120)
+        return true
+    }
+
     private fun gesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
+        val aside = stepAside(minOf(y1, y2))
+        try { dispatch(x1, y1, x2, y2, ms) } finally { if (aside) main.post { pill?.visibility = android.view.View.VISIBLE } }
+    }
+
+    private fun dispatch(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
         val path = Path().apply { moveTo(x1, y1); if (x1 != x2 || y1 != y2) lineTo(x2, y2) }
         val wait = CountDownLatch(1)
         var done = false
@@ -198,7 +218,10 @@ class ControlService : AccessibilityService() {
         pill = view
     }
 
-    fun removePill() {
+    /** 電腦那邊說不用做了：還沒做的步驟也不要做 */
+    fun halt() { stopped = true; removePill() }
+
+    private fun removePill() {
         main.post {
             pill?.let { getSystemService(WindowManager::class.java).removeView(it) }
             pill = null

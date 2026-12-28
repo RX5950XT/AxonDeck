@@ -16,6 +16,7 @@ import { startDash, stopDash } from './hf-dash.js'
 import { refreshRecommend, refreshInference } from './hf-recommend.js'
 import { refreshMiroxenApi } from './hf-miroxen-api.js'
 import { registerRetireGuard } from './page-windows.js'
+import { pressTwice } from './press-twice.js'
 
 /** 搜尋輸入防抖：每打一個字就打一次 HF 太粗魯 */
 const SEARCH_DEBOUNCE_MS = 400
@@ -449,7 +450,7 @@ async function refreshLibrary() {
   syncLoadChooser()
   if (!box) return
   if (!rows.length) {
-    box.replaceChildren(el('p', 'setting-hint', '還沒有本機模型。到「探索」下載，或放入 .gguf。'))
+    box.replaceChildren(el('p', 'setting-hint', '還沒有模型'))
     return
   }
   box.replaceChildren(...rows.map(renderModelCard))
@@ -947,13 +948,12 @@ async function refreshHardware() {
         const remove = el('button', 'btn btn-secondary btn-sm', '移除')
         remove.type = 'button'
         remove.addEventListener('click', async () => {
-          const { askConfirm } = await import('./app-dialog.js')
-          const message = item.runtime === 'pdf'
-            ? '移除 PDF 執行環境？文件辨識模型會保留。'
+          const note = item.runtime === 'pdf'
+            ? '文件辨識模型會保留'
             : item.runtime === 'miroxen'
-              ? '移除 Miroxen 引擎？圖片影像生成會先停止，模型與作品會保留。'
-              : '移除 Breeze 執行環境？語音生成會先停止，模型與聲音收藏會保留。'
-          if (!await askConfirm(message)) return
+              ? '圖片影像生成會先停止，模型與作品會保留'
+              : '語音生成會先停止，模型與聲音收藏會保留'
+          if (!pressTwice(remove, '確定移除？', note)) return
           try {
             await electronAPI.models.delete(item.key)
             await refreshHardware()

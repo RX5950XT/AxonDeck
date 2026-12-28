@@ -17,6 +17,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { execFile } = require('node:child_process')
 const metrics = require('./metrics')
+const { resolveProbeExe } = require('../native-probe')
 
 const INTERVALS = Object.freeze({ fast: 1000, normal: 2000, slow: 5000 })
 const DEFAULT_INTERVAL_KEY = 'normal'
@@ -24,7 +25,8 @@ const IDLE_INTERVAL_MS = 30_000
 
 function execText(file, args, timeoutMs = 4000) {
   return new Promise((resolve) => {
-    execFile(file, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+    // 語系固定：小數點與日期的寫法會跟著系統語言變，下面的解析會認不得
+    execFile(file, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, LC_ALL: 'en_US.UTF-8' } },
       (err, stdout) => resolve(err && !stdout ? '' : String(stdout || '')))
   })
 }
@@ -148,6 +150,33 @@ function parsePsDarwin(text, cores = os.cpus().length || 1) {
 }
 
 /**
+ * 把 `axondeck-probe proc-io` 的執行緒、記憶體與讀寫量補進程序清單（純函式）。
+ * 系統不給看別的帳號的程式，那些維持 `ps` 的數字。
+ * @param {Array<any>} processes
+ * @param {string} text
+ * @param {Map<number, { read: number, write: number }>} prev 上一輪的累計量
+ * @param {number} elapsedSec 0＝還沒有上一輪
+ */
+function mergeProcIo(processes, text, prev, elapsedSec) {
+  const io = new Map()
+  for (const line of String(text || '').split('\n')) {
+    const [pid, threads, memory, read, write] = line.trim().split(' ').map(Number)
+    if (pid > 0 && Number.isFinite(write)) io.set(pid, { threads, memory, read, write })
+  }
+  return {
+    io,
+    processes: processes.map((p) => {
+      const now = io.get(p.pid)
+      if (!now) return p
+      const before = prev.get(p.pid)
+      const rate = (key) => (before && elapsedSec > 0 ? Math.max(0, (now[key] - before[key]) / elapsedSec) : 0)
+      const memory = now.memory || p.memory
+      return { ...p, threads: now.threads, memory, privateMemory: memory, diskRead: rate('read'), diskWrite: rate('write') }
+    })
+  }
+}
+
+/**
  * 解析 `pmset -g batt` 電池電量與充電狀態（純函式）。
  * @param {string} text
  */
@@ -216,6 +245,20 @@ function parseIoregDisks(text) {
     const bsd = block.match(/"BSD Name"\s*=\s*"(disk\d+)"/)
     out.push({ name: bsd ? bsd[1] : `disk${i}`, read: Number(read[1]), write: Number(write[1]) })
   })
+  return out
+}
+
+/**
+ * `sysctl a b c` 的 `名稱: 值` 列（這台沒有的項目 sysctl 會直接略過；純函式）。
+ * @param {string} text
+ * @returns {Record<string, number>}
+ */
+function parseSysctl(text) {
+  const out = {}
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const hit = /^([\w.]+):\s*(\d+)\s*$/.exec(line)
+    if (hit) out[hit[1]] = Number(hit[2])
+  }
   return out
 }
 
@@ -313,6 +356,7 @@ function createDarwinSampler(deps = {}) {
   let prevCpus = null
   let prevNets = null
   let prevDisks = null
+  let prevProcIo = new Map()
   let prevAt = 0
   let staticInfo = null
   let staticLoading = false
@@ -324,13 +368,15 @@ function createDarwinSampler(deps = {}) {
     if (staticInfo || staticLoading) return
     staticLoading = true
     try {
-      const [brand, prodVer, buildVer, dispJson, battRaw, physRaw, hwJson, storageJson, portsRaw] = await Promise.all([
+      const [brand, prodVer, buildVer, dispJson, battRaw, ctlRaw, hwJson, storageJson, portsRaw] = await Promise.all([
         execFn('/usr/sbin/sysctl', ['-n', 'machdep.cpu.brand_string']),
         execFn('/usr/bin/sw_vers', ['-productVersion']),
         execFn('/usr/bin/sw_vers', ['-buildVersion']),
         execFn('/usr/sbin/system_profiler', ['SPDisplaysDataType', '-json'], 10_000),
         execFn('/usr/bin/pmset', ['-g', 'batt']),
-        execFn('/usr/sbin/sysctl', ['-n', 'hw.physicalcpu']),
+        // perflevel0＝效能核心那一組（Apple Silicon）；Intel 沒有，用 hw.l2cachesize
+        execFn('/usr/sbin/sysctl', ['hw.physicalcpu', 'hw.l1dcachesize', 'hw.l1icachesize', 'hw.perflevel0.l2cachesize', 'hw.l2cachesize',
+          'hw.l3cachesize', 'kern.hv_support', 'kern.hv_vmm_present']),
         execFn('/usr/sbin/system_profiler', ['SPHardwareDataType', '-json'], 10_000),
         execFn('/usr/sbin/system_profiler', ['SPStorageDataType', '-json'], 10_000),
         execFn('/usr/sbin/networksetup', ['-listallhardwareports'])
@@ -338,30 +384,45 @@ function createDarwinSampler(deps = {}) {
       const gpus = parseDisplaysJson(dispJson)
       const batt = parsePmsetBatt(battRaw)
       const hw = parseHardwareJson(hwJson)
+      const ctl = parseSysctl(ctlRaw)
+      const apple = process.arch === 'arm64'
+      const cores = ctl['hw.physicalcpu'] || cpusFn().length
       const cpus = cpusFn()
       const version = prodVer.trim() || os.release()
       // 欄位對齊 Windows 的 metrics.parseInventory：畫面（sysmon-page.js）只認那一套名字
       staticInfo = {
+        platform: 'darwin',
         os: {
           caption: `macOS ${version}`,
           version,
           build: buildVer.trim(),
-          arch: process.arch === 'arm64' ? 'ARM64 (Apple Silicon)' : 'x64 (Intel)',
+          arch: apple ? 'ARM64 (Apple Silicon)' : 'x64 (Intel)',
+          languages: Intl.DateTimeFormat().resolvedOptions().locale,
+          systemDrive: '/',
           bootedAt: Date.now() - os.uptime() * 1000
         },
-        system: { hostname: os.hostname(), systemType: hw.model || hw.name },
+        timeZone: { caption: Intl.DateTimeFormat().resolvedOptions().timeZone },
+        system: { hostname: os.hostname(), systemType: hw.model || hw.name, vendor: 'Apple', model: hw.name, user: os.userInfo().username, hypervisor: ctl['kern.hv_vmm_present'] === 1 },
         cpus: [{
           name: brand.trim() || hw.chip || cpus[0]?.model || 'Apple Silicon',
-          cores: Number(physRaw.trim()) || cpus.length,
+          cores,
+          enabledCores: cores,
           threads: cpus.length,
-          maxClockMhz: cpus[0]?.speed || 0,
-          vendor: process.arch === 'arm64' ? 'Apple' : 'Intel'
+          maxClockMhz: apple ? 0 : cpus[0]?.speed || 0, // Apple Silicon 回報的是假的固定值
+          arch: apple ? 'ARM64' : 'x64',
+          addressWidth: 64,
+          l2CacheKb: Math.round((ctl['hw.perflevel0.l2cachesize'] || ctl['hw.l2cachesize'] || 0) / 1024),
+          l3CacheKb: Math.round((ctl['hw.l3cachesize'] || 0) / 1024),
+          virtualization: ctl['kern.hv_support'] === 1,
+          vendor: apple ? 'Apple' : 'Intel'
         }],
+        caches: ctl['hw.l1dcachesize'] ? [{ level: 1, sizeKb: Math.round((ctl['hw.l1dcachesize'] + (ctl['hw.l1icachesize'] || 0)) / 1024) }] : [],
         memory: { total: os.totalmem(), modules: [] },
         gpus: gpus.map((g) => ({
           name: g.name,
           vendor: g.vendor,
           driver: g.metal || 'Metal',
+          source: 'macOS IOKit',
           processor: g.cores ? `${g.cores} 核心` : '',
           vram: 0,
           cores: g.cores
@@ -384,13 +445,15 @@ function createDarwinSampler(deps = {}) {
     inFlight = true
     try {
       const now = Date.now()
-      const [vmRaw, swapRaw, netRaw, psRaw, gpuRaw, diskRaw] = await Promise.all([
+      const probeExe = resolveProbeExe()
+      const [vmRaw, swapRaw, netRaw, psRaw, gpuRaw, diskRaw, procIoRaw] = await Promise.all([
         execFn('/usr/bin/vm_stat', []),
         execFn('/usr/sbin/sysctl', ['vm.swapusage']),
         execFn('/usr/sbin/netstat', ['-ibn']),
         execFn('/bin/ps', ['-axo', 'pid=,ppid=,pcpu=,rss=,comm=']),
         execFn('/usr/sbin/ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']),
-        execFn('/usr/sbin/ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-w', '0', '-d', '2'])
+        execFn('/usr/sbin/ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-w', '0', '-d', '2']),
+        probeExe ? execFn(probeExe, ['proc-io']) : ''
       ])
       const cpus = cpusFn()
       const cpu = metrics.cpuUsage(prevCpus, cpus)
@@ -408,7 +471,7 @@ function createDarwinSampler(deps = {}) {
           linkSpeed: n.linkSpeed
         }
       })
-      const processes = parsePsDarwin(psRaw, cpus.length)
+      const { io, processes } = mergeProcIo(parsePsDarwin(psRaw, cpus.length), procIoRaw, prevProcIo, elapsedSec)
       // 磁碟只有開機以來的累計量：跟上一輪相減才是速度
       const currDisks = parseIoregDisks(diskRaw)
       const prevDiskMap = new Map((prevDisks || []).map((d) => [d.name, d]))
@@ -424,6 +487,7 @@ function createDarwinSampler(deps = {}) {
       prevCpus = cpus
       prevNets = currNets
       prevDisks = currDisks
+      prevProcIo = io
       prevAt = now
 
       onSample({
@@ -434,9 +498,9 @@ function createDarwinSampler(deps = {}) {
           total: mem.total,
           available: mem.available,
           used: mem.used,
-          cached: mem.cached,
-          commitTotal: mem.total + swap.total,
-          commitUsed: mem.used + swap.used
+          cache: mem.cached,
+          commitLimit: mem.total + swap.total,
+          committed: mem.used + swap.used
         },
         processes,
         disks,
@@ -484,6 +548,7 @@ function createDarwinSampler(deps = {}) {
       prevCpus = null
       prevNets = null
       prevDisks = null
+      prevProcIo = new Map()
       prevAt = 0
     },
     isRunning: () => running,
@@ -517,10 +582,12 @@ module.exports = {
   parseSwapUsage,
   parseNetstatDarwin,
   parsePsDarwin,
+  mergeProcIo,
   parsePmsetBatt,
   parseDisplaysJson,
   parseIoregGpu,
   parseIoregDisks,
+  parseSysctl,
   parseHardwareJson,
   parseStorageJson,
   parseHardwarePorts,

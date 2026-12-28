@@ -7,6 +7,7 @@
 
 const os = require('os')
 const { execFile } = require('../proc-broker')
+const platform = require('../platform')
 const { cpuUsage } = require('../sysmon/metrics')
 
 const GPU_TIMEOUT_MS = 1500
@@ -49,7 +50,7 @@ function takeCpu() {
 
 function takeMemory() {
   const total = os.totalmem()
-  const used = Math.max(0, total - os.freemem())
+  const used = Math.max(0, total - platform.freeMemoryBytes())
   return {
     usedMiB: Math.round(used / (1024 * 1024)),
     totalMiB: Math.round(total / (1024 * 1024))

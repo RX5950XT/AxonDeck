@@ -17,6 +17,7 @@ import { createChatSidebar } from './chat-sidebar.js'
 import { toggleParamsPopover, closeParamsPopover, countParams } from './chat-params-panel.js'
 import { initComposerMenus, refreshComposerMenus, setImageMode } from './chat-composer-menus.js'
 import { openImageViewer } from './image-viewer.js'
+import { setKeyLine } from './key-hint.js'
 
 /** 串流重繪節流；每次重繪整則訊息 */
 const RENDER_THROTTLE_MS = 60
@@ -1117,7 +1118,7 @@ function syncComposer() {
     sendBtn.classList.toggle('btn-danger', busy)
   }
   const hint = document.getElementById('chatComposerHint')
-  if (hint) hint.textContent = busy ? '回應中 · 按「停止」中斷' : 'Enter 送出 · Shift+Enter 換行'
+  if (hint) setKeyLine(hint, busy ? '回應中' : '[Enter] 送出　[Shift+Enter] 換行')
   messagesEl?.classList.toggle('is-busy', busy)
 }
 
@@ -1183,7 +1184,7 @@ function syncModelKind() {
   if (inputEl) {
     inputEl.placeholder = image
       ? '描述想生成的圖片…（附上圖片＝參考圖；不附則接著改上一張）'
-      : '輸入訊息…（可貼上或拖入圖片）'
+      : '輸入訊息…'
   }
   const empty = messagesEl?.querySelector('.chat-empty')
   if (empty) fillEmpty(empty)
@@ -1331,8 +1332,8 @@ async function refreshBanner() {
   const { providers, providerId: activeId } = await electronAPI.chat.providerOptions()
   const active = providers.find((p) => p.id === activeId) || providers[0] || null
   let message = ''
-  if (!providers.length) message = '尚未設定聊天供應商，請到設定新增'
-  else if (!active?.hasApiUrl) message = `供應商「${active?.name || '?'}」的 API URL 不正確`
+  if (!providers.length) message = '先接上一個模型'
+  else if (!active?.hasApiUrl) message = `供應商「${active?.name || '?'}」的網址不正確`
   else if (!active.hasKey) message = `供應商「${active.name}」尚未填 API Key`
   else if (!active.models?.length) message = `供應商「${active.name}」沒有任何模型`
   bannerEl.classList.toggle('hidden', !message)

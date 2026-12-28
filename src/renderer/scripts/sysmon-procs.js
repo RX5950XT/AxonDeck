@@ -1,18 +1,23 @@
 /** 處理程序表：欄序／整機占用／圖示與虛擬列。維持固定列高、重用節點。 */
+import { IS_MAC, keyHint } from './key-hint.js'
+
+/** macOS 不給一般程式讀別的程序的網路與 GPU 用量：不列，免得整欄都是 0 */
+const MAC_COLUMNS = ['name', 'pid', 'cpu', 'memory', 'diskTotal', 'threads']
+const IS_WINDOWS = globalThis.electronAPI?.platform === 'win32'
 const COLUMNS = [
   { key: 'name', label: '名稱', width: 'minmax(180px, 1fr)' },
   { key: 'pid', label: 'PID', width: '70px' },
   { key: 'cpu', label: 'CPU', width: '72px' },
-  { key: 'memory', label: '記憶體', width: '90px', hint: '私有工作集（跟工作管理員同一個數字，不含共用的 DLL 頁）' },
+  { key: 'memory', label: '記憶體', width: '90px', hint: IS_MAC ? '跟「活動監視器」同一個數字' : !IS_WINDOWS ? '實際佔用的記憶體（含共用的部分）' : '私有工作集（跟工作管理員同一個數字，不含共用的 DLL 頁）' },
   // 程序的讀寫計數含檔案快取命中、管道與裝置 I/O，不等於實體磁碟，所以叫 I/O 不叫磁碟
   { key: 'diskTotal', label: 'I/O', width: '96px', hint: '程序自己的讀寫量，含快取命中與管道，不等於實體磁碟；表頭是全部加總' },
   { key: 'network', label: '網路', width: '96px', hint: 'TCP／UDP、IPv4／IPv6 的收送總量；表頭是整機占用' },
   { key: 'gpu', label: 'GPU', width: '66px' },
-  { key: 'gpuMemory', label: 'VRAM', width: '88px', hint: 'Windows 記帳的配置量（dwm 會預留大塊）；實際駐留量看總覽頁' },
+  { key: 'gpuMemory', label: 'VRAM', width: '88px', hint: IS_WINDOWS ? 'Windows 記帳的配置量（dwm 會預留大塊）；實際駐留量看總覽頁' : '這個程式佔用的顯示卡記憶體' },
   { key: 'threads', label: '執行緒', width: '72px' }
-]
+].filter((col) => !IS_MAC || MAC_COLUMNS.includes(col.key))
 const STORAGE_KEY = 'sysmonProcessColumns'
-const DRAG_HINT = '拖曳調換欄位；Alt＋方向鍵也可調換'
+const DRAG_HINT = keyHint('拖曳調換欄位；Alt＋方向鍵也可調換')
 const FALLBACK_ICON = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="1" y="2" width="14" height="12" rx="2" fill="#8993a4"/><path d="M3 5h10M5 8h2m2 0h2M5 11h6" stroke="#fff" fill="none"/></svg>')
 const PICKS = {
   pid: (p) => p.pid, name: (p) => p.name.toLowerCase(), cpu: (p) => p.cpu,
@@ -267,7 +272,7 @@ export function createProcessTable({ state, $, onSort, onSelect, fmtBytes, fmtRa
       pid: (p.count || 1) > 1 ? `×${p.count}` : String(p.pid),
       cpu: fmtPct(p.cpu), memory: fmtBytes(p.memory), diskTotal: fmtRate(p.diskRead + p.diskWrite),
       network: networkRate(p.network), gpu: fmtPct(p.gpu), gpuMemory: p.gpuMemory > 0 ? fmtBytes(p.gpuMemory) : '—',
-      threads: String(p.threads)
+      threads: p.threads ? String(p.threads) : '—'
     }
     for (const cell of row.children) {
       const key = cell.dataset.key

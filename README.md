@@ -45,7 +45,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 | 功能 | Windows | macOS | Linux |
 |---|---|---|---|
-| 終端機 | PowerShell／cmd／WSL，App 重開不中斷 | zsh／bash／fish／pwsh，App 重開不中斷 | bash 等與容器 shell；App 重開會重開終端機 |
+| 終端機 | PowerShell／cmd／WSL，App 重開不中斷 | zsh／bash／fish／pwsh，App 重開不中斷 | bash 等與容器 shell，App 重開不中斷 |
 | 管理員終端機 | ✓ | ✓（`sudo -s`，可用 Touch ID） | ✓（sudo／run0／pkexec） |
 | 整機搜尋 | UFFS（Everything 等級） | Spotlight | 本機索引 |
 | 語音輸入熱鍵 | 右 Alt | 右 Option（要給「輔助使用」權限） | 右 Alt |
@@ -60,7 +60,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | 虛擬背景、自動置中（虛擬鏡頭） | ✓（Windows 11） | — | — |
 | 手勢滑鼠 | ✓ | ✓（要給「相機」與「輔助使用」權限） | ✓（只有 X11） |
 | 風扇控制 | ✓ | — | ✓（授權一次） |
-| 效能調整（超頻） | ✓ | — | — |
+| 效能調整（超頻） | ✓ | — | 功耗牆、頻率上限與調速模式（CPU、AMD、NVIDIA） |
 | 軟體安裝分頁 | WinGet | Homebrew | apt／dnf／pacman／zypper／Flatpak |
 
 ## 功能重點

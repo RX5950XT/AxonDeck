@@ -252,9 +252,10 @@ async function loadToken(deps) {
   if (!credential) {
     throw new CredentialError(
       'NO_CREDENTIAL',
-      process.platform === 'win32'
-        ? '找不到 Antigravity 登入憑證，請先在 Antigravity 登入。'
-        : '找不到 Antigravity 登入憑證。請安裝 agy 並登入（Linux：金鑰環 gemini／antigravity，或 ~/.gemini/antigravity-cli）。'
+      {
+        win32: '找不到 Antigravity 登入憑證，請先在 Antigravity 登入。',
+        darwin: '找不到 Antigravity 登入憑證。請在終端機執行 agy 並登入；鑰匙圈跳出詢問時選「永遠允許」。'
+      }[process.platform] || '找不到 Antigravity 登入憑證。請安裝 agy 並登入（金鑰環 gemini／antigravity，或 ~/.gemini/antigravity-cli）。'
     )
   }
 

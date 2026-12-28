@@ -80,13 +80,13 @@ function createScreentimeService(deps = {}) {
       activeSeconds = 0
       activeStarted = nowFn()
     }
-    activeSeconds += 1
+    activeSeconds += info.seconds || 1 // Mac 不是每秒一次，會帶實際隔了幾秒
     if (activeSeconds >= FLUSH_EVERY) flushApp(true)
   }
 
   function flushApp(keep) {
     if (db && activeName && activeSeconds > 0 && activeStarted) {
-      pendingApps.push([activeName, activeSeconds, activeStarted, activePath])
+      pendingApps.push([activeName, Math.round(activeSeconds), activeStarted, activePath])
     }
     if (keep && activeName) {
       activeSeconds = 0

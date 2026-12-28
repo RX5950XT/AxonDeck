@@ -1,5 +1,6 @@
 package app.axondeck.mobile
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -41,18 +42,33 @@ class LinkService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(1, status("正在連電腦"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        if (intent?.getBooleanExtra("again", false) == true) { link?.stop(); link = null }
+        try {
+            startForeground(1, status(TITLES[link?.state] ?: "正在連電腦"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } catch (error: ForegroundServiceStartNotAllowedException) {
+            // 系統自己重開服務時不一定准；下次打開 App 會再接上
+            android.util.Log.w("AxonDeck", "系統不讓服務在背景開", error)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent?.getBooleanExtra("again", false) == true) unlink()
         if (link == null) connect()
         return START_STICKY
     }
 
+    private fun unlink() {
+        link?.stop()
+        link = null
+        welcome = null
+        tools.dropFiles()
+    }
+
     private fun connect() {
         val computer = App.instance.vault.computer() ?: return stopSelf()
+        Ui.state("connecting")
         link = Link(computer, ::hello, object : Link.Listener {
             override fun onState(state: String) {
-                if (state == "refused" && App.instance.vault.pairing) return giveUp()
-                welcome = if (state == "ready") welcome else null
+                if (state == "refused" && App.instance.vault.pairing) return Ui.later(::giveUp)
+                if (state != "ready") { welcome = null; tools.dropFiles() }
                 Ui.state(state)
                 getSystemService(NotificationManager::class.java).notify(1, status(TITLES[state] ?: state))
                 if (state == "ready") tellInfo()
@@ -66,7 +82,9 @@ class LinkService : Service() {
     private fun giveUp() {
         App.instance.vault.abandon()
         Ui.event("native:pairFailed", "這張配對碼過期或用過了，在電腦上按「配對新手機」再出一張。")
-        if (App.instance.vault.computer() == null) { Ui.state("off"); stopSelf() } else start(this, again = true)
+        if (current !== this) return
+        unlink()
+        if (App.instance.vault.computer() == null) { Ui.state("off"); stopSelf() } else connect()
     }
 
     private fun hello() = JSONObject()
@@ -110,8 +128,8 @@ class LinkService : Service() {
 
     override fun onDestroy() {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(watcher)
-        link?.stop()
-        link = null
+        unlink()
+        tools.close()
         worker.shutdownNow()
         if (current === this) current = null
         super.onDestroy()
@@ -128,7 +146,9 @@ class LinkService : Service() {
         fun stop(context: Context) = context.stopService(Intent(context, LinkService::class.java))
 
         fun send(json: String) { current?.link?.send(json) }
-        fun state() = current?.link?.state ?: "off"
+        val running get() = current?.link != null
+        /** 配對過、服務還沒起來：馬上就會連，不是「還沒配對」 */
+        fun state() = current?.link?.state ?: if (App.instance.vault.computer() != null) "connecting" else "off"
         fun welcome(): JSONObject? = current?.welcome
         /** 畫面開著時勤一點，收到背後就省電 */
         fun onScreen(visible: Boolean) {
@@ -162,6 +182,7 @@ object Ui {
     }
     fun attach(owner: Any, send: (String) -> Unit) { pageOf = owner; page = send }
     fun detach(owner: Any) { if (pageOf === owner) { pageOf = null; page = null } }
+    fun later(work: () -> Unit) { main.post(work) }
     fun post(json: String) { if (page != null) main.post { page?.invoke(json) } }
     fun state(state: String) = post(JSONObject().put("e", "native:state").put("p", JSONObject().put("state", state).put("welcome", LinkService.welcome() ?: JSONObject.NULL)).toString())
     fun event(name: String, payload: Any?) = post(JSONObject().put("e", name).put("p", payload ?: JSONObject.NULL).toString())

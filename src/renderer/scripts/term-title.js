@@ -4,7 +4,7 @@
  */
 
 const SPINNER = /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏●]/g
-const GENERIC_OSC = /^(grok|claude|codex|opencode|agy|antigravity|powershell|windows powershell|pwsh|cmd(?:\.exe)?)$/i
+const GENERIC_OSC = /^(grok|claude|codex|opencode|agy|antigravity|powershell|windows powershell|pwsh|cmd(?:\.exe)?|(?:[a-z]:)?[\\/].*[\\/](?:(?:pwsh|powershell|cmd|wsl)\.exe|bash|zsh|fish|sh))$/i
 
 /**
  * @param {{ renamed?: boolean, title?: string, osTitle?: string, agentTitle?: string } | null | undefined} item

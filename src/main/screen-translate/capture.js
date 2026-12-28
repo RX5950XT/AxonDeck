@@ -33,13 +33,13 @@ async function capture(region) {
 }
 
 /** 小幅游標閃爍不重跑模型；取景框改變時由 caller 清掉前一張。 */
-function changed(previous, current) {
+function changed(previous, current, limit = 0.003) {
   if (!previous || previous.length !== current.length) return true
   let difference = 0
   for (let i = 0; i < current.length; i += 4) {
     difference += Math.abs(previous[i] - current[i]) + Math.abs(previous[i + 1] - current[i + 1]) + Math.abs(previous[i + 2] - current[i + 2])
   }
-  return difference / (current.length / 4 * 3 * 255) > 0.003
+  return difference / (current.length / 4 * 3 * 255) > limit
 }
 
 module.exports = { fail, cropRect, capture, changed }

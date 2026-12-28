@@ -140,14 +140,16 @@ function install(opts = {}) {
   if (opts.isPackaged === false) return { installed: false, reason: 'unpackaged' }
   const userData = opts.userDataPath
   const marker = userData ? path.join(userData, 'linux-associations-initialized') : ''
+  const exec = opts.execPath || defaultExec(opts.env)
+  // AppImage 更新後檔名會帶新版號、舊檔會被刪掉：路徑變了就要重寫，不然捷徑與關聯都打不開
+  const stamp = `${MARKER}\n${exec}`
   if (marker && opts.write !== false) {
     try {
-      if (fs.readFileSync(marker, 'utf8').trim() === MARKER) return { installed: false, reason: 'already' }
+      if (fs.readFileSync(marker, 'utf8').trim() === stamp) return { installed: false, reason: 'already' }
     } catch { /* 還沒寫過 */ }
   }
   const formats = opts.exts || mediaAndEditorExts()
   const mimes = uniqueMimes(formats)
-  const exec = opts.execPath || defaultExec(opts.env)
   const dirs = userDirs(opts.home)
   const desktop = desktopEntry({ exec, mimes, icon: opts.icon })
   const defaults = {}
@@ -167,7 +169,7 @@ function install(opts = {}) {
   if (userData) fs.mkdirSync(userData, { recursive: true })
   fs.writeFileSync(dirs.desktop, desktop, { mode: 0o644 })
   fs.writeFileSync(dirs.mimeapps, merged.text, { mode: 0o644 })
-  if (marker) fs.writeFileSync(marker, MARKER, 'utf8')
+  if (marker) fs.writeFileSync(marker, stamp, 'utf8')
   try { spawnSyncFn('update-desktop-database', [dirs.applications], { timeout: 5000, windowsHide: true }) } catch { /* 沒裝也沒關係 */ }
   return { installed: true, added: merged.added, mimes, dirs }
 }

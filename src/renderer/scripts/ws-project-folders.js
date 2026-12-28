@@ -1,6 +1,5 @@
 import { electronAPI } from './app.js'
-import { askInput } from './app-dialog.js'
-import { editInline } from './inline-edit.js'
+import { editInline, nameNewFolder } from './inline-edit.js'
 import { openChatMenu } from './chat-menu.js'
 import { createListReorder } from './list-reorder.js'
 
@@ -32,11 +31,11 @@ export function createProjectFolders({ getList, getProjects, call, reload }) {
   }
 
   async function create(project) {
-    const name = await askInput('新資料夾', { placeholder: '資料夾名稱', confirmText: '建立' })
-    if (name === null) return
+    const name = await nameNewFolder(getList(), '分類名稱')
     try {
-      const folder = await call(api.createFolder(name), '建立資料夾失敗')
-      if (project) await call(move(project, folder.id), '移入資料夾失敗')
+      // 沒打名字也要重讀：打字期間清單不重畫，補上這段時間的變動
+      const folder = name ? await call(api.createFolder(name), '建立分類失敗') : null
+      if (folder && project) await call(move(project, folder.id), '移入分類失敗')
       await reload()
     } catch {
       await reload().catch(() => {})
@@ -44,7 +43,7 @@ export function createProjectFolders({ getList, getProjects, call, reload }) {
   }
 
   async function rename(folder, nameEl) {
-    const name = await editInline(nameEl, { value: folder.name, label: '資料夾名稱' })
+    const name = await editInline(nameEl, { value: folder.name, label: '分類名稱' })
     if (name) await change(api.updateFolder(folder.id, { name }))
     else await reload().catch(() => {})
   }
@@ -52,7 +51,7 @@ export function createProjectFolders({ getList, getProjects, call, reload }) {
   function folderMenu(anchor, folder, nameEl, point) {
     openChatMenu(anchor, [
       { label: '重新命名', onSelect: () => void rename(folder, nameEl) },
-      { label: '刪除資料夾（專案移回未分類）', danger: true, onSelect: () => void change(api.removeFolder(folder.id)) }
+      { label: '刪除分類（專案移回未分類）', danger: true, onSelect: () => void change(api.removeFolder(folder.id)) }
     ], point)
   }
 
@@ -115,7 +114,7 @@ export function createProjectFolders({ getList, getProjects, call, reload }) {
     openChatMenu(anchor, [
       { label: '未分類', checked: !project.folderId, onSelect: () => void change(move(project, '')) },
       ...folders.map((f) => ({ label: f.name, checked: project.folderId === f.id, onSelect: () => void change(move(project, f.id)) })),
-      { label: '新資料夾並移入…', onSelect: () => void create(project) }
+      { label: '新增分類並移入', onSelect: () => void create(project) }
     ], point)
   }
 

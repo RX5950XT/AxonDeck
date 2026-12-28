@@ -66,8 +66,13 @@ export function createScreen({ onChange, onTaken }) {
     early = []
     if (hold) { fresh(80, 24); if (!host.clientWidth) await new Promise(requestAnimationFrame) }
     const size = hold ? measure() : null
-    const snapshot = await desk('remote:watch', id, size?.cols, size?.rows)
-    if (mine !== turn) return
+    let snapshot
+    try { snapshot = await desk('remote:watch', id, size?.cols, size?.rows) } catch (error) {
+      if (mine !== turn) return
+      early = null
+      throw error
+    }
+    if (mine !== turn || !snapshot) return
     fresh(size?.cols || snapshot.cols, size?.rows || snapshot.rows)
     seq = snapshot.seq
     if (snapshot.buffer) term.write(drawable(snapshot.buffer))
@@ -131,23 +136,26 @@ export function createScreen({ onChange, onTaken }) {
     font: () => fontSize, setFont
   })
 
-  async function write(data) {
-    if (!id) return
-    for (const part of splitForPty(data)) await desk('terminal:write', id, part)
+  async function write(data, to = id) {
+    if (!to) return
+    for (const part of splitForPty(data)) await desk('terminal:write', to, part)
   }
 
   return {
     get id() { return id },
-    host, attach, write, setFont, fontSize: () => fontSize,
+    host, attach, write: (data) => write(data), setFont, fontSize: () => fontSize,
     detach() { turn += 1; id = ''; holding = false; if (link.state === 'ready') void desk('remote:unwatch').catch(() => {}) },
     lines: () => (term ? viewportLines(/** @type {any} */ (term.buffer.active), term.rows) : []),
     repaint() { if (term) term.options.theme = themeColorsOf('app') },
     /** 貼上一段話再按 Enter。CLI 開了貼上模式就照它的格式包，多行才不會被拆成好幾句 */
     async say(text) {
+      // 中間會等一下，這時換到別的終端機，Enter 不能按到那邊去
+      const to = id
+      if (!to) throw new Error('終端機還沒接上，再送一次。')
       const wrapped = term?.modes.bracketedPasteMode && !/^\/\S/.test(text)
-      await write(wrapped ? `\x1b[200~${text.replace(/\x1b\[20[01]~/g, '')}\x1b[201~` : text.replace(/\r?\n/g, '\r'))
+      await write(wrapped ? `\x1b[200~${text.replace(/\x1b\[20[01]~/g, '')}\x1b[201~` : text.replace(/\r?\n/g, '\r'), to)
       await wait(wrapped ? 180 : 260)
-      await write('\r')
+      await write('\r', to)
     },
     dispose() { for (const off of offs) off(); term?.dispose() }
   }

@@ -192,7 +192,7 @@ html[data-platform="darwin"] .ed-bar {
 /* 預覽字級比聊天大一號：這裡是讀文件 */
 .ed-preview h1.md-h { font-size: 26px; }
 .ed-preview h2.md-h { font-size: 21px; }
-.ed-preview h3.md-h { font-size: 17px; }
+.ed-preview h3.md-h { font-size: 18px; }
 
 .ed-preview .md-image {
   max-width: 100%;

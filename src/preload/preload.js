@@ -499,6 +499,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => ipcRenderer.removeListener('browserPopout:dock', handler)
     },
     extensionActions: (guestId) => ipcRenderer.invoke('workspace:extensionActions', guestId),
+    /** 這個擴充功能現在載入了沒（新分頁頁面要它在才開得起來） */
+    extensionReady: (extensionId) => ipcRenderer.invoke('workspace:extensionReady', extensionId),
     extensionActivate: (guestId, extensionId, anchor) => ipcRenderer.invoke('workspace:extensionActivate', guestId, extensionId, anchor),
     extensionShortcuts: () => ipcRenderer.invoke('workspace:extensionShortcuts'),
     extensionRunShortcut: (guestId, input) => ipcRenderer.invoke('workspace:extensionRunShortcut', guestId, input),

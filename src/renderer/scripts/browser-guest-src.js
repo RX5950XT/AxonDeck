@@ -1,28 +1,50 @@
 /**
- * 瀏覽器 webview 的第一個網址。
+ * 瀏覽器 webview 的第一個網址，以及還沒網址時蓋在上面的起始畫面。
  *
- * 擴充功能是惰性載入（main 第一次被問 `extensionActions` 才載入已安裝的 CRX），
- * `chrome-extension://`（新分頁頁面）與擴充管理頁要等載完才開得起來，所以先放 about:blank 再換。
- * 換網址要等兩件事都完成：擴充載好＋webview 已掛上（`did-attach`）。
- * webview 還在建立時改 src 會被 Electron 吞掉，分頁就永遠停在白畫面——
- * 擴充早就載好時 Promise 立刻 resolve，正好落在這個空窗（v1.93.0 新分頁全白就是這樣）。
+ * 新分頁是擴充功能 Infinity 的頁面。它還沒裝好（全新安裝要先下載）、被停用、被移除時開了只有一片白，
+ * 所以先問 main 它在不在：在才設 `src`；不在就讓 webview 空著、露出起始畫面，等擴充功能有變動再問一次。
+ *
+ * 等的時候**不可以**先放 about:blank：那一頁會留在上一頁紀錄裡，按「上一頁」又是一片白；
+ * webview 還在建立時改 src 也會被 Electron 吞掉（v1.93.0 新分頁全白）。沒設過 src 就兩個問題都沒有。
  */
 
 import { electronAPI } from './app.js'
+import { keyHint } from './key-hint.js'
 import { isInternalBrowserUrl } from '../../shared/browser-url.mjs'
 
-let ready = false
-/** @type {Promise<void> | null} */
-let loading = null
+/** 首頁與新分頁：Infinity New Tab Pro（main 的 `NEWTAB_EXTENSION_ID` 是同一個 ID） */
+export const NEWTAB_URL = 'chrome-extension://nnnkddnnlpamobajfibfdgfnbcnkgngh/newtab/index.html'
 
-/** 確保擴充功能已載入；同一個頁面只問 main 一次 */
-export function ensureBrowserExtensions() {
-  if (!loading) {
-    loading = Promise.resolve(electronAPI.workspace?.extensionActions?.(-1))
-      .catch(() => [])
-      .then(() => { ready = true })
+/** 已經確定載入的擴充功能；有變動就整個重問 @type {Set<string>} */
+const loaded = new Set()
+/** 還在等擴充功能的 webview @type {Map<HTMLElement, { url: string, wanted: () => boolean }>} */
+const waiting = new Map()
+let watching = false
+
+/** 管理頁不屬於任何擴充功能，回 '' */
+const extensionOf = (url) => /^chrome-extension:\/\/([a-p]{32})\//.exec(url)?.[1] || ''
+
+/** @param {string} url */
+async function canOpen(url) {
+  const id = extensionOf(url)
+  // 管理頁只要擴充功能的 session 起來就行；問哪個 ID 都會先等它
+  const ready = await electronAPI.workspace.extensionReady(id || extensionOf(NEWTAB_URL))
+  if (ready && id) loaded.add(id)
+  return ready || !id
+}
+
+/** @param {HTMLElement} guest */
+async function tryOpen(guest) {
+  const target = waiting.get(guest)
+  if (!target) return
+  const stale = () => !guest.isConnected || guest.hasAttribute('src') || !target.wanted()
+  const ok = !stale() && await canOpen(target.url).catch(() => false)
+  if (waiting.get(guest) !== target) return
+  if (stale()) waiting.delete(guest)
+  else if (ok) {
+    waiting.delete(guest)
+    guest.setAttribute('src', target.url)
   }
-  return loading
 }
 
 /**
@@ -32,13 +54,48 @@ export function ensureBrowserExtensions() {
  * @param {() => boolean} wanted 換網址前再確認一次（分頁還在、目標沒變）
  */
 export function setInitialGuestSrc(guest, url, wanted) {
-  if (ready || !isInternalBrowserUrl(url)) {
+  if (!isInternalBrowserUrl(url) || loaded.has(extensionOf(url))) {
     guest.setAttribute('src', url)
     return
   }
-  guest.setAttribute('src', 'about:blank')
-  const attached = new Promise((resolve) => guest.addEventListener('did-attach', resolve, { once: true }))
-  void Promise.all([ensureBrowserExtensions(), attached]).then(() => {
-    if (guest.isConnected && wanted() && guest.getAttribute('src') === 'about:blank') guest.setAttribute('src', url)
-  })
+  if (!watching) {
+    watching = true
+    electronAPI.workspace.onExtensionsChanged(() => {
+      loaded.clear()
+      for (const item of [...waiting.keys()]) void tryOpen(item)
+    })
+  }
+  waiting.set(guest, { url, wanted })
+  // 等呼叫端把它插進文件
+  queueMicrotask(() => void tryOpen(guest))
+}
+
+const START_KEYS = [
+  ['focus-url', '輸入網址或搜尋', 'Ctrl+L'],
+  ['new-tab', '新分頁', 'Ctrl+T'],
+  ['next-tab', '下一個分頁', 'Ctrl+Tab'],
+  ['close-tab', '關閉分頁', 'Ctrl+W']
+]
+
+/**
+ * 起始畫面：看得見的那顆 webview 還沒有網址時由 CSS 顯示（`.browser-start`）。每一列都能直接點。
+ * @param {Element | null | undefined} frame
+ * @param {(action: string) => void} run 跟快捷鍵同一組動作
+ */
+export function mountStartScreen(frame, run) {
+  if (!frame) return
+  const box = document.createElement('div')
+  box.className = 'browser-start'
+  for (const [action, label, combo] of START_KEYS) {
+    const row = document.createElement('button')
+    row.type = 'button'
+    row.className = 'browser-start-row'
+    const key = document.createElement('kbd')
+    key.className = 'keycap'
+    key.textContent = keyHint(combo)
+    row.append(label, key)
+    row.addEventListener('click', () => run(action))
+    box.append(row)
+  }
+  frame.append(box)
 }

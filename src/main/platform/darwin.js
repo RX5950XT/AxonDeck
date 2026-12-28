@@ -62,17 +62,36 @@ function augmentedPath(basePath = process.env.PATH || '', homeDir = os.homedir()
     add(path.join(homeDir, '.npm-global', 'bin'))
     add(path.join(homeDir, '.asdf', 'shims'))
     add(path.join(homeDir, '.mise', 'shims'))
+    add(path.join(homeDir, '.local', 'share', 'mise', 'shims'))
+    add(path.join(homeDir, 'Library', 'pnpm'))
+    add(path.join(homeDir, '.deno', 'bin'))
+    add(path.join(homeDir, '.opencode', 'bin'))
+    add(path.join(homeDir, '.grok', 'bin'))
+    add(path.join(homeDir, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'))
+    add(path.join(homeDir, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin'))
     // 常見 nvm 目前版本路徑（存在才加入，不拖慢啟動）
     try {
       const nvmVersions = path.join(homeDir, '.nvm', 'versions', 'node')
       if (fs.existsSync(nvmVersions)) {
-        const latest = fs.readdirSync(nvmVersions).sort().pop()
+        const latest = fs.readdirSync(nvmVersions).filter((name) => /^v\d/.test(name))
+          .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop()
         if (latest) add(path.join(nvmVersions, latest, 'bin'))
       }
     } catch { /* 略過 */ }
   }
   for (const dir of DEFAULT_PATH_DIRS) add(dir)
   return out.join(':')
+}
+
+/**
+ * 還能拿來用的記憶體（位元組）。`os.freemem()` 在 Mac 只算完全空著的那一點點，
+ * 檔案快取與可清除的部分系統隨時會讓出來，要一起算（同「活動監視器」的算法）。
+ * @param {{ free?: number, fileBacked?: number, purgeable?: number } | null} [info] KB
+ */
+function freeMemoryBytes(info = typeof process.getSystemMemoryInfo === 'function' ? process.getSystemMemoryInfo() : null) {
+  if (!info) return os.freemem()
+  const kb = [info.free, info.fileBacked, info.purgeable].reduce((sum, value) => sum + (Number(value) || 0), 0)
+  return Math.min(os.totalmem(), Math.max(os.freemem(), kb * 1024))
 }
 
 /**
@@ -321,6 +340,7 @@ module.exports = {
   looksAbsolute,
   trashDir,
   augmentedPath,
+  freeMemoryBytes,
   resolveCommand,
   parseDfPk,
   mountLetter,

@@ -21,7 +21,8 @@ const DESKTOP_ID = /^[\w.+-]+\.desktop$/
 function run(cmd, args) {
   return new Promise((resolve) => {
     try {
-      execFile(cmd, args, { timeout: EXEC_TIMEOUT_MS, encoding: 'utf8', maxBuffer: 512 * 1024 },
+      // LC_ALL=C：中文介面下 gio 會用全形冒號，認不出預設程式
+      execFile(cmd, args, { timeout: EXEC_TIMEOUT_MS, encoding: 'utf8', maxBuffer: 512 * 1024, env: { ...process.env, LC_ALL: 'C' } },
         (error, stdout) => resolve(error ? null : String(stdout)))
     } catch { resolve(null) }
   })

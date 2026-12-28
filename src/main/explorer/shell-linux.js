@@ -13,6 +13,7 @@
 
 const { spawn } = require('child_process')
 const path = require('path')
+const { pathToFileURL } = require('url')
 const fsp = require('../raw-fs').promises
 const paths = require('./paths')
 
@@ -41,15 +42,14 @@ let nextConfirm = 1
 const sessions = new Map()
 let nextToken = 1
 
-function runDetached(file, args) {
+/** 要看結束碼的小工具（沒有對應程式時 xdg-open 會回非 0）；有的桌面會一直等到程式關掉，超過時間就當成功 */
+function runChecked(file, args, waitMs = 3000) {
   return new Promise((resolve) => {
     try {
       const child = spawn(file, args, { detached: true, stdio: 'ignore', shell: false })
-      child.once('error', () => resolve(false))
-      child.once('spawn', () => {
-        child.unref()
-        resolve(true)
-      })
+      const timer = setTimeout(() => { child.unref(); resolve(true) }, waitMs)
+      child.once('error', () => { clearTimeout(timer); resolve(false) })
+      child.once('exit', (code) => { clearTimeout(timer); resolve(code === 0) })
     } catch {
       resolve(false)
     }
@@ -57,9 +57,7 @@ function runDetached(file, args) {
 }
 
 async function openPath(target) {
-  if (await runDetached('xdg-open', [target])) return true
-  if (await runDetached('gio', ['open', target])) return true
-  return false
+  return await runChecked('xdg-open', [target]) || runChecked('gio', ['open', target])
 }
 
 async function revealPath(target) {
@@ -70,9 +68,11 @@ async function revealPath(target) {
     return openPath(path.dirname(target))
   }
   if (st.isDirectory()) return openPath(target)
-  const uri = `file://${encodeURI(target)}`
-  if (await runDetached('dbus-send', [
+  // dbus-send 的 array 用逗號分項；`#`、`?` 不編碼會被當成網址的別的部分
+  const uri = pathToFileURL(target).href.replace(/,/g, '%2C')
+  if (await runChecked('dbus-send', [
     '--session',
+    '--print-reply',
     '--dest=org.freedesktop.FileManager1',
     '--type=method_call',
     '/org/freedesktop/FileManager1',
@@ -90,7 +90,7 @@ async function revealPath(target) {
 async function menu(spec) {
   const input = spec && typeof spec === 'object' ? spec : {}
   const list = []
-  for (const item of Array.isArray(input.paths) ? input.paths.slice(0, 64) : []) {
+  for (const item of Array.isArray(input.paths) ? input.paths : []) {
     try {
       list.push(paths.resolveExisting(item))
     } catch {

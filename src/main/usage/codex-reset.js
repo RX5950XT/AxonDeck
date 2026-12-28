@@ -65,6 +65,7 @@ function consumeCodexReset(creditId, deps = {}) {
       deps.timeoutMs || TIMEOUT_MS
     )
     const send = (message) => child.stdin.write(`${JSON.stringify(message)}\n`)
+    child.stdin.on('error', () => {}) // 程序沒起來時的 EPIPE；原因由下面的 exit 回報
 
     const onMessage = (message) => {
       if (message.id === 1) {

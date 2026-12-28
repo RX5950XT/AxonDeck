@@ -12,8 +12,10 @@
 
 import { electronAPI, showToast, getSettings } from './app.js'
 import { syncCustomSelects } from './custom-select.js'
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 import { cloudSetupHint } from './model-picker.js'
+import { keyHint } from './key-hint.js'
+import { setIcon } from './ws-tool-icons.js'
 
 let bound = false
 
@@ -85,7 +87,7 @@ function paintHotkeyNote(data) {
   const note = String(data?.note || '').trim()
   el.hidden = !note
   el.textContent = note
-  el.classList.toggle('is-warn', display === 'wayland' || data?.canGlobalHook === false)
+  el.classList.toggle('is-warn', display === 'wayland' || data?.canGlobalHook === false || (display === 'darwin' && Boolean(note)))
 }
 
 function formatTime(at) {
@@ -104,7 +106,7 @@ function renderState(detail) {
   const label = box.querySelector('.dict-status-text')
   const map = {
     off: '未啟用',
-    idle: detail.enabled === false ? '未啟用' : '待命中（按住右 Alt）',
+    idle: detail.enabled === false ? '未啟用' : '待命中',
     recording: '錄音中…',
     processing: '轉文字與整理中…',
     error: detail.message || '出了點問題',
@@ -146,13 +148,15 @@ async function refreshRecords() {
     copy.className = 'btn-icon'
     copy.dataset.action = 'copy'
     copy.title = '複製'
-    copy.textContent = '📋'
+    copy.setAttribute('aria-label', '複製')
+    setIcon(copy, 'copy')
     const del = document.createElement('button')
     del.type = 'button'
     del.className = 'btn-icon'
     del.dataset.action = 'delete'
     del.title = '刪除'
-    del.textContent = '🗑'
+    del.setAttribute('aria-label', '刪除')
+    setIcon(del, 'trash')
     actions.append(copy, del)
     head.append(time, actions)
 
@@ -234,7 +238,8 @@ async function refreshTerms() {
     del.className = 'btn-icon'
     del.dataset.action = 'delete-term'
     del.title = '刪除'
-    del.textContent = '🗑'
+    del.setAttribute('aria-label', '刪除')
+    setIcon(del, 'trash')
 
     row.append(pair, meta, del)
     host.appendChild(row)
@@ -254,11 +259,18 @@ function bindOnce() {
     const status = await electronAPI.dictation.status().catch(() => null)
     paintHotkeyNote(status?.ok ? status.data : null)
     if (enabledInput.checked && status?.ok && status.data?.listening !== true) {
-      const tip = status?.data?.note ? '熱鍵沒有掛上（見下方平台說明）' : '熱鍵沒有掛上，請重開 AxonDeck'
+      const tip = status.data.display === 'darwin' && status.data.note ? status.data.note : status?.data?.note ? '熱鍵沒有掛上（見下方平台說明）' : '熱鍵沒有掛上，請重開 AxonDeck'
       showToast(tip, 'error')
     } else {
-      showToast(enabledInput.checked ? '語音輸入已啟用，按住右 Alt 講話' : '語音輸入已停用')
+      showToast(enabledInput.checked ? keyHint('語音輸入已啟用，按住右 Alt 說話') : '語音輸入已停用')
     }
+  })
+
+  // Mac：去系統設定打開權限再回來，提示要自己消失
+  window.addEventListener('focus', async () => {
+    if ($('dictationHotkeyNote')?.hidden !== false) return
+    const status = await electronAPI.dictation.status().catch(() => null)
+    if (status?.ok) paintHotkeyNote(status.data)
   })
 
   const llmSelect = /** @type {HTMLSelectElement | null} */ ($('dictationLlmSelect'))
@@ -303,9 +315,8 @@ function bindOnce() {
     await refreshVocabulary()
   })
 
-  $('dictationClearBtn')?.addEventListener('click', async () => {
-    const ok = await askConfirm('清空所有語音輸入紀錄？', { desc: '刪了就找不回來。', confirmText: '清空', danger: true })
-    if (!ok) return
+  $('dictationClearBtn')?.addEventListener('click', async (event) => {
+    if (!pressTwice(event.currentTarget, '確定清空？', '清空後找不回來')) return
     await electronAPI.dictation.clearRecords()
     await refreshRecords()
     showToast('紀錄已清空')
@@ -326,12 +337,12 @@ function bindOnce() {
     if (btn.dataset.armed !== '1') {
       btn.dataset.armed = '1'
       btn.classList.add('is-armed')
-      btn.textContent = '✓'
+      setIcon(btn, 'check')
       btn.title = '再按一次刪除'
       setTimeout(() => {
         btn.dataset.armed = ''
         btn.classList.remove('is-armed')
-        btn.textContent = '🗑'
+        setIcon(btn, 'trash')
         btn.title = '刪除'
       }, 3000)
       return

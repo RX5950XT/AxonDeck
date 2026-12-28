@@ -27,7 +27,7 @@
 
 .cc-tools-title {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--title-lg);
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -248,9 +248,9 @@
 
 .cc-group-title {
   margin: 0 0 8px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  color: var(--text-primary);
+  font-size: var(--title-sm);
+  font-weight: 700;
 }
 
 .cc-extra:not(:first-child):not(:empty) {
@@ -316,7 +316,7 @@
 
 .cc-panel-title {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--title-md);
   font-weight: 700;
 }
 
@@ -415,7 +415,7 @@
   gap: 8px;
   min-width: 0;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .cc-row-name {
@@ -547,7 +547,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 700;
+  font-size: var(--title-sm);
 }
 
 .cc-tile-meta {

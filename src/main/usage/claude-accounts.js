@@ -25,7 +25,7 @@ const fs = require('fs')
 const fsp = require('fs/promises')
 const os = require('os')
 const path = require('path')
-const { acquireLocks, configDirOf, isExpiring, keychainService, postRefresh, readKeychain, writeKeychain } = require('./claude-auth')
+const { acquireLocks, configDirOf, isExpiring, keychainDirOf, keychainService, postRefresh, readKeychain, writeKeychain } = require('./claude-auth')
 const { applyClaudeUsage, requestClaudeUsage } = require('./claude')
 const { UsageError } = require('./shared')
 const { removeTreeSync } = require('../safe-rm')
@@ -98,10 +98,10 @@ async function writeAtomic(file, data) {
 /**
  * 某個設定資料夾目前登入的是誰。沒登入（或缺身分）回 null。
  * @param {string} credentialsFile @param {string} configFile
- * @param {() => object | null} [fallback] 沒有檔案時改讀哪裡（Mac 的鑰匙圈）
+ * @param {string} keychainDir Mac 先看鑰匙圈的哪一筆（同 Claude Code 的順序），沒有才讀檔案
  */
-async function readLogin(credentialsFile, configFile, fallback = () => null) {
-  const creds = await readObject(credentialsFile).catch(() => null) || fallback()
+async function readLogin(credentialsFile, configFile, keychainDir) {
+  const creds = readKeychain(keychainDir) || await readObject(credentialsFile).catch(() => null)
   const config = await readObject(configFile).catch(() => null)
   const oauth = creds?.claudeAiOauth
   const account = config?.oauthAccount
@@ -111,11 +111,8 @@ async function readLogin(credentialsFile, configFile, fallback = () => null) {
 }
 
 function readLive(homeDir, env) {
-  return readLogin(
-    path.join(configDirOf(homeDir, env), '.credentials.json'),
-    globalConfigOf(homeDir, env),
-    env?.CLAUDE_CONFIG_DIR ? undefined : () => readKeychain()
-  )
+  const dir = configDirOf(homeDir, env)
+  return readLogin(path.join(dir, '.credentials.json'), globalConfigOf(homeDir, env), keychainDirOf(dir))
 }
 
 /** 存檔裡的一筆 → 驗過的形狀（壞的丟掉） */
@@ -218,13 +215,15 @@ function switchTo(id, { homeDir, env = process.env }) {
       if (activeId === id) return toPublic(target, id)
       const credsFile = path.join(configDir, '.credentials.json')
       const configFile = globalConfigOf(homeDir, env)
-      const useKeychain = process.platform === 'darwin' && !env?.CLAUDE_CONFIG_DIR && !fs.existsSync(credsFile)
+      const keychainDir = keychainDirOf(configDir)
+      const stored = readKeychain(keychainDir)
+      const useKeychain = process.platform === 'darwin' && (Boolean(stored) || !fs.existsSync(credsFile))
       // 讀不懂的檔不蓋（readObject 會丟錯），不存在才從空的開始
-      const creds = (await readObject(credsFile)) || (useKeychain && readKeychain()) || {}
+      const creds = stored || (await readObject(credsFile)) || {}
       const config = (await readObject(configFile)) || {}
       const nextCreds = { ...creds, claudeAiOauth: target.oauth }
       if (useKeychain) {
-        if (!writeKeychain(nextCreds)) {
+        if (!writeKeychain(nextCreds, keychainDir)) {
           throw new UsageError('FILE_WRITE_FAILED', '無法寫入 macOS 鑰匙圈中的 Claude Code 登入資料')
         }
       } else {
@@ -234,7 +233,7 @@ function switchTo(id, { homeDir, env = process.env }) {
         await writeAtomic(configFile, { ...config, oauthAccount: target.oauthAccount })
       } catch (error) {
         // 只換一半的話，下次抄快照會把新帳號的 token 存到舊帳號名下
-        if (useKeychain) writeKeychain(creds)
+        if (useKeychain) writeKeychain(creds, keychainDir)
         else await writeAtomic(credsFile, creds)
         throw error
       }
@@ -298,7 +297,7 @@ async function beginLogin({ homeDir, env = process.env }) {
       child.once('exit', () => { clearTimeout(timer); resolve() })
     })
     if (current.cancelled) throw new UsageError('LOGIN_CANCELLED', '已取消登入')
-    const fresh = await readLogin(path.join(dir, '.credentials.json'), path.join(dir, '.claude.json'), () => readKeychain(dir))
+    const fresh = await readLogin(path.join(dir, '.credentials.json'), path.join(dir, '.claude.json'), dir)
     if (!fresh) throw new UsageError('LOGIN_FAILED', '登入沒有完成，請再試一次')
     const saved = await serial(() => upsert(fresh))
     const activeId = (await readLive(homeDir, env))?.account.accountUuid || ''

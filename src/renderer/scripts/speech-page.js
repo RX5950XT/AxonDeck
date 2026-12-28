@@ -6,7 +6,7 @@
 import '../styles/speech.css'
 import { initCloudSpeech, refreshCloudSpeech, cloudReady, cloudSnapshot, cloudModelKey, generateCloud, cancelCloud, CLOUD_MAX_CHARS } from './cloud-speech.js'
 import { electronAPI, switchPage } from './app.js'
-import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { splitSentences, parseSubtitles, formatTime, PRESETS, PRESET_SAMPLE } from './speech-script.js'
 import { createPronounce } from './speech-pronounce.js'
@@ -243,7 +243,6 @@ async function saveVoice() {
 }
 
 async function deleteVoice(id) {
-  if (!id || !await askConfirm('刪除保存的聲音？', { desc: `「${id}」會從這台電腦移除。`, confirmText: '刪除', danger: true })) return
   await call('removeVoice', { id })
   for (const [speaker, voice] of speakerVoices) if (voice === id) speakerVoices.delete(speaker)
   if (selectedVoice === id) selectedVoice = ''
@@ -694,7 +693,7 @@ function initControls() {
   }
   $('speechVoiceList').addEventListener('click', (event) => {
     const remove = event.target.closest('.voice-delete')
-    if (remove) action(remove, () => deleteVoice(remove.dataset.remove))
+    if (remove?.dataset.remove && pressTwice(remove, '再按一次刪除')) action(remove, () => deleteVoice(remove.dataset.remove))
   })
   $('speechModelsBtn').addEventListener('click', () => switchPage('hfmodels', 'recommend'))
   document.querySelectorAll('.speech-preset-lang button').forEach((button) => button.addEventListener('click', () => {

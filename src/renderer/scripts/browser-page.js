@@ -12,9 +12,11 @@ import { electronAPI, showToast } from './app.js'
 import { initResizer } from './pane-resize.js'
 import { createBrowserActions } from './browser-actions.js'
 import { showGuest } from './webview-warm.js'
-import { setInitialGuestSrc } from './browser-guest-src.js'
+import { NEWTAB_URL, mountStartScreen, setInitialGuestSrc } from './browser-guest-src.js'
+import { IS_MAC } from './key-hint.js'
 import { openChatMenu } from './chat-menu.js'
 import { isInternalBrowserUrl } from '../../shared/browser-url.mjs'
+import { inputOfEvent, matchBrowserShortcut } from '../../shared/browser-keys.mjs'
 
 const STORE_KEY = 'browserTabs'
 const PIN_KEY = 'browserSidebarPinned'
@@ -41,8 +43,6 @@ const $ = (id) => document.getElementById(id)
 /** 瀏覽器頁正在顯示（快捷鍵、尋找列只在這時候接） */
 const isShown = () => Boolean($('page-browser')?.classList.contains('active'))
 
-/** 首頁與新分頁：Infinity New Tab Pro 的新分頁（擴充功能沒裝好時會開不起來） */
-const NEWTAB_URL = 'chrome-extension://nnnkddnnlpamobajfibfdgfnbcnkgngh/newtab/index.html'
 const isNewTab = (url) => url === NEWTAB_URL
 
 /** 只收 http(s)（加上上面那個新分頁）；沒打協定就補 https:// */
@@ -67,6 +67,7 @@ function urlOrSearch(value) {
 }
 
 function hostOf(url) {
+  if (isNewTab(url)) return '新分頁'
   try {
     return new URL(url).host || '新分頁'
   } catch {
@@ -190,6 +191,11 @@ function paintChrome() {
   const fwdBtn = /** @type {HTMLButtonElement | null} */ ($('browserFwdBtn'))
   if (backBtn) backBtn.disabled = !back
   if (fwdBtn) fwdBtn.disabled = !forward
+  const failed = guest?.dataset.loadError || ''
+  const error = $('browserError')
+  const note = $('browserErrorNote')
+  if (error) error.hidden = !failed
+  if (note) note.textContent = failed
   refreshActions()
 }
 
@@ -201,7 +207,7 @@ function ensureGuest(tab) {
   // partition 要在插入前設好，建了就不能改
   guest.setAttribute('partition', 'persist:wsbrowser')
   guest.setAttribute('allowpopups', '')
-  setInitialGuestSrc(guest, tab.url, () => Boolean(tabOf(tab.id)))
+  setInitialGuestSrc(guest, tab.url, () => tabOf(tab.id)?.url === tab.url)
   guest.dataset.tab = String(tab.id)
   const id = tab.id
   const onNavigate = (event) => {
@@ -231,7 +237,17 @@ function ensureGuest(tab) {
     save()
     renderList()
   })
+  guest.addEventListener('did-start-loading', () => {
+    delete guest.dataset.loadError
+    if (id === activeId) paintChrome()
+  })
   guest.addEventListener('did-stop-loading', () => {
+    if (id === activeId) paintChrome()
+  })
+  // webview 自己沒有錯誤頁，不接的話載不起來就是一片白
+  guest.addEventListener('did-fail-load', (event) => {
+    if (event.errorCode === -3 || event.isMainFrame === false) return // -3＝使用者自己中斷
+    guest.dataset.loadError = `${event.errorDescription || '載入失敗'}（${event.errorCode}）`
     if (id === activeId) paintChrome()
   })
   guest.addEventListener('found-in-page', (event) => {
@@ -715,13 +731,20 @@ function go() {
   save()
 }
 
-/** @param {'back' | 'forward' | 'reload'} action */
+/** @param {string} action */
 function act(action) {
   const guest = guestOf(activeId)
   try {
     if (action === 'back' && guest?.canGoBack()) guest.goBack()
     else if (action === 'forward' && guest?.canGoForward()) guest.goForward()
     else if (action === 'reload') guest?.reload()
+    else if (action === 'reload-hard') guest?.reloadIgnoringCache()
+    else if (action === 'devtools') guest?.[guest.isDevToolsOpened() ? 'closeDevTools' : 'openDevTools']()
+    else if (action === 'zoom-reset') guest?.setZoomLevel(0)
+    else if (action === 'zoom-in' || action === 'zoom-out') {
+      const next = Math.round((guest.getZoomLevel() + (action === 'zoom-in' ? 0.5 : -0.5)) * 2) / 2
+      guest.setZoomLevel(Math.max(-3, Math.min(3, next)))
+    }
   } catch {
     // 還沒 attach：這次當沒按到
   }
@@ -874,6 +897,32 @@ function handleBrowserFindShortcut(action) {
   }
 }
 
+/** 快捷鍵與起始畫面共用的一組動作（名稱見 shared/browser-keys.mjs） @param {string} action */
+function runShortcut(action) {
+  if (action === 'find' || action === 'find-next' || action === 'find-prev') {
+    handleBrowserFindShortcut(action)
+  } else if (action === 'focus-url') {
+    const input = /** @type {HTMLInputElement | null} */ ($('browserUrl'))
+    input?.focus()
+    input?.select()
+  } else if (action === 'new-tab') {
+    newTab()
+  } else if (action === 'close-tab') {
+    if (activeId) closeTab(activeId)
+  } else if (action === 'next-tab' || action === 'prev-tab') {
+    if (tabs.length < 2) return
+    const at = Math.max(0, tabs.findIndex((t) => t.id === activeId))
+    const next = tabs[(at + (action === 'next-tab' ? 1 : -1) + tabs.length) % tabs.length]
+    if (next) activate(next.id)
+  } else if (/^tab-[1-9]$/.test(action)) {
+    const n = Number(action.slice(4))
+    const target = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1]
+    if (target) activate(target.id)
+  } else {
+    act(action)
+  }
+}
+
 function bind() {
   if (bound) return
   bound = true
@@ -893,36 +942,17 @@ function bind() {
   electronAPI.workspace.onBrowserShortcut?.((action, target) => {
     // target 可能是分頁 webview 或選項頁裡的 iframe；對不上仍由作用中的分頁處理
     if (!isShown()) return
-    if (action === 'find' || action === 'find-next' || action === 'find-prev') {
-      handleBrowserFindShortcut(action)
-      return
-    }
-    if (target != null && activeGuestId() != null && Number(target) !== Number(activeGuestId())) return
-    if (action === 'focus-url') {
-      const input = /** @type {HTMLInputElement | null} */ ($('browserUrl'))
-      input?.focus()
-      input?.select()
-    } else if (action === 'new-tab') {
-      newTab()
-    } else if (action === 'close-tab' && activeId) {
-      closeTab(activeId)
-    } else if ((action === 'next-tab' || action === 'prev-tab') && tabs.length > 1) {
-      const at = tabs.findIndex((t) => t.id === activeId)
-      const delta = action === 'next-tab' ? 1 : -1
-      const next = tabs[(((at < 0 ? 0 : at) + delta) % tabs.length + tabs.length) % tabs.length]
-      if (next) activate(next.id)
-    } else if (/^tab-[1-9]$/.test(action)) {
-      const n = Number(action.slice(4))
-      const targetTab = n === 9 ? tabs[tabs.length - 1] : tabs[n - 1]
-      if (targetTab) activate(targetTab.id)
-    }
+    if (!action.startsWith('find') && target != null && activeGuestId() != null && Number(target) !== Number(activeGuestId())) return
+    runShortcut(action)
   })
+  mountStartScreen($('browserFrame'), runShortcut)
   $('browserPinBtn')?.addEventListener('click', togglePinned)
   $('browserNewGroupBtn')?.addEventListener('click', newGroup)
   $('browserNewTabBtn')?.addEventListener('click', () => newTab())
   $('browserBackBtn')?.addEventListener('click', () => act('back'))
   $('browserFwdBtn')?.addEventListener('click', () => act('forward'))
   $('browserReloadBtn')?.addEventListener('click', () => act('reload'))
+  $('browserRetryBtn')?.addEventListener('click', () => act('reload'))
   $('browserExtBtn')?.addEventListener('click', (event) => {
     const { x, y, width, height } = /** @type {HTMLElement} */ (event.currentTarget).getBoundingClientRect()
     void electronAPI.workspace.extensionsMenu(activeGuestId(), { x, y, width, height })
@@ -939,7 +969,6 @@ function bind() {
       go()
     }
   })
-  // Ctrl+T 新分頁、Ctrl+W 關分頁（焦點在網頁裡時按鍵進不到這裡）
   $('browserFindInput')?.addEventListener('input', () => runBrowserFind(true, false))
   $('browserFindInput')?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === 'F3') {
@@ -956,21 +985,12 @@ function bind() {
   $('browserFindNext')?.addEventListener('click', () => runBrowserFind(true, true))
   $('browserFindClose')?.addEventListener('click', () => closeBrowserFind(true))
   document.addEventListener('keydown', (event) => {
-    if (!isShown()) return
-    if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
-      event.preventDefault()
-      openBrowserFind()
-      return
-    }
-    if (!event.ctrlKey || event.shiftKey || event.altKey) return
-    const key = event.key.toLowerCase()
-    if (key === 't') {
-      event.preventDefault()
-      newTab()
-    } else if (key === 'w' && activeId) {
-      event.preventDefault()
-      closeTab(activeId)
-    }
+    // 焦點在網頁裡時由 main 接（onBrowserShortcut），這裡是網址列、分頁列有焦點的時候
+    if (!isShown() || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return
+    const action = matchBrowserShortcut(inputOfEvent(event), IS_MAC ? 'darwin' : 'other')?.action
+    if (!action || action === 'new-terminal' || action === 'command-palette') return
+    event.preventDefault()
+    runShortcut(action)
   })
   renderList()
 }

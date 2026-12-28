@@ -53,7 +53,7 @@ pre { font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: a
 }
 .topbar.has-lead { padding-left: 6px; }
 .topbar-words { min-width: 0; padding-block: 6px; }
-.topbar h1 { font-size: 17px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.topbar h1 { font-size: 19px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .topbar-words > span { display: block; color: var(--text-secondary); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .topbar-tools { display: flex; }
 .icon-btn { flex: none; display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: 50%; color: var(--text-secondary); }

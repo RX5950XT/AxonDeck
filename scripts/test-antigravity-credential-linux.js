@@ -52,7 +52,11 @@ async function main() {
     // secret-tool 成功優先
     const fromSecret = await readAntigravityCredentialLinux({
       homeDir: path.join(home, 'empty-home'),
-      execFile: async () => ({ stdout: canon, stderr: '' })
+      // go-keyring 的帳號欄位是 username，用 account 查不到
+      execFile: async (_exe, args) => {
+        if (!args.includes('username')) throw new Error('not found')
+        return { stdout: canon, stderr: '' }
+      }
     })
     assert.equal(parseCredential(fromSecret).accessToken, 'AT')
 

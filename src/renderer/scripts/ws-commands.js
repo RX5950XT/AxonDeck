@@ -1,9 +1,10 @@
 import { showToast } from './app.js'
 import { scorePath } from './ws-quickopen.js'
+import { IS_MAC, primaryKey } from './key-hint.js'
 
 export function isCommandShortcut(event) {
-  return !event.isComposing && event.keyCode !== 229 && event.ctrlKey && event.shiftKey &&
-    !event.altKey && !event.metaKey && event.key.toLowerCase() === 'p'
+  return !event.isComposing && event.keyCode !== 229 && primaryKey(event) && event.shiftKey &&
+    !event.altKey && !(IS_MAC ? event.ctrlKey : event.metaKey) && event.key.toLowerCase() === 'p'
 }
 
 export function rankCommands(rawQuery, commands) {

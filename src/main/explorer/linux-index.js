@@ -243,6 +243,25 @@ function createFileIndex(deps = {}) {
     return changed
   }
 
+  /** 隨身碟插上／拔掉：新的根整棵走一遍，不在的拿掉 @returns {Promise<boolean>} 有沒有變動 */
+  async function syncRoots(wanted, opts = {}) {
+    let changed = false
+    for (const root of roots) {
+      if (wanted.includes(root)) continue
+      removeSubtree(root)
+      changed = true
+    }
+    roots = wanted.slice()
+    for (const root of roots) {
+      if (dirs.has(root)) continue
+      try {
+        await walk(root, (await fsp.stat(root)).dev, opts.isCancelled || (() => false))
+        changed = true
+      } catch { /* 剛好又拔掉了 */ }
+    }
+    return changed
+  }
+
   /** 單一資料夾（inotify 通知的那個） */
   async function touch(dir) {
     return rescanDir(dir, await rootDevs(), true)
@@ -377,7 +396,7 @@ function createFileIndex(deps = {}) {
   }
 
   return {
-    build, refresh, touch, query, save, load,
+    build, refresh, syncRoots, touch, query, save, load,
     stats: () => ({ records, dirs: dirs.size, roots: roots.slice(), truncated }),
     hasDir: (dir) => dirs.has(dir),
     roots: () => roots.slice(),

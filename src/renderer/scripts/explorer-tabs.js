@@ -7,6 +7,7 @@
  */
 
 import { createListReorder } from './list-reorder.js'
+import { keyHint } from './key-hint.js'
 
 /**
  * @param {{
@@ -72,7 +73,7 @@ export function paintTabStrip(spec) {
       close.type = 'button'
       close.className = 'ex-tab-close'
       close.textContent = '×'
-      close.title = '關閉分頁（Ctrl+W）'
+      close.title = keyHint('關閉分頁（Ctrl+W）')
       close.setAttribute('aria-label', `關閉分頁 ${titleOf(tab.cwd)}`)
       close.addEventListener('click', (e) => {
         e.stopPropagation()

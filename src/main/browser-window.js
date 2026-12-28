@@ -15,6 +15,7 @@
 const path = require('path')
 const appTheme = require('./app-theme')
 const { DEV_URL } = require('./dev-url')
+const { closeOnCommandW } = require('./platform/macos-menu')
 const { BrowserWindow, WebContentsView, shell } = require('electron')
 
 /** 工具列高度（DIP），跟 browser-window.html 的 .bw-bar 一致 */
@@ -139,6 +140,8 @@ async function open(url, title = '', guest = null, slot = 0, compatible = false)
   }
   const page = view.webContents
   const bar = win.webContents
+  closeOnCommandW(win)
+  closeOnCommandW(win, page)
   const barId = bar.id
   entries.set(barId, { win, view, findOpen: false, layout })
   layout()

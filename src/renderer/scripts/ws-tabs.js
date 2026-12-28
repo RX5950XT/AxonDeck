@@ -2,18 +2,20 @@ import { adminCopy, setAdminCopy } from './terminal-admin-copy.js'
 import { electronAPI, showToast, hideToast, setChatPaneMode, openInFilesPage } from './app.js'
 import { initBrowserActions, refreshBrowserActions } from './browser-actions.js'
 import { showGuest } from './webview-warm.js'
-import { setInitialGuestSrc } from './browser-guest-src.js'
+import { NEWTAB_URL, mountStartScreen, setInitialGuestSrc } from './browser-guest-src.js'
+import { IS_MAC, keyHint, zoomKey } from './key-hint.js'
+import { inputOfEvent, matchBrowserShortcut } from '../../shared/browser-keys.mjs'
 import { isInternalBrowserUrl } from '../../shared/browser-url.mjs'
 import { renderMarkdown, resolveLinkPath, previewSlice, PREVIEW_MAX_CHARS } from './markdown.js'
 import { showMenu } from './ws-menu.js'
-import { askInput } from './app-dialog.js'
+import { cancelInlineForm, openInlineForm } from './inline-form.js'
 import { gitStatusShared, invalidateGitStatus } from './ws-git-status.js'
 import { updateGutter, updateIdeStatus, handleEditorKeydown, initFindWidget, getLanguageName } from './ws-ide.js'
 import { parseUnifiedDiff, renderDiffLines } from './ws-diff.js'
 import {
   loadMonaco, ensureEditor, showTab as showMonacoTab, runAction,
   disposeModel, disposeModelsExcept, retargetModel, revealLine, cursorInfo, currentValue, pushValue, showDiff,
-  selectionInfo, diffGoTo, diffChangeCount, diffCursor, releaseEditors, flushChange
+  selectionInfo, diffGoTo, diffChangeCount, diffCursor, mountDiffNote, releaseEditors, flushChange
 } from './ws-monaco.js'
 import { paintAiSession, startAiSessionWatch, stopAiSessionWatch } from './ws-ai-session.js'
 import { initAiSessionFind, closeAiSessionFind } from './ws-ai-session-find.js'
@@ -21,7 +23,7 @@ import { nextZoom } from './ws-zoom.js'
 import { openPdfViewer, pdfErrorMessage } from './pdf-viewer.js'
 import { withMarkdownToc } from './doc-toc.js'
 import { renderOffice, SIMPLE_EXTS, SHEET_EXTS } from './ws-office.js'
-import { toolIcon, stateIconName, terminalStateIcon } from './ws-tool-icons.js'
+import { setIcon, toolIcon, stateIconName, terminalStateIcon } from './ws-tool-icons.js'
 import { terminalLabel, terminalTabTitle } from './term-title.js'
 import { terminalStatuses } from './ws-terminal-status.js'
 import { watchWorktreeSetup } from './ws-worktree-flow.js'
@@ -1455,7 +1457,7 @@ async function useMonaco(tab) {
     el.monacoHost.hidden = false
     if (el.ideGutter) el.ideGutter.hidden = true
     if (el.editorText) el.editorText.hidden = true
-    if (el.editorFindBtn) el.editorFindBtn.title = '尋找 (Ctrl+F)'
+    if (el.editorFindBtn) el.editorFindBtn.title = keyHint('尋找 (Ctrl+F)')
   }
   // 每次都問一遍：分頁全關掉時 `releaseEditors` 會把編輯器本身收掉，
   // 只在第一次建的話，關光之後再開檔就會是一片空白（`showTab` 直接 return）
@@ -1799,7 +1801,7 @@ function ensurePreviewZoom(box) {
     box.dataset.zoomReady = '1'
     // 不 preventDefault 的話 Chromium 會去縮放整個視窗，連側欄一起變大
     box.addEventListener('wheel', (event) => {
-      if (!event.ctrlKey || previewIsPdf) return
+      if (!zoomKey(event) || previewIsPdf) return
       event.preventDefault()
       previewZoom = nextZoom(previewZoom, event.deltaY)
       applyPreviewZoom(box)
@@ -1849,7 +1851,7 @@ function paintPreview(tab) {
   const previewOnly = Boolean((tab.image || tab.pdf || tab.office || tab.audio || tab.video) && ext !== 'svg')
   if (el.editorFindBtn) {
     el.editorFindBtn.hidden = previewOnly
-    el.editorFindBtn.title = on ? '切到編輯並尋找 (Ctrl+F)' : '尋找與取代 (Ctrl+F)'
+    el.editorFindBtn.title = keyHint(on ? '切到編輯並尋找 (Ctrl+F)' : '尋找與取代 (Ctrl+F)')
   }
   container.hidden = on
   box.hidden = !on
@@ -1910,7 +1912,7 @@ function paintPreview(tab) {
     const meta = document.createElement('p')
     meta.className = 'ws-editor-img-meta'
     img.addEventListener('load', () => {
-      meta.textContent = `${img.naturalWidth} × ${img.naturalHeight} px・Ctrl+滾輪縮放`
+      meta.textContent = `${img.naturalWidth} × ${img.naturalHeight} px・${keyHint('Ctrl+滾輪縮放')}`
     }, { once: true })
     img.addEventListener('error', () => {
       if (generation === previewGeneration) box.replaceChildren(hint('這張圖片打不開（格式不支援或檔案損壞）。'))
@@ -2230,6 +2232,12 @@ async function showDiffInEditorTab(tab, staged) {
 
 const DIFF_WAIT_TEXT = '讀取變更中…'
 
+/** 並排 diff 要的兩份完整內容；拿不到（二進位檔、太大）回 null，畫面退回逐行檢視 */
+async function loadVersions(projectId, relPath, staged) {
+  const res = await electronAPI.workspace.gitFileVersions(projectId, relPath, staged).catch(() => null)
+  return res?.ok && res.data && !res.data.binary && !res.data.truncated ? res.data : null
+}
+
 /**
  * 讀 unified diff 跟兩份完整內容。超大檔 git 比對要好幾秒，等超過一下就掛著提示，免得以為沒點到。
  * diff 編輯器要的是兩份完整內容，unified diff 只夠算 +/- 的數字；
@@ -2244,14 +2252,7 @@ async function loadDiff(projectId, relPath, staged) {
   }, 400)
   try {
     const diffData = await call(electronAPI.workspace.gitDiff(projectId, relPath, staged), '讀取 Diff 失敗')
-    let versions = null
-    try {
-      const res = await electronAPI.workspace.gitFileVersions(projectId, relPath, staged)
-      if (res?.ok && res.data && !res.data.binary && !res.data.truncated) versions = res.data
-    } catch {
-      versions = null
-    }
-    return { diffData, versions }
+    return { diffData, versions: await loadVersions(projectId, relPath, staged) }
   } finally {
     clearTimeout(timer)
     if (shown) hideToast(DIFF_WAIT_TEXT)
@@ -2509,6 +2510,10 @@ async function paintDiffBody(tab) {
   }
   if (el.diffContent) el.diffContent.hidden = true
   el.diffMonaco.hidden = false
+  if (reviewNoteTab && reviewNoteTab !== tab.id) {
+    reviewNoteTab = ''
+    cancelInlineForm()
+  }
   showDiff(monaco, el.diffMonaco, {
     id: tab.id,
     original: tab.versions.original,
@@ -2549,8 +2554,9 @@ function paintReviewCount(tab) {
  * 對游標所在（或選取）的那幾行寫一則意見。
  *
  * 釘的是**右邊那一側**的行號（改完之後的樣子）——AI 手上那份就是這一版。
+ * 輸入格直接開在那一行底下。
  */
-async function addReviewComment() {
+function addReviewComment() {
   const tab = findTab(activeId)
   if (!tab || tab.kind !== 'diff' || !tab.projectId || !tab.relPath) return
   const at = diffCursor()
@@ -2558,24 +2564,30 @@ async function addReviewComment() {
     showToast('先在右邊那一側點一下要講的那幾行', 'error')
     return
   }
-  const text = await askInput('這幾行的意見', {
-    desc: `${tab.relPath} 第 ${at.line} 行`,
-    confirmText: '加進去'
+  let unmount = () => {}
+  reviewNoteTab = tab.id
+  openInlineForm((form) => {
+    form.classList.add('ws-review-note')
+    unmount = mountDiffNote(at.endLine, form)
+  }, {
+    label: `第 ${at.line} 行的意見`,
+    fields: [{ key: 'text', label: `第 ${at.line} 行的意見`, placeholder: `第 ${at.line} 行的意見`, required: true }],
+    confirmText: '加入',
+    onClose: () => unmount(),
+    onSubmit: async ({ text }) => {
+      if (!addComment(tab.projectId, { relPath: tab.relPath, line: at.line, endLine: at.endLine, snippet: at.text, text })) {
+        showToast('意見沒有加進去（空白，或這個專案的意見已經太多）', 'error')
+        return false
+      }
+      paintReviewCount(tab)
+      if (el.reviewPanel && !el.reviewPanel.hidden) renderReviewList()
+      return true
+    }
   })
-  if (text === null) return
-  if (!addComment(tab.projectId, {
-    relPath: tab.relPath,
-    line: at.line,
-    endLine: at.endLine,
-    snippet: at.text,
-    text
-  })) {
-    showToast('意見沒有加進去（空白，或這個專案的意見已經太多）', 'error')
-    return
-  }
-  paintReviewCount(tab)
-  if (el.reviewPanel && !el.reviewPanel.hidden) renderReviewList()
 }
+
+/** 意見輸入格開在哪個 diff 分頁上；diff 編輯器是共用的，換一份就要收掉 */
+let reviewNoteTab = ''
 
 /** 意見清單（diff 底下那一塊） */
 function renderReviewList() {
@@ -2751,8 +2763,6 @@ function browserProjectId(tab) {
   return (tab && tab.projectId) || project?.id || ''
 }
 
-/** 空白分頁開 Infinity New Tab Pro 的新分頁（跟 Browser 頁同一個；main 只放行這個擴充功能、這個 partition） */
-const NEWTAB_URL = 'chrome-extension://nnnkddnnlpamobajfibfdgfnbcnkgngh/newtab/index.html'
 const isBlankPage = (url) => !url || url === 'about:blank' || url === NEWTAB_URL
 
 function liveBrowserUrl(tab) {
@@ -2943,8 +2953,8 @@ function paintBrowserChrome(tab) {
   if (el.browserBackBtn) el.browserBackBtn.disabled = !back
   if (el.browserFwdBtn) el.browserFwdBtn.disabled = !forward
   if (el.browserReloadBtn) {
-    el.browserReloadBtn.textContent = loading ? '✕' : '⟳'
-    el.browserReloadBtn.title = loading ? '停止載入' : '重新整理 (Ctrl+R / F5)'
+    setIcon(el.browserReloadBtn, loading ? 'close' : 'refresh')
+    el.browserReloadBtn.title = loading ? '停止載入' : keyHint('重新整理 (Ctrl+R / F5)')
     el.browserReloadBtn.setAttribute('aria-label', loading ? '停止載入' : '重新整理')
   }
   if (el.browserProgress) el.browserProgress.hidden = !loading
@@ -2974,10 +2984,6 @@ function paintBrowser(tab) {
   const current = guest.dataset.src || ''
   const loaded = !isBlankPage(current)
   if (!href) {
-    if (!loaded && current !== NEWTAB_URL) {
-      guest.dataset.src = NEWTAB_URL
-      guest.setAttribute('src', NEWTAB_URL)
-    }
     // 空白分頁：游標直接落在網址列（不然使用者得自己去點那一格）
     input?.focus()
     return
@@ -3167,30 +3173,13 @@ function handleWorkspaceBrowserShortcut(action) {
   }
 }
 
-/** 外層 DOM 焦點時的瀏覽器快捷鍵（Ctrl+W／Tab／Shift+T／Shift+P 已有工作區全域監聽接手） @param {KeyboardEvent} event */
-function matchOuterBrowserShortcut(event) {
-  const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey
-  const alt = event.altKey && !event.ctrlKey && !event.metaKey
-  const plain = !event.ctrlKey && !event.altKey && !event.metaKey
-  const shift = event.shiftKey
-  const lower = event.key.toLowerCase()
-  const code = event.code || ''
+/** 工作區全域監聽（workspace-page.js、ws-commands.js）已經接走的，這裡不重複做 */
+const HANDLED_GLOBALLY = new Set(['close-tab', 'new-terminal', 'command-palette'])
 
-  if (ctrl && (code === 'Equal' || code === 'NumpadAdd' || event.key === '+' || event.key === '=')) return 'zoom-in'
-  if (ctrl && !shift && (code === 'Minus' || code === 'NumpadSubtract' || event.key === '-')) return 'zoom-out'
-  if (event.repeat) return ''
-  if (ctrl && !shift && (code === 'Digit0' || code === 'Numpad0')) return 'zoom-reset'
-  if (alt && !shift && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return event.key === 'ArrowLeft' ? 'back' : 'forward'
-  if ((plain && !shift && event.key === 'F12') || (ctrl && shift && (code === 'KeyI' || lower === 'i'))) return 'devtools'
-  if (event.key === 'F5' && !event.altKey && !event.metaKey) return (shift || event.ctrlKey) ? 'reload-hard' : 'reload'
-  if (ctrl && (code === 'KeyR' || lower === 'r')) return shift ? 'reload-hard' : 'reload'
-  if ((ctrl && !shift && (code === 'KeyL' || lower === 'l')) || (alt && !shift && (code === 'KeyD' || lower === 'd'))) return 'focus-url'
-  if (ctrl && !shift && (code === 'KeyF' || lower === 'f')) return 'find'
-  if (plain && event.key === 'F3') return shift ? 'find-prev' : 'find-next'
-  if (ctrl && !shift && (code === 'KeyT' || lower === 't')) return 'new-tab'
-  if (ctrl && !shift && (event.key === 'PageDown' || event.key === 'PageUp')) return event.key === 'PageDown' ? 'next-tab' : 'prev-tab'
-  if (ctrl && !shift && (/^Digit([1-9])$/.test(code) || /^Numpad([1-9])$/.test(code))) return `tab-${code.slice(-1)}`
-  return ''
+/** 外層 DOM 焦點時的瀏覽器快捷鍵 @param {KeyboardEvent} event */
+function matchOuterBrowserShortcut(event) {
+  const action = matchBrowserShortcut(inputOfEvent(event), IS_MAC ? 'darwin' : 'other')?.action || ''
+  return HANDLED_GLOBALLY.has(action) || event.key === 'Tab' ? '' : action
 }
 
 // ===== AI 會話結構化分頁（不需 resume） =====
@@ -3681,7 +3670,10 @@ async function restoreProjectTabs(proj, generation) {
         }
       } else if (item.kind === 'diff' && item.relPath) {
         try {
-          const diffData = await quietCall(electronAPI.workspace.gitDiff(proj.id, item.relPath, item.staged))
+          const [diffData, versions] = await Promise.all([
+            quietCall(electronAPI.workspace.gitDiff(proj.id, item.relPath, item.staged)),
+            loadVersions(proj.id, item.relPath, Boolean(item.staged))
+          ])
           if (generation !== projectSwitch) return
           tabs.push({
             id: item.id,
@@ -3690,7 +3682,8 @@ async function restoreProjectTabs(proj, generation) {
             projectId: proj.id,
             relPath: item.relPath,
             staged: Boolean(item.staged),
-            diffData
+            diffData,
+            versions
           })
         } catch {
           // ignore
@@ -3761,6 +3754,8 @@ export async function setActiveProject(next) {
     if (saved === false) return false
   }
   if (generation !== projectSwitch) return false
+  // 原地表單是替上一個專案填的（新增工作樹、逐行意見）
+  cancelInlineForm()
   const hadProject = Boolean(project?.id)
   const keepTerminal = Boolean(next && findTab(activeId)?.kind === 'terminal')
   cancelBridgeTabs()
@@ -4102,7 +4097,7 @@ export function initWsTabs() {
   }
   el.diffPrevBtn?.addEventListener('click', () => goDiff('previous'))
   el.diffNextBtn?.addEventListener('click', () => goDiff('next'))
-  el.diffCommentBtn?.addEventListener('click', () => void addReviewComment())
+  el.diffCommentBtn?.addEventListener('click', addReviewComment)
   el.diffCommentsBtn?.addEventListener('click', () => {
     if (!el.reviewPanel) return
     el.reviewPanel.hidden = !el.reviewPanel.hidden
@@ -4175,8 +4170,7 @@ export function initWsTabs() {
       tab.diffData = await call(electronAPI.workspace.gitDiff(tab.projectId, tab.relPath, tab.staged), '更新 Diff 失敗')
       // 並排 diff 的兩份完整內容也要重讀：暫存前後比的是不同的基準
       // （只換 diffData 的話統計是新的、畫面上那兩欄還是舊的）
-      const res = await electronAPI.workspace.gitFileVersions(tab.projectId, tab.relPath, tab.staged)
-      tab.versions = (res?.ok && res.data && !res.data.binary && !res.data.truncated) ? res.data : null
+      tab.versions = await loadVersions(tab.projectId, tab.relPath, tab.staged)
       // 就地切換的那種分頁本體是那個檔案，標題不掛 `[暫存]`（面的差別在工具列上講）
       if (!tab.diffView) {
         tab.title = `${tab.staged ? '[暫存] ' : ''}${tab.relPath.split('/').pop() || tab.relPath}`
@@ -4199,6 +4193,7 @@ export function initWsTabs() {
     void electronAPI.workspace.extensionsMenu(activeGuestId(), { x, y, width, height })
   })
   initBrowserActions(document.getElementById('wsBrowserActions'), activeGuestId)
+  mountStartScreen(el.browserFrame, handleWorkspaceBrowserShortcut)
   document.getElementById('wsBrowserRetryBtn')?.addEventListener('click', () => browserAction('reload'))
   document.getElementById('wsBrowserExternalBtn')?.addEventListener('click', () => {
     const href = safeUrl(/** @type {HTMLInputElement} */ (el.browserUrl)?.value || '')

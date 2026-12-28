@@ -19,6 +19,7 @@ const path = require('path')
 
 const models = require('../models')
 const { detectGpuCapability, eligibleDevices } = require('../gpu-capability')
+const platform = require('../platform')
 const hub = require('./hub')
 const catalog = require('./catalog')
 const gguf = require('./gguf')
@@ -182,7 +183,7 @@ function cpuInfo() {
   return {
     cores: os.cpus().length,
     totalMemoryMiB: Math.floor(os.totalmem() / (1024 * 1024)),
-    freeMemoryMiB: Math.floor(os.freemem() / (1024 * 1024))
+    freeMemoryMiB: Math.floor(platform.freeMemoryBytes() / (1024 * 1024))
   }
 }
 

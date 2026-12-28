@@ -8,14 +8,16 @@ if (window.electronAPI?.platform) {
 }
 import { DEFAULT_ASR_API_URL, DEFAULT_ASR_MODEL } from './api.js'
 import { applyPlatformTexts } from './platform-texts.js'
+import { applyKeyHints, platformWords } from './key-hint.js'
 import { initCustomSelects, syncCustomSelects } from './custom-select.js'
-import { toolIcon } from './ws-tool-icons.js'
+import { paintIcons, setIcon, toolIcon } from './ws-tool-icons.js'
 import { createListReorder } from './list-reorder.js'
 import { initNavHistory, noteLocation } from './nav-history.js'
 import { normalizeTheme } from '../../shared/app-themes.mjs'
 import { initPageWindows, navigateToPage, pageOwner, isPageHost, notifyPageSettings, registerRetireGuard } from './page-windows.js'
 
 applyPlatformTexts()
+applyKeyHints()
 
 /** @type {typeof import('./chat-page.js') | null} */
 let chatPage = null
@@ -863,6 +865,8 @@ function renderUpdateStatus(st) {
   checkBtn.textContent = st?.state === 'checking' ? '檢查中…' : st?.state === 'available' ? (st?.manual ? '前往下載頁' : '下載更新') : '檢查更新'
   installBtn.classList.toggle('hidden', st?.state !== 'downloaded')
   if (autoInput) autoInput.disabled = st?.state === 'unsupported'
+  // 只能自己下載來裝的版本（沒簽章的 Mac、Linux 目錄版）沒有自動下載可開
+  autoInput?.closest('.setting-row')?.classList.toggle('hidden', st?.manual === true)
 }
 
 async function loadUpdateSettings() {
@@ -999,6 +1003,7 @@ function initNavigation() {
   applyNavOrder()
   // 每個功能頁各有一排導覽鈕：別頁拖過順序，這頁也跟著排，切頁才不會跳
   window.addEventListener('storage', (event) => { if (event.key === NAV_ORDER_KEY) applyNavOrder() })
+  paintIcons()
   document.querySelectorAll('.settings-nav-item .nav-icon[data-icon]').forEach((slot) => {
     const icon = toolIcon(/** @type {HTMLElement} */ (slot).dataset.icon)
     if (icon) slot.appendChild(icon)
@@ -1471,6 +1476,11 @@ async function loadTtsForm() {
 
 // ===== 語音試聽 =====
 
+function setPreviewIdle(btn) {
+  btn.textContent = '試聽'
+  setIcon(btn, 'play')
+}
+
 /** 同時只播一段：再按一次（或按別顆）就把上一段收掉 */
 /** @type {{ audio: HTMLAudioElement, url: string, btn: HTMLButtonElement } | null} */
 let previewPlaying = null
@@ -1481,7 +1491,7 @@ function stopPreview() {
   previewPlaying = null
   audio.pause()
   URL.revokeObjectURL(url)
-  btn.textContent = '▶ 試聽'
+  setPreviewIdle(btn)
   btn.setAttribute('aria-pressed', 'false')
 }
 
@@ -1512,7 +1522,8 @@ async function previewVoice(btn) {
     const url = URL.createObjectURL(new Blob([res.data], { type: res.mime || 'audio/mpeg' }))
     const audio = new Audio(url)
     previewPlaying = { audio, url, btn }
-    btn.textContent = '⏹ 停止'
+    btn.textContent = '停止'
+    setIcon(btn, 'stop')
     btn.setAttribute('aria-pressed', 'true')
     audio.addEventListener('ended', stopPreview)
     audio.addEventListener('error', stopPreview)
@@ -1522,7 +1533,7 @@ async function previewVoice(btn) {
     showToast(`試聽失敗：${cleanIpcError(e)}`, 'error')
   } finally {
     btn.disabled = false
-    if (previewPlaying?.btn !== btn) btn.textContent = '▶ 試聽'
+    if (previewPlaying?.btn !== btn) setPreviewIdle(btn)
   }
 }
 
@@ -1631,7 +1642,7 @@ let toastTimer = null
 /** @param {number} [duration] 0＝不自己消失，等 `hideToast` 收 */
 export function showToast(message, type = 'success', duration = 3000) {
   const toastMessage = toast.querySelector('.toast-message')
-  toastMessage.textContent = message
+  toastMessage.textContent = platformWords(message)
 
   toast.className = 'toast ' + type
   toast.classList.remove('hidden')
@@ -1648,7 +1659,7 @@ export function showToast(message, type = 'success', duration = 3000) {
 
 /** 收掉還掛著的提示；給了 message 就只收同一句（中間被別的提示蓋掉就不動它） */
 export function hideToast(message) {
-  if (message !== undefined && toast.querySelector('.toast-message').textContent !== message) return
+  if (message !== undefined && toast.querySelector('.toast-message').textContent !== platformWords(message)) return
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = null
   toast.classList.add('hidden')

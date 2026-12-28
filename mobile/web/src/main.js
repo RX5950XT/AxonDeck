@@ -25,8 +25,13 @@ function applyTheme(next) {
   const theme = normalizeTheme(next)
   document.documentElement.dataset.theme = theme
   localStorage.setItem(THEME, theme)
-  native('bars', isLightTheme(theme))
+  setBars()
   pages.agent?.repaint()
+}
+
+/** 配對畫面固定是深藍底，狀態列一律用白字 */
+function setBars() {
+  native('bars', !document.body.classList.contains('is-pairing') && isLightTheme(document.documentElement.dataset.theme))
 }
 
 /** 每一頁自己的頁首 */
@@ -73,6 +78,7 @@ let bannerTimer = 0
 function showLink() {
   clearTimeout(bannerTimer)
   pairing.show(link.state)
+  setBars()
   const text = LINK_TEXT[link.state]
   if (!text) { banner.remove(); return }
   bannerTimer = window.setTimeout(() => {
@@ -113,6 +119,5 @@ on('native:shared', async ({ text, files, lost }) => {
     { label: '工作階段', icon: 'terminal', run: () => { goto('agent'); pages.agent.share(share) } }
   ])
 })
-on('native:saved', ({ ok, name, message }) => toast(ok ? `「${name}」存到手機的「下載」了` : message || '沒有存成', !ok))
 goto(TABS.some(([key]) => key === now) ? now : 'agent')
 openBridge()

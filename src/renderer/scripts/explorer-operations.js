@@ -1,6 +1,7 @@
 import { initCustomSelects, syncCustomSelects } from './custom-select.js'
 import { registerRetireGuard } from './page-windows.js'
 import { formatBytes } from './disk-treemap.js'
+import { platformWords } from './key-hint.js'
 
 const STATUS_TEXT = {
   running: '處理中',
@@ -200,7 +201,7 @@ export function mountExplorerOperations(options = {}) {
   const policy = document.createElement('select')
   policy.className = 'ex-ops-policy'
   policy.setAttribute('aria-label', '遇到同名檔案時')
-  policy.title = '「覆蓋」會把目的地那份先丟進資源回收筒，再放新的'
+  policy.title = platformWords('「覆蓋」會把目的地那份先丟進資源回收筒，再放新的')
   for (const [value, label] of [
     ['rename', '同名：保留兩份'],
     ['overwrite', '同名：覆蓋'],

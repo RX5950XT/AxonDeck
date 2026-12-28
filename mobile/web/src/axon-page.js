@@ -5,7 +5,7 @@ import { createAxonSide } from './axon-side.js'
 import { bytesOf, desk, link, native, on } from './bridge.js'
 import { createComposer } from './composer.js'
 import { createDrawer } from './drawer.js'
-import { downloadPath, shrink, toBase64, upload } from './transfer.js'
+import { downloadPath, saveToPhone, shrink, upload } from './transfer.js'
 import { attempt, button, choose, el, empty, openViewer, skeleton, toast } from './ui.js'
 
 const DAILY = 'daily'
@@ -66,7 +66,7 @@ export function createAxonPage(page, { topbar }) {
     const file = await attempt(downloadPath(path))
     if (!file) return
     const type = /\.svg$/i.test(path) ? 'image/svg+xml' : `image/${path.split('.').pop().toLowerCase().replace('jpg', 'jpeg')}`
-    const keep = async () => native('saveFile', file.name, await toBase64(file.blob))
+    const keep = async () => { const name = await attempt(saveToPhone(file)); if (name) toast(`「${name}」存到手機的「下載」了`) }
     if (!IMAGE.test(path)) { await keep(); return }
     choose(file.name, [{ label: '看圖', icon: 'image', run: () => openViewer(URL.createObjectURL(new Blob([file.blob], { type }))) }, { label: '存到手機', icon: 'download', run: () => void keep() }])
   }
@@ -125,6 +125,7 @@ export function createAxonPage(page, { topbar }) {
     current = id
     localStorage.setItem(LAST, id)
     queue = []
+    before = 0
     shown = new Map()
     dirty = new Set()
     ctx.images.clear()

@@ -258,7 +258,7 @@ function spawnAdmin(meta, cols, rows) {
       cols,
       rows,
       cwd: store.normalizeCwd(meta.cwd),
-      env: { ...process.env, SHELL: shellExe, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+      env: { ...require('./pty').shellEnvironment('', '', meta.id, meta.preset, meta.agentHome), SHELL: shellExe }
     })
   }
   if (!platform.isWindows) {

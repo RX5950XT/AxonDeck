@@ -119,7 +119,7 @@ fn run_file_op(
     }
     let arr = root.get(list_name).and_then(|v| v.as_array()).ok_or("BAD_ARGS")?;
     let mut queued = 0usize;
-    for at in arr.iter().take(500) {
+    for at in arr.iter() {
         let item2 = resolve(at)?;
         let item: IShellItem = item2.cast().map_err(|_| "SHELL_FAILED")?;
         queue(&op, &item).map_err(|_| "SHELL_FAILED")?;

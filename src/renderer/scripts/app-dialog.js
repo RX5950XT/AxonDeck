@@ -1,7 +1,8 @@
 /**
- * 取代 `window.confirm` / `window.prompt` / `window.alert` 的應用內彈窗。
+ * 取代 `window.confirm` / `window.alert` 的應用內彈窗。要人打字的不跳視窗，用 `inline-edit.js`／`inline-form.js`；
+ * 按鈕就在眼前的簡單確認用 `press-twice.js`。
  *
- * 原生那三支有三個問題：樣式跟 Aurora 完全不搭、會把整個 renderer 卡住
+ * 原生那幾支有三個問題：樣式跟 Aurora 完全不搭、會把整個 renderer 卡住
  * （動畫、串流、終端機輸出全停），而且在 frameless 視窗上長得像另一個 App。
  * 這裡沿用既有 `<dialog class="app-dialog">` 那一套（`.dialog-head` /
  * `.dialog-actions`），只是改成動態建、用完就丟。
@@ -10,6 +11,8 @@
  * 分支名、上游錯誤字串，那些都是外部輸入）。
  */
 
+import { platformWords } from './key-hint.js'
+
 const OK = 'ok'
 
 /**
@@ -17,10 +20,9 @@ const OK = 'ok'
  * Esc 與點「取消」都走 `close()` 的空 returnValue。
  *
  * @param {{ title: string, desc?: string, confirmText: string, cancelText?: string, danger?: boolean }} opts
- * @param {(body: HTMLElement) => void} [fillBody] 需要輸入欄位時用來塞內容
  * @returns {{ dialog: HTMLDialogElement, done: Promise<boolean> }}
  */
-function openDialog(opts, fillBody) {
+function openDialog(opts) {
   const dialog = document.createElement('dialog')
   dialog.className = 'app-dialog app-dialog-compact'
   dialog.setAttribute('aria-label', opts.title)
@@ -29,23 +31,16 @@ function openDialog(opts, fillBody) {
   head.className = 'dialog-head'
   const title = document.createElement('h2')
   title.className = 'dialog-title'
-  title.textContent = opts.title
+  title.textContent = platformWords(opts.title)
   head.appendChild(title)
   if (opts.desc) {
     const desc = document.createElement('p')
     // 訊息常常是多行的（刪除清單、git 的原因），交給 CSS 的 pre-line 斷行
     desc.className = 'dialog-desc dialog-desc-multiline'
-    desc.textContent = opts.desc
+    desc.textContent = platformWords(opts.desc)
     head.appendChild(desc)
   }
   dialog.appendChild(head)
-
-  if (fillBody) {
-    const body = document.createElement('div')
-    body.className = 'simple-dialog-body'
-    fillBody(body)
-    dialog.appendChild(body)
-  }
 
   const actions = document.createElement('div')
   actions.className = 'dialog-actions'
@@ -108,37 +103,6 @@ export function askConfirm(title, opts = {}) {
     cancelText: '取消',
     danger: opts.danger === true
   }).done
-}
-
-/**
- * 單行輸入。取消回 `null`（跟 `window.prompt` 同一套約定，呼叫端不用改判斷）。
- *
- * @param {string} title
- * @param {{ desc?: string, value?: string, placeholder?: string, confirmText?: string }} [opts]
- * @returns {Promise<string | null>}
- */
-export async function askInput(title, opts = {}) {
-  let input
-  const { done } = openDialog(
-    { title, desc: opts.desc, confirmText: opts.confirmText || '確定', cancelText: '取消' },
-    (body) => {
-      const group = document.createElement('div')
-      group.className = 'setting-group'
-      input = document.createElement('input')
-      input.type = 'text'
-      input.className = 'input'
-      input.value = opts.value || ''
-      input.placeholder = opts.placeholder || ''
-      input.setAttribute('aria-label', title)
-      input.spellcheck = false
-      // Enter 直接送出，由 openDialog 那支 capture 監聽統一處理
-      group.appendChild(input)
-      body.appendChild(group)
-    }
-  )
-  input.focus()
-  input.select()
-  return (await done) ? input.value : null
 }
 
 /**

@@ -1,5 +1,6 @@
 import '../styles/app-installer.css'
 import { askConfirm } from './app-dialog.js'
+import { pressTwice } from './press-twice.js'
 
 let initialized = false
 let state = { catalog: [], installed: [], jobs: [], checkedAt: null, busy: false }
@@ -47,9 +48,9 @@ async function action(actionName, key, name) {
   catch (err) { error(err.message) }
   finally { starting.delete(key); syncRows() }
 }
-async function upgradeAll(count) {
+async function upgradeAll() {
   if (upgradeAllPending || state.batch || state.scanning) return
-  if (!await askConfirm(`更新全部 ${count} 個程式？`, { desc: '會在背景同時更新最多 3 個，其餘排隊；期間仍可安裝或解除安裝其他程式，也可以切換到其他頁面。部分程式會要求 Windows 授權。', confirmText: '全部更新' })) return
+  if (!pressTwice(byId('installUpgradeAll'), '再按一次開始更新', '在背景更新，部分程式會跳出 Windows 授權')) return
   upgradeAllPending = true
   error()
   render()
@@ -245,7 +246,7 @@ export async function openInstallerPage() {
   if (!initialized) {
     initialized = true
     byId('installRefresh').addEventListener('click', () => void refresh())
-    byId('installUpgradeAll').addEventListener('click', () => void upgradeAll(state.installed.filter((row) => row.canUpgrade).length))
+    byId('installUpgradeAll').addEventListener('click', () => void upgradeAll())
     byId('installCategories').addEventListener('click', (event) => {
       const chip = event.target.closest('[data-category]')
       if (chip) { category = chip.dataset.category; render() }

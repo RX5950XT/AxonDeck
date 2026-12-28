@@ -41,8 +41,10 @@ try {
   assert.match(desktopFile, /Exec=\/tmp\/AxonDeck\.AppImage %U/)
   const mimeapps = fs.readFileSync(path.join(home, '.config/mimeapps.list'), 'utf8')
   assert.match(mimeapps, /video\/mp4=axondeck\.desktop/)
-  const again = linux.install({ isPackaged: true, userDataPath: userData, home, write: true })
-  assert.equal(again.reason, 'already')
+  const again = (execPath) => linux.install({ isPackaged: true, userDataPath: userData, home, execPath, exts: ['mp4', 'txt'], write: true, spawnSyncFn: () => ({ status: 1, stdout: '' }) })
+  assert.equal(again('/tmp/AxonDeck.AppImage').reason, 'already')
+  assert.equal(again('/tmp/AxonDeck-9.9.9.AppImage').installed, true, 'AppImage 更新換了檔名要重寫')
+  assert.match(fs.readFileSync(path.join(home, '.local/share/applications/axondeck.desktop'), 'utf8'), /Exec=\/tmp\/AxonDeck-9\.9\.9\.AppImage %U/)
   assert.equal(linux.install({ isPackaged: false }).reason, 'unpackaged')
 } finally {
   removeTree(home)

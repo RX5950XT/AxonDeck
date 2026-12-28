@@ -9,14 +9,18 @@ const { detectCudaRuntime, detectVulkan } = require('./cuda-env')
 
 /** 最低 VRAM（MiB）。8GB 卡 nvidia-smi 回報 8188～8192，留一點餘裕 */
 const MIN_VRAM_MIB = 8184
+/** Apple Silicon 的記憶體是 CPU、GPU 共用的：8GB 機器給 GPU 用的約 5.3GB，退回 CPU 一樣吃這塊、只會更慢 */
+const MIN_MAC_MIB = 5000
+/** 虛擬機的 GPU（`Apple Paravirtual device`）缺 llama.cpp 要的指令，載模型會直接當掉 */
+const MAC_VIRTUAL_GPU = /Paravirtual/i
 
-/** llama.cpp 列出的裝置：Windows 留 NVIDIA 8GB+；macOS 支援 Apple Silicon／Metal。 */
+/** llama.cpp 列出的裝置：Windows 留 NVIDIA 8GB+；macOS 留 Apple Silicon 的 Metal。 */
 function eligibleDevices(devices) {
   return devices.filter((d) => {
-    if (d.totalMiB < MIN_VRAM_MIB) return false
     if (process.platform === 'darwin') {
-      return /Apple|Metal|AMD|Radeon/i.test(d.name) || d.backend === 'Metal'
+      return d.totalMiB >= MIN_MAC_MIB && d.backend === 'Metal' && !MAC_VIRTUAL_GPU.test(d.name)
     }
+    if (d.totalMiB < MIN_VRAM_MIB) return false
     return /NVIDIA/i.test(d.name) || d.backend === 'CUDA'
   })
 }
@@ -77,15 +81,16 @@ async function detectMacGpuCapability() {
     }
   } catch { /* 退回預設名稱 */ }
   // Apple Silicon 統一記憶體約 75% 可供 Metal GPU 使用（與 macOS iogpu.wired_limit_mb 預設一致）
+  const virtual = MAC_VIRTUAL_GPU.test(name)
   const vramMiB = process.arch === 'arm64'
     ? Math.round((os.totalmem() * 0.75) / (1024 * 1024))
     : 0
-  const ok = metalSupported && vramMiB >= MIN_VRAM_MIB
+  const ok = metalSupported && !virtual && vramMiB >= MIN_MAC_MIB
   return {
     ok,
     name: metalSupported ? `${name} (Metal)` : name,
     vramMiB,
-    reason: ok ? '' : (metalSupported ? `統一記憶體可供 GPU 使用 ${vramMiB} MiB 不足（需 8GB 以上）` : '未偵測到支援 Metal GPU 加速的 Apple Silicon'),
+    reason: ok ? '' : virtual ? '虛擬機的顯示卡不能加速模型' : process.arch !== 'arm64' ? 'Intel Mac 沒有 GPU 加速' : '統一記憶體不足 8GB',
     hasNvidiaDriver: false,
     hasCudaRuntime: false,
     hasVulkan: false,

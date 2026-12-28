@@ -13,8 +13,8 @@
 
 const { spawn } = require('child_process')
 
-/** 例：`  Vulkan0: NVIDIA GeForce RTX 5060 Ti (16265 MiB, 15350 MiB free)` */
-const DEVICE_RE = /^\s*((Vulkan|CUDA|ROCm|SYCL|Metal|BLAS|RPC)(\d+)):\s*(.+?)\s*(?:\((\d+)\s*MiB(?:,\s*(\d+)\s*MiB\s*free)?\))?\s*$/i
+/** 例：`  Vulkan0: NVIDIA GeForce RTX 5060 Ti (16265 MiB, 15350 MiB free)`；Metal 的裝置名是 `MTL0` */
+const DEVICE_RE = /^\s*((Vulkan|CUDA|ROCm|SYCL|Metal|MTL|BLAS|RPC)(\d+)):\s*(.+?)\s*(?:\((\d+)\s*MiB(?:,\s*(\d+)\s*MiB\s*free)?\))?\s*$/i
 const LIST_TIMEOUT_MS = 10_000
 
 /**
@@ -32,7 +32,7 @@ function parseDevices(text) {
     const free = Number(match[6]) || 0
     devices.push({
       id: match[1],
-      backend: match[2],
+      backend: /^MTL$/i.test(match[2]) ? 'Metal' : match[2],
       index: Number(match[3]) || 0,
       name: match[4],
       totalMiB: total,

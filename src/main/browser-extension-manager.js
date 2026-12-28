@@ -11,6 +11,7 @@ function createManager({ session, list, change, checkUpdates, installLocal, open
   const assets = new Map([
     ['/pages/browser-extensions.html', [page, 'text/html']],
     ['/scripts/browser-extensions-page.js', [path.join(__dirname, '../renderer/scripts/browser-extensions-page.js'), 'text/javascript']],
+    ['/scripts/key-hint.js', [path.join(__dirname, '../renderer/scripts/key-hint.js'), 'text/javascript']],
     ['/styles/themes.css', [path.join(__dirname, '../renderer/styles/themes.css'), 'text/css']],
     ['/styles/browser-extensions.css', [path.join(__dirname, '../renderer/styles/browser-extensions.css'), 'text/css']]
   ])

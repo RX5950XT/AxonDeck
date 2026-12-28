@@ -239,7 +239,7 @@ export function initAxonSettings({ api, call, onSaved }) {
     wayland = Boolean(onWayland)
     if (!IS_MAC && !IS_LINUX) return
     $('axonScheduleNote').textContent = 'AxonDeck 開著就會自動執行（關掉視窗、留在背景也算）；沒開而錯過的，下次打開會補做一次。'
-    if (IS_MAC) $('axonHotkeyNote').textContent = '預設關閉（避免與其他程式相撞）。按一下按鈕後按下組合鍵，例如 ⌃⇧Space 或 ⌘⇧A；若已被其他程式佔用會當場提醒。'
+    if (IS_MAC) $('axonHotkeyNote').textContent = '例如 ⇧⌘A'
     $('axonGlowNote').textContent = wayland
       ? 'Wayland 桌面不允許程式在螢幕上蓋一層不擋滑鼠的畫面，所以沒有亮邊，也不能在螢幕上框出目標。Axon 看畫面時，系統會先跳視窗讓你選要分享哪裡。'
       : '當 Axon 截圖查看你的螢幕時，那塊螢幕四邊會亮起柔和光邊提醒，也不會擋住滑鼠。'

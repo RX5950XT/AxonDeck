@@ -82,6 +82,10 @@ let getContextFn = null
 let busy = false
 /** 熱鍵掛不上時等多久再試一次 */
 const HOOK_RETRY_MS = 5000
+const MAC_ACCESS_NOTE = '還差一步：到「系統設定 › 隱私權與安全性 › 輔助使用」打開 AxonDeck，打開後幾秒內就能用。'
+/** 上一次掛熱鍵失敗的代碼；空字串＝沒失敗 */
+let hotkeyError = ''
+const needsMacAccess = (code) => code === 'MAC_ACCESSIBILITY_REQUIRED'
 /** @type {NodeJS.Timeout | null} */
 let retryTimer = null
 
@@ -215,12 +219,15 @@ async function refresh() {
     return { ok: true, enabled: false }
   }
   const r = await hotkey.start({ onAction: onHotkey })
+  hotkeyError = r.ok ? '' : r.error || ''
   if (!r.ok) {
     // 開機自啟動時 hook 偶爾會搶不到（登入那幾秒系統還在忙）。失敗就靜靜地再試一次——
     // 沒有這一條的話使用者要自己去設定頁把開關關掉再打開才會好
     retryTimer = setTimeout(() => {
       retryTimer = null
       if (storeRef?.get('dictationEnabled', false) === true) {
+        // Mac 等使用者去系統設定打開權限：一直查到開了為止，不用重開 App
+        if (needsMacAccess(r.error)) return void refresh().catch((err) => console.error('[dictation] 熱鍵重試失敗:', err?.message || err))
         hotkey.start({ onAction: onHotkey })
           .then((again) => {
             if (!again.ok) console.error('[dictation] 熱鍵重試仍失敗:', again.error)
@@ -250,7 +257,7 @@ function status() {
     cleaner: currentCleaner(),
     display: limits.display,
     canGlobalHook: limits.canGlobalHook,
-    note: limits.note
+    note: needsMacAccess(hotkeyError) && !hotkey.isRunning() ? MAC_ACCESS_NOTE : limits.note
   }
 }
 
@@ -561,7 +568,8 @@ async function submit(req) {
     const finalText = result.text.trim()
     if (!finalText) return { ok: false, error: '整理後是空的' }
 
-    const pasted = await (insertFn ? insertFn(finalText) : insert.insertText(finalText))
+    const pasted = await (insertFn ? insertFn(finalText)
+      : insert.insertText(finalText, { terminal: text.isTerminalApp(getContextFn?.()) }))
     const record = await store.addRecord({
       raw,
       text: finalText,

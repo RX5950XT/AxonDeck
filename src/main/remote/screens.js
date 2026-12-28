@@ -39,7 +39,11 @@ function createScreens({ terminal, tellPages }) {
       announce(key)
     } else free(link, key)
     const known = cols && rows ? { cols, rows } : sizes.get(key)
-    const snapshot = await terminal().openSession(key, known?.cols, known?.rows)
+    let snapshot
+    try { snapshot = await terminal().openSession(key, known?.cols, known?.rows) } catch (error) {
+      free(link, key)
+      throw error
+    }
     return { ...snapshot, ...(known || { cols: 120, rows: 32 }), held: Boolean(cols && rows) }
   }
 

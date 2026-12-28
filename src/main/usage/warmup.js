@@ -116,7 +116,10 @@ async function warm(agent, { launch, withPath, cwd, spawnImpl = spawn }) {
     const timer = setTimeout(() => { child.kill(); reject(new Error('WARM_TIMEOUT')) }, RUN_TIMEOUT_MS)
     child.once('error', () => { clearTimeout(timer); reject(new Error('WARM_START')) })
     child.once('exit', (code) => { clearTimeout(timer); code === 0 ? resolve() : reject(new Error('WARM_FAILED')) })
-    if (spec.input) child.stdin.end(spec.input)
+    if (spec.input) {
+      child.stdin.on('error', () => {}) // CLI 沒讀完就結束的 EPIPE；成敗看 exit
+      child.stdin.end(spec.input)
+    }
   })
 }
 

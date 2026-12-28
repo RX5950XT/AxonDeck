@@ -376,8 +376,14 @@ async function copyNode(from, to, ctx) {
     const names = await fsp.readdir(from)
     for (const name of names) await copyNode(path.join(from, name), path.join(to, name), ctx)
     // 放在子項目之後：往裡面寫檔會把資料夾的時間改成現在
+    // 私人資料夾（700，例如 .ssh）複製後不能變成大家都看得到
+    if (process.platform !== 'win32') await fsp.chmod(to, st.mode & 0o777).catch(() => {})
     await keepTimes(to, st)
     return
+  }
+  // 具名管道、socket、裝置：打開會一直等對方，整個複製就卡死
+  if (st.isFIFO() || st.isSocket() || st.isCharacterDevice() || st.isBlockDevice()) {
+    throw paths.fail('COPY_FAILED', `「${path.basename(from)}」是系統用的特殊檔案，不能複製`)
   }
   const input = await fsp.open(from, 'r')
   let output
@@ -393,7 +399,10 @@ async function copyNode(from, to, ctx) {
       checkCancelled(ctx.signal)
       const read = await input.read(buffer, 0, buffer.length, null)
       if (!read.bytesRead) break
-      await output.write(buffer, 0, read.bytesRead, null)
+      // 磁碟快滿時一次可能只寫進一部分；不補寫完，最後一段就悄悄少掉，搬移還會接著刪來源
+      for (let done = 0; done < read.bytesRead;) {
+        done += (await output.write(buffer, done, read.bytesRead - done, null)).bytesWritten
+      }
       ctx.bytes += read.bytesRead
       if (ctx.onProgress) ctx.onProgress(ctx.bytes)
     }
@@ -504,7 +513,7 @@ async function readDirectoryEntries(full, opts) {
     statEntry(item.dirent, path.join(full, item.dirent.name), item.hidden)
   ))
   const next = { createdAt: Date.now(), entries, sorted: new Map() }
-  listCache.set(key, next)
+  rememberList(key, next)
   return next
 }
 
@@ -880,7 +889,9 @@ const emptyRecycle = () => recycle.empty()
 function assertMovable(error, from, next) {
   const locked = ['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)
   const sameDrive = path.parse(from).root.toLowerCase() === path.parse(next).root.toLowerCase()
-  if (locked && sameDrive) throw paths.fail('MOVE_FAILED', '搬不過去：裡面有檔案正被其他程式使用')
+  if (locked && sameDrive) {
+    throw paths.fail('MOVE_FAILED', process.platform === 'win32' ? '搬不過去：裡面有檔案正被其他程式使用' : '搬不過去：你沒有這裡或目的地的權限')
+  }
 }
 
 /** 跨磁碟搬移的最後一步。副本已經完整，刪不掉來源就照實說，不要回報成整個沒搬成。 */

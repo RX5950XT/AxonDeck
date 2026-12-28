@@ -10,6 +10,8 @@
  * 檔案在外面被改（例如還在寫的 log）：每 POLL_MS 問一次修改時間，變了就重建索引、重畫；
  * 原本停在檔尾就跟著停在新的檔尾。
  */
+import { IS_MAC } from './key-hint.js'
+
 
 const ROW_PX = 20
 const BLOCK = 200
@@ -242,7 +244,9 @@ export function mountBigText(host, source, options = {}) {
   body.addEventListener('keydown', (event) => {
     const page = Math.max(1, visible - 1)
     const moves = { ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page }
-    if (event.key in moves) scrollTo(top + moves[event.key])
+    if (IS_MAC && event.metaKey && event.key === 'ArrowUp') scrollTo(0)
+    else if (IS_MAC && event.metaKey && event.key === 'ArrowDown') scrollTo(maxTop())
+    else if (event.key in moves) scrollTo(top + moves[event.key])
     else if (event.key === 'Home' && event.ctrlKey) scrollTo(0)
     else if (event.key === 'End' && event.ctrlKey) scrollTo(maxTop())
     else return

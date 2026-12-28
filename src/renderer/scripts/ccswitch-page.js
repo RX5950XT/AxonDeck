@@ -20,6 +20,7 @@ import { bindPlugins, reloadPlugins } from './cc-plugins.js'
 import { bindLoaded, reloadLoaded } from './cc-loaded.js'
 import { bindToolsView, clearMessages, icon, itemRow, setTab } from './cc-tools-view.js'
 import { askConfirm } from './app-dialog.js'
+import { platformWords } from './key-hint.js'
 import { renderMarkdown, resolveLinkPath } from './markdown.js'
 import { openInFilesPage, cleanIpcError } from './app.js'
 
@@ -263,7 +264,7 @@ function openMcpDialog(id = '') {
   clearDialogMessages(dialog)
   const specHint = document.getElementById('ccMcpSpecHint')
   if (specHint) {
-    specHint.textContent = 'stdio 要有 command；http／sse 要有 url。Windows 上的 npx／node 會自動包成 cmd /c。'
+    specHint.textContent = `stdio 要有 command；http／sse 要有 url。${/Windows/.test(navigator.userAgent) ? 'npx／node 會自動包成 cmd /c。' : ''}`
   }
   const item = id ? mcpServers.find((entry) => entry.id === id) : null
   const templateGroup = document.getElementById('ccMcpTemplateGroup')
@@ -419,7 +420,7 @@ function renderSkills() {
 }
 
 function skillRow(item) {
-  let title = '刪除（丟進資源回收筒）'
+  let title = platformWords('刪除（丟進資源回收筒）')
   if (item.linked) title = '只從這裡拿掉，共用的那一份會留著'
   else if (home === 'agents') title = '刪除（所有用這份共用的 AI 都會一起沒有）'
   const delBtn = iconButton('trash', title, () => armDelete(delBtn, () => void deleteSkill(item)))

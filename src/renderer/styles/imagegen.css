@@ -26,8 +26,8 @@
 
 .imagegen-empty h2 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: var(--title-lg);
+  font-weight: 700;
 }
 
 .imagegen-empty p {

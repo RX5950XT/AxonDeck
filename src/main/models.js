@@ -19,18 +19,25 @@ const LLAMA_BUILD = 'b11913'
  * Unlimited-OCR-2 要 patch 過的 llama.cpp（主線不認 `unlimited-ocr2` 架構）。patch 只動到推論的 llama.dll／mtmd.dll
  * （C API 不變、ggml 沒動），所以兩個官方包（Vulkan／CUDA）都疊同一個小包上去，不必自己編整套後端。
  * 記號檔讓舊版（沒疊包）的執行環境判定成未安裝，進 Local SI 會自動重裝。
- * 這個 overlay 只有 Windows x64；Linux CUDA／Vulkan 用官方包，不疊。
+ * Linux／macOS 的包由 .github/workflows/build-ocr-engine.yml 編好並用真模型驗過（libllama、libmtmd）。
  */
-const OCR_OVERLAY = `llama-${LLAMA_BUILD}-unlimited-ocr2-win-x64.zip`
 const OCR_OVERLAY_MARK = 'axondeck-unlimited-ocr2.txt'
-const OCR_OVERLAY_BYTES = 2096885
 const OCR_REPO = 'https://huggingface.co/RX5950XT/Unlimited-OCR-2-GGUF/resolve/main/'
-const ocrOverlay = {
-  urls: { [OCR_OVERLAY]: `${OCR_REPO}llama.cpp-bin/${OCR_OVERLAY}` },
-  fileBytes: { [OCR_OVERLAY]: OCR_OVERLAY_BYTES },
-  sha256: { [OCR_OVERLAY]: '931f4842d9c261d0aa57ce6469f4f8297da4f9a7eb02852464478d8754a1d06d' }
+const OCR_OVERLAYS = {
+  'win-x64': { ext: 'zip', bytes: 2096885, sha256: '931f4842d9c261d0aa57ce6469f4f8297da4f9a7eb02852464478d8754a1d06d' },
+  'linux-x64': { ext: 'tar.gz', bytes: 2434040, sha256: '418af54007f862bfd24a0421dd3909aa42186bfc30eab847a7c36eb18714a179' },
+  'linux-arm64': { ext: 'tar.gz', bytes: 2359856, sha256: '05be0467d4f9de9d3af6f7c78be32ee514f73b8d7540133ddeb0757682656052' },
+  'macos-x64': { ext: 'tar.gz', bytes: 2033513, sha256: '0f9aa176934062d9d1d52dab6956bd08d1f215a9f157a5bcb7ba058ec6d08335' },
+  'macos-arm64': { ext: 'tar.gz', bytes: 1817537, sha256: 'cfe1f08b53dbbfe5ce3846341b7240eecb399cc6347922c880dfa9a72d012b67' }
 }
-/** Linux CUDA 跟 Windows 同一版官方預建：ubuntu-cuda-13.4（不含 OCR overlay） */
+/** @param {keyof typeof OCR_OVERLAYS} target 疊加包的下載資訊；要放在 `files` 最後，解壓時才蓋得過官方檔案 */
+function ocrOverlay(target) {
+  const { ext, bytes, sha256 } = OCR_OVERLAYS[target]
+  const file = `llama-${LLAMA_BUILD}-unlimited-ocr2-${target}.${ext}`
+  return { file, bytes, fields: { urls: { [file]: `${OCR_REPO}llama.cpp-bin/${file}` },
+    fileBytes: { [file]: bytes }, sha256: { [file]: sha256 } } }
+}
+/** Linux CUDA 跟 Windows 同一版官方預建：ubuntu-cuda-13.4 */
 const LLAMA_BUILD_LINUX_CUDA = LLAMA_BUILD
 const BREEZE_BUILD = 'v0.1.0'
 /**
@@ -122,35 +129,40 @@ const HOST = (typeof process === 'object' && process) ? process : { platform: 'w
  */
 function llamaVulkanRuntime() {
   if (HOST.platform === 'win32') {
+    const overlay = ocrOverlay('win-x64')
     return {
       labelSuffix: 'Vulkan',
-      totalBytes: 37140477 + OCR_OVERLAY_BYTES,
-      files: [`llama-${LLAMA_BUILD}-bin-win-vulkan-x64.zip`, OCR_OVERLAY],
+      totalBytes: 37140477 + overlay.bytes,
+      files: [`llama-${LLAMA_BUILD}-bin-win-vulkan-x64.zip`, overlay.file],
       check: ['llama-server.exe', 'ggml-vulkan.dll', 'mtmd.dll', OCR_OVERLAY_MARK],
       binary: 'llama-server.exe',
-      overlay: ocrOverlay
+      overlay: overlay.fields
     }
   }
   if (HOST.platform === 'linux') {
     const arch = HOST.arch === 'arm64' ? 'arm64' : 'x64'
+    const overlay = ocrOverlay(`linux-${arch}`)
     return {
       labelSuffix: 'Vulkan',
-      totalBytes: arch === 'arm64' ? 28615095 : 35246366,
-      files: [`llama-${LLAMA_BUILD}-bin-ubuntu-vulkan-${arch}.tar.gz`],
-      check: ['llama-server'],
+      totalBytes: (arch === 'arm64' ? 28615095 : 35246366) + overlay.bytes,
+      files: [`llama-${LLAMA_BUILD}-bin-ubuntu-vulkan-${arch}.tar.gz`, overlay.file],
+      check: ['llama-server', OCR_OVERLAY_MARK],
       binary: 'llama-server',
+      overlay: overlay.fields,
       // 官方 tar.gz 外面包一層 `llama-bXXXX/`；不剝掉 llama-server 會落在子資料夾、判定成「缺少必要檔案」
       stripComponents: 1
     }
   }
   // darwin：官方 tar.gz 跟 Linux 一樣外包一層 `llama-bXXXX/`
   const arch = HOST.arch === 'arm64' ? 'arm64' : 'x64'
+  const overlay = ocrOverlay(`macos-${arch}`)
   return {
     labelSuffix: arch === 'arm64' ? 'Metal' : 'CPU', // 官方的 Intel 版沒有編進 Metal
-    totalBytes: arch === 'arm64' ? 16295309 : 12035739,
-    files: [`llama-${LLAMA_BUILD}-bin-macos-${arch}.tar.gz`],
-    check: ['llama-server'],
+    totalBytes: (arch === 'arm64' ? 16295309 : 12035739) + overlay.bytes,
+    files: [`llama-${LLAMA_BUILD}-bin-macos-${arch}.tar.gz`, overlay.file],
+    check: ['llama-server', OCR_OVERLAY_MARK],
     binary: 'llama-server',
+    overlay: overlay.fields,
     stripComponents: 1
   }
 }
@@ -158,17 +170,18 @@ function llamaVulkanRuntime() {
 function llamaCudaRuntime() {
   if (HOST.platform === 'linux') return llamaCudaRuntimeLinux()
   if (HOST.platform !== 'win32') return null
+  const overlay = ocrOverlay('win-x64')
   return {
     label: `llama.cpp 執行環境 · CUDA 13.4（${LLAMA_BUILD}）`,
     kind: 'runtime',
-    totalBytes: 164710119 + 423535356 + OCR_OVERLAY_BYTES,
+    totalBytes: 164710119 + 423535356 + overlay.bytes,
     base: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/`,
     files: [
       `llama-${LLAMA_BUILD}-bin-win-cuda-13.4-x64.zip`,
       'cudart-llama-bin-win-cuda-13.4-x64.zip',
-      OCR_OVERLAY
+      overlay.file
     ],
-    ...ocrOverlay,
+    ...overlay.fields,
     archive: true,
     check: ['llama-server.exe', 'ggml-cuda.dll', OCR_OVERLAY_MARK],
     binary: 'llama-server.exe'
@@ -184,18 +197,21 @@ function llamaCudaRuntimeLinux() {
   const arch = HOST.arch === 'arm64' ? 'arm64' : 'x64'
   // 官方 b11913 ubuntu-cuda-13.4 產物大小（2026-11 GitHub Release）
   const sizes = arch === 'arm64' ? 158785315 + 552521398 : 163653160 + 440236538
+  const overlay = ocrOverlay(`linux-${arch}`)
   return {
     label: `llama.cpp 執行環境 · CUDA 13.4（${LLAMA_BUILD_LINUX_CUDA}）`,
     kind: 'runtime',
-    totalBytes: sizes,
+    totalBytes: sizes + overlay.bytes,
     base: `https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD_LINUX_CUDA}/`,
     files: [
       `llama-${LLAMA_BUILD_LINUX_CUDA}-bin-ubuntu-cuda-13.4-${arch}.tar.gz`,
-      `cudart-llama-${LLAMA_BUILD_LINUX_CUDA}-bin-ubuntu-cuda-13.4-${arch}.tar.gz`
+      `cudart-llama-${LLAMA_BUILD_LINUX_CUDA}-bin-ubuntu-cuda-13.4-${arch}.tar.gz`,
+      overlay.file
     ],
+    ...overlay.fields,
     archive: true,
     stripComponents: 1,
-    check: ['llama-server', 'libggml-cuda.so', 'libcudart.so.13'],
+    check: ['llama-server', 'libggml-cuda.so', 'libcudart.so.13', OCR_OVERLAY_MARK],
     binary: 'llama-server'
   }
 }
@@ -205,8 +221,6 @@ const _llamaCuda = llamaCudaRuntime()
 const _breeze = breezeRuntime()
 
 const MODELS = {
-  // Unlimited-OCR-2 要疊套過 patch 的 llama 函式庫（主線不認這個架構）。Windows 用預編譯 overlay；Linux 可用 scripts/build-unlimited-ocr2-linux.sh 產生 .so
-  ...((HOST.platform === 'win32' || HOST.platform === 'linux') ? {
   unlimitedocr2q8: {
     label: 'Unlimited-OCR-2 · Q8_0 · 文件辨識',
     kind: 'ocr',
@@ -224,9 +238,9 @@ const MODELS = {
       'mmproj-Unlimited-OCR-2-F16.gguf': 'd56faafeaa28600567ee088509bad94fd1e133f185bb6aeaab2c6828fc0914d6'
     }
   },
-  } : {}),
-  // PDF 版面翻譯的 Python 執行環境：Windows 用官方 win_amd64 wheel；Linux 用 manylinux／官方 linux wheel（見 pdf-translate/runtime.js）
-  ...((HOST.platform === 'win32' || HOST.platform === 'linux') ? {
+  // PDF 版面翻譯的 Python 執行環境：用 Paddle 官方 wheel（見 pdf-translate/runtime.js）。
+  // Paddle 沒有 Intel Mac 版；Linux arm64 的 3.3.1 一載入模型就當掉（Paddle#78757 已修、還沒發行），升版後再開
+  ...((HOST.platform === 'win32' || (HOST.platform === 'darwin') === (HOST.arch === 'arm64')) ? {
   ppdoclayoutv3: {
     label: 'PP-DocLayoutV3 · 版面辨識',
     kind: 'ocr',
@@ -251,6 +265,8 @@ const MODELS = {
     totalBytes: 800000000,
     files: []
   },
+  } : {}),
+  ...((HOST.platform === 'win32' || (HOST.platform === 'linux' && HOST.arch !== 'arm64')) ? {
   pdfruntimegpu: {
     label: 'PDF GPU 加速（NVIDIA）',
     kind: 'runtime',
@@ -437,7 +453,7 @@ const LLM_MODEL_KEYS = ['linguaforge08q4', 'indextranslate2b']
 const ASR_MODEL_KEYS = ['qwen3asr', 'qwen3asrgpu']
 
 /** 只有 GGUF OCR 送進 router；版面模型由 PDF 執行環境載入。 */
-const OCR_MODEL_KEYS = (HOST.platform === 'win32' || HOST.platform === 'linux') ? ['unlimitedocr2q8'] : []
+const OCR_MODEL_KEYS = ['unlimitedocr2q8']
 
 /** 已換掉、不再使用的模型資料夾（PaddleOCR-VL-1.6 → Unlimited-OCR-2）：啟動時清掉，省 1.8 GB */
 const RETIRED_MODEL_DIRS = ['paddleocrvl16']
@@ -654,7 +670,8 @@ async function download(key, onProgress) {
       activeDownloads.delete(key)
       return status()
     }
-    const dependency = key === 'unlimitedocr2q8' ? 'ppdoclayoutv3'
+    // Intel Mac、Linux arm64 沒有 PDF 執行環境：辨識模型單獨裝，給螢幕翻譯用
+    const dependency = key === 'unlimitedocr2q8' ? (MODELS.ppdoclayoutv3 ? 'ppdoclayoutv3' : null)
       : (def.runtime === 'breeze' || def.runtime === 'miroxen' || (def.runtime === 'pdf' && def.kind === 'ocr')) ? def.requires : null
     // 只裝 GPU 版 PDF 執行環境也算有，不再把 CPU 版裝回來
     const hasPdfRuntime = isDownloaded('pdfruntime') || isDownloaded('pdfruntimegpu')

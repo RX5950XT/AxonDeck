@@ -53,7 +53,8 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | Axon 在看不見的桌面開程式 | ✓ | — | ✓（要有 `xvfb`） |
 | Axon 喚醒詞 | ✓ | ✓（要給「麥克風」權限） | ✓（要有 `pactl`） |
 | Axon 多螢幕扭頭跟隨 | ✓ | ✓（要給「相機」權限） | ✓（只有 X11；Wayland 要自己拖曳換螢幕） |
-| 螢幕翻譯、PDF 翻譯 | ✓ | — | 要自己編 OCR 版 llama.cpp（`scripts/build-unlimited-ocr2-linux.sh`） |
+| 螢幕翻譯 | ✓ | ✓（要給「螢幕錄製」權限） | ✓（只有 X11） |
+| PDF 翻譯 | ✓ | ✓（只有 Apple Silicon） | ✓（只有 x64） |
 | 生成圖片影像（Miroxen） | ✓（NVIDIA RTX 30+） | — | 要自己編 Linux 引擎 |
 | 本機模型加速 | CUDA／Vulkan | Metal | CUDA／Vulkan |
 | 麥克風降噪（虛擬麥克風） | ✓ | — | ✓（PipeWire／PulseAudio，要有 `pactl`） |
@@ -103,7 +104,7 @@ APK 在 [Releases](https://github.com/RX5950XT/AxonDeck/releases) 下載。自�
 |---|---|
 | Qwen3-ASR 0.6B／1.7B（Q8_0） | 語音辨識，52 種語言，中文輸出自動轉臺灣繁體 |
 | LinguaForge 0.8B、Index-Translate 2B（Q4_K_M） | 本地翻譯 |
-| Unlimited-OCR-2（Q8_0）、PP-DocLayoutV3 | 螢幕翻譯與 PDF 翻譯的文字與版面辨識（Windows／Linux） |
+| Unlimited-OCR-2（Q8_0）、PP-DocLayoutV3 | 螢幕翻譯與 PDF 翻譯的文字與版面辨識 |
 | Breeze-TTS-2（Q8_0，約 3.32 GiB） | 文字轉語音 |
 | Qwen-Image-2.1、MiniMax-H3 | 生成圖片、有聲影片（Miroxen） |
 

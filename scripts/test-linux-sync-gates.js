@@ -65,16 +65,11 @@ function screenTranslate() {
 
 function ocrOverlay() {
   const models = require('../src/main/models')
-  if (process.platform === 'win32' || process.platform === 'linux') {
-    assert.ok(models.MODELS.unlimitedocr2q8, 'Windows／Linux 都列 Unlimited-OCR-2')
-    assert.deepEqual(models.OCR_MODEL_KEYS, ['unlimitedocr2q8'])
-  } else {
-    assert.equal(models.MODELS.unlimitedocr2q8, undefined)
-    assert.deepEqual(models.OCR_MODEL_KEYS, [])
-  }
+  assert.ok(models.MODELS.unlimitedocr2q8, '三平台都列 Unlimited-OCR-2')
+  assert.deepEqual(models.OCR_MODEL_KEYS, ['unlimitedocr2q8'])
   const patch = fs.readFileSync(path.join(root, 'scripts/patches/unlimited-ocr2.patch'), 'utf8')
   assert.match(patch, /unlimited-ocr2/)
-  const script = fs.readFileSync(path.join(root, 'scripts/build-unlimited-ocr2-linux.sh'), 'utf8')
+  const script = fs.readFileSync(path.join(root, 'scripts/build-unlimited-ocr2.sh'), 'utf8')
   assert.match(script, /unlimited-ocr2.patch/)
 }
 

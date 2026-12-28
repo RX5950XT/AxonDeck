@@ -15,7 +15,7 @@
 | 帳號與反代 | Windows Credential Manager | **macOS Keychain** (`/usr/bin/security`) 讀取 Antigravity 與 Claude Code 憑證、macOS Chrome/Edge/Brave Grok Cloudflare 通行證、`sec-ch-ua-platform: "macOS"` |
 | 額度條 | `.credentials.json`／Credential Manager | 登入鑰匙圈：Claude Code 的 `Claude Code-credentials`、Antigravity 的 `gemini`／`antigravity`（go-keyring 編碼） |
 | 快捷鍵與提示 | `Ctrl`／`Alt` | `⌘`／`⌥`：提示由 `key-hint.js` 自動換寫法；上一頁／下一頁是 `⌘[`／`⌘]`，切分頁仍是 `⌃Tab` |
-| 語音輸入與翻譯 | 右 Alt + `Ctrl+V` | Right Option (`⌥`) 全域熱鍵 + `⌘V` 貼上（含 AppleScript 退路）；文字翻譯照常，螢幕翻譯與 PDF 翻譯不開放（見下方平台差異） |
+| 語音輸入與翻譯 | 右 Alt + `Ctrl+V` | Right Option (`⌥`) 全域熱鍵 + `⌘V` 貼上（含 AppleScript 退路）；文字、螢幕翻譯照常，PDF 翻譯只有 Apple Silicon（見下方平台差異） |
 | Axon 看畫面與操控 | PrintWindow＋UIA＋SendInput、CreateDesktop 隱藏桌面 | `desktopCapturer`＋輔助使用（AX）＋CGEvent（`native/axondeck-probe/src/desktop/macos/`）；沒有隱藏桌面，改用背景視窗與背景瀏覽器 |
 | Axon 喚醒詞 | sherpa-onnx＋WASAPI | sherpa-onnx universal2＋AudioQueue（`axondeck-studio`） |
 | 手勢滑鼠、多螢幕扭頭跟隨 | Media Foundation 讀鏡頭＋DirectML、SendInput | AVFoundation 讀鏡頭＋ONNX Runtime 1.17.1（處理器）、CGEvent 送滑鼠（滾動照像素捲）；曝光由系統決定，不能鎖快門 |
@@ -57,6 +57,6 @@ CI 流程（`.github/workflows/release-macos.yml`）在未設定憑證時會自�
 
 - **Miroxen 本機生圖引擎**：上游目前僅提供 Windows NVIDIA CUDA 發行版；macOS 可於 SI 聊天頁使用雲端生圖模型。
 - **硬體風扇 PWM / GPU 超頻**：macOS 不支援 Windows PawnIO／WinRing0／NVAPI；系統監控仍提供完整 CPU／記憶體／網路／處理程序／電池與螢幕資訊。
-- **螢幕翻譯、PDF 翻譯**：辨識模型 Unlimited-OCR-2 要打過 patch 的 llama.cpp，目前只有 Windows 預編譯版（Linux 可自行編譯），macOS 不開放。
+- **螢幕翻譯、PDF 翻譯**：辨識模型 Unlimited-OCR-2 要打過 patch 的 llama.cpp，由 `.github/workflows/build-ocr-engine.yml` 編疊加包（arm64／x64），放 HF `RX5950XT/Unlimited-OCR-2-GGUF` 的 `llama.cpp-bin/`，裝 llama.cpp 時一起疊上。macOS 15 起擷取不理 content protection，拍的瞬間把取景框透明度設 0。PDF 的版面辨識要 Paddle，它沒有 Intel Mac 版，Intel 只開螢幕翻譯。
 - **Breeze-TTS-2**：上游沒有 macOS 版，由 `.github/workflows/build-breeze-macos.yml` 自己編、放 HF `RX5950XT/Breeze-TTS-2-macOS`（`models.js` 釘 revision＋SHA-256）。CI 虛擬 GPU 缺 simdgroup reduction 會讓 Metal 失敗，App 自動改 CPU 重試。
 - **自動更新**：沒有 Apple Developer ID 簽章時（目前 ad-hoc），Squirrel.Mac 換不了新版，App 只通知並直接下載 DMG（`updater.js` 的 `isMacManualUpdate`）。設好上面的簽章 secrets 後自動恢復 App 內更新。

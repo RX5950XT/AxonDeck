@@ -1,0 +1,104 @@
+# Unlimited-OCR-2 要打過 patch 的 llama.cpp：在四種原生機器上編出疊加包，蓋到官方包上，
+# 用真模型辨識一張圖；有 Paddle 的平台再裝 PDF 執行環境、翻一頁掃描檔。
+# 通過後產物由人工放到 Hugging Face（models.js 釘大小與 SHA-256）。
+name: build-ocr-engine
+
+on:
+  push:
+    branches: ['feat/ocr-engine*']
+    paths:
+      - '.github/workflows/build-ocr-engine.yml'
+      - 'scripts/build-unlimited-ocr2.sh'
+      - 'scripts/verify-ocr-engine.js'
+      - 'scripts/patches/unlimited-ocr2.patch'
+      - 'src/main/pdf-translate/runtime.js'
+      - 'src/main/pdf-translate/requirements-*.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ocr-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LLAMA_BUILD: b11913
+  OCR_REPO: https://huggingface.co/RX5950XT/Unlimited-OCR-2-GGUF/resolve/main
+
+jobs:
+  build:
+    name: ${{ matrix.os }}-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # pdf: false＝沒有能用的 Paddle（見 pdf-translate/runtime.js），只驗螢幕翻譯要的辨識
+          # 跟官方包用同一版 Ubuntu：x64 只要 glibc 2.34，arm64 的官方包要 2.38（22.04 跑不動）
+          - { os: linux, arch: x64, runner: ubuntu-22.04, official: ubuntu-vulkan-x64, pdf: true }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, official: ubuntu-vulkan-arm64, pdf: false }
+          - { os: macos, arch: arm64, runner: macos-15, official: macos-arm64, pdf: true }
+          - { os: macos, arch: x64, runner: macos-15-intel, official: macos-x64, pdf: false }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      OVERLAY: llama-b11913-unlimited-ocr2-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 編譯疊加包
+        run: bash scripts/build-unlimited-ocr2.sh "$PWD/$OVERLAY"
+
+      - name: 蓋到官方包上
+        run: |
+          mkdir engine
+          curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA_BUILD/llama-$LLAMA_BUILD-bin-${{ matrix.official }}.tar.gz" | tar -xz --strip-components=1 -C engine
+          before="$(ls engine | sort)"
+          tar -xzf "$OVERLAY" --strip-components=1 -C engine
+          # 檔名對不上官方包就等於沒蓋到
+          extra="$(comm -13 <(echo "$before") <(ls engine | sort))"
+          [ "$extra" = axondeck-unlimited-ocr2.txt ] || { echo "::error::多出來的檔案：$extra"; exit 1; }
+          if [ "${{ matrix.os }}" = macos ]; then otool -L engine/libllama.0.*.dylib engine/libmtmd.0.*.dylib; vtool -show-build engine/libllama.0.*.dylib | grep minos
+          else readelf -d engine/libllama.so.0.* engine/libmtmd.so.0.* | grep -E 'NEEDED|RUNPATH'; objdump -T engine/libllama.so.0.* engine/libmtmd.so.0.* | grep -oE 'GLIBC(XX)?_[0-9.]+' | sort -Vu | tail -4; fi
+          if command -v shasum >/dev/null; then shasum -a 256 "$OVERLAY"; else sha256sum "$OVERLAY"; fi
+          wc -c "$OVERLAY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.OVERLAY }}
+          path: ${{ env.OVERLAY }}
+
+      - name: 下載模型、畫一頁測試文件
+        run: |
+          if [ "${{ matrix.os }}" = linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq libvulkan1 libgomp1 libgl1 python3-venv; fi
+          mkdir -p models layout sample
+          for f in Unlimited-OCR-2-Q8_0.gguf mmproj-Unlimited-OCR-2-F16.gguf; do curl -fsSL --retry 3 -o "models/$f" "$OCR_REPO/$f"; done
+          for f in inference.json inference.pdiparams inference.yml; do curl -fsSL --retry 3 -o "layout/$f" "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3/resolve/main/$f"; done
+          python3 -m venv draw
+          draw/bin/pip -q install pymupdf==1.28.2
+          draw/bin/python - <<'PY'
+          import pymupdf
+          doc = pymupdf.open()
+          page = doc.new_page(width=595, height=420)
+          page.insert_text((50, 70), "AxonDeck Annual Report", fontsize=24, fontname="hebo")
+          page.insert_textbox((50, 100, 545, 220), "The quarterly revenue grew by twelve percent compared with the previous year. "
+                              "Most of the growth came from new customers in Asia, and the team expects the trend to continue.", fontsize=13)
+          page.insert_textbox((50, 230, 545, 330), "螢幕翻譯會把畫面上的文字辨識出來，再翻成你選的語言。", fontsize=15, fontname="china-t")
+          shot = page.get_pixmap(dpi=150)
+          shot.save("sample/sample.png")
+          scan = pymupdf.open()
+          scan.new_page(width=595, height=420).insert_image((0, 0, 595, 420), pixmap=shot)
+          scan.save("sample/sample.pdf")
+          PY
+
+      - name: 真模型辨識（CPU）與 PDF 翻譯
+        run: node scripts/verify-ocr-engine.js --engine engine --models models --sample sample ${{ matrix.pdf && '--pdf pdfruntime --layout layout' || '' }}
+
+      # GitHub 的 Mac 是虛擬顯示卡，結果只當參考
+      - name: 真模型辨識（Metal，參考）
+        if: matrix.official == 'macos-arm64'
+        continue-on-error: true
+        run: node scripts/verify-ocr-engine.js --engine engine --models models --sample sample --device MTL0

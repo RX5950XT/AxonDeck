@@ -8,7 +8,7 @@ const models = require('../models')
 const { readResponseText } = require('../usage/shared')
 const { splitText } = require('../pdf-translate/protocol')
 const { fail, capture, changed } = require('./capture')
-const { isWayland } = require('../axon/capture')
+const { isWayland, showOnEverySpace } = require('../axon/capture')
 const { mathText } = require('./latex')
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -16,8 +16,9 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const sampleOf = (image) => image.resize({ width: 160, height: 96 }).toBitmap()
 
 /**
- * Linux 沒有 content protection，`setOpacity` 也沒有作用：視窗用透明背景，擷取的瞬間讓內容整個消失，
- * 才拍得到底下的字（不然會拿自己的譯文去辨識）。為了不要一直閃，先拍一張含視窗的比對，底下有變才重拍。
+ * Linux 沒有 content protection，macOS 15 起擷取也不理它：擷取的瞬間要把視窗藏起來，才拍得到底下的字
+ * （不然會拿自己的譯文去辨識）。macOS 調整窗透明度；Linux 的 `setOpacity` 沒有作用，用透明背景＋藏內容。
+ * 為了不要一直閃，先拍一張含視窗的比對，底下有變才重拍。
  * @returns {Promise<Electron.NativeImage | null>} null＝跟上次一樣
  */
 async function captureExcludingWindow(job) {
@@ -27,7 +28,7 @@ async function captureExcludingWindow(job) {
   // 底下的變化隔著視窗只剩一成多，門檻跟著降
   if (job.image && !changed(job.seen, seen, 0.0003)) return null
   job.seen = seen
-  const clear = (on) => job.win.webContents.executeJavaScript(`document.documentElement.classList.toggle('capturing', ${on});
+  const clear = async (on) => process.platform === 'darwin' ? job.win.setOpacity(on ? 0 : opacityOf(job)) : job.win.webContents.executeJavaScript(`document.documentElement.classList.toggle('capturing', ${on});
     new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`)
   try {
     await clear(true)
@@ -62,12 +63,13 @@ function init(options) { config = options }
 function status() { return session ? { ...session.view } : { open: false } }
 function owns(event) { return !!session && event.sender === session.win?.webContents && event.senderFrame === event.sender.mainFrame }
 function assertIdle() { if (session || closing) throw fail('BUSY', '螢幕翻譯正在使用模型，請先關閉取景視窗') }
+const opacityOf = (job) => job.view.translation ? READ_OPACITY : AIM_OPACITY
 function publish(job, values) {
   if (session !== job) return
   job.view = { ...job.view, ...values }
   if (job.win.isDestroyed()) return
   // 沒譯文時調淡，方便對準底下的字；有譯文再調濃方便閱讀
-  job.win.setOpacity(job.view.translation ? READ_OPACITY : AIM_OPACITY)
+  job.win.setOpacity(opacityOf(job))
   job.win.webContents.send('screenTranslate:state', status())
   config.send('screenTranslate:state', status())
 }
@@ -89,18 +91,14 @@ function translatorSnapshot() {
 
 /**
  * 取景框是蓋在字上的半透明視窗。Windows 用 `setContentProtection` 把自己排除；
- * Linux（X11）見 `captureExcludingWindow`。Wayland 每拍一次都要使用者選一次畫面，沒辦法連續看，不開放。
+ * macOS 與 Linux（X11）見 `captureExcludingWindow`。Wayland 每拍一次都要使用者選一次畫面，沒辦法連續看，不開放。
  */
-const UNSUPPORTED_MESSAGE = '這個平台暫不支援螢幕翻譯。'
-
 function open(options) {
   if (!LANGUAGES.has(options?.targetLang) || (options.sourceLang !== 'auto' && !LANGUAGES.has(options.sourceLang))) {
     throw fail('INVALID_LANGUAGE', '不支援這個翻譯語言')
   }
   if (session) { session.win.showInactive(); return status() }
   if (closing) throw fail('BUSY', '取景視窗正在關閉，請稍候再開啟')
-  // macOS 沒有 Unlimited-OCR-2 要的 patched llama.cpp，不開放
-  if (process.platform !== 'win32' && process.platform !== 'linux') throw fail('UNSUPPORTED', UNSUPPORTED_MESSAGE)
   if (isWayland()) throw fail('UNSUPPORTED', 'Wayland 桌面不讓程式連續看畫面，螢幕翻譯用不了。登入畫面改選 X11（Xorg）就可以用。')
   const missing = ['unlimitedocr2q8'].filter((key) => !models.isDownloaded(key))
   if (!['llamaruntime', 'llamaruntimecuda'].some((key) => models.isDownloaded(key))) missing.push('llamaruntime')
@@ -130,9 +128,7 @@ function createWindow(job) {
   if (typeof win.setBackgroundMaterial === 'function' && process.platform === 'win32') {
     win.setBackgroundMaterial('none')
   }
-  if (process.platform === 'darwin' && typeof win.setVisibleOnAllWorkspaces === 'function') {
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  }
+  showOnEverySpace(win)
   // 用 setOpacity 做半透明：transparent + resizable 在 Windows 會殘影／失效。
   win.setOpacity(AIM_OPACITY)
   // 擷取時排除自己，才能整窗蓋在字上又讀到底下的畫面

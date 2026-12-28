@@ -15,9 +15,9 @@ const NAV_PAGES = Object.freeze([
   'speech', 'imagegen', 'studio', 'hands', 'sysmon', 'hfmodels', 'settings'
 ].filter((page) => !HIDDEN_PAGES.includes(page)))
 
-/** 本機生圖（Miroxen）與 PDF 翻譯在 macOS 不開放 */
+/** 本機生圖（Miroxen）在 macOS 不開放；PDF 翻譯看有沒有能用的 Paddle */
 const HAS_MIROXEN = !isDarwin
-const HAS_PDF_TRANSLATE = !isDarwin
+const HAS_PDF_TRANSLATE = require('../pdf-translate/runtime').SUPPORTED
 
 /** Computer Use 的隱藏桌面：Windows 用 CreateDesktop、Linux 用 Xvfb，macOS 沒有這種東西 */
 const HAS_HIDDEN_DESKTOP = !isDarwin

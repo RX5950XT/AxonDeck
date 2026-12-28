@@ -2,7 +2,7 @@
 
 /**
  * Local SI 的 Linux CUDA 執行環境（不連網）：
- * - Linux x64／arm64 的 CUDA 產物＝官方 b11913 Ubuntu CUDA 13.4 兩包、解壓剝掉外層資料夾；Vulkan 同為 b11913（不含 Windows OCR overlay）
+ * - Linux x64／arm64 的 CUDA 產物＝官方 b11913 Ubuntu CUDA 13.4 兩包、解壓剝掉外層資料夾；Vulkan 同為 b11913，三包都在最後疊 OCR 疊加包
  * - Windows 的 Vulkan／CUDA 產物跟原本一字不差
  * - expandArchive 的 --strip-components（官方 tar.gz 外面包一層 llama-bXXXX/）
  * - NVIDIA 驅動偵測：nvidia-smi 失敗時 Linux 讀 /proc/driver/nvidia/version
@@ -43,25 +43,26 @@ async function main() {
     const cuda = m.MODELS.llamaruntimecuda
     assert.equal(m.LLAMA_BUILD_LINUX_CUDA, 'b11913')
     assert.equal(cuda.base, 'https://github.com/ggml-org/llama.cpp/releases/download/b11913/')
-    assert.deepEqual(cuda.files, ['llama-b11913-bin-ubuntu-cuda-13.4-x64.tar.gz', 'cudart-llama-b11913-bin-ubuntu-cuda-13.4-x64.tar.gz'])
+    assert.deepEqual(cuda.files, ['llama-b11913-bin-ubuntu-cuda-13.4-x64.tar.gz', 'cudart-llama-b11913-bin-ubuntu-cuda-13.4-x64.tar.gz',
+      'llama-b11913-unlimited-ocr2-linux-x64.tar.gz'], '疊加包要最後解壓')
     assert.equal(cuda.binary, 'llama-server')
-    assert.deepEqual(cuda.check, ['llama-server', 'libggml-cuda.so', 'libcudart.so.13'])
+    assert.deepEqual(cuda.check, ['llama-server', 'libggml-cuda.so', 'libcudart.so.13', 'axondeck-unlimited-ocr2.txt'])
     assert.equal(cuda.stripComponents, 1)
     assert.equal(cuda.archive, true)
-    assert.equal(cuda.totalBytes, 163653160 + 440236538)
-    assert.ok(!cuda.files.some((f) => f.includes('unlimited-ocr2')), 'Linux CUDA 不疊 Windows OCR overlay')
+    assert.equal(cuda.totalBytes, 163653160 + 440236538 + cuda.fileBytes[cuda.files[2]])
   })
   await check('Linux arm64：CUDA 用 arm64 產物', () => {
     const cuda = loadModels('linux', 'arm64').MODELS.llamaruntimecuda
-    assert.deepEqual(cuda.files, ['llama-b11913-bin-ubuntu-cuda-13.4-arm64.tar.gz', 'cudart-llama-b11913-bin-ubuntu-cuda-13.4-arm64.tar.gz'])
-    assert.equal(cuda.totalBytes, 158785315 + 552521398)
+    assert.deepEqual(cuda.files, ['llama-b11913-bin-ubuntu-cuda-13.4-arm64.tar.gz', 'cudart-llama-b11913-bin-ubuntu-cuda-13.4-arm64.tar.gz',
+      'llama-b11913-unlimited-ocr2-linux-arm64.tar.gz'])
+    assert.equal(cuda.totalBytes, 158785315 + 552521398 + cuda.fileBytes[cuda.files[2]])
   })
-  await check('Linux Vulkan 跟 b11913 官方包對齊，也剝外層，不含 overlay', () => {
+  await check('Linux Vulkan 跟 b11913 官方包對齊，也剝外層，疊 OCR 疊加包', () => {
     const vk = loadModels('linux', 'x64').MODELS.llamaruntime
-    assert.deepEqual(vk.files, ['llama-b11913-bin-ubuntu-vulkan-x64.tar.gz'])
+    assert.deepEqual(vk.files, ['llama-b11913-bin-ubuntu-vulkan-x64.tar.gz', 'llama-b11913-unlimited-ocr2-linux-x64.tar.gz'])
     assert.equal(vk.stripComponents, 1)
     assert.match(vk.label, /Vulkan（b11913）/)
-    assert.ok(!(vk.files || []).some((f) => String(f).includes('unlimited-ocr2')))
+    assert.match(vk.sha256[vk.files[1]], /^[0-9a-f]{64}$/)
   })
   await check('Windows 產物跟 master 一樣（Vulkan／CUDA 13.4 zip＋OCR overlay）', () => {
     const m = loadModels('win32', 'x64')
@@ -72,8 +73,17 @@ async function main() {
     assert.equal(m.MODELS.llamaruntimecuda.stripComponents, undefined)
     assert.equal(m.MODELS.llamaruntimecuda.base, 'https://github.com/ggml-org/llama.cpp/releases/download/b11913/')
   })
-  await check('macOS 不提供 CUDA', () => {
-    assert.equal(loadModels('darwin', 'arm64').MODELS.llamaruntimecuda, undefined)
+  await check('macOS 不提供 CUDA；兩種晶片都疊 OCR 疊加包，PDF 執行環境只給 Apple Silicon', () => {
+    const arm = loadModels('darwin', 'arm64').MODELS
+    const intel = loadModels('darwin', 'x64').MODELS
+    assert.equal(arm.llamaruntimecuda, undefined)
+    assert.equal(arm.llamaruntime.files.at(-1), 'llama-b11913-unlimited-ocr2-macos-arm64.tar.gz')
+    assert.equal(intel.llamaruntime.files.at(-1), 'llama-b11913-unlimited-ocr2-macos-x64.tar.gz')
+    assert.ok(arm.unlimitedocr2q8 && intel.unlimitedocr2q8 && arm.pdfruntime)
+    assert.equal(intel.pdfruntime, undefined)
+    assert.equal(loadModels('linux', 'arm64').MODELS.pdfruntime, undefined, 'Linux arm64 的 Paddle 會當掉')
+    assert.ok(loadModels('linux', 'x64').MODELS.pdfruntimegpu && loadModels('win32', 'x64').MODELS.pdfruntimegpu)
+    assert.equal(arm.pdfruntimegpu, undefined)
   })
 
   await check('expandArchive：--strip-components 把 llama-bXXXX/ 剝掉；沒指定就照原樣', async () => {

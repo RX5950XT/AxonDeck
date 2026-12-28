@@ -18,23 +18,24 @@ const WIN_VARIANTS = Object.freeze({
   gpu: { wheel: 'paddlepaddle_gpu-3.3.1-cp312-cp312-win_amd64.whl', index: 'cu129/paddlepaddle-gpu', bytes: 809980301,
     sha256: 'f5b26250b46f1f7fe8f51571392d2e8f9c07c1e32fa127f4ca563fe1a0d01103', paddle: 'paddlepaddle-gpu' }
 })
-// Linux：Paddle 官方 linux_x86_64／aarch64 wheel（CPU 的 x64 與 PyPI manylinux 相同雜湊）。
+// Linux／macOS：同一個官方下載點、同一份鎖定清單。
+// 沒有列的就是不能用：Intel Mac 沒有新版，Linux arm64 載入模型會當掉（Paddle#78757，等下一版）。
 const LINUX_VARIANTS = Object.freeze({
   cpu: {
-    x64: { wheel: 'paddlepaddle-3.3.1-cp312-cp312-manylinux1_x86_64.whl', index: 'cpu/paddlepaddle', bytes: 194839332,
-      sha256: '9016fc497213e1101261684321fbb31ef5960019ef39cb07ded27bc70e2a9858', paddle: 'paddlepaddle',
-      origin: 'https://files.pythonhosted.org/packages/a0/03/f59f706902aad55a1f216c98fc55187945/' },
-    arm64: { wheel: 'paddlepaddle-3.3.1-cp312-cp312-linux_aarch64.whl', index: 'cpu/paddlepaddle', paddle: 'paddlepaddle',
-      origin: 'https://www.paddlepaddle.org.cn/packages/stable/cpu/paddlepaddle/' }
+    x64: { wheel: 'paddlepaddle-3.3.1-cp312-cp312-linux_x86_64.whl', index: 'cpu/paddlepaddle', bytes: 194839332,
+      sha256: '9016fc497213e1101261684321fbb31ef5960019ef39cb07ded27bc70e2a9858', paddle: 'paddlepaddle' }
   },
   gpu: {
-    x64: { wheel: 'paddlepaddle_gpu-3.3.1-cp312-cp312-linux_x86_64.whl', index: 'cu129/paddlepaddle-gpu', paddle: 'paddlepaddle-gpu',
-      origin: 'https://www.paddlepaddle.org.cn/packages/stable/cu129/paddlepaddle-gpu/' },
-    arm64: { wheel: 'paddlepaddle_gpu-3.3.1-cp312-cp312-linux_aarch64.whl', index: 'cu129/paddlepaddle-gpu', paddle: 'paddlepaddle-gpu',
-      origin: 'https://www.paddlepaddle.org.cn/packages/stable/cu129/paddlepaddle-gpu/' }
+    x64: { wheel: 'paddlepaddle_gpu-3.3.1-cp312-cp312-linux_x86_64.whl', index: 'cu129/paddlepaddle-gpu', bytes: 2867121389,
+      sha256: '03fc5211183ba20ef71e63a35e589fd386a8805c1011c3a409a0e5b118be4668', paddle: 'paddlepaddle-gpu' }
   }
 })
-const VARIANTS = WIN_VARIANTS
+const MAC_VARIANTS = Object.freeze({
+  cpu: {
+    arm64: { wheel: 'paddlepaddle-3.3.1-cp312-cp312-macosx_11_0_arm64.whl', index: 'cpu/paddlepaddle', bytes: 104546703,
+      sha256: 'd7827d867503b502a881c718e3743d9b91648a62d01f93bcd5ba3d7846de5ab5', paddle: 'paddlepaddle' }
+  }
+})
 
 const UV_ASSETS = Object.freeze({
   win32: { name: 'uv-x86_64-pc-windows-msvc.zip', bytes: 15722003,
@@ -42,40 +43,45 @@ const UV_ASSETS = Object.freeze({
   linux_x64: { name: 'uv-x86_64-unknown-linux-gnu.tar.gz', bytes: 17380567,
     sha256: '1468ebd5a5541121837c5a2817b9972ba6090fa6caa3d142620850a47fb75154' },
   linux_arm64: { name: 'uv-aarch64-unknown-linux-gnu.tar.gz', bytes: 16501347,
-    sha256: '3ccfb6af6e242433eb552f7d9676abd5412c6595c497e990d9c8cb7b5bd4d2c3' }
+    sha256: '3ccfb6af6e242433eb552f7d9676abd5412c6595c497e990d9c8cb7b5bd4d2c3' },
+  darwin_arm64: { name: 'uv-aarch64-apple-darwin.tar.gz', bytes: 14692549,
+    sha256: 'a9c1b29002cf3c83f07fa9cd8a887a3be0107d90e23189721221e7257db8e3d6' }
 })
 
 function isWin() { return process.platform === 'win32' }
-function linuxArch() { return process.arch === 'arm64' ? 'arm64' : 'x64' }
+function isMac() { return process.platform === 'darwin' }
+function hostArch() { return process.arch === 'arm64' ? 'arm64' : 'x64' }
 
 function variantSpec(variant) {
-  if (isWin()) return VARIANTS[variant]
-  const family = LINUX_VARIANTS[variant]
-  return family ? family[linuxArch()] : undefined
+  if (isWin()) return WIN_VARIANTS[variant]
+  return (isMac() ? MAC_VARIANTS : LINUX_VARIANTS)[variant]?.[hostArch()]
 }
+
+/** 這台電腦有沒有能用的 Paddle；沒有就不開放 PDF 翻譯 */
+const SUPPORTED = Boolean(variantSpec('cpu'))
 
 function uvAsset() {
   if (isWin()) return UV_ASSETS.win32
-  return process.arch === 'arm64' ? UV_ASSETS.linux_arm64 : UV_ASSETS.linux_x64
+  return UV_ASSETS[`${isMac() ? 'darwin' : 'linux'}_${hostArch()}`]
 }
 
 function uvBinary(dir) { return path.join(dir, isWin() ? 'uv.exe' : 'uv') }
 
 function hostPython(dir) {
   if (isWin()) return path.join(dir, 'python', `cpython-${PYTHON_VERSION}-windows-x86_64-none`, 'python.exe')
-  const triple = process.arch === 'arm64' ? 'linux-aarch64-gnu' : 'linux-x86_64-gnu'
+  const cpu = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
+  const triple = isMac() ? `macos-${cpu}-none` : `linux-${cpu}-gnu`
   return path.join(dir, 'python', `cpython-${PYTHON_VERSION}-${triple}`, 'bin', 'python')
 }
 
 function wheelUrl(spec) {
-  if (spec.origin) return spec.origin.replace(/\/?$/, '/') + spec.wheel
   return `https://paddle-whl.cdn.bcebos.com/stable/${spec.index}/${spec.wheel}`
 }
 
 function requirementsFile(variant) {
-  const linux = path.join(__dirname, `requirements-${variant}-linux.txt`)
-  if (!isWin() && fs.existsSync(linux)) return linux
-  return path.join(__dirname, `requirements-${variant}.txt`)
+  // Paddle GPU 版在 Linux 多要幾個 NVIDIA 函式庫，清單分開；CPU 版三平台同一份
+  const name = variant === 'gpu' && !isWin() ? 'gpu-linux' : variant
+  return path.join(__dirname, `requirements-${name}.txt`)
 }
 // PyPI 官方在亞洲常只有 0.1 MB/s（GPU 版 2.3 GB 的 CUDA 函式庫要好幾小時）；清華實測 22 MB/s。
 // 鏡像只是換下載點：每個檔案都要對上鎖定清單裡的官方 SHA-256（--require-hashes），對不上 uv 就拒裝。
@@ -238,24 +244,19 @@ async function install({ dir, signal, onProgress = () => {}, variant = 'cpu' }) 
   await run(uv, ['--no-config', 'venv', '--python', basePython, '--no-python-downloads',
     '--allow-existing', path.join(dir, 'venv')], { dir, env, signal, stage: '建立 Python 環境' })
   report('下載文件辨識引擎…')
-  const wheelOpts = { url: wheelUrl(spec), dest: path.join(dir, 'wheelhouse', spec.wheel), signal,
+  await downloadFile({ url: wheelUrl(spec), dest: path.join(dir, 'wheelhouse', spec.wheel), signal,
+    expectedBytes: spec.bytes, sha256: spec.sha256,
     onProgress: ({ received, total }) => onProgress({ receivedBytes: received, totalBytes: total,
-      stage: '下載文件辨識引擎…', cancellable: true }) }
-  if (spec.bytes) wheelOpts.expectedBytes = spec.bytes
-  if (spec.sha256) wheelOpts.sha256 = spec.sha256
-  await downloadFile(wheelOpts)
+      stage: '下載文件辨識引擎…', cancellable: true }) })
   report('挑選最快的套件下載點…')
   // uv 讀不到 asar 裡的檔案，鎖定清單先寫到環境資料夾
   const requirements = path.join(dir, 'requirements.txt')
   await fsp.writeFile(requirements, fs.readFileSync(requirementsFile(variant)))
-  const hashFlags = isWin() || fs.existsSync(path.join(__dirname, `requirements-${variant}-linux.txt`))
-    ? ['--require-hashes', '--only-binary', ':all:']
-    : []
   let lastError
   for (const index of await rankedIndexes(signal)) {
     report(`安裝 PaddleOCR 與 PDF 套件（${new URL(index.simple).hostname}）…`)
     try {
-      await run(uv, ['--no-config', 'pip', 'install', '--python', pythonExe(dir), ...hashFlags, '-r', requirements,
+      await run(uv, ['--no-config', 'pip', 'install', '--python', pythonExe(dir), '--require-hashes', '--only-binary', ':all:', '-r', requirements,
         '--default-index', index.simple, '--find-links', path.join(dir, 'wheelhouse')],
       // GPU 版有 2.3 GB 的 CUDA 函式庫，慢速網路 45 分鐘不夠
       { dir, env, signal, stage: '安裝文件辨識套件', minutes: variant === 'gpu' ? 120 : 45 })
@@ -292,4 +293,4 @@ async function prune(dir) {
   }
 }
 
-module.exports = { install, isReady, pythonExe, isolatedEnv, rankedIndexes, prune, variantSpec, uvAsset, uvBinary, hostPython, wheelUrl, requirementsFile, isWin }
+module.exports = { install, isReady, pythonExe, isolatedEnv, rankedIndexes, prune, variantSpec, uvAsset, uvBinary, hostPython, wheelUrl, requirementsFile, isWin, SUPPORTED }

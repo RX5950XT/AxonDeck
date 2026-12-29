@@ -61,6 +61,8 @@ class PhoneTools(private val context: Context) {
     private var speech: TextToSpeech? = null
 
     fun run(tool: String, args: JSONObject): Any {
+        // 使用者自己叫出助理的那一刻，要不要給看由系統的助理設定管
+        if (tool == "look") return AssistSession.look()
         val group = GROUPS[tool] ?: throw Refused("手機的 AxonDeck 還不會「$tool」，請更新 App")
         if (group !in NAMES) throw Refused(OLD)
         if (!vault.setting("allow.$group", group in OPEN)) throw Refused("使用者在手機上把「${NAMES[group]}」關掉了，要用請他到手機 AxonDeck 的設定打開")
@@ -106,8 +108,8 @@ class PhoneTools(private val context: Context) {
             "file_begin" -> fileBegin(args.optString("name"))
             "file_part" -> { filePart(args.optString("id"), Base64.decode(args.optString("data"), Base64.DEFAULT)); true }
             "file_end" -> fileEnd(args.optString("id"))
-            "observe" -> control().observe()
-            "act" -> control().act(args.optJSONArray("actions") ?: JSONArray())
+            "observe" -> control().glimpse()
+            "act" -> control().act(args.optJSONArray("actions") ?: JSONArray(), ::openApp)
             else -> { ControlService.current?.halt(); "好" }
         }
     }
@@ -300,7 +302,7 @@ class PhoneTools(private val context: Context) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (intent.resolveActivity(context.packageManager) == null && intent.`package` == null && intent.component == null) throw Refused("手機沒有可以開「$what」的 App")
         val control = ControlService.current
-        if (!Ui.visible && control == null) {
+        if (!Ui.visible && control == null && !AssistSession.open) {
             Notices.need(context)
             Notices.post(context, "axon-open", "axon", "點一下打開", what, null, intent)
             return "App 在背景，已經在手機跳通知「點一下打開：$what」，要使用者點"

@@ -27,7 +27,7 @@ const firstLine = (text) => String(text || '').trim().split('\n')[0].slice(0, 20
 const hostOf = (url) => { try { return new URL(url).hostname } catch { return url } }
 
 const MEMORY_LABELS = { forget: '忘掉', replace: '改記成' }
-const SCHEDULE_LABELS = { add: '排程', list: '看排程', change: '改排程', cancel: '取消排程' }
+const SCHEDULE_LABELS = { add: '排程', list: '看排程', change: '改排程', pause: '暫停排程', resume: '繼續排程', run: '現在跑排程', cancel: '取消排程' }
 
 /** 操控電腦與 App 的動作代號 → 畫面上的說法 */
 const ACTION_LABELS = {

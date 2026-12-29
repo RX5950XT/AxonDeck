@@ -755,6 +755,7 @@ function init() {
       else void setView('chat')
     },
     onCancel: (id) => void change(api.cancelSchedule(id)),
+    onTune: (id, action) => void change(api.tuneSchedule(id, action)),
     onTryExample: (text) => {
       void setView('chat').then((ok) => {
         if (!ok) return

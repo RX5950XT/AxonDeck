@@ -28,7 +28,7 @@ const CHANGES = {
   projects: ['workspace:addDropped', 'workspace:addProject', 'workspace:renameProject', 'workspace:removeProject', 'workspace:reorderProjects',
     'workspace:createFolder', 'workspace:updateFolder', 'workspace:removeFolder', 'workspace:reorderFolders'],
   axon: ['axon:createChannel', 'axon:updateChannel', 'axon:removeChannel', 'axon:createCategory', 'axon:renameCategory', 'axon:removeCategory',
-    'axon:toggleBookmark', 'axon:removeBookmark', 'axon:configure', 'axon:cancelSchedule'],
+    'axon:toggleBookmark', 'axon:removeBookmark', 'axon:configure', 'axon:cancelSchedule', 'axon:tuneSchedule'],
   providers: ['store:set', 'remote:saveProvider', 'remote:removeProvider'],
   usage: ['usage:saveSettings', 'usage:redeemReset'],
   claude: ['ccswitch:activateClaude', 'ccswitch:saveClaudeModels', 'usage:claudeSwitch']

@@ -15,7 +15,7 @@ const CHANNELS = new Set([
     gitStatus gitLog gitDiff gitBranches gitStage gitUnstage gitStageAll gitCommit gitPush gitPull`),
   ...list('explorer', 'bootstrap listDir listDrives createEntry'),
   ...list('axon', `state open send stop answer createChannel updateChannel removeChannel createCategory renameCategory
-    removeCategory toggleBookmark removeBookmark image cancelSchedule configure resources saveMemory`),
+    removeCategory toggleBookmark removeBookmark image cancelSchedule tuneSchedule configure resources saveMemory`),
   ...list('usage', 'load sync claudeSwitch saveSettings redeemReset'),
   ...list('codeusage', 'stats sync'),
   ...list('ccswitch', `claudeSource activateClaude saveClaudeModels testClaudeModels mcpHomes listMcp toggleMcp

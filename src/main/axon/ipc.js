@@ -51,6 +51,7 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axon:openPlace', (event, which) => invoke(event, () => service.openPlace(which)))
   ipcMain.handle('axon:image', (event, id, name) => invoke(event, () => service.image(String(id), name)))
   ipcMain.handle('axon:cancelSchedule', (event, id) => invoke(event, () => service.cancelSchedule(String(id))))
+  ipcMain.handle('axon:tuneSchedule', (event, id, action) => invoke(event, () => service.tuneSchedule(String(id), String(action))))
   ipcMain.handle('axon:configure', (event, patch) => invoke(event, () => service.configure(patch)))
   ipcMain.handle('axon:resources', (event) => invoke(event, () => service.resources()))
   ipcMain.handle('axon:saveMemory', (event, text, base) => invoke(event, () => service.saveMemory(text, base)))

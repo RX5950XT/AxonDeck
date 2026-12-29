@@ -270,6 +270,8 @@ export function createAxonPage(page, { topbar }) {
   }
   on('native:state', ({ state: next }) => { if (next === 'ready') void connect() })
   on('remote:changed', ({ what }) => { if (['axon', 'providers'].includes(what) && link.state === 'ready') void load().catch(() => {}) })
+  // 助理面板接手講話，這邊的麥克風先放掉
+  on('native:assist', (open) => { if (open && voice.active()) voice.drop() })
   paintBar()
   drawEmpty()
 

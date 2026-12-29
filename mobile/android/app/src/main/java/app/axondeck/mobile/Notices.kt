@@ -20,6 +20,7 @@ object Notices {
         val vault = App.instance.vault
         if (!vault.setting(if (kind == "axon" || kind == "reminder") "noticeAxon" else "noticeWork", true)) return
         if (Ui.visible && Ui.watching == spot && kind != "reminder") return
+        if (AssistSession.open && spot == "daily" && kind != "reminder") return
         val (title, body) = when (kind) {
             "waiting" -> "等你回答" to row.optString("title")
             "done" -> "做完了" to row.optString("title")

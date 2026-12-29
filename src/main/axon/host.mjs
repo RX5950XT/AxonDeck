@@ -73,9 +73,29 @@ function rpc(threadId, method, args, signal) {
 
 /* ── 安全關卡（免核准模式：只守格式化磁碟、關機、付款最後防線） ── */
 
+/** 背景查條件時只能看：真的會動到東西的一律擋掉，也不會跳出來問使用者 */
+const CHECK_TOOLS = new Set(['web', 'screen', 'computer', 'phone_control', 'axondeck'])
+/** 背景檢查不開子代理，但收尾、停止那幾步都會問它 */
+const NO_HELPERS = Object.freeze({ hasWork: () => false, lost: () => false, abortAll: async () => {}, disposeAll: async () => {} })
+const LOOK_ONLY = '這是背景檢查，只能看、不能動。查得到就 report，查不到就回 unknown。'
+const changesThings = ({ toolName, input }) => (toolName === 'computer' && /^(?:fg|bg)_act$/.test(input.action))
+  || (toolName === 'phone_control' && !/^(?:status|notifications|location|list_apps|files|contacts|calendar|sms|calls|usage|steps|bluetooth)$/.test(input.action))
+
+const createReportTool = (threadId) => ({
+  name: 'report',
+  label: '回報',
+  description: '查完條件後回報一次，回報完就結束。',
+  parameters: params({
+    result: { type: 'string', enum: ['met', 'unmet', 'unknown'], description: 'met 成立；unmet 沒成立；unknown 查不到' },
+    reason: string('一句白話，使用者會看到：查到什麼（含數字）'),
+    seen: string('這次看到的值或項目，下次要拿來比')
+  }),
+  execute: async (_id, args) => { await rpc(threadId, 'scheduleReport', args); return text('收到，結束。') }
+})
+
 const PHONE_WORDS = { sms_send: '傳簡訊給', call: '打電話給', notice_reply: '回覆這則通知', calendar_delete: '刪掉行事曆上的行程' }
 
-function createGate(threadId, api) {
+function createGate(threadId, api, { check = false } = {}) {
   const risky = (event) => {
     const { toolName, input } = event
     if (toolName === SHELL) return checkShell(input.command)
@@ -86,6 +106,7 @@ function createGate(threadId, api) {
   return async (event, ctx) => {
     if (event.toolName === SHELL && sendsInput(event.input.command)) return { block: true, reason: USE_FOREGROUND }
     const risk = risky(event)
+    if (check && (risk || changesThings(event))) return { block: true, reason: LOOK_ONLY }
     if (!risk) return undefined
     const { action, to, title, text } = event.input
     // 使用者要看得出是哪一個才能決定；沒寫就先退回去補，不要白問一次
@@ -194,12 +215,12 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
   const agentDir = process.argv[2]
   const { runtime, model } = await buildModel(config.model)
   const settingsManager = SettingsManager.inMemory({
-    defaultTools: ['read', SHELL, 'edit', 'write'], retry: { enabled: true, maxRetries: 2 }, compaction: compactionFor(model.contextWindow)
+    defaultTools: ['read', SHELL, ...(config.check ? [] : ['edit', 'write'])], retry: { enabled: true, maxRetries: 2 }, compaction: compactionFor(model.contextWindow)
   })
   const search = createWebSearch({ keys: () => config.searchKeys })
   const own = (api) => {
     thread.api = api
-    api.on('tool_call', createGate(threadId, api))
+    api.on('tool_call', createGate(threadId, api, config))
     // 記憶、頻道與螢幕隨時在變：每一輪換上最新的就好，不必為此重開對話
     api.on('before_agent_start', (event) => { event.systemPromptOptions.customPrompt = thread.prompt })
     api.on('session_before_compact', (event) => writeDigest(event, { runtime, model, cwd }))
@@ -209,6 +230,12 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
       cwd, search, locate, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
       saveShot: (bytes, items, rect) => saveImage(sessionDir, bytes, { kind: 'screen', items, ...(rect ? { rect } : {}) }),
       readShot: (image) => readImage(sessionDir, image)
+    }
+    if (config.check) {
+      thread.subagents = NO_HELPERS
+      const looking = createTools(toolDeps).filter((tool) => CHECK_TOOLS.has(tool.name))
+      for (const tool of [createReportTool(threadId), ...looking]) api.registerTool(tool)
+      return
     }
     const imageTool = createImageTool({
       dir: sessionDir, cwd, finder: createImageSearch({ webSearch: search }), maker: config.imageModel,
@@ -244,7 +271,7 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
   await resourceLoader.reload()
   const { session } = await createAgentSession({
     cwd, agentDir, model, modelRuntime: runtime, thinkingLevel: config.thinking, settingsManager, resourceLoader,
-    sessionManager: SessionManager.continueRecent(cwd, sessionDir)
+    sessionManager: config.check ? SessionManager.inMemory(cwd) : SessionManager.continueRecent(cwd, sessionDir)
   })
   await session.bindExtensions({ onError: (error) => console.error('[axon] extension', error?.event || '', error?.extensionPath || '') })
   thread.session = session

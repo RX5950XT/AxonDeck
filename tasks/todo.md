@@ -1,11 +1,11 @@
 # AxonDeck todo
-最後更新：2026-12-29
+最後更新：2026-12-30
 
 > 交接、現況、待辦都在本檔（嚴格 ≤100 行）；規則與地雷見 [AGENTS.md](../AGENTS.md)，判斷原則見 [lessons.md](./lessons.md)，功能說明見 README。壓縮前的完整歷史：`git log -- CONTEXT.md tasks/todo.md`。
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；另有 Android 手機版遠端操作。目前 v2.2.0（2026-12-29）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。Logo「夜航」來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；另有 Android 手機版遠端操作。目前 v2.3.0（2026-12-30）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。Logo「夜航」來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸。
 - 十三頁 `data-page`（含 `axon`、`hands`、`studio`）：`chat`（SI：Agent／Chat，主區 `setChatPaneMode('chat'|'workspace'|'web'|'telegram')`；對話參數為貼著按鈕的浮動彈窗 `.chat-params-popover`，改了自動存）、`browser`、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底。額度條的抽屜（`quota-bar.js` 的 `DRAWERS`）有四個：AI 設定（按鈕在專案側欄上面，`#quotaAiBtn`）、用量統計（條上只寫範圍／花費／tokens，開機只讀上次掃描的數字）、Port 與資源（⚙ 旁的圖示）、額度顯示設定；只蓋中間那一塊、不碰左右側欄，高度由 `fitDrawer` 量。原 CC Proxy 頁已拆：用量統計是額度條抽屜、模型管理（Claude Code 轉接＋三格、OpenCode 供應商）／MCP／子代理（`cc-agents.js`）／外掛（`cc-plugins.js`）／Skills／規則檔（可一鍵同步到各家，`skills.syncRules`）／Hooks（唯讀，`cc-loaded.js`）是「AI 設定」（抽屜 `#wsCcTools`，分頁一次看一種，外框、篩選與每列長相在 `cc-tools-view.js` 的 `itemRow`）、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。背景頁滿 1 分鐘放掉畫面，外殼被蓋住就不畫。
 
@@ -27,9 +27,10 @@
 - 本地推論：`hfmodels/`（hub、gguf、fit、download、presets、runtime router、archs）、`models.js`（固定版本＋SHA-256）、`local-llm-router.js`、`asr-select`。
 - 翻譯：`glossary.js`、`screen-translate/`、`pdf-translate/`（worker.py 隔離 Python）；語音：`breeze-tts/`、`cloud-tts/`、`dictation/`、`file-transcribe`、`live-pipeline.js`（renderer）。
 - 其他：`miroxen/`、`sysmon/`（Rust 取樣器＋LHM 提權 sidecar）、`screentime/`、`app-installer/`、`updater.js`。原生：`native/axondeck-probe`（Rust：probe／term／media／shell；三平台都附 `axondeck-probe`）、`sysmon-sensors`（.NET）。VAD、用量解析（含 Antigravity CLI `agy-usage`）、磁碟清單、工作區檔名搜尋都只有 Rust 版，呼叫共用 `native-probe.js#runProbe`；CI 先編 probe 再跑測試。Linux 取樣器 `linux-probe.js` 刻意留 JS（每輪 10 ms）。WSL 跑 Linux 測試：Linux probe 暫放 `resources/probe/`（跑完刪）、`NODE_PATH` 指到 Linux 版 node-pty。
-- 即時語音（2026-12-29 重做，還沒發版）：接通從 2～15 秒降到約 1.2～2.2 秒（偶爾 4～6 秒），按下就能講；Live 只傳話、只有三個工具，答案一律背景助手給、只講一次（`voice-session.js`／`voice-desk.js`）；Axon 工具 41 個收成 16 個（2026-12-29 真模型每類都跑過）；`axondeck` 能看說明、讀寫 App 與 Axon 設定、看供應商與版本（`app-guide.js` 是可改的設定清單，新增設定要補一句說明）。手機 Axon 有語音模式，模型與思考強度是同一張面板（`brain-sheet.js`；清單由 `remote/models.js` 讀各家 CLI）。Axon 思考強度改成五段。電腦與手機各一通、互不打斷（`voice-desk.js`）。
-- 匯出與匯入（2026-12-29，還沒發版）：`transfer/`，加密單檔；真資料 3 GB 匯出 85 秒、解開 53 秒。跨系統（Windows ↔ Mac／Linux）只驗過路徑換算，沒有真機跑過。
-- 手機介面（2026-12-29 重整，還沒發版）：一支手機可配對多台電腦、一次連一台（`Vault.kt` 的 `pcs`，網頁端 `computers.js`，畫面狀態用 `kept` 依電腦分開存）；第三頁是一層一層的頁（`me-page.js` 的 `enter`）：額度卡片、用量統計、額度顯示、AI 設定，數字與圖和電腦共用 `quota-format.js`／`code-usage-parts.js`／`code-usage-charts.js`；側欄左右兩邊都能滑（`drawer.js`），長按拖曳是 `hold-drag.js`；模型與強度一律問各家 CLI，不寫死、不用打字。Agent 頁輸入框那顆直接寫「模型 · 強度」，跑著也能換（`remote/brain.js`；五家真的 CLI 都換過；Claude、Grok、agy 會記成以後的預設），上下文佔用在右上角選單。
+- 即時語音（2026-12-29 重做，v2.3.0）：接通從 2～15 秒降到約 1.2～2.2 秒（偶爾 4～6 秒），按下就能講；Live 只傳話、只有三個工具，答案一律背景助手給、只講一次（`voice-session.js`／`voice-desk.js`）；Axon 工具 41 個收成 16 個（2026-12-29 真模型每類都跑過）；`axondeck` 能看說明、讀寫 App 與 Axon 設定、看供應商與版本（`app-guide.js` 是可改的設定清單，新增設定要補一句說明）。手機 Axon 有語音模式，模型與思考強度是同一張面板（`brain-sheet.js`；清單由 `remote/models.js` 讀各家 CLI）。Axon 思考強度改成五段。電腦與手機各一通、互不打斷（`voice-desk.js`）。
+- 匯出與匯入（2026-12-29，v2.3.0）：`transfer/`，加密單檔；真資料 3 GB 匯出 85 秒、解開 53 秒。跨系統（Windows ↔ Mac／Linux）只驗過路徑換算，沒有真機跑過。
+- 手機介面（2026-12-29 重整，v2.3.0）：一支手機可配對多台電腦、一次連一台（`Vault.kt` 的 `pcs`，網頁端 `computers.js`，畫面狀態用 `kept` 依電腦分開存）；第三頁是一層一層的頁（`me-page.js` 的 `enter`）：額度卡片、用量統計、額度顯示、AI 設定，數字與圖和電腦共用 `quota-format.js`／`code-usage-parts.js`／`code-usage-charts.js`；側欄左右兩邊都能滑（`drawer.js`），長按拖曳是 `hold-drag.js`；模型與強度一律問各家 CLI，不寫死、不用打字。Agent 頁輸入框那顆直接寫「模型 · 強度」，跑著也能換（`remote/brain.js`；五家真的 CLI 都換過；Claude、Grok、agy 會記成以後的預設），上下文佔用在右上角選單。
+- 手機助理、一串步驟操作手機、條件排程（2026-12-30，v2.3.0）：取代 Google 助理（角落滑入、可講可打字、Hey Axon、鎖著時聽要另外開）、`phone_control` 的 `act` 一次做一串、排程可帶條件（`schedule-check.js`）。模擬器＋真模型都跑過；APK 約 24 MB（喚醒詞引擎，只包 arm64）。
 - 手機連線：`remote/`（配對、Noise 加密、遠端指令）、`mobile/`（`web/` 介面＋`android/` Kotlin 殼）、`native/axondeck-relay`（Rust 中繼站，只轉密文；架法見 README「手機版」）；Axon 工具 `phone_control`（2026-12-29 加了拿檔案、拍照、聯絡人、行事曆、簡訊、電話、回通知、使用時間、步數、藍牙裝置、亮度與靜音：`PhoneData.kt`／`PhoneSense.kt`／`PhoneFiles.kt`／`CameraActivity.kt`，模擬器＋真模型測過）、`axondeck`；設定頁「手機連線」。中繼站實測 1000 對同時掛著 17.8 MB 記憶體，程式上限 4000 條連線。所有人共用一組通行碼，不能單獨撤銷某台電腦。
 
 ### 各模組重點決策（細節查 git log 與 AGENTS 地雷）
@@ -60,6 +61,7 @@
 ## 待辦
 - [ ] 待 Mac 實機：額度條讀鑰匙圈（Claude、Antigravity 的 `gemini`／`antigravity` 項目）、⌘ 快捷鍵與 ⌥ 拖曳複製（2026-12-28 只在 Windows 模擬過）。
 - [ ] Axon 與手勢滑鼠（設計見 `docs/axon-page.md`，功能都已完成）待實機：Mac 與 Linux 真桌面（Wayland 問不到「誰在最前面、多久沒動」，背景操作不等人）、Mac 真鏡頭與手感、前景操控的真人操作。
+- [ ] 手機助理待真機驗：真人喊「Hey Axon」（只用合成語音在 Pixel 6a 驗過 46/48）、鎖著時喊、開著一整天的耗電。
 - [ ] 手機版待真機驗：語音模式（擴音回音、切到別的 App 或關螢幕後聽不聽得懂真人講話；麥克風權限、唸答案、斷線自動接回 2026-12-29 已在 Pixel 6a 驗過）、掃 QR 的鏡頭畫面、拍照（附件與 Axon 的 `photo`）與相簿、鬧鐘、播放鍵、開機自動接回、從檔案安裝時的「受限制的設定」。
 ### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast）
 - 選型：降噪 DPDFNet-2 48k HR（CPU 單緒）、去背 RVM fp16（DirectML）／輕量 MediaPipe Selfie（CPU）、置中 YuNet。虛擬麥克風＝VB-CABLE（Windows 沒有開源、有簽章又真的會接聲音的驅動；Pack46 實機裝好，改名、護預設、自動開關都驗過）、虛擬鏡頭＝自編 MF DLL（改自 CamLights），安裝時做系統層級登記，AxonDeck 沒開也在清單裡。

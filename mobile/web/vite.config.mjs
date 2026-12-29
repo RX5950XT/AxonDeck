@@ -53,5 +53,5 @@ export default defineConfig({
   publicDir: false,
   plugins: [desk],
   resolve: { alias: { '@desk': path.join(DESK, 'scripts'), '@shared': path.join(ROOT, 'src/shared') } },
-  build: { outDir: OUT, emptyOutDir: true, target: 'chrome120', modulePreload: false, chunkSizeWarningLimit: 4000 }
+  build: { rollupOptions: { input: ['index.html', 'assist.html'].map((name) => path.join(HERE, name)) }, outDir: OUT, emptyOutDir: true, target: 'chrome120', modulePreload: false, chunkSizeWarningLimit: 4000 }
 })

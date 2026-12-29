@@ -14,8 +14,11 @@ const WAVES = [0.6, 1, 0.8, 0.5]
 const TOOLS = { ask_agent: '把話傳給背景助手', watch_screen: '看電腦畫面', end_voice: '準備掛斷' }
 const TEXT = { connecting: '請說，正在接通', reconnecting: '重新接上', speaking: 'Axon 在說', listening: '在聽' }
 
-/** @param {{ threadId: () => string, nameOf: (id: string) => string, onActive: (active: boolean) => void }} options */
-export function createVoice({ threadId, nameOf, onActive }) {
+/**
+ * @param {{ threadId: () => string, nameOf: (id: string) => string, onActive: (active: boolean) => void, look?: boolean, onProblem?: (text: string) => void, onDenied?: () => void }} options
+ *   `onDenied`＝沒有麥克風權限時改由那一頁處理；`look`＝從助理面板叫出來的：「這個」「畫面」指的是手機當下的畫面
+ */
+export function createVoice({ threadId, nameOf, onActive, look = false, onProblem = (text) => toast(text, true), onDenied }) {
   const node = el('div', 'voice-bar')
   const wave = el('span', 'voice-wave')
   const bars = WAVES.map(() => el('i'))
@@ -36,6 +39,8 @@ export function createVoice({ threadId, nameOf, onActive }) {
   let turn = 0
   let lostTimer = 0
   let lost = false
+  /** 哪一通是斷線後重撥過的 */
+  let redialed = 0
 
   wave.append(...bars)
   words.append(title, note)
@@ -94,7 +99,7 @@ export function createVoice({ threadId, nameOf, onActive }) {
 
   async function dial() {
     const mine = turn
-    const result = await desk('remote:voiceStart', thread)
+    const result = await desk('remote:voiceStart', thread, { look })
     if (mine === turn && result?.cancelled) ended()
   }
 
@@ -115,10 +120,12 @@ export function createVoice({ threadId, nameOf, onActive }) {
       if (mine === turn) native('voice', true)
       await calling
     } catch (error) {
-      if (mine !== turn) return
+      // 撥到一半斷線：接回來時下面會重撥，等太久也由那邊收
+      if (mine !== turn || (error.code === 'OFFLINE' && (lost || redialed === mine))) return
       void desk('remote:voiceStop').catch(() => {})
       ended()
-      if (error.name !== 'NotAllowedError') { toast(error.name === 'NotFoundError' ? '手機沒有可以用的麥克風。' : error.message, true); return }
+      if (error.name !== 'NotAllowedError') { onProblem(error.name === 'NotFoundError' ? '手機沒有可以用的麥克風。' : error.message); return }
+      if (onDenied) { onDenied(); return }
       if (await askConfirm('要用麥克風才能講話', { desc: '在「權限」裡把麥克風打開，再回來按一次。', confirmText: '打開設定' })) native('permit', 'app')
     }
   }
@@ -132,7 +139,7 @@ export function createVoice({ threadId, nameOf, onActive }) {
     if (status === 'idle') return
     if (event.type === 'audio') { io.play(event.data); return }
     if (event.type === 'interrupt') { io.stopPlayback(); return }
-    if (event.type === 'error') { toast(event.message, true); return }
+    if (event.type === 'error') { onProblem(event.message); return }
     if (Number(event.costDollars) > 0) cost = Number(event.costDollars)
     if (event.type === 'status') {
       if (event.status === 'idle') { ended(); return }
@@ -150,14 +157,15 @@ export function createVoice({ threadId, nameOf, onActive }) {
       lost = true
       status = 'reconnecting'
       io.stopPlayback()
-      lostTimer = window.setTimeout(() => { ended(); toast('跟電腦的連線斷了，通話結束。', true) }, LOST_MS)
+      lostTimer = window.setTimeout(() => { ended(); onProblem('跟電腦的連線斷了，通話結束。') }, LOST_MS)
       paint()
     } else if (lost) {
       lost = false
       clearTimeout(lostTimer)
-      dial().catch((error) => { if (status !== 'idle') { ended(); toast(error.message, true) } })
+      redialed = turn
+      dial().catch((error) => { if (status !== 'idle') { ended(); onProblem(error.message) } })
     }
   })
 
-  return { node, start, stop, paint }
+  return { node, start, stop, paint, active: () => status !== 'idle', drop: ended }
 }

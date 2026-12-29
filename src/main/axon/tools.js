@@ -140,18 +140,23 @@ const createScheduleTool = ({ rpc }) => ({
   name: 'schedule',
   label: '排程',
   description: `到時間自動提醒使用者，或自動做一件事。使用者說「幾點提醒我」「每天早上幫我…」「每週一…」就用它排，排好才說排好了；他沒要求就不要自己加。
-action=add 新增；list 看全部；change 改（給 id 和要改的欄位）；cancel 取消（給 id）。
-kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，做完通知使用者，每次都要花錢。`,
+action=add 新增；list 看全部與上次結果；change 改（給 id 和要改的欄位）；pause 暫停、resume 繼續、run 現在就跑一次、cancel 取消（都給 id）。
+kind=remind 跳通知提醒，不花錢；kind=task 到時候由你自己做，做完通知使用者，每次都要花錢。
+「如果…才…」「降到…告訴我」「有新的就…」一定填 condition：系統時間到先在背景安靜查，成立才提醒或動手，沒成立不會吵使用者，也會記得上次看到什麼來比。查一次花一點錢，間隔照事情多快會變來挑，用 between 避開他睡覺的時間。`,
   parameters: params({
-    action: pick(['add', 'list', 'change', 'cancel']),
-    id: string('change、cancel：排程的編號'),
+    action: pick(['add', 'list', 'change', 'pause', 'resume', 'run', 'cancel']),
+    id: string('add、list 以外都要：排程的編號'),
     kind: pick(['remind', 'task']),
-    text: string('remind：要提醒的那句話。task：到時候要做的事，寫完整，當時使用者可能不在'),
+    text: string('remind：要提醒的那句話。task：到時候要做的事，寫完整，當時使用者可能不在。條件不要寫在這裡'),
+    condition: string('選填，成立才做的條件，寫到別人一看就能查：哪個地點、哪個網址、哪個檔案、幾度幾元。例：「臺北市今天白天降雨機率超過 50%」'),
+    after_met: pick(['day', 'every', 'stop'], '條件成立以後：day 那天不再查（預設）；every 每次成立都做，適合「有新的就告訴我」；stop 做完這次就結束，適合「降到 3000 就告訴我」'),
     at: string('第一次的時間，YYYY-MM-DD HH:mm，這台電腦的時間'),
     in_minutes: { type: 'number', description: '「幾分鐘／幾小時後」用這個，不要自己算 at' },
     repeat: pick(['once', 'minutes', 'daily', 'weekly', 'monthly', 'yearly'], '不給就是只有一次'),
     every: { type: 'integer', minimum: 1, description: '每幾天（分鐘、週、月、年）一次，不給就是 1' },
-    days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, description: 'weekly 才要：星期幾，1 到 7，7 是星期日' },
+    days: { type: 'array', items: { type: 'integer', minimum: 1, maximum: 7 }, description: 'weekly、minutes 用：星期幾，1 到 7，7 是星期日' },
+    times: { type: 'array', items: { type: 'string' }, description: 'daily、weekly 一天要好幾次才給：["08:00","18:00"]' },
+    between: string('minutes 才要：只在這段時間跑，例 08:00-22:00'),
     until: string('做到哪一天為止，YYYY-MM-DD；不給就一直做')
   }, ['action']),
   execute: async (_id, args) => text(await rpc('schedule', args))

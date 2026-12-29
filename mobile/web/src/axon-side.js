@@ -42,8 +42,12 @@ export function createAxonSide({ left, right }, { state, current, busy, open, re
     if (made?.id) open(made.id)
   }
 
+  /** 排程面板開著時，查完要換上新的結果 */
+  let drawSchedules = () => {}
+
   function render() {
     renderSaved()
+    if (state()) drawSchedules()
     const now = state()
     if (!now) { list.replaceChildren(empty('還沒連上電腦', '連上後這裡會有你的頻道。')); return }
     const inside = (id) => now.channels.filter((row) => (row.categoryId || '') === id).map((row) => thread(row.id, row.name, 'hash'))
@@ -64,15 +68,24 @@ export function createAxonSide({ left, right }, { state, current, busy, open, re
   const count = (node, number) => { if (number) node.append(el('span', 'side-count', String(number))); return node }
 
   function schedules() {
-    const body = el('div', 'rows')
+    const body = el('div', 'rows schedules')
     const panel = sheet({ title: '排程', body, tall: true })
+    const tune = async (id, action) => { if (await attempt(desk('axon:tuneSchedule', id, action)) !== undefined) { await attempt(reload()); draw() } }
+    const noteOf = (row) => [
+      row.condition && `如果：${row.condition}`,
+      `${KINDS[row.kind] || '排程'} · ${row.when} · ${row.paused ? '暫停中' : `下一次 ${row.next}`}`,
+      row.checking ? '正在查…' : row.last && `上次：${row.last}`
+    ].filter(Boolean).join('\n')
+    drawSchedules = () => { if (body.isConnected) draw() }
     const draw = () => body.replaceChildren(...state().schedules.map((row) => listRow({
-      label: row.text, note: `${KINDS[row.kind] || '排程'} · ${row.when} · 下一次 ${row.next}`, icon: row.kind === 'remind' ? 'bell' : 'clock',
+      label: row.text, note: noteOf(row), icon: row.kind === 'remind' ? 'bell' : 'clock',
       run: () => choose(row.text, [
+        !row.checking && { label: row.condition ? '現在查一次' : '現在跑一次', icon: 'refresh', run: () => void tune(row.id, 'run') },
+        { label: row.paused ? '繼續' : '暫停', icon: row.paused ? 'check' : 'stop', run: () => void tune(row.id, row.paused ? 'resume' : 'pause') },
         { label: `到「${nameOf(row.threadId)}」`, icon: 'bubbles', run: () => { panel.close(); open(row.threadId) } },
         { label: '取消排程', icon: 'trash', danger: true, run: async () => { if (await attempt(desk('axon:cancelSchedule', row.id)) !== undefined) { await attempt(reload()); draw() } } }
-      ])
-    })), ...(state().schedules.length ? [] : [empty('還沒有排程', '跟 Axon 說「每天早上 8 點整理新聞」，它就會記在這裡。')]))
+      ].filter(Boolean))
+    })), ...(state().schedules.length ? [] : [empty('還沒有排程', '跟 Axon 說「每天早上看會不會下雨，會才提醒我帶傘」，它就會記在這裡。')]))
     draw()
   }
 

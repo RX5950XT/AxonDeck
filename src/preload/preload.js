@@ -828,6 +828,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openPlace: (which) => ipcRenderer.invoke('axon:openPlace', which),
     image: (id, name) => ipcRenderer.invoke('axon:image', id, name),
     cancelSchedule: (id) => ipcRenderer.invoke('axon:cancelSchedule', id),
+    tuneSchedule: (id, action) => ipcRenderer.invoke('axon:tuneSchedule', id, action),
     configure: (patch) => ipcRenderer.invoke('axon:configure', patch),
     resources: () => ipcRenderer.invoke('axon:resources'),
     saveMemory: (text, base) => ipcRenderer.invoke('axon:saveMemory', text, base),

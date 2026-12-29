@@ -19,6 +19,7 @@ const { createMemory } = require('./memory')
 const { buildPrompt } = require('./persona')
 const { createRemindVoice } = require('./remind-voice')
 const { clock, createSchedule, describe } = require('./schedule')
+const { checkPrompt, createScheduleCheck } = require('./schedule-check')
 const { readPage, appendMessage } = require('./transcript')
 const { createVoiceDesk } = require('./voice-desk')
 const { createWakeWord } = require('./wake-word')
@@ -276,10 +277,10 @@ function createAxonService(deps) {
 
   const host = createHostLink({
     agentDir: path.join(root, 'pi'),
-    isBusy: () => live.size > 0,
+    isBusy: () => live.size > 0 || checks.busy(),
     onEvent: (event) => HOST_EVENTS[event.event](event),
     onRpc: (request) => RPC[request.method](request),
-    onCrash: () => { saveQueuedVoice(); for (const id of [...live.keys()]) finish(id, { failed: true, items: [{ key: `e${Date.now()}`, type: 'error', text: '助手程式突然關掉了，再送一次就會接著做。' }] }) }
+    onCrash: () => { checks.crashed(); saveQueuedVoice(); for (const id of [...live.keys()]) finish(id, { failed: true, items: [{ key: `e${Date.now()}`, type: 'error', text: '助手程式突然關掉了，再送一次就會接著做。' }] }) }
   })
 
   async function titleOf(id) {
@@ -377,11 +378,12 @@ function createAxonService(deps) {
   const HOST_EVENTS = {
     voiceSaved: ({ threadId }) => queuedVoice.delete(threadId),
     items: ({ threadId, items }) => pushItems(threadId, items),
-    settled: ({ threadId, failed, stopped }) => finish(threadId, { failed, stopped }),
+    settled: ({ threadId, failed, stopped }) => (checks.owns(threadId) ? checks.settled(threadId, failed ? '模型沒有回應' : '') : finish(threadId, { failed, stopped })),
     cancel: ({ rpc }) => dropAsks((ask) => ask.rpc === rpc)
   }
 
   const RPC = {
+    scheduleReport: ({ threadId, args }) => checks.report(threadId, args),
     ask: ({ threadId, rpc, args }) => new Promise((resolve) => {
       // 使用者要動滑鼠鍵盤才能回答，先還給他，不然一動就被當成打斷
       void cua?.releaseForeground(threadId)
@@ -402,7 +404,7 @@ function createAxonService(deps) {
       return getGlow().mark(args?.rect, args?.marks, ms)
     },
     convert: ({ args }) => deps.convert(args.path),
-    phone: ({ args }) => deps.phone(args.device, args.tool, args.args, ['act', 'photo'].includes(args.tool) ? 90000 : 45000),
+    phone: ({ args }) => deps.phone(args.device, args.tool, args.args, { act: 210000, photo: 90000 }[args.tool] || 45000),
     schedule: ({ threadId, args }) => schedule.apply(threadId, args),
     remember: async ({ args }) => {
       const reply = await memory.apply(args)
@@ -591,22 +593,66 @@ function createAxonService(deps) {
   const held = new Map()
   /** 正要開始做排程的對話 */
   const starting = new Set()
+  /** 條件連續這麼多次查不到就說一聲，不然使用者會以為一直沒成立 */
+  const MISSES = 3
+
+  const tellSchedules = () => { schedule.list().then((rows) => emit({ type: 'schedules', rows })).catch(() => {}) }
+
+  const checks = createScheduleCheck({
+    open: async (threadId, row) => {
+      const thread = await library.find(row.threadId)
+      // 這一步第一次會清暫存，資料夾要之後才開
+      const config = { ...await buildConfig(thread), check: true }
+      const sessionDir = path.join(tmpRoot, threadId)
+      fs.mkdirSync(sessionDir, { recursive: true })
+      await host.request('prompt', {
+        threadId, sessionDir, cwd: thread.cwd, pendingKey: '', pictures: [], config,
+        message: packUserText({ text: checkPrompt(row, row.last ? clock(row.last.at) : ''), now: nowText() })
+      })
+    },
+    close: async (threadId) => {
+      if (host.running()) {
+        await host.request('stop', { threadId })
+        await host.request('close', { threadId })
+      }
+      cuaUsers.delete(threadId)
+      cua?.releaseThread(threadId, cuaUsers.size > 0)
+      removeTreeSync(path.join(tmpRoot, threadId))
+    },
+    onChange: tellSchedules
+  })
+
+  /** 有條件的：先查，成立才往下做 */
+  async function checkFirst(row, when) {
+    const found = await checks.check(row)
+    if (!found) return
+    const misses = await schedule.noteCheck(row.id, found)
+    if (found.result === 'met') begin(row, when, found.reason)
+    else if (misses === MISSES) deps.notify('排程的條件一直查不到', `「${row.condition}」：${found.reason}`, row.threadId)
+  }
+
+  /** 真的提醒或動手 */
+  function begin(row, when, because = '') {
+    if (row.kind === 'remind') {
+      deps.notify(row.text, because || `提醒 · ${when}`, row.threadId, true)
+      void library.read()
+        .then(({ settings }) => (settings.remindVoice !== false ? remindVoice.speak(because ? `${row.text}。${because}` : row.text) : false))
+        .catch((err) => console.warn('[axon] remind voice:', err?.code || err?.message || 'ERR'))
+      return
+    }
+    held.set(row.id, { row, when: because ? `${when} · 條件成立：${because}` : when })
+    void runHeld(row.threadId)
+  }
 
   const schedule = createSchedule({
     read: async () => (await library.read()).schedules,
     write: library.setSchedules,
-    onChange: () => { schedule.list().then((rows) => emit({ type: 'schedules', rows })).catch(() => {}) },
+    onChange: tellSchedules,
+    running: checks.running,
     fire: (row, late) => {
       const when = `${describe(row)}${late ? `（原定 ${clock(late)}，那時 AxonDeck 沒開）` : ''}`
-      if (row.kind === 'remind') {
-        deps.notify(row.text, `提醒 · ${when}`, row.threadId, true)
-        void library.read()
-          .then(({ settings }) => (settings.remindVoice !== false ? remindVoice.speak(row.text) : false))
-          .catch((err) => console.warn('[axon] remind voice:', err?.code || err?.message || 'ERR'))
-        return
-      }
-      held.set(row.id, { row, when })
-      void runHeld(row.threadId)
+      if (!row.condition) { begin(row, when); return }
+      checkFirst(row, when).catch((error) => console.error('[axon] schedule check:', error?.message || error))
     }
   })
 
@@ -629,7 +675,10 @@ function createAxonService(deps) {
     await runHeld(threadId)
   }
 
-  const dropHeld = (match) => { for (const [id, { row }] of held) if (match(row)) held.delete(id) }
+  const dropHeld = (match) => {
+    for (const [id, { row }] of held) if (match(row)) held.delete(id)
+    checks.drop(match)
+  }
 
   /* ── 開一輪 ── */
 
@@ -680,9 +729,9 @@ function createAxonService(deps) {
   }
 
   /** 送一句話；忙的時候送就是插話 */
-  async function send({ id = DAILY, ...raw } = {}, fromOverlay = false, phone = '') {
+  async function send({ id = DAILY, ...raw } = {}, fromOverlay = false, phone = '', shots = []) {
     const threadId = String(id || DAILY)
-    const message = { ...checkMessage(raw), fromOverlay, phone, byHand: true }
+    const message = { ...checkMessage(raw), fromOverlay, phone, shots, byHand: true }
     bridge.resetHop(threadId)
     await start(threadId, message)
     if (threadId !== DAILY) await library.touch(threadId)
@@ -970,9 +1019,14 @@ function createAxonService(deps) {
     voiceAudio: pcDesk.audio,
     /** 手機的通話：`emit` 認得是哪一支，別支接手之後，舊的那支停不掉也送不進來 */
     phoneVoice: {
-      start: (threadId, emit, name) => phoneDesk.start(emit, threadId, name),
+      start: (threadId, emit, name, look) => phoneDesk.start(emit, threadId, name, look),
       stop: (emit) => phoneDesk.stopIf(emit),
-      audio: phoneDesk.audio
+      audio: phoneDesk.audio,
+      /** 助理面板打的字：知道他正看著哪個 App */
+      type: async (text, name, look) => {
+        const { note, shots } = await phoneDesk.seenOnPhone(String(text || ''), look)
+        return send({ text }, false, `${name || '手機'}。${note}`, shots)
+      }
     },
     wakeInstall: async () => { await wakeWord.install(); return state() },
     wakeRemove: async () => { wakeWord.remove(); await library.configure({ wakeWordEnabled: false }); return state() },
@@ -1007,6 +1061,12 @@ function createAxonService(deps) {
     },
     image: async (id, name) => { await checkThread(id); return readImage(library.sessionDir(id), String(name)) },
     cancelSchedule: async (id) => { dropHeld((row) => row.id === id); await schedule.cancel(id); return state() },
+    tuneSchedule: async (id, action) => {
+      if (!['pause', 'resume', 'run'].includes(action)) throw fail('BAD_SCHEDULE', '排程沒有這個動作')
+      if (action === 'pause') dropHeld((row) => row.id === id)
+      await schedule[action](id)
+      return state()
+    },
     checkSchedules: () => schedule.check(),
     configure,
     resources,

@@ -21,6 +21,7 @@ button.row:active, label.row:active { background: var(--surface-subtle); }
 .row-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15.5px; line-height: 1.4; overflow-wrap: anywhere; }
 .row-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--text-secondary); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .row-note:empty { display: none; }
+.schedules .row-note { -webkit-line-clamp: 8; white-space: pre-line; }
 .row-value { max-width: 48%; color: var(--text-secondary); font-size: 13.5px; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .row > .icon:last-child { width: 18px; height: 18px; }
 .row.is-picked, .row.is-picked > .icon:last-child { color: var(--accent-primary); }

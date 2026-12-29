@@ -8,11 +8,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Base64
 import android.view.Display
 import android.view.Gravity
@@ -31,54 +31,52 @@ class ControlService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private var pill: TextView? = null
     @Volatile private var stopped = false
-    /** 最近一次清單：編號 → 中心位置 */
-    @Volatile private var spots: List<Rect> = emptyList()
+    /** 最近一次交出去的清單，編號從 1 開始 */
+    @Volatile var seen: List<Spot> = emptyList(); private set
+    /** 畫面上次有動靜的時間 */
+    @Volatile private var movedAt = 0L
     private val hidePill = Runnable { removePill() }
 
     override fun onServiceConnected() { current = this; Ui.abilities?.invoke() }
     override fun onUnbind(intent: android.content.Intent?): Boolean { current = null; Ui.abilities?.invoke(); return super.onUnbind(intent) }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event?.packageName != packageName || Ui.visible) movedAt = SystemClock.uptimeMillis() }
     override fun onInterrupt() {}
 
-    fun observe(done: String = ""): JSONObject {
+    /** 只是看一眼：助理面板讓開，看完馬上回來 */
+    fun glimpse(): JSONObject {
+        AssistSession.stepAside(true)
+        return try { observe() } finally { AssistSession.stepAside(false) }
+    }
+
+    private fun observe(done: String = ""): JSONObject {
         needUnlocked()
-        val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
-        val items = JSONArray()
-        val rects = mutableListOf<Rect>()
-        for (window in windows.sortedByDescending { it.layer }) if (window.root?.packageName != packageName || Ui.visible) window.root?.let { collect(it, screen, items, rects) }
-        spots = rects
-        val shot = capture()
-        return JSONObject().put("items", items).put("done", done).put("app", rootInActiveWindow?.packageName?.toString().orEmpty()).put("jpeg", shot)
+        val page = watching { settle(1500); page() }
+        seen = page.spots
+        return JSONObject().put("items", page.items()).put("text", page.text()).put("done", done).put("app", page.app).put("jpeg", capture())
+    }
+
+    fun page(): Page = ScreenReader(this).read()
+
+    /** 平常只聽換頁，操作時才聽每個小變化，不然整天都在耗電 */
+    private fun <T> watching(work: () -> T): T {
+        listen(MOVES, 50)
+        return try { work() } finally { listen(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, 200) }
+    }
+
+    private fun listen(types: Int, gap: Long) { serviceInfo = serviceInfo.apply { eventTypes = types; notificationTimeout = gap } }
+
+    /** 等畫面停下來：連續 [QUIET_MS] 沒有動靜。影片、倒數這種一直在動的，等到 [most] 就不等了 */
+    fun settle(most: Long = 2500) {
+        val from = SystemClock.uptimeMillis()
+        while (!stopped) {
+            val now = SystemClock.uptimeMillis()
+            if (now - from > most || now - maxOf(movedAt, from) > QUIET_MS) return
+            Thread.sleep(40)
+        }
     }
 
     /** 鎖著時不看也不碰：點下去會變成在鎖定畫面亂按 */
     private fun needUnlocked() { if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw Refused("手機鎖著，要使用者自己解鎖") }
-
-    private fun collect(node: AccessibilityNodeInfo, screen: Rect, items: JSONArray, rects: MutableList<Rect>) {
-        if (rects.size >= MAX_ITEMS || !node.isVisibleToUser) return
-        val kind = when {
-            node.isEditable -> "輸入框"
-            node.isCheckable -> if (node.isChecked) "開關（開）" else "開關（關）"
-            node.isClickable -> "按鈕"
-            node.isScrollable -> "可捲動"
-            else -> null
-        }
-        val box = Rect().also(node::getBoundsInScreen)
-        if (kind != null && box.intersect(screen) && box.width() > 8 && box.height() > 8) {
-            rects += Rect(box)
-            items.put(JSONObject().put("id", rects.size).put("kind", kind).put("name", if (node.isPassword) "（密碼）" else nameOf(node))
-                .put("box", JSONArray(listOf(box.left * 1000 / screen.width(), box.top * 1000 / screen.height(), box.right * 1000 / screen.width(), box.bottom * 1000 / screen.height()))))
-        }
-        for (index in 0 until node.childCount) node.getChild(index)?.let { collect(it, screen, items, rects) }
-    }
-
-    /** 按鈕自己常常沒有字，字在裡面的小元件 */
-    private fun nameOf(node: AccessibilityNodeInfo, depth: Int = 0): String {
-        val own = listOf(node.text, node.contentDescription, if (node.isEditable) node.hintText else null).firstOrNull { !it.isNullOrBlank() }?.toString()
-        if (own != null) return own.replace('\n', ' ').take(80)
-        if (depth >= 3) return ""
-        return (0 until node.childCount).mapNotNull { node.getChild(it) }.map { nameOf(it, depth + 1) }.filter(String::isNotEmpty).joinToString(" ").take(80)
-    }
 
     private fun capture(): String {
         val wait = CountDownLatch(1)
@@ -105,49 +103,29 @@ class ControlService : AccessibilityService() {
         return encoded
     }
 
-    fun act(steps: JSONArray): JSONObject {
+    fun act(steps: JSONArray, openApp: (String) -> String): JSONObject {
         if (steps.length() == 0) throw Refused("沒有給要做的動作")
         needUnlocked()
         stopped = false
+        AssistSession.stepAside(true)
         showPill()
-        var count = 0
+        val run = StepRunner(this, openApp)
         try {
-            for (index in 0 until steps.length()) {
-                if (stopped) throw Refused("使用者按了停止，做到第 $count 步。等他開口再繼續")
-                needUnlocked()
-                step(steps.getJSONObject(index))
-                count++
-                Thread.sleep(350)
-            }
-            Thread.sleep(700)
-            return observe("做完 $count 步。")
+            watching { run.all(steps) }
+            return observe(run.report()).put("found", run.found)
         } finally {
             main.removeCallbacks(hidePill)
             main.postDelayed(hidePill, 6000)
         }
     }
 
-    private fun step(row: JSONObject) {
-        val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
-        fun point(x: String, y: String): Pair<Float, Float> {
-            val at = row.optInt("id", 0)
-            if (at > 0 && x == "x") return spots.getOrNull(at - 1)?.let { it.exactCenterX() to it.exactCenterY() } ?: throw Refused("沒有編號 $at，先 observe 再操作")
-            if (!row.has(x) || !row.has(y)) throw Refused("${row.optString("op")} 要給 id 或座標")
-            return (row.getDouble(x) / 1000 * screen.width()).toFloat() to (row.getDouble(y) / 1000 * screen.height()).toFloat()
-        }
-        when (val op = row.getString("op")) {
-            "tap" -> point("x", "y").let { (x, y) -> gesture(x, y, x, y, 60) }
-            "long_press" -> point("x", "y").let { (x, y) -> gesture(x, y, x, y, 700) }
-            "swipe" -> {
-                val (x1, y1) = point("x1", "y1")
-                val (x2, y2) = point("x2", "y2")
-                gesture(x1, y1, x2, y2, row.optLong("ms", 320).coerceIn(80, 3000))
-            }
-            "type" -> type(row, if (row.has("id") || row.has("x")) point("x", "y") else null)
-            "key" -> key(row.optString("key"))
-            "wait" -> { val until = System.currentTimeMillis() + row.optLong("ms", 800).coerceIn(50, 5000); while (!stopped && System.currentTimeMillis() < until) Thread.sleep(50) }
-            else -> throw Refused("不認得的動作：$op")
-        }
+    /** Axon 講完了：不用再等它的下一步 */
+    fun rest() { main.removeCallbacks(hidePill); hidePill.run() }
+
+    /** 還可不可以繼續做 */
+    fun check() {
+        if (stopped) throw Refused("使用者按了停止。等他開口再繼續")
+        needUnlocked()
     }
 
     /** 提示條剛好擋在要點的地方：先讓開，不然會按到自己的「停止」 */
@@ -159,6 +137,9 @@ class ControlService : AccessibilityService() {
         Thread.sleep(120)
         return true
     }
+
+    /** 起點跟終點一樣就是點一下 */
+    fun swipe(from: Pair<Float, Float>, to: Pair<Float, Float>, ms: Long) = gesture(from.first, from.second, to.first, to.second, ms)
 
     private fun gesture(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) {
         val aside = stepAside(minOf(y1, y2))
@@ -177,24 +158,24 @@ class ControlService : AccessibilityService() {
         if (!sent || !done) throw Refused("使用者正在碰螢幕，這一步沒做。等他開口再繼續")
     }
 
-    private fun type(row: JSONObject, at: Pair<Float, Float>?) {
-        if (at != null) { gesture(at.first, at.second, at.first, at.second, 60); Thread.sleep(500) }
-        val field = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw Refused("沒有選到輸入框，先點它")
-        if (field.isPassword) throw Refused("這是密碼欄，請使用者自己輸入")
+    fun type(row: JSONObject, at: Pair<Float, Float>?) {
+        if (at != null) { swipe(at, at, 60); settle() }
+        val field = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw Missed("沒有選到輸入框，先點它")
+        if (field.isPassword) throw Missed("這是密碼欄，請使用者自己輸入")
         val before = if (row.optBoolean("clear") || field.isShowingHintText) "" else field.text?.toString().orEmpty()
         val text = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, before + row.optString("text")) }
-        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)) throw Refused("這個輸入框不讓別的程式打字")
+        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)) throw Missed("這個輸入框不讓別的程式打字")
         if (row.optBoolean("submit")) { Thread.sleep(200); field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }
     }
 
-    private fun key(name: String) {
+    fun key(name: String) {
         val action = when (name) {
             "back" -> GLOBAL_ACTION_BACK
             "home" -> GLOBAL_ACTION_HOME
             "recents" -> GLOBAL_ACTION_RECENTS
             "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
             "enter" -> { findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id); return }
-            else -> throw Refused("不認得的按鍵：$name")
+            else -> throw Missed("不認得的按鍵：$name")
         }
         performGlobalAction(action)
     }
@@ -222,6 +203,7 @@ class ControlService : AccessibilityService() {
     fun halt() { stopped = true; removePill() }
 
     private fun removePill() {
+        AssistSession.stepAside(false)
         main.post {
             pill?.let { getSystemService(WindowManager::class.java).removeView(it) }
             pill = null
@@ -229,7 +211,8 @@ class ControlService : AccessibilityService() {
     }
 
     companion object {
-        private const val MAX_ITEMS = 90
+        private const val QUIET_MS = 300L
+        private const val MOVES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
         private const val SHOT_WIDTH = 720
         @Volatile var current: ControlService? = null; private set
     }

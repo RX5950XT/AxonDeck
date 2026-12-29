@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 鎖著的時候不叫出來：面板能看對話、能操作電腦，不能讓撿到手機的人用 -->
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="app.axondeck.mobile.SpeechRelay"
+    android:sessionService="app.axondeck.mobile.AssistSessionService"
+    android:settingsActivity="app.axondeck.mobile.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="false"
+    android:supportsLocalInteraction="false" />

@@ -4,9 +4,9 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**，另有 **Android** 手機版可以遠端操作：AI 對話、Axon 語音與電腦操控助手、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、手勢滑鼠、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v2.2.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v2.3.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
-> **v2.2.0**：用量統計整頁重做，掃描時不再卡頓；Claude Code 改用別家模型、OpenCode 供應商集中到「AI 設定 › 模型管理」；日期都改用同一個日曆。螢幕翻譯與 PDF 翻譯可以在 Mac 用了（PDF 翻譯限 Apple 晶片），Linux 的終端機在重開 App 後不會中斷。修好 Android 手機版按「掃描配對」就當機。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
+> **v2.3.0**：Android 手機可以把 Google 助理換成 Axon（角落滑入或說「Hey Axon」，用講的、打字都行，看得懂手機現在的畫面）；排程可以加條件，例如「會下雨才提醒」；Axon 語音重做，接通更快、答案更準；手機一支可配對多台電腦；設定與資料可以整包搬到新電腦。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝
 
@@ -26,7 +26,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 | 頁面 | 做什麼 |
 |---|---|
 | **Super Intelligence** | AI 對話（雲端／本機模型）、六家網頁版 AI、Telegram（最多 4 格並排）、專案工作區＋終端機＋內建瀏覽器 |
-| **Axon** | 主對話＋頻道式 AI 助手：打字、喊喚醒詞或快捷鍵叫出懸浮視窗端到端即時語音對話；會查網路、讀寫檔案、下指令、看螢幕並發光框出目標、前景／背景操控電腦、排程提醒與呼叫 App 內各項功能；刪檔、寄信預設直接做，清空磁碟、關機、用 MCP 付款前才會先問 |
+| **Axon** | 主對話＋頻道式 AI 助手：打字、喊喚醒詞或快捷鍵叫出懸浮視窗端到端即時語音對話；會查網路、讀寫檔案、下指令、看螢幕並發光框出目標、前景／背景操控電腦、排程提醒（可以加條件，例如「會下雨才提醒」）與呼叫 App 內各項功能；刪檔、寄信預設直接做，清空磁碟、關機、用 MCP 付款前才會先問 |
 | **瀏覽器** | 內建瀏覽器，支援 Chrome 擴充功能 |
 | **檔案** | 整機檔案總管：分頁、雙欄、真縮圖、資料夾大小、資源回收筒、整機搜尋、ZIP 與手機瀏覽 |
 | **語音轉文字** | 檔案轉錄、錄音機、即時字幕、全域語音輸入 |
@@ -88,6 +88,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 
 - **Agent**：專案、舊對話、檔案與改動；開新對話選工具、模型和思考強度，打 `@` 選檔案、`/` 選指令，它問問題時直接按選項，也能切到完整的終端機畫面。輸入框下面寫著現在的模型和思考強度，做到一半也能點開換；上下文用了多少在右上角選單。整頁往右滑就拉出側邊欄，專案可以分類、長按拖著排。
 - **Axon**：主對話、頻道、排程、收藏；按麥克風就能直接用講的，查資料和動手的事由電腦上的背景助手做完再唸給你聽，跟電腦上的語音各講各的、不會互相打斷；操作電腦時螢幕會亮邊框提醒。在手機端允許的項目，Axon 也能用你的手機：看電量、開 App、設鬧鐘、互傳檔案；打開後還能找照片與檔案、拍照、查聯絡人、看和加行程、看和傳簡訊、看通話和打電話、讀和回通知、定位、看使用時間、看步數、看藍牙裝置和電量、調亮度與靜音、看畫面與點按。每一項都能單獨開關，傳簡訊、打電話、回訊息、刪行程之前一定先問你。
+- **手機助理**：到「用量與設定 › 這支手機 › 手機助理」把系統的助理換成 AxonDeck，之後從左下角或右下角往中間滑就叫出 Axon，直接講話，或按鍵盤圖示改用打字；問「這個畫面在講什麼」，它看的就是你手機現在的畫面。可以另外打開說「Hey Axon」叫它（在手機上辨識，不上傳）：平常螢幕亮著、沒鎖時聽；「鎖著時也聽」要自己開，預設只在充電時聽，聽到會亮螢幕請你解鎖。
 - **用量與設定**：各家額度（可切換 Claude 帳號、用掉重置次數）、花費統計圖表、額度顯示、AI 設定（模型、供應商、MCP、Skills、外掛…）、主題、通知。
 
 連線全程端到端加密（Noise 協議，配對時掃 QR），中間的伺服器只看得到亂碼。第一次要做兩件事：
@@ -95,7 +96,7 @@ macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 
 1. **架中繼站**：在一台一直開著的 Linux 伺服器編譯 `native/axondeck-relay`（`cargo build --release`），放到 `/opt/axondeck-relay/`；`/etc/axondeck-relay.env` 寫 `AXON_RELAY_PORT` 與 `AXON_RELAY_KEY`（自己產生的長亂碼），用 `deploy/axondeck-relay.service` 開機自動跑，防火牆放行那個 TCP 埠。它很小，最便宜的主機就夠。
 2. **配對**：電腦「設定 › 手機連線」填位址與通行碼、打開開關，按「配對新手機」，用手機掃 QR。一支手機可以配對好幾台電腦，在側邊欄最上面切換。要讓 Axon 讀通知、看簡訊或操作手機，但系統說「受限制的設定」時：App 資訊右上角 ⋮ ›「允許受限制的設定」。
 
-APK 在 [Releases](https://github.com/RX5950XT/AxonDeck/releases) 下載。自己編：`npm run mobile:web`，再到 `mobile/android` 跑 `gradlew assembleRelease`（要 JDK 17 與 Android SDK；簽章用環境變數 `AXONDECK_KEYSTORE`、`AXONDECK_KEYSTORE_PASSWORD`、`AXONDECK_KEY_ALIAS`）。
+APK 在 [Releases](https://github.com/RX5950XT/AxonDeck/releases) 下載。自己編：`npm run mobile:web`，再到 `mobile/android` 跑 `gradlew assembleRelease`（要 JDK 17 與 Android SDK，第一次會下載喚醒詞引擎；簽章用環境變數 `AXONDECK_KEYSTORE`、`AXONDECK_KEYSTORE_PASSWORD`、`AXONDECK_KEY_ALIAS`）。
 
 ## 推薦本地模型
 
@@ -134,4 +135,4 @@ CI：推 `master` 時 GitHub Actions 自動在 macOS（arm64＋x64，打包＋�
 
 ## 授權
 
-GPL-3.0（內建瀏覽器的 Chrome 擴充功能支援使用 [electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)，授權為 GPL-3.0），全文見 [LICENSE](./LICENSE)。「收音與鏡頭」的虛擬鏡頭改自 [CamLights](https://github.com/pdinsd/CamLights)（Apache-2.0），按需下載之本機模型包含 [DPDFNet](https://huggingface.co/Ceva-IP/DPDFNet)（Apache-2.0）、[Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting)（GPL-3.0）、MediaPipe Selfie（Apache-2.0）、[YuNet](https://huggingface.co/opencv/face_detection_yunet)（MIT）、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) Zipformer KWS（Apache-2.0）、[RTMPose / RTMDet](https://github.com/open-mmlab/mmpose)（Apache-2.0）與 [HaGRID](https://github.com/ai-forever/dynamic_gestures)（Apache-2.0），首次使用時才下載。原生媒體播放器相依元件授權見 `resources/media-NOTICE.txt`。術語庫資料來自國家教育研究院學術名詞（[政府資料開放平臺](https://data.gov.tw/)，政府資料開放授權條款第 1 版）。
+GPL-3.0（內建瀏覽器的 Chrome 擴充功能支援使用 [electron-chrome-extensions](https://github.com/samuelmaddock/electron-browser-shell)，授權為 GPL-3.0），全文見 [LICENSE](./LICENSE)。「收音與鏡頭」的虛擬鏡頭改自 [CamLights](https://github.com/pdinsd/CamLights)（Apache-2.0），按需下載之本機模型包含 [DPDFNet](https://huggingface.co/Ceva-IP/DPDFNet)（Apache-2.0）、[Robust Video Matting](https://github.com/PeterL1n/RobustVideoMatting)（GPL-3.0）、MediaPipe Selfie（Apache-2.0）、[YuNet](https://huggingface.co/opencv/face_detection_yunet)（MIT）、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) Zipformer KWS（Apache-2.0）、[RTMPose / RTMDet](https://github.com/open-mmlab/mmpose)（Apache-2.0）與 [HaGRID](https://github.com/ai-forever/dynamic_gestures)（Apache-2.0），首次使用時才下載（手機版的 sherpa-onnx 包在 APK 裡）。手機各 App 的操作說明改寫自 [Mika](https://github.com/wangzan101/Mika)（Apache-2.0，Copyright 2026 wangzan101）。原生媒體播放器相依元件授權見 `resources/media-NOTICE.txt`。術語庫資料來自國家教育研究院學術名詞（[政府資料開放平臺](https://data.gov.tw/)，政府資料開放授權條款第 1 版）。

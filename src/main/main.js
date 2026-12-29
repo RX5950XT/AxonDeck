@@ -3294,6 +3294,7 @@ registerAxonIpc({
     openPlace: (...args) => loadAxon().openPlace(...args),
     image: (...args) => loadAxon().image(...args),
     cancelSchedule: (...args) => loadAxon().cancelSchedule(...args),
+    tuneSchedule: (...args) => loadAxon().tuneSchedule(...args),
     configure: (...args) => loadAxon().configure(...args),
     resources: (...args) => loadAxon().resources(...args),
     saveMemory: (...args) => loadAxon().saveMemory(...args)

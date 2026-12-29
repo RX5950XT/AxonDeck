@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Intent
-import android.graphics.Color
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -37,7 +36,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
-import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import androidx.webkit.WebViewCompat
 import com.google.mlkit.common.MlKitException
@@ -46,7 +44,6 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
 
 /** 外殼：介面是打包在 App 裡的網頁（`mobile/web`），這裡給它連線、震動、權限這些網頁做不到的事 */
@@ -72,7 +69,7 @@ class MainActivity : ComponentActivity() {
         filesWanted = null
         photo = null
     }
-    private val askPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tellAbilities() }
+    private val askPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tellAbilities(); AssistService.refresh() }
     /** 網頁在等麥克風的那一次 */
     private var micWanted: PermissionRequest? = null
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -135,32 +132,16 @@ class MainActivity : ComponentActivity() {
 
     /* ── 網頁 ── */
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun openPage() {
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        web = WebView(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalScrollBarEnabled = false
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                allowFileAccess = false
-                allowContentAccess = false
-                textZoom = 100
-                // Axon 的聲音是電腦送來才播的，不是手指按下去的那一刻
-                mediaPlaybackRequiresUserGesture = false
-                setSupportZoom(false)
-            }
-        }
+        web = WebHost.view(this)
         frame.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        val assets = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
+        val assets = WebHost.assets(this)
         web.webViewClient = object : WebViewClientCompat() {
             /** 網頁不准自己上網：對話內容要是夾了外部圖片或程式，也送不出任何東西 */
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 if (request.url.scheme == "data" || request.url.scheme == "blob") null
-                else if (request.url.host != HOST) WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-                else if (request.url.path == "/visual") visual()
+                else if (request.url.host != HOST) WebHost.refuse()
+                else if (request.url.path == "/visual") WebHost.visual(this@MainActivity)
                 else if (request.url.path?.startsWith("/shared/") == true) shared(request.url.lastPathSegment.orEmpty())
                 else assets.shouldInterceptRequest(request.url)
 
@@ -238,13 +219,9 @@ class MainActivity : ComponentActivity() {
         return JSONObject().put("top", top / density).put("bottom", bottom / density).put("keyboard", keyboard)
     }
 
-    /** Axon 畫的圖放在這個框：可以跑程式但完全沒有網路（跟電腦版 `axon/visual.js` 同一套規矩） */
-    private fun visual() = WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Content-Security-Policy" to VISUAL_POLICY, "Cache-Control" to "no-store"),
-        assets.open("www/visual.html"))
-
     private fun shared(name: String): WebResourceResponse {
         val file = File(sharedDir(), File(name).name)
-        return if (file.isFile) WebResourceResponse(null, null, file.inputStream()) else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        return if (file.isFile) WebResourceResponse(null, null, file.inputStream()) else WebHost.refuse(404, "Not Found")
     }
 
     private fun sharedDir() = File(cacheDir, "shared").apply { mkdirs() }
@@ -406,6 +383,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applySetting(name: String, on: Boolean) {
         if (name == "secure") secure(on)
+        if (name.startsWith("hey")) { if (name == "heyAxon" && on && !LinkService.canHear(this)) askPermission.launch(arrayOf(Manifest.permission.RECORD_AUDIO)); AssistService.refresh() }
         tellAbilities()
     }
 
@@ -423,6 +401,7 @@ class MainActivity : ComponentActivity() {
             "system" -> startActivity(if (Settings.System.canWrite(this)) Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) else Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
             "battery" -> @SuppressLint("BatteryLife") startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             "app" -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            "assistant" -> startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
             else -> PhoneTools.ASKS[what]?.let { askPermission.launch(it.toTypedArray()) }
         }
     }
@@ -434,6 +413,7 @@ class MainActivity : ComponentActivity() {
         Ui.event("native:abilities", JSONObject().put("groups", groups)
             .put("notify", saver.granted(Manifest.permission.POST_NOTIFICATIONS)).put("locationAlways", saver.granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
             .put("battery", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
+            .put("assistant", AssistService.chosen(this)).put("canHear", LinkService.canHear(this))
             .put("canLock", getSystemService(KeyguardManager::class.java).isDeviceSecure)
             .put("device", "${Build.MODEL}，Android ${Build.VERSION.RELEASE}").put("version", BuildConfig.VERSION_NAME)
             .put("settings", JSONObject(SETTINGS.mapValues { (name, fallback) -> vault.setting(name, fallback) })))
@@ -488,8 +468,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val MAX_SHARE = 200L * 1024 * 1024
-        const val HOST = "appassets.androidplatform.net"
-        const val VISUAL_POLICY = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'"
-        val SETTINGS = mapOf("haptics" to true, "keepLink" to true, "noticeWork" to true, "noticeAxon" to true, "lock" to false, "secure" to false)
+        const val HOST = WebHost.HOST
+        val SETTINGS = mapOf("haptics" to true, "keepLink" to true, "noticeWork" to true, "noticeAxon" to true, "lock" to false, "secure" to false, "heyAxon" to false, "heyLocked" to false, "heyCharging" to true)
     }
 }

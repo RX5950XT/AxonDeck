@@ -20,6 +20,13 @@ export function phonePage(box, enter, abilitiesNow) {
     const open = abilities.groups.filter((row) => row.on && row.ready).length
     box.replaceChildren(
       card(listRow({ label: 'Axon 能用這支手機做什麼', value: `${open} 項`, more: true, run: () => enter('Axon 能用的手機功能', (next) => powers(next, abilitiesNow())) })),
+      el('h3', 'section', '手機助理'),
+      card(
+        listRow({ label: '取代 Google 助理', note: abilities.assistant ? '從左下角或右下角往中間滑，就叫出 Axon' : '在系統的「預設數位助理應用程式」選 AxonDeck', value: abilities.assistant ? '已設定' : '', more: true, run: () => native('permit', 'assistant') }),
+        abilities.assistant && switchRow({ label: '說「Hey Axon」叫它', note: now.heyAxon && !abilities.canHear ? '還要允許麥克風' : '螢幕亮著、沒鎖時聽', on: now.heyAxon, change: (next) => set('heyAxon', next) }),
+        abilities.assistant && now.heyAxon && switchRow({ label: '鎖著時也聽', note: '聽到會亮螢幕請你解鎖', on: now.heyLocked, change: (next) => set('heyLocked', next) }),
+        abilities.assistant && now.heyAxon && now.heyLocked && switchRow({ label: '鎖著時只在充電才聽', note: '關掉就整天都聽，明顯比較耗電', on: now.heyCharging, change: (next) => set('heyCharging', next) })
+      ),
       el('h3', 'section', '通知'),
       card(
         switchRow({ label: '做完、等我回答時通知', on: now.noticeWork, change: (next) => set('noticeWork', next) }),

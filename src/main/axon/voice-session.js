@@ -38,7 +38,7 @@ const VOICE_TOOLS = Object.freeze([
   }
 ])
 
-function buildInstructions({ threadLabel, isMain, onPhone, globalMemory, threadMemory, channelsSummary, recentSummary, screensSummary }) {
+function buildInstructions({ threadLabel, isMain, onPhone, phoneScreen, globalMemory, threadMemory, channelsSummary, recentSummary, screensSummary }) {
   const where = isMain ? '「主對話」' : `頻道「# ${threadLabel || ''}」`
   const parts = [
     `你是 Axon 的耳朵和嘴巴，正用語音跟使用者在${where}講話。真正會看、會查、會想、會動手的是背景助手。你負責把使用者的話傳給它，再把它的答案唸出來。對使用者來說你們是同一個 Axon。`,
@@ -60,7 +60,11 @@ function buildInstructions({ threadLabel, isMain, onPhone, globalMemory, threadM
 - 使用者質疑或糾正時辯解。馬上用 ask_agent，把他的說法和原本的說法都寫進去；它的結論不一樣就直接承認剛剛講錯。`,
     `說話：繁體中文、臺灣用語、自然口語，短短的。不唸 Markdown、程式碼、網址、工具名稱。使用者停下來想很正常，不要催，也不要自己掛斷；他明確說要結束才呼叫 end_voice，再道別一句。`
   ]
-  if (onPhone) parts.push('使用者正用手機跟你講話，人可能不在電腦前。「畫面」指的是電腦的畫面。電腦照常可以操作，要做的事一樣傳給背景助手。')
+  if (onPhone) {
+    parts.push(phoneScreen
+      ? '使用者正用手機，在某個 App 上叫你出來，人可能不在電腦前。他說「這個」「這頁」「畫面」指的是手機上正在看的東西：用 ask_agent，screen 填「目前」，系統會附上手機畫面。明講「電腦」才是電腦的畫面。'
+      : '使用者正用手機跟你講話，人可能不在電腦前。「畫面」指的是電腦的畫面。電腦照常可以操作，要做的事一樣傳給背景助手。')
+  }
   if (screensSummary) parts.push(`螢幕配置：${screensSummary}`)
   if (channelsSummary) parts.push(`主對話與現有頻道目錄（含名稱與實際路徑）：\n${channelsSummary}`)
   if (globalMemory) parts.push(`使用者長期記憶：\n${globalMemory}`)

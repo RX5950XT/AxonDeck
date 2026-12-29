@@ -46,7 +46,7 @@ async function onlyOnce(agent, sessionId) {
 /**
  * @param {{ screens: any, files: any, terminal: () => any, workspace: () => any, providers: () => Promise<any>,
  *   welcome: () => Promise<any>, call: (channel: string, link: any, args: any[]) => Promise<any>, setTheme: (theme: string) => any,
- *   voice: () => { start: (threadId: string, emit: (payload: any) => void) => Promise<any>, stop: (emit: any) => any, audio: (emit: any, b64: string) => any } }} deps
+ *   voice: () => { start: (threadId: string, emit: (payload: any) => void) => Promise<any>, stop: (emit: any) => any, audio: (emit: any, b64: string) => any, type: (text: string, name: string, look: () => Promise<any>) => Promise<any> } }} deps
  */
 function createMethods({ screens, files, terminal, workspace, providers, welcome, call, setTheme, voice }) {
   /** @type {Map<any, { stop: () => void, spot: () => Promise<any> }>} */
@@ -149,17 +149,19 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
 
   /** 正在用手機跟 Axon 講話的連線，與送聲音回去的那條路 @type {Map<any, (payload: any) => void>} */
   const calls = new Map()
+  /** 助理面板叫出來那一刻的手機畫面 */
+  const lookOf = (link) => () => link.ask('look', {}, 8000)
   function hangUp(link) {
     const emit = calls.get(link)
     calls.delete(link)
     if (emit) voice().stop(emit)
     return true
   }
-  async function dial(link, threadId) {
+  async function dial(link, threadId, options) {
     hangUp(link)
     const emit = (payload) => link.event('axon:voice', payload)
     calls.set(link, emit)
-    const result = await voice().start(String(threadId || 'daily'), emit, link.sender.phone?.name).catch((error) => { if (calls.get(link) === emit) calls.delete(link); throw error })
+    const result = await voice().start(String(threadId || 'daily'), emit, link.sender.phone?.name, options?.look === true ? lookOf(link) : null).catch((error) => { if (calls.get(link) === emit) calls.delete(link); throw error })
     // 接通前手機就斷線了：不收掉會一直開著計費
     if (!link.open) hangUp(link)
     return result
@@ -189,6 +191,7 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
     }),
     'remote:voiceStart': dial,
     'remote:voiceStop': hangUp,
+    'remote:assistSend': (link, text) => voice().type(text, link.sender.phone?.name, lookOf(link)),
     'remote:voiceAudio': (link, data) => { const emit = calls.get(link); return Boolean(emit && voice().audio(emit, data)) },
     'remote:uploadBegin': (link, name) => files.begin(name),
     'remote:uploadPart': (link, id, data) => files.append(id, data),

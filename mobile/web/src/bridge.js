@@ -12,7 +12,8 @@ const LOST = '跟電腦的連線斷了，連上後再試一次。'
 const waiting = new Map()
 /** @type {Map<string, Set<(payload: any) => void>>} */
 const listeners = new Map()
-let serial = 0
+/** App 本體與助理面板共用一條連線，回覆兩頁都收得到：編號錯開才不會認錯 */
+let serial = location.pathname.endsWith('assist.html') ? 1e9 : 0
 
 export const link = { state: 'off', welcome: null }
 

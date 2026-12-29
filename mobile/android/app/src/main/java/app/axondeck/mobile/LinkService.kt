@@ -147,7 +147,7 @@ class LinkService : Service() {
         unlink()
         tools.close()
         worker.shutdownNow()
-        if (current === this) current = null
+        if (current === this) { current = null; Ui.state(state()) } // 畫面還留著的話，別讓它以為還連著
         super.onDestroy()
     }
 
@@ -193,10 +193,10 @@ object Ui {
     private var screen: Any? = null
     /** 系統權限變了，請畫面重報一次 */
     @Volatile var abilities: (() -> Unit)? = null
-    private var pageOf: Any? = null
     /** 正在看哪個終端機／對話：那一個做完就不用再跳通知 */
     @Volatile var watching = ""
-    @Volatile private var page: ((String) -> Unit)? = null
+    /** App 本體與助理面板各一頁，說的話兩邊都送 */
+    private val pages = java.util.concurrent.ConcurrentHashMap<Any, (String) -> Unit>()
 
     fun show(owner: Any) { screen = owner; visible = true }
     /** @return 真的沒有畫面了 */
@@ -205,10 +205,10 @@ object Ui {
         visible = false
         return true
     }
-    fun attach(owner: Any, send: (String) -> Unit) { pageOf = owner; page = send }
-    fun detach(owner: Any) { if (pageOf === owner) { pageOf = null; page = null } }
+    fun attach(owner: Any, send: (String) -> Unit) { pages[owner] = send }
+    fun detach(owner: Any) { pages.remove(owner) }
     fun later(work: () -> Unit) { main.post(work) }
-    fun post(json: String) { if (page != null) main.post { page?.invoke(json) } }
+    fun post(json: String) { if (pages.isNotEmpty()) main.post { pages.values.forEach { it(json) } } }
     fun state(state: String) = post(JSONObject().put("e", "native:state").put("p", JSONObject().put("state", state).put("welcome", LinkService.welcome() ?: JSONObject.NULL)).toString())
     fun computers() = event("native:computers", App.instance.vault.computers())
     fun event(name: String, payload: Any?) = post(JSONObject().put("e", name).put("p", payload ?: JSONObject.NULL).toString())

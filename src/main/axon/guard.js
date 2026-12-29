@@ -146,7 +146,8 @@ const MCP_PAY_RE = /(?:^|_)(?:pay|payment|purchase|buy|checkout|subscribe|transf
 const LABELS = Object.freeze({
   disk: '會清空或格式化整顆磁碟／根目錄',
   power: '會關機、重開機或登出電腦',
-  pay: '會花錢'
+  pay: '會花錢',
+  send: '會用你的手機送出去或刪掉東西'
 })
 
 /** @param {string} text @returns {keyof typeof LABELS | null} */
@@ -167,6 +168,11 @@ function checkMcp(name, hints = {}) {
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toLowerCase()
   return MCP_PAY_RE.test(tool) ? 'pay' : null
 }
+
+/** 手機上做了收不回來的：傳給別人、打出去、刪行程。通知和簡訊是別人寫的，不能只靠模型自己忍住 */
+const PHONE_ASKS = new Set(['sms_send', 'call', 'notice_reply', 'calendar_delete'])
+/** @param {string} action @returns {keyof typeof LABELS | null} */
+const checkPhone = (action) => (PHONE_ASKS.has(action) ? 'send' : null)
 
 /** 問句：「可以嗎」「是不是會刪檔案」都還沒答應 */
 const ASKING_RE = /[?？嗎吗呢]|什麼|什么|怎麼|怎么|為何|为何|為什|为什|是不是|會不會|会不会|能不能|可不可以|要不要/
@@ -190,4 +196,4 @@ function readConsent(raw) {
   return parts.every((part) => YES_RE.test(part)) ? 'yes' : ''
 }
 
-module.exports = { LABELS, checkShell, sendsInput, checkMcp, readConsent }
+module.exports = { LABELS, checkShell, sendsInput, checkMcp, checkPhone, readConsent }

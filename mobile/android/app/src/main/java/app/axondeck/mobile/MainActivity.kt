@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
         micWanted?.let { if (granted) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
         micWanted = null
     }
+    /** 有宣告相機權限的 App，叫系統相機之前也要先拿到權限 */
+    private var openCamera: ((Boolean) -> Unit)? = null
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> openCamera?.invoke(granted); openCamera = null; tellAbilities() }
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = Ui.event("native:back", null)
     }
@@ -195,12 +198,12 @@ class MainActivity : ComponentActivity() {
             override fun onShowFileChooser(view: WebView, wanted: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 filesWanted?.onReceiveValue(null)
                 filesWanted = wanted
-                val intent = if (params.isCaptureEnabled) camera() else params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-                runCatching { pickFiles.launch(intent) }.onFailure {
-                    filesWanted = null
-                    photo = null
-                    wanted.onReceiveValue(null)
-                    android.widget.Toast.makeText(this@MainActivity, "手機沒有可以用的相機或檔案 App", android.widget.Toast.LENGTH_LONG).show()
+                val open = { intent: () -> Intent -> runCatching { pickFiles.launch(intent()) }.onFailure { noFiles("手機沒有可以用的相機或檔案 App") } }
+                if (!params.isCaptureEnabled) open { params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) }
+                else if (saver.granted(Manifest.permission.CAMERA)) open(::camera)
+                else {
+                    openCamera = { granted -> if (granted) open(::camera) else noFiles("要允許相機才能拍照") }
+                    askCamera.launch(Manifest.permission.CAMERA)
                 }
                 // 已經回覆過了：再回 false，系統會再回一次而整個 App 關掉
                 return true
@@ -252,6 +255,14 @@ class MainActivity : ComponentActivity() {
         val file = File(folder, "photo-${System.currentTimeMillis()}.jpg")
         photo = FileProvider.getUriForFile(this, "$packageName.files", file)
         return Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+    }
+
+    /** 沒選成：一定要回網頁一聲，不然下次按不動 */
+    private fun noFiles(why: String) {
+        filesWanted?.onReceiveValue(null)
+        filesWanted = null
+        photo = null
+        android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun openOutside(uri: Uri) {
@@ -405,9 +416,14 @@ class MainActivity : ComponentActivity() {
             "control" -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             "notices" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, android.content.ComponentName(this, NoticeService::class.java).flattenToString()))
             "notify" -> askPermission.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-            "location" -> askPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+            "locationAlways" -> askPermission.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+            "media" -> startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            "usage" -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName")))
+            // 兩種權限在兩個設定頁；給了第一個回來，再按一次給第二個
+            "system" -> startActivity(if (Settings.System.canWrite(this)) Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) else Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
             "battery" -> @SuppressLint("BatteryLife") startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             "app" -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            else -> PhoneTools.ASKS[what]?.let { askPermission.launch(it.toTypedArray()) }
         }
     }
 
@@ -416,7 +432,7 @@ class MainActivity : ComponentActivity() {
             JSONObject().put("id", id).put("name", name).put("on", vault.setting("allow.$id", id in PhoneTools.OPEN)).put("ready", saver.ready(id))
         })
         Ui.event("native:abilities", JSONObject().put("groups", groups)
-            .put("notify", checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            .put("notify", saver.granted(Manifest.permission.POST_NOTIFICATIONS)).put("locationAlways", saver.granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
             .put("battery", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
             .put("canLock", getSystemService(KeyguardManager::class.java).isDeviceSecure)
             .put("device", "${Build.MODEL}，Android ${Build.VERSION.RELEASE}").put("version", BuildConfig.VERSION_NAME)

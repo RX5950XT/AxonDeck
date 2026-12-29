@@ -169,7 +169,7 @@ const createAskTool = ({ rpc }) => ({
   }
 })
 
-/** @typedef {{ search: any, searchHistory: (query: string) => Promise<any[]>, rpc: (method: string, args: object, signal?: AbortSignal) => Promise<any>,
+/** @typedef {{ cwd: string, search: any, searchHistory: (query: string) => Promise<any[]>, rpc: (method: string, args: object, signal?: AbortSignal) => Promise<any>,
  *   saveShot: (bytes: Buffer, items: Array<{ box: number[] }>, rect?: any) => Promise<string>, readShot: (image: string) => Promise<{ about: any }>,
  *   locate: (args: any, signal?: AbortSignal) => Promise<any> }} Deps */
 

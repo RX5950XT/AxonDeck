@@ -4,8 +4,11 @@ import { card, el, listRow, switchRow } from './ui.js'
 
 const ABOUT = {
   basic: '看電量、響鈴找手機、設鬧鐘', clipboard: '電腦跟手機互相貼東西', apps: '在手機上打開 App 或網頁', files: '電腦傳來的檔案存進「下載」',
-  notices: '讓 Axon 幫你看漏掉的通知', location: '問「我現在在哪附近」才會用', control: '看畫面、幫你點和打字，隨時能按停止'
+  media: '找照片、影片、檔案，拿到電腦上', camera: '用手機鏡頭拍一張，畫面看得到', contacts: '查電話、新增聯絡人', calendar: '看行程、加行程', sms: '看簡訊（含驗證碼）、幫你傳', calls: '看通話紀錄、幫你打',
+  notices: '看漏掉的通知、直接回訊息', location: '問「我現在在哪附近」才會用', usage: '哪個 App 用了多久', system: '調亮度、響鈴、震動、勿擾', control: '看畫面、幫你點和打字，隨時能按停止'
 }
+/** 標題放在哪一項前面；順序照手機說的 */
+const SECTIONS = { media: '看得到你的資料', system: '動到手機' }
 const set = (name, on) => native('set', name, on)
 
 /** @param {HTMLElement} box @param {(title: string, fill: (box: HTMLElement) => any) => void} enter @param {() => any} abilitiesNow 手機說它能做什麼 */
@@ -49,7 +52,29 @@ on('native:abilities', (next) => {
   if (!same || noteKey(next) !== shown.dataset.notes) drawPowers(shown, next)
 })
 const noteOf = (row) => (row.on && !row.ready ? '還要在系統設定裡允許' : ABOUT[row.id])
-const noteKey = ({ groups }) => groups.map(noteOf).join()
+const noteKey = ({ groups, locationAlways }) => `${groups.map(noteOf).join()}${locationAlways}`
+/** 按打開，系統會直接問的；其他的要自己到系統設定頁打開 */
+const ASKED = new Set(['camera', 'contacts', 'calendar', 'sms', 'calls', 'location'])
+const switchOf = (row) => switchRow({
+  label: row.name, note: noteOf(row), on: row.on && row.ready,
+  change: (next) => { set(`allow.${row.id}`, next); if (next && !row.ready) native('permit', row.id) }
+})
+
+/** 一段一張卡片 */
+function cardsOf({ groups, locationAlways }) {
+  const parts = [[]]
+  for (const row of groups) {
+    if (SECTIONS[row.id]) parts.push([])
+    parts.at(-1).push(row)
+  }
+  return parts.flatMap((rows) => [
+    SECTIONS[rows[0].id] && el('h3', 'section', SECTIONS[rows[0].id]),
+    card(...rows.flatMap((row) => [
+      switchOf(row),
+      row.id === 'location' && row.on && row.ready && !locationAlways && listRow({ label: '收起來也能定位', note: '在系統頁選「一律允許」', more: true, run: () => native('permit', 'locationAlways') })
+    ]))
+  ]).filter(Boolean)
+}
 
 function powers(box, abilities) {
   shown = el('div', 'stack')
@@ -61,12 +86,9 @@ function drawPowers(box, abilities) {
   box.dataset.notes = noteKey(abilities)
   box.replaceChildren(
     el('p', 'side-note', '在 Axon 裡說「幫我用手機…」時，它只能用打開的這幾項。'),
-    card(...abilities.groups.map((row) => switchRow({
-      label: row.name, note: noteOf(row), on: row.on && row.ready,
-      change: (next) => { set(`allow.${row.id}`, next); if (next && !row.ready) native('permit', row.id) }
-    }))),
-    // 不是從商店裝的 App，Android 會先鎖住「讀通知」與「操作手機」
-    ...(abilities.groups.some((row) => ['notices', 'control'].includes(row.id) && !row.ready) ? [
+    ...cardsOf(abilities),
+    // 不是從商店裝的 App，Android 會先鎖住通知、操作手機與簡訊；按過「不允許」的，系統也不會再問
+    ...(abilities.groups.some((row) => !row.ready && (row.on || !ASKED.has(row.id))) ? [
       el('p', 'side-note', '系統說「受限制的設定」打不開時：進應用程式資訊，按右上角 ⋮，選「允許受限制的設定」，再回來打開。'),
       card(listRow({ label: 'AxonDeck 應用程式資訊', more: true, run: () => native('permit', 'app') }))
     ] : [])

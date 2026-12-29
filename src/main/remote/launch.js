@@ -74,6 +74,9 @@ async function type(terminal, id, words) {
   const text = /(?:^|\s)@\S+$/.test(words) ? `${words} ` : words
   await terminal.writeSession(id, text.startsWith('/') && !text.includes('\n') ? text : paste(text))
   await delay(250)
+  // 打 `/` 時各家會跳指令清單，上面也寫著「↑/↓ Navigate」；看有沒有跳選單只看按下 Enter 以後的畫面
+  const row = output.get(id)
+  if (row) output.set(id, { ...row, text: '' })
   await terminal.writeSession(id, '\r')
 }
 

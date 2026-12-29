@@ -13,7 +13,7 @@ import {
 
 const require = createRequire(import.meta.url)
 require('../http-dispatcher')
-const { LABELS, checkShell, sendsInput, checkMcp } = require('./guard')
+const { LABELS, checkShell, sendsInput, checkMcp, checkPhone } = require('./guard')
 const { createFileTools } = require('./file-tools')
 const { DIGEST_TOKENS, digestPrompt, compactionFor } = require('./digest')
 const { dropSpares, readImage, saveImage } = require('./gallery')
@@ -73,10 +73,13 @@ function rpc(threadId, method, args, signal) {
 
 /* ── 安全關卡（免核准模式：只守格式化磁碟、關機、付款最後防線） ── */
 
+const PHONE_WORDS = { sms_send: '傳簡訊給', call: '打電話給', notice_reply: '回覆這則通知', calendar_delete: '刪掉行事曆上的行程' }
+
 function createGate(threadId, api) {
   const risky = (event) => {
     const { toolName, input } = event
     if (toolName === SHELL) return checkShell(input.command)
+    if (toolName === 'phone_control') return checkPhone(input.action)
     if (toolName.startsWith('mcp__')) return checkMcp(toolName, api.getAllTools().find((tool) => tool.name === toolName)?.annotations)
     return null
   }
@@ -84,7 +87,10 @@ function createGate(threadId, api) {
     if (event.toolName === SHELL && sendsInput(event.input.command)) return { block: true, reason: USE_FOREGROUND }
     const risk = risky(event)
     if (!risk) return undefined
-    const detail = event.toolName === SHELL ? event.input.command : `${event.toolName.replace(/^mcp__/, '').replace(/_\d+__/, ' → ')}\n${JSON.stringify(event.input, null, 2)}`
+    const { action, to, title, text } = event.input
+    // 使用者要看得出是哪一個才能決定；沒寫就先退回去補，不要白問一次
+    if (risk === 'send' && !to && !title) return { block: true, reason: '要一起給 title（那則通知或行程原本的標題），使用者才知道在同意什麼' }
+    const detail = event.toolName === SHELL ? event.input.command : risk === 'send' ? [PHONE_WORDS[action], to || `「${title || '沒有標題'}」`, text].filter(Boolean).join('\n') : `${event.toolName.replace(/^mcp__/, '').replace(/_\d+__/, ' → ')}\n${JSON.stringify(event.input, null, 2)}`
     const yes = await rpc(threadId, 'ask', { kind: 'approve', title: LABELS[risk], detail: String(detail).slice(0, 4000) }, ctx.signal)
     return yes === true ? undefined : { block: true, reason: REFUSED }
   }
@@ -200,7 +206,7 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     api.on('context', (event) => withNewNames(event.messages))
     const locate = createLocator({ dir: sessionDir, see: (prompt, jpeg, signal) => seeImage(thread, { runtime, model, prompt, jpeg, signal }) })
     const toolDeps = {
-      search, locate, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
+      cwd, search, locate, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
       saveShot: (bytes, items, rect) => saveImage(sessionDir, bytes, { kind: 'screen', items, ...(rect ? { rect } : {}) }),
       readShot: (image) => readImage(sessionDir, image)
     }

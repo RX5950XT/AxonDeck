@@ -402,7 +402,7 @@ function createAxonService(deps) {
       return getGlow().mark(args?.rect, args?.marks, ms)
     },
     convert: ({ args }) => deps.convert(args.path),
-    phone: ({ args }) => deps.phone(args.device, args.tool, args.args, args.tool === 'act' ? 90000 : 45000),
+    phone: ({ args }) => deps.phone(args.device, args.tool, args.args, ['act', 'photo'].includes(args.tool) ? 90000 : 45000),
     schedule: ({ threadId, args }) => schedule.apply(threadId, args),
     remember: async ({ args }) => {
       const reply = await memory.apply(args)

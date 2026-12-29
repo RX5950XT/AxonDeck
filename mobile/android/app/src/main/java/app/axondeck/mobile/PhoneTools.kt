@@ -2,6 +2,8 @@ package app.axondeck.mobile
 
 import android.Manifest
 import android.app.ActivityManager
+import android.app.AppOpsManager
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -26,6 +28,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.view.KeyEvent
@@ -34,9 +37,12 @@ import org.json.JSONObject
 import java.io.OutputStream
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** 不能做的原因，會原樣說給 Axon 聽 */
 class Refused(message: String) : Exception(message)
@@ -45,6 +51,8 @@ class Refused(message: String) : Exception(message)
 class PhoneTools(private val context: Context) {
     private val vault = App.instance.vault
     private val main = Handler(Looper.getMainLooper())
+    private val data = PhoneData(context)
+    private val files = PhoneFiles(context)
     private class Incoming(val uri: Uri, val out: OutputStream)
     private val incoming = ConcurrentHashMap<String, Incoming>()
     private var speech: TextToSpeech? = null
@@ -52,6 +60,9 @@ class PhoneTools(private val context: Context) {
     fun run(tool: String, args: JSONObject): Any {
         val group = GROUPS[tool] ?: throw Refused("手機的 AxonDeck 還不會「$tool」，請更新 App")
         if (!vault.setting("allow.$group", group in OPEN)) throw Refused("使用者在手機上把「${NAMES[group]}」關掉了，要用請他到手機 AxonDeck 的設定打開")
+        if (!ready(group)) throw Refused("手機還沒有給 AxonDeck「${NAMES[group]}」的權限，請使用者到手機 AxonDeck 的「這支手機 › Axon 能用這支手機做什麼」打開")
+        val query = args.optString("query")
+        val limit = args.optInt("limit", 20).coerceIn(1, 100)
         return when (tool) {
             "status" -> status()
             "notifications" -> NoticeService.recent(context)
@@ -60,7 +71,7 @@ class PhoneTools(private val context: Context) {
             "ring" -> ring()
             "clipboard_get" -> readClipboard()
             "clipboard_set" -> { clipboard().setPrimaryClip(ClipData.newPlainText("AxonDeck", args.optString("text"))); "已經放進手機的剪貼簿" }
-            "list_apps" -> apps(args.optString("query"))
+            "list_apps" -> apps(query)
             "open_app" -> openApp(args.optString("app"))
             "open_url" -> openUrl(args.optString("url"))
             "alarm" -> alarm(args)
@@ -69,6 +80,23 @@ class PhoneTools(private val context: Context) {
             "volume" -> volume(args.optInt("level", 50))
             "media" -> media(args.optString("key"))
             "location" -> location()
+            "notice_reply" -> NoticeService.reply(context, args.optString("id"), args.optString("title"), args.optString("text"))
+            "notice_dismiss" -> NoticeService.dismiss(args.optString("id"))
+            "files" -> files.find(query, args.optString("kind"), limit)
+            "file_read" -> files.read(args.optString("path"), args.optLong("at"))
+            "photo" -> photo(args.optBoolean("front"))
+            "contacts" -> data.contacts(query, limit)
+            "contact_add" -> data.addContact(args.optString("title"), args.optString("to"), args.optString("email"))
+            "calendar" -> data.events(args.optString("start"), args.optString("end"), query)
+            "calendar_add" -> data.addEvent(args)
+            "calendar_delete" -> data.deleteEvent(args.optString("id").toLongOrNull() ?: throw Refused("要給行程的 id"), args.optString("title"))
+            "sms" -> data.messages(query, limit)
+            "sms_send" -> data.sendMessage(args.optString("to"), args.optString("text"))
+            "calls" -> data.calls(query, limit)
+            "call" -> data.call(args.optString("to"))
+            "usage" -> data.usage(args.optInt("days", 1))
+            "brightness" -> brightness(args.optInt("level", 50))
+            "ringer" -> ringer(args.optString("mode"))
             "file_begin" -> fileBegin(args.optString("name"))
             "file_part" -> { filePart(args.optString("id"), Base64.decode(args.optString("data"), Base64.DEFAULT)); true }
             "file_end" -> fileEnd(args.optString("id"))
@@ -120,22 +148,59 @@ class PhoneTools(private val context: Context) {
     fun ready(group: String) = when (group) {
         "control" -> ControlService.current != null
         "notices" -> NoticeService.on
-        "location" -> context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        else -> true
+        "location" -> granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+        "media" -> Environment.isExternalStorageManager()
+        "usage" -> context.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
+        "system" -> Settings.System.canWrite(context) && context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+        else -> ASKS[group].orEmpty().all(::granted)
     }
+    fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
     @Suppress("MissingPermission")
     private fun location(): JSONObject {
-        if (!ready("location")) throw Refused("手機沒有給 AxonDeck 位置權限，請使用者到手機 AxonDeck 的設定打開")
         val manager = context.getSystemService(LocationManager::class.java)
         val wait = CountDownLatch(1)
         var found: android.location.Location? = null
         val provider = listOf(LocationManager.FUSED_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull(manager::isProviderEnabled) ?: throw Refused("手機的定位關著")
         manager.getCurrentLocation(provider, CancellationSignal(), context.mainExecutor) { found = it; wait.countDown() }
         wait.await(20, TimeUnit.SECONDS)
-        val spot = found ?: manager.getLastKnownLocation(provider) ?: throw Refused("現在抓不到位置（App 在背景時要把位置權限設成「一律允許」）")
+        val spot = found ?: manager.getLastKnownLocation(provider) ?: throw Refused("現在抓不到位置（App 收起來時，要在手機 AxonDeck 的設定按「收起來也能定位」）")
         return JSONObject().put("緯度", spot.latitude).put("經度", spot.longitude).put("誤差公尺", spot.accuracy.toInt())
             .put("幾分鐘前", (System.currentTimeMillis() - spot.time) / 60000).put("地圖", "https://maps.google.com/?q=${spot.latitude},${spot.longitude}")
+    }
+
+    /* ── 拍照、亮度、靜音 ── */
+
+    /** 拍照要有畫面：在背景又沒開「操作手機」時，會變成跳通知等使用者點 */
+    private fun photo(front: Boolean): JSONObject {
+        val answer = CompletableFuture<JSONObject>()
+        CameraActivity.waiting = answer
+        // 上一張剛拍完，App 的畫面還沒回到前面：等一下，不要當成在背景
+        for (turn in 1..15) if (!Ui.visible && ControlService.current == null) Thread.sleep(100)
+        val said = launch(Intent(context, CameraActivity::class.java).putExtra("front", front), "Axon 要拍照")
+        return try { answer.get(40, TimeUnit.SECONDS) } catch (error: ExecutionException) { throw error.cause ?: error } catch (_: TimeoutException) {
+            answer.cancel(false)
+            Notices.clear(context, "axon-open")
+            throw Refused("還沒拍到。$said")
+        }
+    }
+
+    private fun brightness(level: Int): String {
+        val screen = context.contentResolver
+        Settings.System.putInt(screen, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        // 人眼對暗的比較敏感，照平方換算才跟系統的拉桿差不多
+        val share = level.coerceIn(0, 100) / 100.0
+        Settings.System.putInt(screen, Settings.System.SCREEN_BRIGHTNESS, (share * share * 255).toInt().coerceAtLeast(1))
+        return "螢幕亮度調到 $level%（自動亮度關掉了）"
+    }
+
+    private fun ringer(mode: String): String {
+        val notices = context.getSystemService(NotificationManager::class.java)
+        val audio = context.getSystemService(AudioManager::class.java)
+        val (sound, words) = mapOf("normal" to (AudioManager.RINGER_MODE_NORMAL to "響鈴"), "vibrate" to (AudioManager.RINGER_MODE_VIBRATE to "震動"), "silent" to (AudioManager.RINGER_MODE_SILENT to "靜音"), "dnd" to (null to "勿擾"))[mode] ?: throw Refused("不認得：$mode")
+        notices.setInterruptionFilter(if (sound == null) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL)
+        if (sound != null) audio.ringerMode = sound
+        return "手機改成$words"
     }
 
     /* ── 聲音 ── */
@@ -276,10 +341,23 @@ class PhoneTools(private val context: Context) {
             "status" to "basic", "notify" to "basic", "say" to "basic", "ring" to "basic", "volume" to "basic", "torch" to "basic", "media" to "basic", "alarm" to "basic", "timer" to "basic", "stop" to "basic",
             "clipboard_get" to "clipboard", "clipboard_set" to "clipboard", "list_apps" to "apps", "open_app" to "apps", "open_url" to "apps",
             "file_begin" to "files", "file_part" to "files", "file_end" to "files",
-            "notifications" to "notices", "location" to "location", "observe" to "control", "act" to "control"
+            "notifications" to "notices", "notice_reply" to "notices", "notice_dismiss" to "notices", "location" to "location",
+            "files" to "media", "file_read" to "media", "photo" to "camera", "contacts" to "contacts", "contact_add" to "contacts",
+            "calendar" to "calendar", "calendar_add" to "calendar", "calendar_delete" to "calendar", "sms" to "sms", "sms_send" to "sms", "calls" to "calls", "call" to "calls",
+            "usage" to "usage", "brightness" to "system", "ringer" to "system", "observe" to "control", "act" to "control"
         )
-        val NAMES = linkedMapOf("basic" to "狀態、提醒與手電筒", "clipboard" to "剪貼簿", "apps" to "開 App 與網址", "files" to "接收檔案", "notices" to "讀通知", "location" to "位置", "control" to "操作手機")
-        /** 一開始就開著的；讀通知、位置、操作手機要使用者自己打開 */
+        val NAMES = linkedMapOf("basic" to "狀態、提醒與手電筒", "clipboard" to "剪貼簿", "apps" to "開 App 與網址", "files" to "接收檔案",
+            "media" to "照片與檔案", "camera" to "拍照", "contacts" to "聯絡人", "calendar" to "行事曆", "sms" to "簡訊", "calls" to "電話", "notices" to "通知", "location" to "位置", "usage" to "使用時間", "system" to "亮度與靜音", "control" to "操作手機")
+        /** 打開時系統會跳出來問的那幾種；其他的要到系統設定頁打開 */
+        val ASKS = mapOf(
+            "location" to listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
+            "camera" to listOf(Manifest.permission.CAMERA),
+            "contacts" to listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
+            "calendar" to listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+            "sms" to listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS),
+            "calls" to listOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE)
+        )
+        /** 一開始就開著的；看得到個人資料、會動到手機的都要使用者自己打開 */
         val OPEN = setOf("basic", "clipboard", "apps", "files")
     }
 }

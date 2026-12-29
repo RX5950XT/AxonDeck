@@ -5,7 +5,7 @@ import { card, el, listRow, switchRow } from './ui.js'
 const ABOUT = {
   basic: '看電量、響鈴找手機、設鬧鐘', clipboard: '電腦跟手機互相貼東西', apps: '在手機上打開 App 或網頁', files: '電腦傳來的檔案存進「下載」',
   media: '找照片、影片、檔案，拿到電腦上', camera: '用手機鏡頭拍一張，畫面看得到', contacts: '查電話、新增聯絡人', calendar: '看行程、加行程', sms: '看簡訊（含驗證碼）、幫你傳', calls: '看通話紀錄、幫你打',
-  notices: '看漏掉的通知、直接回訊息', location: '問「我現在在哪附近」才會用', usage: '哪個 App 用了多久', system: '調亮度、響鈴、震動、勿擾', control: '看畫面、幫你點和打字，隨時能按停止'
+  notices: '看漏掉的通知、直接回訊息', location: '問「我現在在哪附近」才會用', usage: '哪個 App 用了多久', steps: '今天和這週走了幾步', bluetooth: '耳機、手錶連著沒、剩多少電，找附近的', system: '調亮度、響鈴、震動、勿擾', control: '看畫面、幫你點和打字，隨時能按停止'
 }
 /** 標題放在哪一項前面；順序照手機說的 */
 const SECTIONS = { media: '看得到你的資料', system: '動到手機' }
@@ -54,7 +54,7 @@ on('native:abilities', (next) => {
 const noteOf = (row) => (row.on && !row.ready ? '還要在系統設定裡允許' : ABOUT[row.id])
 const noteKey = ({ groups, locationAlways }) => `${groups.map(noteOf).join()}${locationAlways}`
 /** 按打開，系統會直接問的；其他的要自己到系統設定頁打開 */
-const ASKED = new Set(['camera', 'contacts', 'calendar', 'sms', 'calls', 'location'])
+const ASKED = new Set(['camera', 'contacts', 'calendar', 'sms', 'calls', 'location', 'steps', 'bluetooth'])
 const switchOf = (row) => switchRow({
   label: row.name, note: noteOf(row), on: row.on && row.ready,
   change: (next) => { set(`allow.${row.id}`, next); if (next && !row.ready) native('permit', row.id) }

@@ -7,7 +7,7 @@ const path = require('path')
 const { text, params, string } = require('./tool-kit')
 
 const ACTIONS = ['status', 'notifications', 'notify', 'say', 'ring', 'clipboard_get', 'clipboard_set', 'list_apps', 'open_app', 'open_url', 'alarm', 'timer',
-  'torch', 'volume', 'media', 'brightness', 'ringer', 'location', 'usage', 'send_file', 'files', 'get_file', 'photo', 'contacts', 'contact_add',
+  'torch', 'volume', 'media', 'brightness', 'ringer', 'location', 'usage', 'steps', 'bluetooth', 'send_file', 'files', 'get_file', 'photo', 'contacts', 'contact_add',
   'calendar', 'calendar_add', 'calendar_delete', 'sms', 'sms_send', 'calls', 'call', 'notice_reply', 'notice_dismiss', 'observe', 'act', 'stop']
 const PART = 192 * 1024
 const MAX_FILE = 200 * 1024 * 1024
@@ -20,7 +20,7 @@ const DESCRIPTION = `使用者手機上的 AxonDeck（要連著才用得到）�
 - contacts 查聯絡人（query）；contact_add（title＝名字、to＝電話、email）
 - calendar 看行程（start、end 不給就是接下來七天，query）；calendar_add（title、start、end、place、text＝備註、minutes＝幾分鐘前提醒；整天的只寫日期）；calendar_delete（id、title＝原本的標題）
 - sms 看簡訊（query、limit）；sms_send（to、text）；calls 通話紀錄；call 打電話（to）；notice_reply 直接回一則通知（id、title＝那則的標題、text，canReply 才行）；notice_dismiss 清掉通知（id）。to 一律是電話號碼，只知道名字就先用 contacts 查
-- usage 每個 App 用了多久（days）；brightness 螢幕亮度（level）；ringer（mode＝normal／vibrate／silent／dnd）
+- usage 每個 App 用了多久（days）；steps 走了幾步（days）；bluetooth 配對過的藍牙裝置、連著沒、電量（scan＝也找附近的，要十幾秒，問附近才用）；brightness 螢幕亮度（level）；ringer（mode＝normal／vibrate／silent／dnd）
 - list_apps（query）、open_app（app＝名稱或套件名）、open_url（url，也可以是 tel:、sms:、geo:）
 - alarm 設鬧鐘（time＝HH:MM、text）、timer 倒數（seconds、text）
 - torch 手電筒（on）、volume 媒體音量（level 0..100）、media（key＝play_pause／next／previous）
@@ -105,7 +105,7 @@ function createPhoneTool({ rpc, showShot, cwd }) {
       kind: { type: 'string', enum: ['photo', 'video', 'audio'] }, limit: { type: 'integer', minimum: 1, maximum: 100, description: '最多幾筆，不給就是 20' }, front: { type: 'boolean' },
       id: string('通知或行程的 id'), to: string('電話號碼'), email: string('聯絡人的信箱'), place: string('行程的地點'),
       start: string('YYYY-MM-DD HH:MM'), end: string('YYYY-MM-DD HH:MM'), minutes: { type: 'integer', minimum: 0, maximum: 40320 }, days: { type: 'integer', minimum: 1, maximum: 7 },
-      mode: { type: 'string', enum: ['normal', 'vibrate', 'silent', 'dnd'] }, on: { type: 'boolean' }, level: { type: 'integer', minimum: 0, maximum: 100 }, key: { type: 'string', enum: ['play_pause', 'next', 'previous'] },
+      mode: { type: 'string', enum: ['normal', 'vibrate', 'silent', 'dnd'] }, on: { type: 'boolean' }, scan: { type: 'boolean' }, level: { type: 'integer', minimum: 0, maximum: 100 }, key: { type: 'string', enum: ['play_pause', 'next', 'previous'] },
       actions: { type: 'array', maxItems: 12, items: STEP }
     }, ['action']),
     async execute(_id, { action, device, path: file, save_to: folder, ...args }, signal) {

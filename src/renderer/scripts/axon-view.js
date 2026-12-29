@@ -39,7 +39,7 @@ const ACTION_LABELS = {
 const PHONE_LABELS = {
   status: '看狀態', notifications: '看通知', notify: '跳通知', say: '唸出來', ring: '讓它響', clipboard_get: '讀剪貼簿', clipboard_set: '放進剪貼簿',
   list_apps: '找 App', open_app: '開 App', open_url: '開網址', alarm: '設鬧鐘', timer: '設倒數', torch: '手電筒', volume: '調音量', media: '控制播放',
-  brightness: '調亮度', ringer: '響鈴或靜音', usage: '看使用時間', files: '找檔案', get_file: '拿檔案到電腦', photo: '拍照', contacts: '查聯絡人', contact_add: '新增聯絡人',
+  brightness: '調亮度', ringer: '響鈴或靜音', usage: '看使用時間', steps: '看步數', bluetooth: '看藍牙裝置', files: '找檔案', get_file: '拿檔案到電腦', photo: '拍照', contacts: '查聯絡人', contact_add: '新增聯絡人',
   calendar: '看行程', calendar_add: '加行程', calendar_delete: '刪行程', sms: '看簡訊', sms_send: '傳簡訊', calls: '看通話紀錄', call: '打電話', notice_reply: '回通知', notice_dismiss: '清通知',
   location: '看位置', send_file: '傳檔案', observe: '看畫面', act: '操作畫面', stop: '收工'
 }

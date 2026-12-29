@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.health.connect.HealthPermissions
 import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -21,6 +22,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.os.CancellationSignal
 import android.os.Environment
 import android.os.Handler
@@ -53,12 +55,14 @@ class PhoneTools(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val data = PhoneData(context)
     private val files = PhoneFiles(context)
+    private val sense = PhoneSense(context)
     private class Incoming(val uri: Uri, val out: OutputStream)
     private val incoming = ConcurrentHashMap<String, Incoming>()
     private var speech: TextToSpeech? = null
 
     fun run(tool: String, args: JSONObject): Any {
         val group = GROUPS[tool] ?: throw Refused("手機的 AxonDeck 還不會「$tool」，請更新 App")
+        if (group !in NAMES) throw Refused(OLD)
         if (!vault.setting("allow.$group", group in OPEN)) throw Refused("使用者在手機上把「${NAMES[group]}」關掉了，要用請他到手機 AxonDeck 的設定打開")
         if (!ready(group)) throw Refused("手機還沒有給 AxonDeck「${NAMES[group]}」的權限，請使用者到手機 AxonDeck 的「這支手機 › Axon 能用這支手機做什麼」打開")
         val query = args.optString("query")
@@ -95,6 +99,8 @@ class PhoneTools(private val context: Context) {
             "calls" -> data.calls(query, limit)
             "call" -> data.call(args.optString("to"))
             "usage" -> data.usage(args.optInt("days", 1))
+            "steps" -> if (Build.VERSION.SDK_INT >= 34) sense.steps(args.optInt("days", 1)) else throw Refused(OLD)
+            "bluetooth" -> sense.bluetooth(args.optBoolean("scan"))
             "brightness" -> brightness(args.optInt("level", 50))
             "ringer" -> ringer(args.optString("mode"))
             "file_begin" -> fileBegin(args.optString("name"))
@@ -152,6 +158,8 @@ class PhoneTools(private val context: Context) {
         "media" -> Environment.isExternalStorageManager()
         "usage" -> context.getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
         "system" -> Settings.System.canWrite(context) && context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+        // 「背景也能讀」是加分的：沒給也能在 App 開著時讀
+        "steps" -> granted(HealthPermissions.READ_STEPS)
         else -> ASKS[group].orEmpty().all(::granted)
     }
     fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -344,10 +352,12 @@ class PhoneTools(private val context: Context) {
             "notifications" to "notices", "notice_reply" to "notices", "notice_dismiss" to "notices", "location" to "location",
             "files" to "media", "file_read" to "media", "photo" to "camera", "contacts" to "contacts", "contact_add" to "contacts",
             "calendar" to "calendar", "calendar_add" to "calendar", "calendar_delete" to "calendar", "sms" to "sms", "sms_send" to "sms", "calls" to "calls", "call" to "calls",
-            "usage" to "usage", "brightness" to "system", "ringer" to "system", "observe" to "control", "act" to "control"
+            "usage" to "usage", "steps" to "steps", "bluetooth" to "bluetooth", "brightness" to "system", "ringer" to "system", "observe" to "control", "act" to "control"
         )
+        private const val OLD = "手機要 Android 14 以上才看得到步數"
         val NAMES = linkedMapOf("basic" to "狀態、提醒與手電筒", "clipboard" to "剪貼簿", "apps" to "開 App 與網址", "files" to "接收檔案",
-            "media" to "照片與檔案", "camera" to "拍照", "contacts" to "聯絡人", "calendar" to "行事曆", "sms" to "簡訊", "calls" to "電話", "notices" to "通知", "location" to "位置", "usage" to "使用時間", "system" to "亮度與靜音", "control" to "操作手機")
+            "media" to "照片與檔案", "camera" to "拍照", "contacts" to "聯絡人", "calendar" to "行事曆", "sms" to "簡訊", "calls" to "電話", "notices" to "通知", "location" to "位置", "usage" to "使用時間", "steps" to "步數", "bluetooth" to "藍牙裝置", "system" to "亮度與靜音", "control" to "操作手機")
+            .apply { if (Build.VERSION.SDK_INT < 34) remove("steps") }
         /** 打開時系統會跳出來問的那幾種；其他的要到系統設定頁打開 */
         val ASKS = mapOf(
             "location" to listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
@@ -355,7 +365,9 @@ class PhoneTools(private val context: Context) {
             "contacts" to listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
             "calendar" to listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
             "sms" to listOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS),
-            "calls" to listOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE)
+            "calls" to listOf(Manifest.permission.READ_CALL_LOG, Manifest.permission.CALL_PHONE),
+            "steps" to listOf(HealthPermissions.READ_STEPS, HealthPermissions.READ_HEALTH_DATA_IN_BACKGROUND),
+            "bluetooth" to listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         )
         /** 一開始就開著的；看得到個人資料、會動到手機的都要使用者自己打開 */
         val OPEN = setOf("basic", "clipboard", "apps", "files")

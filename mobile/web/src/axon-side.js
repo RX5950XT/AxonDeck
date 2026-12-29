@@ -1,16 +1,19 @@
-/** Axon 頁的側欄：主對話、頻道、收藏、排程、設定。 */
+/** Axon 頁的兩條側欄：左邊是主對話、頻道、排程與設定，右邊是收藏。 */
+import { axonModelRows } from './axon-models.js'
 import { desk } from './bridge.js'
-import { askConfirm, askInput, attempt, button, choose, el, empty, listRow, sheet, switchRow, toast, ago } from './ui.js'
-import { pickModel } from './model-sheet.js'
+import { askConfirm, askInput, attempt, button, card, choose, el, empty, listRow, sheet, switchRow, toast, ago } from './ui.js'
 
 const DAILY = 'daily'
 const KINDS = { remind: '提醒', task: '自動做事' }
-const THINKING = [['off', '不想，直接答'], ['low', '想一下'], ['high', '想久一點']]
 
-/** @param {HTMLElement} panel @param {{ state: () => any, current: () => string, busy: Set<string>, close: () => void, open: (id: string, key?: string) => void, reload: () => Promise<void> }} on */
-export function createAxonSide(panel, { state, current, busy, close, open, reload }) {
+/** @param {{ left: HTMLElement, right: HTMLElement }} panels @param {{ state: () => any, current: () => string, busy: Set<string>, open: (id: string, key?: string) => void, reload: () => Promise<void> }} on */
+export function createAxonSide({ left, right }, { state, current, busy, open, reload }) {
   const list = el('div', 'side-list scroll')
-  panel.append(list)
+  const foot = el('div', 'side-foot')
+  const saved = el('div', 'side-list scroll')
+  foot.append(button({ icon: 'settings', label: 'Axon 設定', className: 'side-item', run: settings }))
+  left.append(list, foot)
+  right.append(el('h2', 'side-title', '收藏'), saved)
   const act = async (work) => { if (await attempt(work) !== undefined) await attempt(reload()) }
   const nameOf = (id) => (id === DAILY ? '主對話' : state()?.channels.find((row) => row.id === id)?.name || '已刪除的頻道')
 
@@ -40,6 +43,7 @@ export function createAxonSide(panel, { state, current, busy, close, open, reloa
   }
 
   function render() {
+    renderSaved()
     const now = state()
     if (!now) { list.replaceChildren(empty('還沒連上電腦', '連上後這裡會有你的頻道。')); return }
     const inside = (id) => now.channels.filter((row) => (row.categoryId || '') === id).map((row) => thread(row.id, row.name, 'hash'))
@@ -48,8 +52,6 @@ export function createAxonSide(panel, { state, current, busy, close, open, reloa
     list.replaceChildren(
       thread(DAILY, '主對話', 'axon'),
       count(button({ icon: 'clock', label: '排程', className: 'side-item', run: schedules }), now.schedules.length),
-      count(button({ icon: 'bookmark', label: '收藏', className: 'side-item', run: bookmarks }), now.bookmarks.length),
-      button({ icon: 'settings', label: 'Axon 設定', className: 'side-item', run: settings }),
       head, ...inside(''),
       ...now.categories.flatMap((row) => {
         const line = el('div', 'side-line')
@@ -74,37 +76,28 @@ export function createAxonSide(panel, { state, current, busy, close, open, reloa
     draw()
   }
 
-  function bookmarks() {
-    const body = el('div', 'rows')
-    const panel = sheet({ title: '收藏', body, tall: true })
-    const rows = [...state().bookmarks].sort((a, b) => b.createdAt - a.createdAt)
-    body.append(...rows.map((row) => listRow({ label: row.preview || row.text, note: `${nameOf(row.threadId)} · ${ago(row.createdAt)}`, icon: 'bookmark-filled', run: () => { panel.close(); open(row.threadId, row.itemKey) } })))
-    if (!rows.length) body.append(empty('還沒有收藏', '回答下面按「收藏」，就能從這裡找回來。'))
+  /** 右邊那條：收藏 */
+  function renderSaved() {
+    const rows = [...(state()?.bookmarks || [])].sort((a, b) => b.createdAt - a.createdAt)
+    saved.replaceChildren(...rows.map((row) => listRow({ label: row.preview || row.text, note: `${nameOf(row.threadId)} · ${ago(row.createdAt)}`, run: () => open(row.threadId, row.itemKey) })),
+      ...(rows.length ? [] : [empty('還沒有收藏', '回答下面按「收藏」，就能從這裡找回來。')]))
   }
 
   function settings() {
-    const now = state()
-    if (!now) { toast('還沒連上電腦。', true); return }
+    if (!state()) { toast('還沒連上電腦。', true); return }
     const body = el('div', 'stack')
     sheet({ title: 'Axon 設定', body, tall: true })
-    const save = async (patch) => { const next = await desk('axon:configure', patch); await reload(); return next }
-    const nameOfModel = (list, value) => list.find((row) => row.value === value)?.id || '還沒選'
+    const save = async (patch) => { await desk('axon:configure', patch); await reload() }
     const draw = () => {
-      const { settings: set, models, imageModels } = state()
-      const main = el('div', 'rows is-card')
-      main.append(
-        listRow({ label: '對話模型', value: nameOfModel(models, set.model).split('/').pop(), more: true, run: () => pickModel('對話模型', models, set.model, async (value) => { await attempt(save({ model: value })); draw() }) }),
-        listRow({ label: '想多久', value: THINKING.find(([key]) => key === set.thinking)?.[1] || '', more: true, run: () => choose('想多久', THINKING.map(([key, label]) => ({ label, on: key === set.thinking, run: async () => { await attempt(save({ thinking: key })); draw() } }))) }),
-        listRow({ label: '畫圖模型', value: nameOfModel(imageModels, set.imageModel).split('/').pop(), more: true, run: () => pickModel('畫圖模型', imageModels, set.imageModel, async (value) => { await attempt(save({ imageModel: value })); draw() }) })
+      const { settings: set } = state()
+      body.replaceChildren(
+        el('h3', 'section', '模型'), card(...axonModelRows(state(), async () => { await attempt(reload()); draw() })),
+        el('h3', 'section', '電腦上'), card(
+          switchRow({ label: '操作電腦時螢幕發光', on: set.screenGlow, change: (on) => save({ screenGlow: on }) }),
+          switchRow({ label: '提醒時用說的', note: '電腦會唸出來', on: set.remindVoice, change: (on) => save({ remindVoice: on }) })
+        ),
+        el('h3', 'section', '它會的'), card(listRow({ label: '它記得的事', icon: 'text', more: true, run: () => void memory() }), listRow({ label: '工具與技能', icon: 'sliders', more: true, run: () => void abilities() }))
       )
-      const pc = el('div', 'rows is-card')
-      pc.append(
-        switchRow({ label: '操作電腦時螢幕發光', on: set.screenGlow, change: (on) => save({ screenGlow: on }) }),
-        switchRow({ label: '提醒時用說的', note: '電腦會唸出來', on: set.remindVoice, change: (on) => save({ remindVoice: on }) })
-      )
-      const more = el('div', 'rows is-card')
-      more.append(listRow({ label: '它記得的事', icon: 'text', more: true, run: () => void memory() }), listRow({ label: '工具與技能', icon: 'sliders', more: true, run: () => void abilities() }))
-      body.replaceChildren(main, pc, more)
     }
     draw()
   }
@@ -133,5 +126,5 @@ export function createAxonSide(panel, { state, current, busy, close, open, reloa
     sheet({ title: '工具與技能', body: [...group('外接工具（MCP）', 'offMcp', data.mcp), ...group('技能', 'offSkills', data.skills)], tall: true })
   }
 
-  return { render, settings }
+  return { render }
 }

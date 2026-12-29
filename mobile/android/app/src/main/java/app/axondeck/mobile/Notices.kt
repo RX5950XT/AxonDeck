@@ -40,6 +40,7 @@ object Notices {
     }
 
     fun clear(context: Context, tag: String) = context.getSystemService(NotificationManager::class.java).cancel(tag, 2)
+    fun clearAll(context: Context) = context.getSystemService(NotificationManager::class.java).run { activeNotifications.filter { it.id == 2 }.forEach { cancel(it.tag, 2) } }
 }
 
 /** 讀這支手機的通知；使用者要在系統設定打開才會有 */

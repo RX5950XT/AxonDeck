@@ -1,8 +1,8 @@
 /**
  * Axon 子代理協作引擎（跑在同一個 Pi utilityProcess 內，零額外程序啟動開銷）：
- * - 主代理可同時開啟多個子代理（spawn_subagent）平行分工，並用 message_subagent / wait_subagent / list_subagents / stop_subagent 管理
+ * - 主代理用 `subagent` 一個工具開啟、傳話、等待、查看、停止子代理，可同時開好幾個平行分工
  * - 每個子代理共享目前對話／頻道的 cwd 與 tmpDir、共用同一套安全關卡（createGate）與費用累計（thread.spent）
- * - 支援主從雙向溝通＋子代理之間點對點／廣播互通（list_peers / send_agent_message / read_agent_messages）：
+ * - 支援主從雙向溝通＋子代理之間點對點／廣播互通（`peers`）：
  *   目標正在跑時即時插話（steer），已待命時自動喚醒處理，內建互傳上限防無窮迴圈
  */
 
@@ -13,7 +13,7 @@ import {
 
 const require = createRequire(import.meta.url)
 const { friendlyError } = require('./items')
-const { params, string, text } = require('./tools')
+const { params, string, text } = require('./tool-kit')
 
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
 const MAX_SUBAGENTS = 6
@@ -54,12 +54,10 @@ function buildSubagentPrompt({ id, role, cwd, tmpDir, peersText }) {
 
 團隊協作（主代理＋子代理互通）
 - 目前同組代理：${peersText || '主代理（main）'}
-- 可用 list_peers 查看其他子代理的即時狀態與最新進度。
-- 可用 send_agent_message 直接傳訊息給其他子代理（填對方名稱或 "all"）交換資料、核對介面或請對方協助，也可以傳給 "main" 向主代理回報關鍵發現或提問。
-- 可用 read_agent_messages 閱讀共用訊息板上來自其他代理的訊息。
+- 用 peers 互通：list 看其他代理的狀態；send 傳訊息給某一個（填名稱）、全部（"all"）或主代理（"main"），交換資料、核對或請對方幫忙；read 讀別人傳來的。
 - 收到同組子代理的訊息時，直接處理並回傳有用資訊；雙方確認完畢就收尾，不要無意義客套來回互傳。
 - 任務結束時把完整結論寫在最後回覆中，主代理會讀取並彙整給使用者。
-- 用 cua_browser 時分頁是你自己的，每次交出結論就會關掉；主代理需要的內容與網址要寫進結論。`
+- 用 computer 的背景瀏覽器時分頁是你自己的，每次交出結論就會關掉；主代理需要的內容與網址要寫進結論。`
 }
 
 /**
@@ -172,7 +170,7 @@ export function createSubagentPool(deps) {
       target.peerTurns += 1
     }
     const senderLabel = fromId === 'main' ? '主代理（main）' : `子代理「${fromId}」`
-    const prompt = `[來自 ${senderLabel} 的訊息]\n${body}\n\n（如需回覆對方或協作，請直接用 send_agent_message 傳給 "${fromId}"，完成工作後輸出最終結論。）`
+    const prompt = `[來自 ${senderLabel} 的訊息]\n${body}\n\n（如需回覆對方或協作，請直接用 peers 的 send 傳給 "${fromId}"，完成工作後輸出最終結論。）`
     const wasRunning = Boolean(target.session.isStreaming)
     runPrompt(target, prompt)
     return wasRunning ? `已即時插話送給正在工作的「${target.id}」。` : `已送達並喚醒「${target.id}」處理。`
@@ -225,49 +223,33 @@ export function createSubagentPool(deps) {
     return rows.map((m) => `#${m.seq} [${m.from} → ${m.to}]：${m.text}`).join('\n\n')
   }
 
-  function createPeerTools(selfId) {
-    return [{
-      name: 'list_peers',
-      label: '查看同組子代理',
-      description: '查看主代理與同組其他子代理的名稱、角色與目前狀態，方便決定要找誰協作。',
-      parameters: params({}, []),
-      async execute() {
-        const rows = [`- main（主代理）`]
-        for (const a of agents.values()) {
-          const selfTag = a.id === selfId ? ' [自己]' : ''
-          rows.push(`- ${a.id}${selfTag}（${a.role}，狀態：${a.status}）${a.lastReply ? `｜最新摘要：${clip(a.lastReply, 120)}` : ''}`)
-        }
-        return text(rows.join('\n'))
-      }
-    }, {
-      name: 'send_agent_message',
-      label: '傳訊息給同組代理',
-      description: '直接傳訊息給主代理（"main"）、指定同組子代理（填對方名稱）或廣播給所有子代理（"all"）。對方正在跑會即時插話，待命會自動喚醒處理。',
-      parameters: params({
-        to: string('收件人："main"、"all" 或同組子代理名稱'),
-        message: string('要傳達的資訊、問題、資料或協作請求')
-      }),
-      async execute(_id, { to, message }) {
-        return text(sendMessage(selfId, to, message))
-      }
-    }, {
-      name: 'read_agent_messages',
-      label: '讀同組代理訊息',
-      description: '讀取共用訊息板上與你有關的訊息紀錄（含主代理與其他子代理傳來的訊息）。',
-      parameters: params({
-        from: string('選填：只看某個發送者（如 main 或子代理名稱）'),
-        since_seq: { type: 'integer', minimum: 0, description: '選填：只看編號大於此值的新訊息' }
-      }, []),
-      async execute(_id, { from = '', since_seq = 0 }) {
-        return text(readMessages(selfId, { from, sinceSeq: since_seq }))
-      }
-    }]
+  /** 主代理與同組子代理的狀態；`selfId` 是問的那一個 */
+  function peersList(selfId) {
+    const rows = [...agents.values()].map((a) => `- ${a.id}${a.id === selfId ? ' [自己]' : ''}（${a.role}，狀態：${a.status}）${a.lastReply ? `｜最新摘要：${clip(a.lastReply, 120)}` : ''}`)
+    return ['- main（主代理）', ...rows].join('\n')
   }
+
+  const createPeerTool = (selfId) => ({
+    name: 'peers',
+    label: '跟同組代理互通',
+    description: '跟主代理與同組的子代理互通。action：list 看有誰、做到哪；send 傳訊息，對方在忙會馬上看到，閒著會被叫醒；read 讀跟你有關的訊息。',
+    parameters: params({
+      action: { type: 'string', enum: ['list', 'send', 'read'] },
+      to: string('send：「main」主代理、「all」全部子代理，或某一個的名稱'),
+      message: string('send：要說的話'),
+      from: string('read 選填：只看誰傳的'),
+      since_seq: { type: 'integer', minimum: 0, description: 'read 選填：只看編號比這個大的' }
+    }, ['action']),
+    async execute(_id, { action, to, message, from = '', since_seq = 0 }) {
+      if (action === 'send') return text(sendMessage(selfId, to, message))
+      return text(action === 'read' ? readMessages(selfId, { from, sinceSeq: since_seq }) : peersList(selfId))
+    }
+  })
 
   async function spawn({ name, role, task, wait = false }, signal) {
     if (disposed) throw new Error('目前對話已關閉')
     if (liveAgents().length >= MAX_SUBAGENTS) {
-      throw new Error(`最多同時保留 ${MAX_SUBAGENTS} 個子代理，請先用 stop_subagent 收掉不需要的再建立。`)
+      throw new Error(`最多同時保留 ${MAX_SUBAGENTS} 個子代理，請先用 subagent 的 stop 收掉不需要的再建立。`)
     }
     const cleanRole = String(role || '').trim().slice(0, 80) || '協作助手'
     const cleanTask = String(task || '').trim()
@@ -298,7 +280,7 @@ export function createSubagentPool(deps) {
       })
       const ext = (api) => {
         api.on('tool_call', createGate(thread.threadId, api))
-        for (const tool of [...createSharedTools(id), ...createPeerTools(id)]) api.registerTool(tool)
+        for (const tool of [...createSharedTools(id), createPeerTool(id)]) api.registerTool(tool)
       }
       const resourceLoader = new DefaultResourceLoader({
         cwd, agentDir, settingsManager,
@@ -350,7 +332,7 @@ export function createSubagentPool(deps) {
     }
 
     if (wait) return waitFor([id], 180, signal)
-    return `已啟動子代理「${id}」（角色：${cleanRole}），正在背景執行。你可以同時再啟動其他子代理平行分工，再呼叫 wait_subagent 等它們做完並彙整結果；先回覆使用者也可以，它們都做完時系統會把成果交給你收尾。`
+    return `已啟動子代理「${id}」（角色：${cleanRole}），正在背景執行。你可以同時再啟動其他子代理平行分工，再用 subagent 的 wait 等它們做完並彙整結果；先回覆使用者也可以，它們都做完時系統會把成果交給你收尾。`
   }
 
   function waitOne(rec, timeoutMs, signal) {
@@ -408,7 +390,7 @@ export function createSubagentPool(deps) {
     const sections = wanted.map((a) => {
       const head = `【子代理 ${a.id}｜${a.role}｜狀態：${a.status}】`
       if (a.status === 'error') return `${head}\n失敗：${a.lastError || '執行出錯'}`
-      if (a.status === 'running') return `${head}\n仍在執行中（已達本次等待上限），可稍後再 wait_subagent 或 message_subagent。${a.lastReply ? `\n先前進度：${clip(a.lastReply, 600)}` : ''}`
+      if (a.status === 'running') return `${head}\n仍在執行中（已達本次等待上限），可稍後再 wait，或用 send 傳話給它。${a.lastReply ? `\n先前進度：${clip(a.lastReply, 600)}` : ''}`
       return `${head}\n${clip(a.lastReply || '（無文字輸出）')}`
     })
 
@@ -483,66 +465,44 @@ export function createSubagentPool(deps) {
     mainInbox.length = 0
   }
 
-  const mainTools = [{
-    name: 'spawn_subagent',
-    label: '開啟子代理',
-    description: `開啟一個獨立子代理（subagent）協助分工執行任務（最多同時 ${MAX_SUBAGENTS} 個）。子代理與你共用目前頻道／主對話的資料夾與暫存資料夾，能讀寫檔案、跑指令、查網路、讀文件與操作背景瀏覽器；而且子代理不只會回報給你，還能直接用 send_agent_message 彼此溝通協作！需要多條線平行處理時，先連續呼叫多個 spawn_subagent（wait=false），再用一次 wait_subagent 統一收成果。`,
+  function overview() {
+    if (!agents.size) return '目前沒有開啟任何子代理。'
+    const rows = [...agents.values()].map((a) => `- ${a.id}（${a.role}）｜狀態：${a.status}${a.lastReply ? `｜摘要：${clip(a.lastReply, 140)}` : ''}`)
+    const extra = mainInbox.length ? `\n\n主代理未讀回報（${mainInbox.length} 則）：\n${mainInbox.map((m) => `- #${m.seq} ${m.from}：${clip(m.text, 200)}`).join('\n')}` : ''
+    return `${rows.join('\n')}${extra}`
+  }
+
+  const mainTool = {
+    name: 'subagent',
+    label: '子代理',
+    description: `開子代理平行分工（最多同時 ${MAX_SUBAGENTS} 個）。它們跟你共用資料夾，能讀寫檔案、跑指令、上網、讀文件、用背景瀏覽器，彼此也能直接傳訊息。action：
+- start 開一個（name、role、task）。要開好幾個就連續叫，再用一次 wait 收成果
+- wait 等它們做完並取回結果（names 不給就是全部）
+- send 補充指示或給新任務（names 填一個，或 all）
+- list 看狀態；stop 停掉不需要的（names 填一個，或 all）`,
     parameters: params({
-      name: string('簡短識別名（如 researcher、coder、reviewer，方便互傳訊息）'),
-      role: string('這個子代理負責的角色定位（2～10 字）'),
-      task: string('完整清楚的任務指令：交代範圍、輸入檔案、預期產出與完成標準；若要跟其他子代理對接也寫清楚對方名稱'),
-      wait: { type: 'boolean', description: '是否立刻等到這個子代理做完才回傳；預設 false（方便同時開多個平行跑）' }
-    }, ['name', 'role', 'task']),
-    async execute(_id, args, signal) {
-      return text(await spawn(args, signal))
+      action: { type: 'string', enum: ['start', 'wait', 'send', 'list', 'stop'] },
+      name: string('start：短的識別名，像 researcher、coder'),
+      role: string('start：負責什麼，2～10 字'),
+      task: string('start：完整的任務，寫清楚範圍、輸入檔案、要交什麼、怎樣算完成；要跟別的子代理對接就寫對方名稱'),
+      wait: { type: 'boolean', description: 'start：要不要等它做完才回，預設不等' },
+      names: { type: 'array', items: { type: 'string' }, description: 'wait、send、stop：子代理名稱，或 all' },
+      message: string('send：要說的話'),
+      timeout_seconds: { type: 'integer', minimum: 10, maximum: 300, description: 'wait：最多等幾秒，預設 180' }
+    }, ['action']),
+    async execute(_id, { action, names = [], message, timeout_seconds = 180, ...args }, signal, onUpdate) {
+      if (action === 'start') return text(await spawn(args, signal))
+      if (action === 'list') return text(overview())
+      if (action === 'wait') return text(await waitFor(names.includes('all') ? [] : names, timeout_seconds, signal, onUpdate))
+      if (!names.length) throw new Error('要給 names（子代理名稱，或 all）')
+      const done = []
+      for (const name of names) done.push(action === 'send' ? sendMessage('main', name, message) : await stopTarget(name))
+      return text(done.join('\n'))
     }
-  }, {
-    name: 'message_subagent',
-    label: '傳訊息給子代理',
-    description: '傳送補充指示、追問或後續任務給指定子代理（填名稱）或廣播給全部子代理（"all"）。正在執行中的會即時插話，待命中的會自動喚醒繼續工作。',
-    parameters: params({
-      to: string('目標子代理名稱，或 "all" 廣播給所有子代理'),
-      message: string('要傳達的訊息或新任務')
-    }),
-    async execute(_id, { to, message }) {
-      return text(sendMessage('main', to, message))
-    }
-  }, {
-    name: 'wait_subagent',
-    label: '等待子代理完成',
-    description: '等待指定的一個或多個子代理（留空等全部運作中的子代理）完成目前工作，並一次取回各子代理的最終結果、給主代理的回報與子代理之間互通的摘要。',
-    parameters: params({
-      targets: { type: 'array', items: { type: 'string' }, description: '選填：要等待的子代理名稱清單；留空代表等全部運作中的子代理' },
-      timeout_seconds: { type: 'integer', minimum: 10, maximum: 300, description: '選填：最多等待秒數，預設 180 秒' }
-    }, []),
-    async execute(_id, { targets = [], timeout_seconds = 180 }, signal, onUpdate) {
-      return text(await waitFor(targets, timeout_seconds, signal, onUpdate))
-    }
-  }, {
-    name: 'list_subagents',
-    label: '查看子代理狀態',
-    description: '列出目前對話已開啟的所有子代理狀態、最新成果摘要，以及共用訊息板的最新動態。',
-    parameters: params({}, []),
-    async execute() {
-      if (!agents.size) return text('目前沒有開啟任何子代理。')
-      const rows = [...agents.values()].map((a) => `- ${a.id}（${a.role}）｜狀態：${a.status}${a.lastReply ? `｜摘要：${clip(a.lastReply, 140)}` : ''}`)
-      const extra = mainInbox.length ? `\n\n主代理未讀回報（${mainInbox.length} 則）：\n${mainInbox.map((m) => `- #${m.seq} ${m.from}：${clip(m.text, 200)}`).join('\n')}` : ''
-      return text(`${rows.join('\n')}${extra}`)
-    }
-  }, {
-    name: 'stop_subagent',
-    label: '停止子代理',
-    description: '停止並釋放不再需要的子代理（填子代理名稱，或 "all" 全部關閉）。',
-    parameters: params({
-      target: string('要停止的子代理名稱，或 "all" 關閉全部子代理')
-    }),
-    async execute(_id, { target }) {
-      return text(await stopTarget(target))
-    }
-  }]
+  }
 
   return {
-    mainTools,
+    mainTool,
     abortAll,
     disposeAll,
     whenIdle,

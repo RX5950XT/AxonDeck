@@ -1789,9 +1789,12 @@
               <div class="axon-mp-section">
                 <span class="axon-mp-label">思考強度</span>
                 <div id="axonThinkGroup" class="axon-think-seg" role="radiogroup" aria-label="思考強度">
-                  <button type="button" class="axon-think-opt" role="radio" data-thinking="off" aria-checked="false">不思考</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="off" aria-checked="false">不想</button>
                   <button type="button" class="axon-think-opt" role="radio" data-thinking="low" aria-checked="false">想一下</button>
-                  <button type="button" class="axon-think-opt" role="radio" data-thinking="high" aria-checked="false">仔細想</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="medium" aria-checked="false">普通</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="high" aria-checked="false">仔細</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="xhigh" aria-checked="false">深入</button>
+                  <button type="button" class="axon-think-opt" role="radio" data-thinking="max" aria-checked="false">全力</button>
                 </div>
               </div>
               <div class="axon-mp-section axon-mp-models-wrap">
@@ -2937,6 +2940,9 @@
                 <button type="button" class="settings-nav-item" data-section="phone">
                   <span class="nav-icon" data-icon="phone"></span>手機連線
                 </button>
+                <button type="button" class="settings-nav-item" data-section="transfer">
+                  <span class="nav-icon" data-icon="transfer"></span>匯出與匯入
+                </button>
                 <p class="settings-nav-group">AI</p>
                 <button type="button" class="settings-nav-item" data-section="cloud">
                   <span class="nav-icon" data-icon="sparkles"></span>模型設定
@@ -3157,6 +3163,88 @@
                             <label class="setting-row-text" for="phoneRelayKey"><span class="setting-row-title">通行碼</span></label>
                             <input id="phoneRelayKey" class="input phone-relay-input" type="password" autocomplete="off" />
                           </div>
+                        </div>
+                      </section>
+                    </div>
+                  </section>
+
+                  <!-- 匯出與匯入（transfer-setting.js） -->
+                  <section class="settings-section" id="set-transfer" data-section="transfer">
+                    <header class="settings-section-head">
+                      <h2 class="settings-section-title">匯出與匯入</h2>
+                      <p class="settings-section-desc">換電腦時，把設定、金鑰、對話和登入一起帶走</p>
+                    </header>
+                    <div class="settings-card settings-basic-card">
+                      <section class="settings-group" aria-labelledby="transferOutTitle">
+                        <h3 id="transferOutTitle" class="settings-group-title">匯出這台電腦</h3>
+                        <div id="transferItems" class="settings-rows"><p class="setting-row-desc" role="status">正在算大小…</p></div>
+                        <form id="transferExportForm" class="transfer-form">
+                          <input id="transferPass" class="input" type="password" autocomplete="new-password" placeholder="設一組密碼" aria-label="密碼" aria-describedby="transferPassHint" />
+                          <input id="transferPass2" class="input" type="password" autocomplete="new-password" placeholder="再打一次" aria-label="再打一次密碼" />
+                          <button type="submit" id="transferExport" class="btn btn-primary btn-sm" disabled>匯出</button>
+                        </form>
+                        <p id="transferPassHint" class="setting-row-desc" role="status"></p>
+                        <div id="transfer-export-progress" class="transfer-progress" hidden>
+                          <progress id="transfer-export-bar" aria-label="進度"></progress>
+                          <div class="cloud-group-head">
+                            <span id="transfer-export-text" class="setting-row-desc"></span>
+                            <button type="button" id="transfer-export-cancel" class="btn btn-secondary btn-sm">取消</button>
+                          </div>
+                        </div>
+                        <div id="transferDone" class="transfer-note" role="status" hidden>
+                          <span class="setting-row-text">
+                            <span id="transferDoneTitle" class="setting-row-title"></span>
+                            <span id="transferDoneText" class="setting-row-desc"></span>
+                            <span class="setting-row-desc">這個檔等於你所有帳號的鑰匙，搬完就刪掉</span>
+                          </span>
+                          <button type="button" id="transferReveal" class="btn btn-secondary btn-sm">打開位置</button>
+                        </div>
+                      </section>
+                      <section class="settings-group" aria-labelledby="transferInTitle">
+                        <div id="transferPick">
+                          <div class="cloud-group-head">
+                            <span class="setting-row-text">
+                              <h3 id="transferInTitle" class="settings-group-title">匯入到這台電腦</h3>
+                              <span id="transferFile" class="setting-row-desc" role="status"></span>
+                            </span>
+                            <button type="button" id="transferChoose" class="btn btn-secondary btn-sm">選擇備份檔</button>
+                          </div>
+                          <form id="transferUnlockForm" class="transfer-form" hidden>
+                            <input id="transferInPass" class="input" type="password" autocomplete="off" placeholder="匯出時設的密碼" aria-label="匯出時設的密碼" />
+                            <button type="submit" id="transferUnlock" class="btn btn-primary btn-sm">打開</button>
+                          </form>
+                          <div id="transferInItems" class="settings-rows"></div>
+                          <div id="transferInActions" class="transfer-note" hidden>
+                            <span class="setting-row-desc">這台原本的會先收起來，不會不見</span>
+                            <button type="button" id="transferImport" class="btn btn-primary btn-sm">匯入</button>
+                          </div>
+                        <div id="transfer-import-progress" class="transfer-progress" hidden>
+                          <progress id="transfer-import-bar" aria-label="進度"></progress>
+                          <div class="cloud-group-head">
+                            <span id="transfer-import-text" class="setting-row-desc"></span>
+                            <button type="button" id="transfer-import-cancel" class="btn btn-secondary btn-sm">取消</button>
+                          </div>
+                        </div>
+                        </div>
+                        <div id="transferReady" class="transfer-note" role="status" hidden>
+                          <span class="setting-row-text">
+                            <span class="setting-row-title">準備好了，重新啟動就換上</span>
+                            <span class="setting-row-desc">先把正在跑的 Claude Code、Codex 停下來</span>
+                          </span>
+                          <span class="setting-row-control">
+                            <button type="button" id="transferDiscard" class="btn btn-secondary btn-sm">不要了</button>
+                            <button type="button" id="transferRestart" class="btn btn-primary btn-sm">重新啟動</button>
+                          </span>
+                        </div>
+                        <div id="transferResult" class="transfer-note" role="status" hidden>
+                          <span class="setting-row-text">
+                            <span class="setting-row-title">匯入完成</span>
+                            <span id="transferResultText" class="setting-row-desc"></span>
+                          </span>
+                          <span class="setting-row-control">
+                            <button type="button" id="transferOpenOld" class="btn btn-secondary btn-sm">看舊檔</button>
+                            <button type="button" id="transferClearOld" class="btn btn-secondary btn-sm">刪掉舊檔</button>
+                          </span>
                         </div>
                       </section>
                     </div>

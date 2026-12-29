@@ -1,0 +1,99 @@
+/* 第三頁：額度、額度顯示、用量統計、AI 設定。 */
+
+.me { padding-bottom: calc(32px + var(--safe-bottom)); }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.stack > .section { margin: 14px var(--gutter) -6px; }
+.me .btn-wide { width: calc(100% - 2 * var(--gutter)); margin: 16px var(--gutter) 0; }
+.me > * { flex-shrink: 0; }
+.me > .section { margin-top: 22px; }
+.me > .rows + .rows { margin-top: 14px; }
+.doc { padding: 0 var(--gutter) 16px; }
+
+.about { padding: 14px var(--gutter) 0; color: var(--text-secondary); font-size: 13px; }
+
+/* 左邊點進去看、右邊開關 */
+.row-pair { display: flex; align-items: center; }
+.rows.is-card > .row-pair + :is(.row, .row-pair), .rows.is-card > .row + .row-pair { box-shadow: inset 0 1px 0 var(--glass-border); }
+.row-pair > .row:first-child { flex: 1; min-width: 0; }
+.row-pair > .switch { flex: none; width: auto; align-self: stretch; padding-left: 8px; }
+.row-pair > .icon-btn { flex: none; margin-right: 4px; }
+
+/* ── 額度 ── */
+.quota { display: flex; flex-direction: column; gap: 10px; padding: 4px var(--gutter) 18px; }
+.quota > .skeleton { padding-inline: 0; }
+.quota-card { display: flex; flex-direction: column; gap: 9px; width: 100%; padding: 13px 14px 14px; border-radius: var(--r-m); background: var(--surface-subtle); text-align: left; transition: background-color 0.16s; }
+.quota-card:active { background: var(--surface-hover); }
+.quota-card .card-note:empty { display: none; }
+.quota-head { display: flex; align-items: baseline; gap: 8px; color: var(--text-secondary); font-size: 13px; }
+.quota-head strong { color: var(--text-primary); font-size: 16px; font-weight: 600; }
+.quota-head > .icon { align-self: center; width: 16px; height: 16px; margin-left: auto; }
+.quota-credit { color: var(--accent-primary); }
+.quota-line { display: grid; grid-template-columns: minmax(64px, auto) minmax(40px, 1fr) 42px 74px; align-items: center; gap: 10px; min-height: 22px; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.quota-line strong { font-weight: 600; text-align: right; }
+.quota-name, .quota-reset, .card-note { color: var(--text-secondary); }
+.quota-reset { font-size: 12.5px; text-align: right; white-space: nowrap; }
+.card-note { font-size: 13.5px; }
+.quota-detail { display: flex; flex-direction: column; gap: 8px; margin-inline: var(--gutter); padding: 12px 14px; border-radius: var(--r-m); background: var(--surface-subtle); }
+.sheet-body > .stack > .sheet-desc { padding-bottom: 0; }
+.profile { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; }
+.profile strong { flex: none; color: var(--success); font-size: 13px; font-weight: 600; }
+.meter-track { height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
+.meter-track span { display: block; height: 100%; border-radius: 3px; background: var(--accent-primary); }
+.meter-track.is-high span { background: var(--warning); }
+.meter-track.is-full span { background: var(--danger); }
+.me > .pills { padding-inline: var(--gutter); }
+.quota-order > .is-lifted { position: relative; z-index: 1; background: var(--surface-hover); }
+
+/* ── 主題 ── */
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px; }
+.theme-pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 76px; border-radius: var(--r-s); background: var(--app-bg); color: var(--text-primary); font-size: 13.5px; }
+.theme-pick[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent-primary); font-weight: 600; }
+.theme-dot { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(90deg, var(--accent-primary) 50%, var(--accent-warm) 50%); }
+
+/* ── 用量統計：圖跟電腦同一套，這裡只改成單欄、手指按得到的大小 ── */
+.cu-phone { display: flex; flex-direction: column; }
+.cu-body { display: flex; flex-direction: column; gap: 12px; padding-inline: var(--gutter); }
+.cu-body[hidden] { display: none; }
+.cu-phone > .tabs > .tab { padding-inline: 4px; }
+.cu-body > .tabs { margin: 0; }
+.cu-body > .side-note { padding-inline: 0; }
+.cu-phone .btn-wide { width: 100%; margin: 0; }
+.cu-phone .cu-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cu-phone .cu-kpi { background: linear-gradient(var(--surface-subtle), var(--surface-subtle)), var(--app-bg); }
+.cu-phone .cu-kpi:nth-child(n + 5) { min-height: 0; padding-bottom: 11px; }
+.cu-phone .cu-kpi-value { font-size: 22px; }
+.cu-phone :is(.cu-kpi-label, .cu-kpi-sub, .cu-delta) { font-size: 12.5px; }
+.cu-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; border-radius: var(--r-m); background: var(--surface-subtle); }
+.cu-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--text-secondary); font-size: 13px; }
+.cu-block-head h3 { color: var(--text-primary); font-size: 16px; font-weight: 600; }
+.cu-phone .cu-chart { flex: none; height: 210px; touch-action: pan-y; }
+.cu-phone .cu-hours { touch-action: pan-y; }
+.cu-phone :is(.cu-gridline > span, .cu-axis > span, .cu-heat-label) { font-size: 11px; }
+.cu-phone .cu-col:hover, .cu-phone .cu-row:hover { background-color: transparent; }
+.cu-phone .cu-cell:hover { box-shadow: none; }
+.cu-phone .cu-col.is-touched { background: var(--surface-hover); }
+.cu-phone .cu-cell.is-touched { box-shadow: 0 0 0 1.5px var(--text-primary); }
+.cu-phone .cu-hours { grid-auto-rows: 20px; grid-template-columns: 16px repeat(24, minmax(0, 1fr)); }
+.cu-phone .cu-days-box { overflow-x: auto; padding: 2px; scrollbar-width: none; }
+.cu-phone .cu-days { width: max-content; grid-template-rows: 14px repeat(7, 18px); grid-template-columns: repeat(var(--weeks), 18px); }
+.cu-phone .cu-rows { grid-template-columns: 16px minmax(0, 1fr) max-content max-content 48px; margin-inline: -8px; padding: 0; overflow: visible; }
+.cu-phone .cu-rows.is-providers { grid-template-columns: 26px minmax(0, 1fr) max-content max-content 48px; }
+.cu-phone .cu-row { min-height: 38px; border-radius: 8px; font-size: 13.5px; }
+.cu-phone .cu-row > .cu-spark { display: none; }
+.cu-phone .cu-kind-table { font-size: 13px; }
+.cu-phone .cu-record { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 12px; border-top: 1px solid var(--glass-border); }
+.cu-read { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cu-read-words { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.cu-read .cu-tip-main { color: var(--text-primary); font-size: 16px; }
+.cu-read .btn { flex: none; }
+
+/* 日曆：一個月、格子放大到按得準 */
+.range-calendar { width: calc(100vw - 24px); max-width: 420px; font-size: 15px; }
+.rc-month { width: 100%; }
+.rc-month:nth-child(1) { display: none; }
+.rc-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.rc-day { height: 42px; text-align: center; }
+.rc-preset { min-height: 36px; font-size: 13.5px; }
+.rc-nav { width: 40px; height: 40px; top: -5px; }
+.rc-nav.is-back { left: 40px; }
+.rc-nav.is-forward { right: 40px; }

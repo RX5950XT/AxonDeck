@@ -43,6 +43,8 @@ pre { font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: a
 .page { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
 /* 規則只往上算到最近的捲動區，所以裡面每一層都要講：左右滑留給側欄 */
 :where(.page, .page *) { touch-action: pan-y; }
+/* 可以左右捲的東西：手指是按在裡面的按鈕、文字上，那些也要放行，只寫在外框上滑不動 */
+:where(.key-strip, .tabs.is-scroll, .cu-days-box, .diff, .session-ask pre, .step-body pre, .md-content :is(pre, table, .md-table-wrap)), :where(.key-strip, .tabs.is-scroll, .cu-days-box, .diff, .session-ask pre, .step-body pre, .md-content :is(pre, table, .md-table-wrap)) * { touch-action: pan-x pan-y; }
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .scroll::-webkit-scrollbar { display: none; }
@@ -72,10 +74,12 @@ pre { font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: a
 
 /* ── 側欄 ── */
 .drawer-scrim { position: absolute; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.48); opacity: 0; pointer-events: none; transition: opacity 0.26s var(--ease); touch-action: none; }
-.drawer { position: absolute; inset: 0 auto 0 0; z-index: 21; width: min(86vw, 350px); display: flex; flex-direction: column; padding-top: var(--safe-top); background: var(--surface-solid); transform: translateX(-100%); visibility: hidden; transition: transform 0.26s var(--ease), visibility 0s 0.26s; touch-action: pan-y; }
-.has-drawer > .drawer { transform: none; visibility: visible; transition: transform 0.26s var(--ease); }
+.drawer { position: absolute; inset-block: 0; z-index: 21; width: min(86vw, 350px); display: flex; flex-direction: column; padding-top: var(--safe-top); background: var(--surface-solid); visibility: hidden; transition: transform 0.26s var(--ease), visibility 0s 0.26s; touch-action: pan-y; }
+.drawer.is-left { left: 0; transform: translateX(-100%); }
+.drawer.is-right { right: 0; transform: translateX(100%); }
+.drawer.is-open { transform: none; visibility: visible; transition: transform 0.26s var(--ease); }
 .has-drawer > .drawer-scrim { opacity: 1; pointer-events: auto; }
-.is-dragging > .drawer, .is-dragging > .drawer-scrim { visibility: visible; transition: none; }
+.is-dragging > .drawer.is-dragged, .is-dragging > .drawer-scrim { visibility: visible; transition: none; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pulse { 50% { opacity: 0.35; transform: scale(0.8); } }

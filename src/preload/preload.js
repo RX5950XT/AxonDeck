@@ -771,6 +771,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
+  // ===== 匯出與匯入 =====
+  transfer: {
+    status: () => ipcRenderer.invoke('transfer:status'),
+    scan: () => ipcRenderer.invoke('transfer:scan'),
+    exportTo: (ids, password) => ipcRenderer.invoke('transfer:export', ids, password),
+    reveal: () => ipcRenderer.invoke('transfer:reveal'),
+    choose: () => ipcRenderer.invoke('transfer:choose'),
+    inspect: (password) => ipcRenderer.invoke('transfer:inspect', password),
+    importFrom: (ids) => ipcRenderer.invoke('transfer:import', ids),
+    cancel: () => ipcRenderer.invoke('transfer:cancel'),
+    restart: () => ipcRenderer.invoke('transfer:restart'),
+    openOld: () => ipcRenderer.invoke('transfer:openOld'),
+    clearOld: () => ipcRenderer.invoke('transfer:clearOld'),
+    onProgress: (callback) => { ipcRenderer.on('transfer:progress', (_event, payload) => callback(payload)) }
+  },
+
   // ===== 手機連線 =====
   remote: {
     status: () => ipcRenderer.invoke('remote:status'),

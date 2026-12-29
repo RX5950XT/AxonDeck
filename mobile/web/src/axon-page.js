@@ -1,12 +1,15 @@
-/** 第二頁：Axon 助手。對話的畫法直接用電腦版 `axon-view.js`，側欄放主對話、頻道、收藏、排程、設定。 */
+/** 第二頁：Axon 助手。對話的畫法直接用電腦版 `axon-view.js`；往右滑是對話與頻道，往左滑是收藏。 */
 import { createImages } from '@desk/axon-images.js'
 import { askNodes, baseName, buildItem, paintBookmarkButton, replaceItem } from '@desk/axon-view.js'
+import { axonBrainName, pickAxonBrain } from './axon-models.js'
 import { createAxonSide } from './axon-side.js'
 import { bytesOf, desk, link, native, on } from './bridge.js'
 import { createComposer } from './composer.js'
+import { kept } from './computers.js'
 import { createDrawer } from './drawer.js'
 import { downloadPath, saveToPhone, shrink, upload } from './transfer.js'
 import { attempt, button, choose, el, empty, openViewer, skeleton, toast } from './ui.js'
+import { createVoice } from './voice.js'
 
 const DAILY = 'daily'
 const LAST = 'axon.lastThread'
@@ -18,10 +21,10 @@ export function createAxonPage(page, { topbar }) {
   const list = el('div', 'axon-messages')
   const askBox = el('div', 'axon-ask')
   const working = el('p', 'axon-working', '想一想')
-  const panel = el('aside', 'side')
+  const panels = { left: el('aside', 'side'), right: el('aside', 'side') }
   /** @type {any} */
   let state = null
-  let current = localStorage.getItem(LAST) || DAILY
+  let current = kept.get(LAST) || DAILY
   let shown = new Map()
   let dirty = new Set()
   let asks = []
@@ -34,14 +37,17 @@ export function createAxonPage(page, { topbar }) {
   const busy = new Set()
 
   const bar = topbar(page, { menu: () => drawer.open() })
-  const composer = createComposer({ placeholder: '交代一件事…', send, stop: () => void attempt(desk('axon:stop', current)) })
+  const brainButton = button({ label: '選模型', className: 'brain-chip', run: () => { if (state) pickAxonBrain(state, load); else toast('還沒連上電腦。', true) } })
+  const talkButton = button({ icon: 'mic', title: '用講的', className: 'icon-btn', run: talk })
+  const composer = createComposer({ placeholder: '交代一件事…', send, stop: () => void attempt(desk('axon:stop', current)), tools: [brainButton], talk: talkButton })
+  const voice = createVoice({ threadId: () => current, nameOf: (id) => nameOf(id), onActive: (active) => { composer.node.hidden = active; pinned = true } })
   const view = el('div', 'view')
   askBox.hidden = true
   box.append(list)
-  view.append(box, askBox, composer.node)
+  view.append(box, askBox, composer.node, voice.node)
   page.append(view)
-  const drawer = createDrawer(page, panel, { onOpen: () => side.render() })
-  const side = createAxonSide(panel, { state: () => state, current: () => current, busy, close: () => drawer.close(), open: (id, key) => void openThread(id, key), reload: load })
+  const drawer = createDrawer(page, panels, { onOpen: () => side.render() })
+  const side = createAxonSide(panels, { state: () => state, current: () => current, busy, open: (id, key) => void openThread(id, key), reload: load })
 
   const ctx = {
     images: createImages(async (name) => { const row = await desk('axon:image', current, name); return { ...row, bytes: bytesOf(row.bytes) } }),
@@ -123,7 +129,7 @@ export function createAxonPage(page, { topbar }) {
     drawer.close()
     const mine = ++token
     current = id
-    localStorage.setItem(LAST, id)
+    kept.set(LAST, id)
     queue = []
     before = 0
     shown = new Map()
@@ -235,9 +241,17 @@ export function createAxonPage(page, { topbar }) {
   /* ── 載入 ── */
 
   const nameOf = (id) => (id === DAILY ? 'Axon' : state?.channels.find((row) => row.id === id)?.name || 'Axon')
+  function talk() {
+    if (!state) { toast('還沒連上電腦。', true); return }
+    if (!state.voiceModels?.length) { toast('先在電腦的「設定 › 模型設定」加一個即時語音模型。', true); return }
+    void voice.start()
+  }
   function paintBar() {
-    const model = state?.models.find((row) => row.value === state.settings.model)
-    bar.set({ title: nameOf(current), note: model ? model.id.split('/').pop() : '', actions: [button({ icon: 'sliders', title: 'Axon 設定', className: 'icon-btn', run: () => side.settings() })] })
+    const name = state ? axonBrainName(state) : '選模型'
+    brainButton.querySelector('span').textContent = name
+    brainButton.setAttribute('aria-label', `模型與思考強度：${name}`)
+    voice.paint()
+    bar.set({ title: nameOf(current), actions: [button({ icon: 'bookmark', title: '收藏', className: 'icon-btn', run: () => drawer.open('right') })] })
   }
   async function load() {
     const next = await desk('axon:state')

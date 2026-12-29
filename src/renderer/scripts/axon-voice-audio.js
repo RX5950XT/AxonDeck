@@ -1,49 +1,17 @@
 /**
  * Axon 主視窗端到端語音控制器：
- * - 負責 24kHz PCM16 雙向收送（回音消除＋零縫隙播放＋插話打斷）與 `#axonVoiceBar`／`#axonVoiceBtn` UI
+ * - `#axonVoiceBar`／`#axonVoiceBtn` UI；收音與播放在 `voice-io.js`
  * - 只有本頁發起通話（owner === 'main'）時才錄音與播音；若由懸浮視窗發起，這裡同步顯示狀態且可一鍵結束
  */
 
-const TARGET_RATE = 24000
-const CHUNK_SAMPLES = 2400
-const TOOL_LABELS = {
-  web_search: '搜尋網路', look_at_screen: '看畫面', stop_watching_screen: '停止看畫面', ask_agent: '交給主對話處理',
-  agent_status: '查看背景進度', steer_agent: '補充指示', answer_agent: '轉達回覆', stop_agent: '停止背景工作', end_voice: '結束語音'
-}
+import { createVoiceIo } from './voice-io.js'
+
+const TOOL_LABELS = { ask_agent: '把話傳給背景助手', watch_screen: '看畫面', end_voice: '結束語音' }
 const MIC_DENIED = {
   win32: '沒有麥克風權限，請到 Windows 設定的「隱私權與安全性 › 麥克風」打開，再試一次。',
   darwin: '沒有麥克風權限，請到「系統設定 › 隱私權與安全性 › 麥克風」打開 AxonDeck，再試一次。',
   linux: '系統不讓 AxonDeck 用麥克風，請到系統設定的隱私權或音效檢查，再試一次。'
 }[window.electronAPI.platform]
-
-function resampleTo24k(input, fromRate) {
-  if (fromRate === TARGET_RATE) return input
-  const ratio = fromRate / TARGET_RATE
-  const outLen = Math.max(1, Math.round(input.length / ratio))
-  const out = new Float32Array(outLen)
-  for (let i = 0; i < outLen; i += 1) {
-    const pos = i * ratio
-    const idx = Math.floor(pos)
-    const frac = pos - idx
-    out[i] = (input[idx] || 0) + ((input[Math.min(idx + 1, input.length - 1)] || 0) - (input[idx] || 0)) * frac
-  }
-  return out
-}
-
-function floatToInt16(floats) {
-  const out = new Int16Array(floats.length)
-  for (let i = 0; i < floats.length; i += 1) {
-    const s = Math.max(-1, Math.min(1, floats[i]))
-    out[i] = s < 0 ? s * 0x8000 : s * 0x7fff
-  }
-  return out
-}
-
-function bytesToBase64(bytes) {
-  let bin = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(bin)
-}
 
 /**
  * @param {{
@@ -65,20 +33,12 @@ export function initAxonVoice(deps) {
   let costDollars = 0
   let isRotation = false
   let tool = ''
+  /** 背景助手正在做交辦的事 */
+  let helping = false
   let starting = false
   let userStopped = false
 
   const costText = () => (costDollars > 0 ? ` · 本次約 $${costDollars < 0.01 ? costDollars.toFixed(4) : costDollars.toFixed(3)}` : '')
-
-  let micStream = null
-  let recCtx = null
-  let recSource = null
-  let recNode = null
-  let recBlobUrl = ''
-  let playCtx = null
-  let nextPlayTime = 0
-  let pcmCarry = new Int16Array(0)
-  const playingSources = new Set()
 
   function setWaves(level) {
     const c = Math.max(0, Math.min(1, level))
@@ -86,101 +46,20 @@ export function initAxonVoice(deps) {
     waveBars.forEach((bar, i) => { bar.style.transform = `scaleY(${Math.max(0.22, Math.min(1, 0.22 + c * w[i])).toFixed(3)})` })
   }
 
-  function pushSamples(floats, sampleRate) {
-    if (owner !== 'main' || status === 'idle' || status === 'connecting' || status === 'reconnecting') return
-    let sumSq = 0
-    for (let i = 0; i < floats.length; i += 1) sumSq += floats[i] * floats[i]
-    if (status === 'listening') setWaves(Math.min(1, Math.sqrt(sumSq / Math.max(1, floats.length)) * 6.5))
-    const pcm = floatToInt16(resampleTo24k(floats, sampleRate))
-    const merged = new Int16Array(pcmCarry.length + pcm.length)
-    merged.set(pcmCarry, 0)
-    merged.set(pcm, pcmCarry.length)
-    let off = 0
-    while (merged.length - off >= CHUNK_SAMPLES) {
-      const slice = merged.subarray(off, off + CHUNK_SAMPLES)
-      deps.api.voiceAudio(bytesToBase64(new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength)))
-      off += CHUNK_SAMPLES
-    }
-    pcmCarry = merged.slice(off)
-  }
-
-  async function startMic() {
-    if (micStream) return
-    micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
-    recCtx = new AudioContext({ sampleRate: TARGET_RATE })
-    if (recCtx.state === 'suspended') await recCtx.resume()
-    recSource = recCtx.createMediaStreamSource(micStream)
-    pcmCarry = new Int16Array(0)
-    const rate = recCtx.sampleRate
-    if (recCtx.audioWorklet) {
-      try {
-        const code = `class AxonMainPcm extends AudioWorkletProcessor { process(i) { const c = i[0]?.[0]; if (c?.length) this.port.postMessage(c.slice()); return true } } registerProcessor('axon-main-pcm', AxonMainPcm)`
-        recBlobUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }))
-        await recCtx.audioWorklet.addModule(recBlobUrl)
-        const node = new AudioWorkletNode(recCtx, 'axon-main-pcm')
-        node.port.onmessage = (ev) => pushSamples(ev.data, rate)
-        recSource.connect(node)
-        recNode = node
-        return
-      } catch { /* 退回 ScriptProcessorNode */ }
-    }
-    const sp = recCtx.createScriptProcessor(2048, 1, 1)
-    sp.onaudioprocess = (ev) => pushSamples(ev.inputBuffer.getChannelData(0), rate)
-    recSource.connect(sp)
-    sp.connect(recCtx.destination)
-    recNode = sp
-  }
-
-  function stopMic() {
-    pcmCarry = new Int16Array(0)
-    try { recNode?.disconnect() } catch { /* ignore */ }
-    try { recSource?.disconnect() } catch { /* ignore */ }
-    if (recBlobUrl) { URL.revokeObjectURL(recBlobUrl); recBlobUrl = '' }
-    if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null }
-    if (recCtx) { void recCtx.close().catch(() => {}); recCtx = null }
-    recSource = null
-    recNode = null
-    setWaves(0)
-  }
-
-  function stopPlayback() {
-    for (const src of playingSources) { try { src.stop() } catch { /* ignore */ } }
-    playingSources.clear()
-    nextPlayTime = 0
-  }
-
-  function playPcm(b64) {
-    if (!b64) return
-    if (!playCtx) playCtx = new AudioContext({ sampleRate: TARGET_RATE })
-    if (playCtx.state === 'suspended') void playCtx.resume()
-    const raw = atob(b64)
-    const len = Math.floor(raw.length / 2)
-    if (!len) return
-    const bytes = new Uint8Array(len * 2)
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = raw.charCodeAt(i)
-    const int16 = new Int16Array(bytes.buffer)
-    const floats = new Float32Array(len)
-    let sumSq = 0
-    for (let i = 0; i < len; i += 1) { const v = int16[i] / 0x8000; floats[i] = v; sumSq += v * v }
-    setWaves(Math.min(1, Math.sqrt(sumSq / len) * 5.2))
-    const buf = playCtx.createBuffer(1, len, TARGET_RATE)
-    buf.copyToChannel(floats, 0)
-    const src = playCtx.createBufferSource()
-    src.buffer = buf
-    src.connect(playCtx.destination)
-    const now = playCtx.currentTime
-    if (nextPlayTime < now + 0.015) nextPlayTime = now + 0.025
-    src.start(nextPlayTime)
-    nextPlayTime += buf.duration
-    playingSources.add(src)
-    src.onended = () => { playingSources.delete(src); if (!playingSources.size && status === 'listening') setWaves(0) }
-  }
+  const io = createVoiceIo({
+    // 還沒接通也照送：主程序會先留著，接通就補上，所以按下去就能開口
+    onChunk: (b64) => { if (owner === 'main' && status !== 'idle') deps.api.voiceAudio(b64) },
+    onMicLevel: (rms) => { if (status !== 'speaking') setWaves(Math.min(1, rms * 6.5)) },
+    onPlayLevel: (rms) => setWaves(Math.min(1, rms * 5.2)),
+    onQuiet: () => { if (status === 'listening') setWaves(0) }
+  })
+  const stopMic = () => { io.stopMic(); setWaves(0) }
 
   function render() {
     const active = status !== 'idle'
     deps.barEl.hidden = !active
     deps.barEl.classList.toggle('is-speaking', status === 'speaking')
-    deps.barEl.classList.toggle('is-working', status === 'working' || status === 'reconnecting')
+    deps.barEl.classList.toggle('is-working', status === 'working' || status === 'reconnecting' || (status === 'listening' && helping))
     deps.btnEl.classList.toggle('is-live', active)
     deps.btnEl.title = active ? '結束端到端語音對話' : hasVoiceModel ? '在目前對話開啟端到端語音' : '尚未設定即時語音模型（點此前往模型設定）'
     deps.watchTagEl.hidden = !active || !watching
@@ -191,8 +70,8 @@ export function initAxonVoice(deps) {
     const where = threadId && threadId !== 'daily' ? `${label} · ` : ''
     const cost = costText()
     if (status === 'connecting') {
-      deps.statusEl.textContent = `${where}正在連線端到端語音…`
-      deps.hintEl.textContent = '連上後就能直接開口說話 · 再按一次麥克風可以取消'
+      deps.statusEl.textContent = `${where}請說，正在接通…`
+      deps.hintEl.textContent = '現在講的會留著，接通就送出'
     } else if (status === 'reconnecting') {
       deps.statusEl.textContent = isRotation ? `${where}整理對話記憶，無縫接續中…` : `${where}連線抖動，正在自動重新連線…`
       deps.hintEl.textContent = isRotation ? `幫你省流量，馬上接回${cost}` : `不用重按，稍等一下就好${cost}`
@@ -202,6 +81,9 @@ export function initAxonVoice(deps) {
     } else if (status === 'working') {
       deps.statusEl.textContent = `${where}正在${TOOL_LABELS[tool] || tool || '處理中'}…`
       deps.hintEl.textContent = `完成後會直接用語音回報${cost}`
+    } else if (status === 'listening' && helping) {
+      deps.statusEl.textContent = `${where}背景助手正在處理…`
+      deps.hintEl.textContent = `做完馬上唸給你聽，可以繼續講${cost}`
     } else if (status === 'listening') {
       deps.statusEl.textContent = owner === 'overlay' ? '懸浮視窗語音通話中…' : `${where}聆聽中，請說…`
       deps.hintEl.textContent = `${watching ? '持續看畫面中（變動才更新）· 靜音不傳音訊' : '靜音自動省流量，可以慢慢想 · 再按麥克風或說結束即關閉'}${cost}`
@@ -224,20 +106,23 @@ export function initAxonVoice(deps) {
     render()
     try {
       await deps.onBeforeStart()
-      await startMic()
-      if (userStopped) { stopMic(); return }
-      const res = await deps.call(deps.api.voiceStart(threadId))
+      // 開麥克風跟撥號一起跑，不用一個等一個；麥克風開不起來就把電話掛掉
+      const calling = deps.call(deps.api.voiceStart(threadId))
+      calling.catch(() => {})
+      await io.startMic().catch(async (error) => { await deps.api.voiceStop().catch(() => {}); throw error })
+      if (userStopped) stopMic()
+      const res = await calling
       if (userStopped || res?.cancelled) {
         // 取消時主程序可能還沒開始連，接著才連上：那條線要再關一次，不然會一直開著計費
         if (!res?.cancelled) await deps.api.voiceStop().catch(() => {})
         stopMic()
-        stopPlayback()
+        io.stopPlayback()
         owner = ''
         status = 'idle'
       }
     } catch (error) {
       stopMic()
-      stopPlayback()
+      io.stopPlayback()
       owner = ''
       watching = false
       status = 'idle'
@@ -258,7 +143,7 @@ export function initAxonVoice(deps) {
   async function stop() {
     userStopped = true
     stopMic()
-    stopPlayback()
+    io.stopPlayback()
     owner = ''
     watching = false
     watchMode = 'none'
@@ -272,8 +157,8 @@ export function initAxonVoice(deps) {
 
   function onVoice(ev) {
     if (!ev) return
-    if (ev.type === 'audio') { playPcm(ev.data); return }
-    if (ev.type === 'interrupt') { stopPlayback(); return }
+    if (ev.type === 'audio') { io.play(ev.data); return }
+    if (ev.type === 'interrupt') { io.stopPlayback(); return }
     if (ev.type === 'cost') {
       if (Number.isFinite(Number(ev.costDollars))) { costDollars = Number(ev.costDollars); render() }
       return
@@ -293,7 +178,8 @@ export function initAxonVoice(deps) {
       if (Number.isFinite(Number(ev.costDollars))) costDollars = Number(ev.costDollars)
       isRotation = status === 'reconnecting' && Boolean(ev.rotation)
       tool = ev.tool || ''
-      if (status === 'idle' || owner !== 'main') { stopMic(); stopPlayback() }
+      helping = Boolean(ev.helping)
+      if (status === 'idle' || owner !== 'main') { stopMic(); io.stopPlayback() }
       if (status === 'idle') { watching = false; watchMode = 'none'; costDollars = 0; isRotation = false }
       render()
       return
@@ -312,6 +198,7 @@ export function initAxonVoice(deps) {
         owner = state.voice.owner || ''
         if (state.voice.threadId) threadId = state.voice.threadId
         watching = Boolean(state.voice.watching)
+        helping = Boolean(state.voice.helping)
         watchMode = state.voice.watchMode || 'none'
         costDollars = Number(state.voice.costDollars) || 0
       }

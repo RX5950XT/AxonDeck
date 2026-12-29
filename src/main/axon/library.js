@@ -16,7 +16,7 @@ const { sanitizeCalibration } = require('./gaze-map')
 
 const DAILY = 'daily'
 const MAIN_TITLE = '主對話'
-const THINKING = ['off', 'low', 'high']
+const THINKING = ['off', 'low', 'medium', 'high', 'xhigh', 'max']
 const DEFAULTS = Object.freeze({ model: '', imageModel: '', voiceModel: '', voiceName: '', thinking: 'low', overlayHotkey: '', screenGlow: true, wakeWordEnabled: false, wakeWordPhrase: 'Hey Axon', wakeWordDevice: '', remindVoice: true, gazeEnabled: false, gazeCamera: '', gazeCalibration: null, offMcp: [], offSkills: [], searchKeys: {} })
 const HOTKEY_RE = /^[A-Za-z0-9+_`[\];',./=-]{0,60}$/
 const MAX_TITLE = 60

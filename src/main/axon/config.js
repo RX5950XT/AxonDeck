@@ -56,4 +56,4 @@ async function listMcp({ homes, list }) {
   return [...rows].map(([name, config]) => ({ name, config }))
 }
 
-module.exports = { listModels, pickModel, pickImageModel, pickVoiceModel, realtimeUrlOf, listMcp }
+module.exports = { isOpenRouter, listModels, pickModel, pickImageModel, pickVoiceModel, realtimeUrlOf, listMcp }

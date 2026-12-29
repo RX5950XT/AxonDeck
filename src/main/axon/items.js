@@ -55,7 +55,8 @@ function parseQuotes(body) {
 }
 
 function unpackUserText(raw) {
-  const timed = String(raw || '').replace(TIME_RE, '').replace(PHONE_RE, '').replace(VOICE_CTX_RE, '')
+  const untimed = String(raw || '').replace(TIME_RE, '').replace(PHONE_RE, '')
+  const timed = untimed.replace(VOICE_CTX_RE, '')
   const schedule = timed.match(SCHEDULE_RE)?.[1] || ''
   const withoutSchedule = timed.replace(SCHEDULE_RE, '')
   const from = withoutSchedule.match(FROM_RE)?.[1] || ''
@@ -64,7 +65,8 @@ function unpackUserText(raw) {
   const files = afterFiles.body ? afterFiles.body.split('\n').filter(Boolean) : []
   const afterQuotes = stripBlock(afterFiles.text, QUOTES_OPEN, QUOTES_CLOSE)
   const quotes = parseQuotes(afterQuotes.body)
-  return { text: afterQuotes.text, quotes, from, schedule, files }
+  // 語音端替使用者傳的話：他講的原話另外有一則，畫面上這則畫小一點
+  return { text: afterQuotes.text, quotes, from, schedule, files, ...(timed !== untimed ? { relayed: true } : {}) }
 }
 
 /** 上游的錯誤原文可能帶金鑰或內部網址，只留看得懂的原因 */

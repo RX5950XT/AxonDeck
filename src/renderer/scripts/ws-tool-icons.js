@@ -237,6 +237,8 @@ const ICONS = {
   },
   terminal: { box: '0 0 24 24', d: ['M12 19h8', 'm4 17 6-6-6-6'] },
   // 手機連線（lucide smartphone）
+  // 匯出與匯入（lucide arrow-left-right）
+  transfer: { box: '0 0 24 24', d: ['M8 3L4 7l4 4', 'M4 7h16', 'M16 21l4-4-4-4', 'M20 17H4'] },
   phone: { box: '0 0 24 24', d: ['M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z', 'M12 18h.01'] },
   // 模型設定（lucide sparkles）
   sparkles: {

@@ -213,15 +213,15 @@ button.axon-chip:hover { background: var(--surface-hover); }
 .axon-model-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .axon-model-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .axon-model-think { flex: none; padding: 2px 7px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface-subtle); color: var(--text-secondary); font-size: 11px; line-height: 1.35; white-space: nowrap; }
-.axon-model-think[data-level='high'] { border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--glass-border)); color: var(--accent-primary); }
+.axon-model-think:is([data-level='high'], [data-level='xhigh'], [data-level='max']) { border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--glass-border)); color: var(--accent-primary); }
 .axon-model-popover { position: fixed; z-index: 1000; display: flex; flex-direction: column; width: min(340px, calc(100vw - 16px)); max-height: min(440px, calc(100vh - 16px)); padding: 10px; gap: 10px; border: 1px solid var(--glass-border-strong); border-radius: var(--radius-md); background-color: var(--surface-solid); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32), 0 4px 12px rgba(0, 0, 0, 0.2); color: var(--text-primary); opacity: 0; transform: scale(0.97) translateY(4px); transform-origin: bottom left; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
 .axon-model-popover[data-side='bottom'] { transform: scale(0.97) translateY(-4px); transform-origin: top left; }
 .axon-model-popover.is-open { opacity: 1; transform: scale(1) translateY(0); }
 .axon-mp-section { display: flex; flex-direction: column; gap: 6px; }
 .axon-mp-models-wrap { flex: 1; min-height: 0; padding-top: 8px; border-top: 1px solid var(--glass-border); }
 .axon-mp-label { padding: 0 2px; color: var(--text-tertiary); font-size: 12px; font-weight: 600; }
-.axon-think-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 3px; border: 1px solid var(--glass-border); border-radius: var(--radius-control); background: var(--surface-subtle); }
-.axon-think-opt { min-height: 30px; padding: 0 6px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 3px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
+.axon-think-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; border: 1px solid var(--glass-border); border-radius: var(--radius-control); background: var(--surface-subtle); }
+.axon-think-opt { min-height: 30px; padding: 0 2px; border: 1px solid transparent; border-radius: calc(var(--radius-control) - 3px); background: transparent; color: var(--text-secondary); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out), border-color 140ms var(--ease-out); }
 .axon-think-opt:hover { color: var(--text-primary); background: var(--surface-hover); }
 .axon-think-opt[aria-checked='true'] { border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent); background: var(--accent-soft); color: var(--accent-primary); font-weight: 600; }
 .axon-mp-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 290px; }
@@ -245,6 +245,11 @@ button.axon-chip:hover { background: var(--surface-hover); }
 /* 排程頁 */
 .axon-count { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .axon-schedule-mark { margin-bottom: 4px; color: var(--text-secondary); font-size: 12px; }
+/* 語音端替你傳的話：你講的原話上面已經有了，這行小小的就好 */
+.axon-relayed .chat-msg-body { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--text-secondary); font-size: 12.5px; line-height: 1.55; text-align: right; }
+.axon-relayed-mark { font-weight: 600; }
+.axon-relayed .chat-msg-images { justify-content: flex-end; margin: 4px 0; }
+.axon-relayed .chat-msg-images img { max-height: 72px; }
 .axon-empty-card { padding: 22px 24px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-secondary); display: flex; flex-direction: column; gap: 14px; }
 .axon-empty-card p { margin: 0; color: var(--text-secondary); font-size: 13.5px; line-height: 1.65; }
 .axon-example-list { display: flex; flex-wrap: wrap; gap: 8px; }

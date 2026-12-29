@@ -96,7 +96,8 @@
     "asarUnpack": [
       "**/node_modules/@lydell/node-pty*/**",
       "**/node_modules/uiohook-napi/**",
-      "src/main/usage/read-windows-credential.ps1"
+      "src/main/usage/read-windows-credential.ps1",
+      "src/main/transfer/write-windows-credential.ps1"
     ],
     "files": [
       "**/*",
@@ -167,6 +168,13 @@
           "package.json",
           "dist/bundle/**",
           "!dist/bundle/chunks/easter-egg*"
+        ]
+      },
+      {
+        "from": "node_modules/@earendil-works/pi-ai/dist/providers/data",
+        "to": "node_modules/@earendil-works/pi-ai/dist/providers/data",
+        "filter": [
+          "openrouter.json"
         ]
       },
       {

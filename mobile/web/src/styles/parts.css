@@ -124,3 +124,52 @@ button.row:active, label.row:active { background: var(--surface-subtle); }
 .composer-file-remove { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgba(0, 0, 0, 0.62); color: #fff; }
 .composer-file-remove svg { width: 14px; height: 14px; }
 .composer-file:not(.is-image) .composer-file-remove { top: 50%; margin-top: -14px; background: none; color: inherit; }
+
+/* 模型與思考強度 */
+.brain-chip { flex: 0 1 auto; min-width: 0; min-height: 36px; padding: 4px 12px; border-radius: 18px; color: var(--text-secondary); font-size: 13.5px; }
+.brain-chip:active { background: var(--surface-hover); }
+.brain-chip span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.effort { padding: 4px 0 6px; }
+.effort-head { display: flex; align-items: baseline; justify-content: space-between; color: var(--text-secondary); font-size: 13.5px; }
+.effort-head strong { color: var(--text-primary); font-size: 17px; font-weight: 700; }
+.effort-range { appearance: none; display: block; width: 100%; height: var(--tap); margin: 0; background: none; touch-action: none; outline-offset: -6px; }
+.effort-range::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--accent-primary) var(--fill, 0%), var(--surface-hover) var(--fill, 0%)); }
+.effort-range::-webkit-slider-thumb { appearance: none; width: 28px; height: 28px; margin-top: -9px; border: 3px solid var(--surface-solid); border-radius: 50%; background: var(--accent-primary); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); transition: transform 0.16s var(--ease); }
+.effort-range:active::-webkit-slider-thumb { transform: scale(1.15); }
+/* 刻度的字對準把手停的位置；頭尾兩個靠邊，才不會凸出去 */
+.effort-marks { position: relative; height: 30px; margin-top: -8px; }
+.effort-marks > span { position: absolute; left: calc(14px + (100% - 28px) * var(--at)); padding: 4px; transform: translateX(-50%); color: var(--text-secondary); font-size: 12.5px; line-height: 1.6; white-space: nowrap; }
+.effort-marks > span:first-child { left: 0; padding-left: 0; transform: none; }
+.effort-marks > span:last-child { left: auto; right: 0; padding-right: 0; transform: none; }
+.effort-marks > .is-picked { color: var(--accent-primary); font-weight: 600; }
+.brain-extras > .row { padding-inline: 0; }
+.brain-btn { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 8px; color: var(--text-secondary); font-size: 13px; }
+.brain-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brain-effort { flex: none; color: var(--accent-primary); font-weight: 600; }
+.brain-btn:active { opacity: 0.6; }
+.room { margin: 4px var(--gutter) 10px; color: var(--text-secondary); font-size: 13.5px; }
+.room-head { display: flex; align-items: baseline; justify-content: space-between; }
+.room-head strong { color: var(--text-primary); font-size: 17px; font-variant-numeric: tabular-nums; }
+.room-bar { height: 8px; margin: 8px 0 6px; border-radius: 4px; background: linear-gradient(90deg, var(--accent-primary) var(--fill, 0%), var(--surface-hover) var(--fill, 0%)); }
+.model-list { padding-bottom: 6px; }
+.model-group { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--tap); padding: 6px var(--gutter); color: var(--text-secondary); font-size: 14px; font-weight: 600; }
+.model-group .icon { width: 16px; height: 16px; transition: transform 0.2s var(--ease); }
+.model-group[aria-expanded="false"] .icon { transform: rotate(-90deg); }
+.model-group > .side-count { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
+.model-list .row { min-height: 50px; }
+
+/* ── 跟 Axon 用講的 ── */
+.voice-bar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 68px; margin: 6px 10px 10px; padding: 8px 10px 8px 18px; border: 1px solid color-mix(in srgb, var(--accent-primary) 45%, transparent); border-radius: 34px; background: var(--surface-solid); }
+.voice-wave { flex: none; display: flex; align-items: center; gap: 4px; height: 30px; color: var(--accent-primary); }
+.voice-wave i { width: 4px; height: 100%; border-radius: 2px; background: currentColor; transform: scaleY(0.2); transition: transform 0.1s linear; }
+.voice-bar[data-status="speaking"] .voice-wave { color: var(--accent-warm); }
+.voice-bar:is([data-status="working"], [data-status="connecting"], [data-status="reconnecting"]) .voice-wave { animation: pulse-soft 1.2s ease-in-out infinite; }
+.voice-words { flex: 1; min-width: 0; line-height: 1.35; }
+.voice-words strong { display: block; font-size: 15.5px; font-weight: 600; }
+.voice-words span { color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.voice-words span:empty { display: none; }
+.voice-mute { position: relative; border-radius: 50%; }
+.voice-mute.is-on { background: var(--surface-hover); color: var(--danger); }
+.voice-mute.is-on::after { content: ''; position: absolute; top: 50%; left: 50%; width: 26px; height: 2px; border-radius: 1px; background: currentColor; transform: translate(-50%, -50%) rotate(45deg); }
+.voice-hang { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--danger); color: #fff; transition: transform 0.16s var(--ease); }
+.voice-hang:active { transform: scale(0.92); }

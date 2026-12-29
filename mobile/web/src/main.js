@@ -1,8 +1,11 @@
 /** 手機 App 的進入點：三大頁、主題、連線狀態。 */
 import 'virtual:desk.css'
+import '../../../src/renderer/styles/codeusage.css'
+import '../../../src/renderer/styles/range-calendar.css'
 import './styles/base.css'
 import './styles/parts.css'
 import './styles/pages.css'
+import './styles/me.css'
 import { isLightTheme, normalizeTheme } from '@shared/app-themes.mjs'
 import { createAgentPage } from './agent-page.js'
 import { createAxonPage } from './axon-page.js'

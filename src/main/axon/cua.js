@@ -250,7 +250,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   /** 這台電腦准不准操控別的程式：先問清楚再亮邊框，不要閃一下才說不行 */
   function checkAccess({ foreground = false } = {}) {
     if (foreground && isWayland()) {
-      throw fail('WAYLAND', 'Wayland 桌面不讓程式控制滑鼠鍵盤，不能前景操控。請改用隱藏桌面（desktop_*）、背景視窗（bg_*）或背景瀏覽器 cua_browser。')
+      throw fail('WAYLAND', 'Wayland 桌面不讓程式控制滑鼠鍵盤，不能前景操控。請改用隱藏桌面（desktop_*）、背景視窗（bg_*）或背景瀏覽器（web_*）。')
     }
     if (!isDarwin) return
     // 第一次由系統跳出詢問，並把 AxonDeck 放進清單
@@ -456,7 +456,7 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   }
 
   /**
-   * 前景取圖＋按鈕清單（不需先叫 look_at_screen）。Windows 由原生端等畫面穩定後一次交出；
+   * 前景取圖＋按鈕清單（不需先看一次螢幕）。Windows 由原生端等畫面穩定後一次交出；
    * Mac／Linux 自己連拍比對，再走 Electron 截圖。`follow`＝改看最前面的視窗所在的螢幕。
    */
   async function observeForeground({ glow = true, settle = PEEK, follow = false, displayName = '', preferredDisplayId = null, withElements = true } = {}) {

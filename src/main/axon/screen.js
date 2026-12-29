@@ -7,7 +7,7 @@ const { fail } = require('../user-error')
 const { findDisplay, physicalSize, positionLabels, sortDisplays } = require('./displays')
 const { getSources, isWayland, ownWindowIds, pickSource, toDipRect, toScreenRect } = require('./capture')
 
-/** 看一眼畫面：只在模型叫 look_at_screen 時拍一張，拍了什麼會放進對話給使用者看。 */
+/** 看一眼畫面：只在模型要看時拍一張，拍了什麼會放進對話給使用者看。 */
 
 const MAX_SIDE = 1600
 /** 整個螢幕存大一點：放大圈出來時字才清楚（給模型看的還是 MAX_SIDE） */

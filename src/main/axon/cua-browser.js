@@ -55,8 +55,8 @@ const SCAN_SCRIPT = `(() => {
       tag: type ? tag + ':' + type : tag,
       label,
       ...(val ? { value: val } : {}),
-      cx: Math.round(r.left + r.width / 2),
-      cy: Math.round(r.top + r.height / 2)
+      x: Math.round((r.left + r.width / 2) / window.innerWidth * 1000),
+      y: Math.round((r.top + r.height / 2) / window.innerHeight * 1000)
     });
   }
   return {
@@ -67,6 +67,14 @@ const SCAN_SCRIPT = `(() => {
     elements: out
   };
 })()`
+
+const MODIFIERS = { ctrl: 'control', control: 'control', shift: 'shift', alt: 'alt', option: 'alt', cmd: 'meta', command: 'meta', meta: 'meta' }
+/** 「Ctrl+A」「ArrowDown」換成 Electron 認得的寫法 */
+function keyOfCombo(raw) {
+  const parts = String(raw).split('+').map((part) => part.trim()).filter(Boolean)
+  const key = parts.pop() || 'Enter'
+  return { keyCode: key.replace(/^Arrow/i, ''), modifiers: parts.map((part) => MODIFIERS[part.toLowerCase()]).filter(Boolean) }
+}
 
 /** 網頁靜下來了沒：字數、元件數不再變，也沒有轉圈圈 */
 const PULSE_SCRIPT = `(() => {
@@ -292,6 +300,13 @@ function createCuaBrowserPool({ onChange } = {}) {
     return pos
   }
 
+  /** 0..1000 的相對位置換成網頁裡的像素 */
+  function spotOf(session, { x, y }) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw fail('NO_TARGET', 'click 要給 id，或 x、y')
+    const [width, height] = session.win.getContentSize()
+    return { cx: Math.round(x / 1000 * width), cy: Math.round(y / 1000 * height) }
+  }
+
   async function sendClick(wc, x, y) {
     wc.sendInputEvent({ type: 'mouseMove', x, y })
     wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
@@ -304,7 +319,7 @@ function createCuaBrowserPool({ onChange } = {}) {
     const op = String(act?.op || '')
     if (op === 'goto') return goto(session, act.url)
     if (op === 'click') {
-      const pt = act.id ? await locateId(session, act.id) : { cx: Math.round(Number(act.x) || 0), cy: Math.round(Number(act.y) || 0) }
+      const pt = act.id ? await locateId(session, act.id) : spotOf(session, act)
       touch(session, act.id ? `點擊元件 #${act.id}` : `點擊 (${pt.cx}, ${pt.cy})`)
       await sendClick(wc, pt.cx, pt.cy)
       await new Promise((r) => setTimeout(r, 70))
@@ -332,11 +347,11 @@ function createCuaBrowserPool({ onChange } = {}) {
       return
     }
     if (op === 'key') {
-      const keyCode = String(act.key || 'Return')
-      touch(session, `按下 ${keyCode}`)
-      wc.sendInputEvent({ type: 'keyDown', keyCode })
+      const { keyCode, modifiers } = keyOfCombo(act.key || 'Enter')
+      touch(session, `按下 ${act.key || 'Enter'}`)
+      wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
       await new Promise((r) => setTimeout(r, 15))
-      wc.sendInputEvent({ type: 'keyUp', keyCode })
+      wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
       await new Promise((r) => setTimeout(r, 45))
       return
     }

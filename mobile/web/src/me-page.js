@@ -1,138 +1,132 @@
-/** 第三頁：額度、用量統計、AI 與手機的設定。 */
-import { desk, link, native, on } from './bridge.js'
-import { aiGroups } from './me-ai.js'
-import { phoneGroups } from './me-phone.js'
-import { usageStats } from './usage-stats.js'
-import { attempt, button, el, listRow, onBack, skeleton, toast } from './ui.js'
+/** 第三頁：最上面是額度，下面一列一個入口，點進去一層一層、返回鍵一層一層退。 */
+import { barOf } from '@desk/quota-format.js'
+import { desk, link, on } from './bridge.js'
+import { computers, computersPage } from './computers.js'
+import { aiPage } from './me-ai.js'
+import { phonePage } from './me-phone.js'
+import { paintQuota, quotaSettings } from './me-quota.js'
+import { usageStats, weekCost } from './usage-stats.js'
+import { attempt, button, card, el, listRow, onBack, skeleton } from './ui.js'
 
-const KINDS = { 'rolling-5h': '5 小時', weekly: '每週', monthly: '每月' }
-export const THEMES = [['dark', '暮色'], ['black', '純黑'], ['light', '日光'], ['christmas', '聖誕'], ['deepseek', 'DeepSeek'], ['nailong', '奶龍']]
-
-export function until(time) {
-  const minutes = Math.round((new Date(time).getTime() - Date.now()) / 60000)
-  if (!time || !Number.isFinite(minutes)) return ''
-  if (minutes <= 0) return '快重置了'
-  if (minutes < 60) return `${minutes} 分鐘後重置`
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} 小時 ${minutes % 60} 分後重置`
-  return `${Math.floor(minutes / 1440)} 天 ${Math.floor((minutes % 1440) / 60)} 小時後重置`
-}
+const THEMES = [['dark', '暮色'], ['black', '純黑'], ['light', '日光'], ['christmas', '聖誕'], ['deepseek', 'DeepSeek'], ['nailong', '奶龍']]
+/** 額度放這麼久就在背後重查一次 */
+const STALE_MS = 60 * 1000
 
 export function createMePage(page, { topbar, applyTheme }) {
   const bar = topbar(page, {})
   const root = el('div', 'view me scroll')
   const quota = el('div', 'quota')
   const rest = el('div', 'stack')
-  let abilities = null
-  let seen = false
-  let release = null
-  const sub = el('div', 'view me scroll')
-  sub.hidden = true
   root.append(quota, rest)
-  page.append(root, sub)
+  page.append(root)
+  let abilities = null
+  /** 額度的整份狀態 @type {any} */
+  let state = null
+  let cost = ''
+  let syncing = false
+  /** 一層一層疊上去的頁面 @type {Array<{ title: string, node: HTMLElement, release: () => void, back?: () => void }>} */
+  let layers = []
 
-  /** 換到裡面一頁 @param {string} title @param {(box: HTMLElement) => any} fill */
+  /** 進到裡面一頁；`fill` 可以回一個函式，從更裡面退回來時會叫它 @param {string} title @param {(box: HTMLElement) => any} fill */
   function enter(title, fill) {
-    release?.()
-    release = onBack(leave)
-    root.hidden = true
-    sub.hidden = false
-    sub.replaceChildren(skeleton(6))
-    sub.scrollTop = 0
-    bar.set({ title, back: leave, actions: [] })
-    void attempt(Promise.resolve(fill(sub)))
+    const node = el('div', 'view me scroll')
+    const layer = { title, node, release: onBack(leave), back: undefined }
+    const from = layers.at(-1)?.node || root
+    node.append(skeleton(6))
+    from.hidden = true
+    page.append(node)
+    layers = [...layers, layer]
+    paintBar()
+    void attempt(Promise.resolve(fill(node)).then((back) => { if (typeof back === 'function') layer.back = back }))
   }
   function leave() {
-    release?.()
-    release = null
-    root.hidden = false
-    sub.hidden = true
+    const layer = layers.at(-1)
+    if (!layer) return
+    layers = layers.slice(0, -1)
+    layer.release()
+    layer.node.remove()
+    const now = layers.at(-1)
+    ;(now?.node || root).hidden = false
     paintBar()
-    paintRest()
+    if (now) now.back?.()
+    else paintRest()
   }
-  const paintBar = () => { if (!release) bar.set({ title: '用量與設定', note: '', actions: [button({ icon: 'refresh', title: '更新額度', className: 'icon-btn', run: () => void sync() })] }) }
+  function paintBar() {
+    const now = layers.at(-1)
+    if (now) { bar.set({ title: now.title, back: leave, actions: [] }); return }
+    const again = button({ icon: 'refresh', title: '更新額度', className: `icon-btn${syncing ? ' is-spinning' : ''}`, run: () => void sync() })
+    const at = state?.lastSyncedAt
+    bar.set({ title: '用量與設定', note: at && barOf(state).showLastSync ? `${new Date(at).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })} 更新` : '', actions: [again] })
+  }
 
   /* ── 額度 ── */
 
-  function windowRow({ label, kind, used, resetAt }) {
-    const node = el('div', 'meter')
-    const percent = Math.min(100, Math.max(0, Math.round(used)))
-    const track = el('div', `meter-track${percent >= 90 ? ' is-full' : percent >= 70 ? ' is-high' : ''}`)
-    track.setAttribute('role', 'meter')
-    track.setAttribute('aria-valuenow', String(percent))
-    track.setAttribute('aria-label', `${label} ${KINDS[kind] || ''}已用`)
-    const fill = el('span')
-    fill.style.width = `${percent}%`
-    track.append(fill)
-    const line = el('div', 'meter-line')
-    line.append(el('span', '', [label, KINDS[kind] || kind].filter(Boolean).join(' ')), el('strong', '', `${percent}%`))
-    node.append(line, track, el('small', '', until(resetAt) || (kind === 'rolling-5h' ? '還沒開始用' : '')))
-    return node
-  }
-  function accountCard(account) {
-    const card = el('section', 'card')
-    const head = el('div', 'card-head')
-    head.append(el('h3', '', { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', grok: 'Grok', 'opencode-go': 'OpenCode', ollama: 'Ollama', commandcode: 'Command Code' }[account.provider] || account.accountName), el('span', '', account.planName?.replace(/^(Antigravity|Grok|ChatGPT|OpenCode|Claude) /, '') || ''))
-    card.append(head)
-    for (const profile of account.profiles?.length > 1 ? account.profiles : [account]) {
-      if (profile !== account) {
-        const line = el('div', 'profile')
-        line.append(el('span', '', profile.email || '帳號'), profile.active ? el('strong', '', '使用中') : button({ label: '換成這個', className: 'btn btn-small', run: async () => { if (await attempt(desk('usage:claudeSwitch', profile.id)) !== undefined) { toast('換好了'); await sync() } } }))
-        card.append(line)
-      }
-      const grid = el('div', 'meters')
-      grid.append(...(profile.windows || []).map(windowRow))
-      // 沒給額度數字的就只留名稱與方案
-      if (grid.childElementCount) card.append(grid)
-    }
-    return card
-  }
-  function paintQuota(data) {
-    const rows = (data?.accounts || []).filter((row) => row.hasConnected).sort((a, b) => a.order - b.order)
-    quota.replaceChildren(...rows.map(accountCard))
-    if (!rows.length) quota.append(el('p', 'card-note', '電腦上還沒有登入任何一家。'))
+  function apply(next) {
+    state = next
+    paintQuota(quota, state, apply)
+    paintBar()
   }
   async function sync() {
-    const node = page.querySelector('.topbar .icon-btn')
-    node?.classList.add('is-spinning')
-    const data = await attempt(desk('usage:sync'))
-    node?.classList.remove('is-spinning')
-    if (data) paintQuota(data)
+    if (syncing) return
+    syncing = true
+    paintBar()
+    const next = await attempt(desk('usage:sync'))
+    syncing = false
+    if (next) apply(next)
+    else paintBar()
   }
 
-  /* ── 設定 ── */
+  /* ── 入口 ── */
 
-  function paintRest() {
-    const theme = document.documentElement.dataset.theme
-    const look = el('div', 'rows is-card')
+  function themePage(box) {
     const picks = el('div', 'themes')
-    for (const [key, label] of THEMES) {
+    const paint = () => picks.replaceChildren(...THEMES.map(([key, label]) => {
       const node = el('button', 'theme-pick')
       node.type = 'button'
       node.dataset.theme = key
-      node.setAttribute('aria-pressed', String(key === theme))
+      node.setAttribute('aria-pressed', String(key === document.documentElement.dataset.theme))
       node.append(el('span', 'theme-dot'), el('span', '', label))
-      node.addEventListener('click', async () => { applyTheme(key); paintRest(); await attempt(desk('remote:theme', key)) })
-      picks.append(node)
-    }
-    look.append(picks)
-    const stats = el('div', 'rows is-card')
-    stats.append(listRow({ label: '用量統計', note: '花了多少、哪個模型用最多', icon: 'activity', more: true, run: () => enter('用量統計', usageStats) }))
-    const parts = [stats, ...aiGroups({ enter }), el('h3', 'section', '主題，跟電腦一起換'), look, ...phoneGroups({ enter, abilities })]
-    rest.replaceChildren(...parts)
+      node.addEventListener('click', async () => { applyTheme(key); paint(); await attempt(desk('remote:theme', key)) })
+      return node
+    }))
+    paint()
+    box.replaceChildren(card(picks), el('p', 'side-note', '電腦會一起換。'))
+  }
+  function paintRest() {
+    const theme = THEMES.find(([key]) => key === document.documentElement.dataset.theme)?.[1] || ''
+    rest.replaceChildren(
+      card(
+        listRow({ label: '用量統計', icon: 'activity', value: cost && `7 天 ${cost}`, more: true, run: () => enter('用量統計', usageStats) }),
+        listRow({ label: '額度顯示', icon: 'gauge', more: true, run: () => { if (state) enter('額度顯示', (box) => quotaSettings(box, state, apply)) } }),
+        listRow({ label: 'AI 設定', icon: 'sliders', more: true, run: () => enter('AI 設定', (box) => aiPage(box, enter)) })
+      ),
+      card(
+        listRow({ label: '電腦', icon: 'desktop', value: computers.nameNow(), more: true, run: () => enter('電腦', computersPage) }),
+        abilities && listRow({ label: '這支手機', icon: 'phone', more: true, run: () => enter('這支手機', (box) => phonePage(box, enter, () => abilities)) }),
+        listRow({ label: '主題', icon: 'sparkles', value: theme, more: true, run: () => enter('主題', themePage) })
+      )
+    )
   }
 
-  on('native:abilities', (next) => { abilities = next; if (!release) paintRest() })
-  on('native:state', () => { if (!page.hidden && !release) { paintRest(); if (link.state === 'ready') void show() } })
-  on('remote:theme', (theme) => { applyTheme(theme); if (!release) paintRest() })
+  on('native:abilities', (next) => { abilities = next; if (!layers.length) paintRest() })
+  on('native:computers', () => { if (!layers.length) paintRest() })
+  on('native:state', () => { if (page.hidden) return; if (!layers.length) paintRest(); if (link.state === 'ready') void show() })
+  on('remote:theme', (theme) => { applyTheme(theme); if (!layers.length) paintRest() })
+  on('remote:changed', ({ what }) => { if ((what === 'usage' || what === 'claude') && state) void desk('usage:load').then(apply, () => {}) })
 
   async function show() {
     paintBar()
-    if (!seen) { quota.replaceChildren(skeleton(3)); paintRest() }
-    if (link.state !== 'ready') { if (!seen) quota.replaceChildren(el('p', 'card-note', '連上電腦後會顯示額度。')); return }
-    const data = await attempt(desk('usage:load'))
-    if (data) { seen = true; paintQuota(data) }
+    if (!state) quota.replaceChildren(link.state === 'ready' ? skeleton(3) : el('p', 'card-note', '連上電腦後會顯示額度。'))
+    paintRest()
+    if (link.state !== 'ready') return
+    const next = await attempt(desk('usage:load'))
+    if (!next) return
+    apply(next)
+    void weekCost().then((text) => { cost = text; if (!layers.length) paintRest() }, () => {})
+    if (!(Date.now() - (next.lastSyncedAt || 0) < STALE_MS)) void sync()
   }
   paintBar()
+  paintRest()
 
   return { show, hide() {} }
 }

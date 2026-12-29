@@ -6,7 +6,9 @@
  */
 
 const transcript = require('./transcript')
-const { firstWords, startModel } = require('./launch')
+const { firstWords, startFlags } = require('./launch')
+const { modelsOf } = require('./models')
+const brain = require('./brain')
 const agents = require('../workspace/agents')
 const { fail } = require('../user-error')
 
@@ -43,9 +45,10 @@ async function onlyOnce(agent, sessionId) {
 
 /**
  * @param {{ screens: any, files: any, terminal: () => any, workspace: () => any, providers: () => Promise<any>,
- *   welcome: () => Promise<any>, call: (channel: string, link: any, args: any[]) => Promise<any>, setTheme: (theme: string) => any }} deps
+ *   welcome: () => Promise<any>, call: (channel: string, link: any, args: any[]) => Promise<any>, setTheme: (theme: string) => any,
+ *   voice: () => { start: (threadId: string, emit: (payload: any) => void) => Promise<any>, stop: (emit: any) => any, audio: (emit: any, b64: string) => any } }} deps
  */
-function createMethods({ screens, files, terminal, workspace, providers, welcome, call, setTheme }) {
+function createMethods({ screens, files, terminal, workspace, providers, welcome, call, setTheme, voice }) {
   /** @type {Map<any, { stop: () => void, spot: () => Promise<any> }>} */
   const follows = new Map()
 
@@ -110,21 +113,56 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
     return screens.watch(link, id, cols, rows)
   }
 
+  /** OpenCode 開畫面時不能指定模型：舊對話先換好，新對話先開好一段，再接上去 @returns {Promise<string | undefined>} 要接續的對話 */
+  async function openCodeReady({ preset, projectId, resume }, model, effort) {
+    if (preset !== 'opencode' || !model) return resume
+    const api = require('./opencode-api')
+    if (!resume) return api.createSession((await projectOf(projectId)).path, model, effort)
+    await api.switchModel(String(resume), model, effort)
+    return resume
+  }
+
+  async function metaOf(id) {
+    const meta = await require('../terminal/store').get(String(id))
+    if (!meta) throw fail('NO_TERMINAL', '這個工作階段已經不在了')
+    return meta
+  }
+
   /** 開一顆新終端機並送出第一句；`resume` 是要接續的舊對話，`terminal` 是已經有、但還沒跑起來的那顆 */
-  async function start(link, { terminal: existing, model, text, cols, rows, ...wanted } = {}) {
+  async function start(link, { terminal: existing, model, effort, ultra, fast, text, cols, rows, ...asked } = {}) {
+    const old = existing ? await metaOf(existing) : null
+    const resume = await openCodeReady(old ? { preset: old.preset, projectId: old.projectId, resume: old.agentSessionId } : asked, old && !old.agentSessionId ? '' : model, effort)
+    const wanted = { ...asked, resume }
     if (!existing) await onlyOnce(wanted.preset, wanted.resume)
-    const session = existing ? await require('../terminal/store').get(String(existing)) : await create(link, wanted)
-    if (!session) throw fail('NO_TERMINAL', '這個工作階段已經不在了')
+    const session = old || await create(link, wanted)
     if (existing) await wakeable(link, session)
-    const { command } = await terminal().openSession(session.id, Number(cols) || 120, Number(rows) || 32, startModel(session.preset, model))
-    const words = { command, text: typeof text === 'string' ? text.trim().slice(0, 100000) : '' }
-    if (words.command || words.text) {
+    const { command } = await terminal().openSession(session.id, Number(cols) || 120, Number(rows) || 32, startFlags(session.preset, model, effort))
+    const words = { command, before: brain.afterStart(session.preset, { ultra, fast }), text: typeof text === 'string' ? text.trim().slice(0, 100000) : '' }
+    if (words.command || words.text || words.before.length) {
       void firstWords(terminal(), session, words).catch((error) => {
         console.warn('[remote] 第一句沒送出去：', error?.code || error?.message)
         link.event('remote:unsent', { id: session.id, text: words.text })
       })
     }
     return session
+  }
+
+  /** 正在用手機跟 Axon 講話的連線，與送聲音回去的那條路 @type {Map<any, (payload: any) => void>} */
+  const calls = new Map()
+  function hangUp(link) {
+    const emit = calls.get(link)
+    calls.delete(link)
+    if (emit) voice().stop(emit)
+    return true
+  }
+  async function dial(link, threadId) {
+    hangUp(link)
+    const emit = (payload) => link.event('axon:voice', payload)
+    calls.set(link, emit)
+    const result = await voice().start(String(threadId || 'daily'), emit, link.sender.phone?.name).catch((error) => { if (calls.get(link) === emit) calls.delete(link); throw error })
+    // 接通前手機就斷線了：不收掉會一直開著計費
+    if (!link.open) hangUp(link)
+    return result
   }
 
   const own = {
@@ -142,6 +180,16 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
     'remote:unwatch': (link) => { unwatch(link); return true },
     'remote:size': (link, cols, rows) => screens.resize(link, cols, rows),
     'remote:start': start,
+    'remote:models': (link, agent) => modelsOf(String(agent)),
+    'remote:brain': async (link, { terminal: id, project, agent, session } = {}) => brain.now(id ? await metaOf(id) : { cwd: (await projectOf(project)).path, preset: String(agent), agentSessionId: String(session || '') }),
+    'remote:setBrain': async (link, id, picked) => brain.change(terminal(), await metaOf(id), picked),
+    // 只收「哪幾個要列出來」，名稱、網址、金鑰留在電腦上改
+    'remote:openCodeModels': (link, id, models) => require('../ccswitch').saveOpenCodeProvider({
+      id: String(id), models: (Array.isArray(models) ? models : []).map((row) => ({ id: String(row?.id), visible: Boolean(row?.visible) }))
+    }),
+    'remote:voiceStart': dial,
+    'remote:voiceStop': hangUp,
+    'remote:voiceAudio': (link, data) => { const emit = calls.get(link); return Boolean(emit && voice().audio(emit, data)) },
     'remote:uploadBegin': (link, name) => files.begin(name),
     'remote:uploadPart': (link, id, data) => files.append(id, data),
     'remote:uploadEnd': (link, id) => files.finish(id),
@@ -163,6 +211,7 @@ function createMethods({ screens, files, terminal, workspace, providers, welcome
     has: (method) => Object.hasOwn(own, method),
     run: (link, method, args) => own[method](link, ...args),
     leave(link) {
+      hangUp(link)
       unfollow(link)
       unwatch(link)
     }

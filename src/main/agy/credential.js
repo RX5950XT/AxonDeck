@@ -395,6 +395,7 @@ module.exports = {
   detectSources,
   agyCliPath,
   CLI_SPAWN_OPTIONS,
+  NO_BG_UPDATER,
   CredentialError,
   acquire,
   invalidateToken,

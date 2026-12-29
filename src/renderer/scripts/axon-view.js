@@ -12,7 +12,7 @@ const STATE_ICONS = { running: 'state-running', ok: 'state-done', error: 'state-
 const STATE_TEXT = { running: '進行中', ok: '完成', error: '沒成功', stopped: '停下來了' }
 const FILE_TOOLS = new Set(['read', 'write', 'edit'])
 /** 這幾種的圖會放進回答，這一步裡點開才看 */
-const QUIET_IMAGES = new Set(['find_images', 'make_image'])
+const QUIET_IMAGES = new Set(['image', 'find_images', 'make_image'])
 
 /** @param {string} tag @param {string} [className] @param {string} [text] */
 export function el(tag, className = '', text = '') {
@@ -43,7 +43,20 @@ const PHONE_LABELS = {
 }
 const actionLabel = (action, fallback) => ACTION_LABELS[action || fallback] || '操作'
 
-/** 每種工具用一句白話說在做什麼 */
+/** 整併過的工具：用 `action`（或 `do`）換回下面那張表的哪一條 */
+const MERGED = {
+  web: ({ url }) => (url ? 'web_fetch' : 'web_search'),
+  screen: ({ action }) => ({ find: 'find_in_image', mark: 'highlight_screen' }[action] || 'look_at_screen'),
+  memory: ({ action, where }) => (action === 'search' ? 'search_history' : where === 'here' ? 'channel_note' : 'remember'),
+  channels: ({ action }) => ({ read: 'read_channel', send: 'send_to_channel' }[action] || 'list_channels'),
+  image: ({ action }) => ({ make: 'make_image', show: 'show_image' }[action] || 'find_images'),
+  axondeck: (input) => `axondeck_${input.do}`,
+  computer: ({ action }) => (String(action).startsWith('web_') ? 'cua_browser' : 'cua_desktop'),
+  subagent: ({ action }) => ({ start: 'spawn_subagent', send: 'message_subagent', wait: 'wait_subagent', stop: 'stop_subagent' }[action] || 'list_subagents')
+}
+const nameList = (names, all) => { const list = [names].flat().filter((name) => name && name !== 'all'); return list.length ? list.join('、') : all }
+
+/** 每種工具用一句白話說在做什麼；整併前的舊名字留著，以前的對話才看得懂 */
 const LABELS = {
   read: ({ path }) => ['看檔案', baseName(path)],
   write: ({ path }) => ['寫檔案', baseName(path)],
@@ -72,7 +85,7 @@ const LABELS = {
   schedule: ({ action, text }) => [SCHEDULE_LABELS[action] || '排程', text],
   read_document: ({ path, pages }) => ['讀文件', `${baseName(path)}${pages ? `，第 ${pages} 頁` : ''}`],
   show_file: ({ paths }) => ['交付檔案', [paths].flat().filter(Boolean).map(baseName).join('、')],
-  search_history: ({ query }) => ['找以前的對話', query],
+  search_history: ({ query, text }) => ['找以前的對話', query || text],
   axondeck_settings: ({ action, key }) => [action === 'set' ? '修改 App 設定' : '讀取 App 設定', key || '全部'],
   axondeck_local_si: ({ action, model_id: modelId }) => [`Local SI：${actionLabel(action, 'status')}`, modelId || ''],
   axondeck_transcribe: ({ file_path: filePath }) => ['音訊轉文字', baseName(filePath)],
@@ -84,7 +97,7 @@ const LABELS = {
   axondeck_imagegen: ({ action, type, prompt }) => [action === 'generate' ? (type === 'video' ? '本機生成影片' : '本機生成圖片') : `本機生圖：${actionLabel(action, 'status')}`, firstLine(prompt)],
   axondeck_navigate: ({ page, url, folder }) => ['操作 App 畫面', page || url || baseName(folder)],
   phone_control: ({ action, app, url, text, title }) => [`手機：${PHONE_LABELS[action] || '操作'}`, app || (url ? hostOf(url) : '') || title || firstLine(text)],
-  cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${actionLabel(action, 'observe')}`, url ? hostOf(url) : (sid || '')],
+  cua_browser: ({ action, session_id: sid, url }) => [`背景瀏覽器：${actionLabel(String(action || 'observe').replace('web_', ''))}`, url ? hostOf(url) : (sid || '')],
   cua_desktop: ({ action, summary, command, desktop, screen }) => {
     if (action === 'fg_observe') return ['前景擷取畫面', screen || '目前螢幕']
     if (action === 'fg_act') return ['前景操控電腦', summary || '執行桌面操作']
@@ -93,16 +106,17 @@ const LABELS = {
     return [`背景操控視窗：${actionLabel(action)}`, summary || '']
   },
   spawn_subagent: ({ name, role }) => ['開啟子代理', [name, role].filter(Boolean).join(' · ')],
-  message_subagent: ({ to, message }) => [`傳訊息給子代理 ${to || ''}`, firstLine(message)],
-  wait_subagent: ({ targets }) => ['等待子代理完成', Array.isArray(targets) && targets.length ? targets.join('、') : '全部子代理'],
+  message_subagent: ({ to, names, message }) => [`傳訊息給子代理 ${nameList(names || to, '全部')}`, firstLine(message)],
+  wait_subagent: ({ targets, names }) => ['等待子代理完成', nameList(names || targets, '全部子代理')],
   list_subagents: () => ['查看子代理狀態', ''],
-  stop_subagent: ({ target }) => ['停止子代理', target || '全部'],
+  stop_subagent: ({ target, names }) => ['停止子代理', nameList(names || target, '全部')],
   use_mcp: ({ server }) => ['打開擴充工具', server],
   tool_search: () => ['找工具', '']
 }
 
 function labelOf({ name, input = {} }) {
-  if (Object.hasOwn(LABELS, name)) return LABELS[name](input)
+  const row = Object.hasOwn(MERGED, name) ? MERGED[name](input) : name
+  if (Object.hasOwn(LABELS, row)) return LABELS[row](row.startsWith('axondeck_') && name === 'axondeck' ? { ...input, ...input.args } : input)
   return ['用擴充工具', String(name).replace(/^mcp__/, '').replace(/_\d+__/, ' → ')]
 }
 
@@ -143,8 +157,9 @@ function images(list, onImage) {
 }
 
 function userNode(item, ctx) {
-  const node = el('div', 'chat-msg chat-msg-user')
+  const node = el('div', `chat-msg chat-msg-user${item.relayed ? ' axon-relayed' : ''}`)
   const body = el('div', 'chat-msg-body')
+  if (item.relayed) body.append(el('div', 'axon-relayed-mark', '交給背景助手'))
   if (item.images?.length) body.append(images(item.images, ctx.onImage))
   if (item.from) body.append(el('div', 'axon-schedule-mark', `來自${item.from}`))
   if (item.schedule) body.append(el('div', 'axon-schedule-mark', `排程 · ${item.schedule}`))

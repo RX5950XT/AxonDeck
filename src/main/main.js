@@ -2,6 +2,7 @@ const {
   app, BrowserWindow, ipcMain: electronIpc, session, desktopCapturer, screen, shell, dialog,
   Menu, Tray, nativeImage, protocol, webContents, net, globalShortcut
 } = require('electron')
+const os = require('os')
 const path = require('path')
 // 登記的處理函式另外留一份：手機連進來時走同一批功能（remote/policy.js 決定能用哪些）
 const remoteRegistry = require('./remote/registry')
@@ -104,6 +105,7 @@ const { registerHandsIpc } = require('./hands/ipc')
 const { registerAxonIpc } = require('./axon/ipc')
 const { registerExplorerIpc } = require('./explorer/ipc')
 const { registerRemoteIpc } = require('./remote/ipc')
+const { registerTransferIpc } = require('./transfer/ipc')
 
 const bootStartedAt = Date.now()
 function bootLog(step) {
@@ -357,6 +359,12 @@ if (scriptStart && (!scriptUrl || gotInstanceLock)) app.exit(scriptUrl ? 4 : 3)
 // 用 app.quit() 而不是 app.exit()：exit 是立刻砍掉自己，會來不及讓「我來過了」這個
 // 通知送達第一份，症狀是藏在系統匣時再點捷徑有時叫不出視窗（實測時好時壞）。
 else if (!hasInstanceLock) app.quit()
+// 匯入的東西要在任何設定被讀進來之前換上去；沒有要套用的就只是看一眼資料夾在不在
+if (hasInstanceLock && fs.existsSync(path.join(app.getPath('userData'), 'transfer-in'))) {
+  try { require('./transfer/apply').applyPending(transferRoots(), { onlyUserData: Boolean(userDataDir) }) } catch (err) {
+    console.error('[transfer] apply failed:', err?.code || err?.name)
+  }
+}
 app.on('second-instance', (_event, argv, _cwd, data) => {
   // 專案腳本（BROWSER 或 start）開的網址：開成那個專案的瀏覽器分頁
   const url = scriptLaunch.forwardedUrl(argv.slice(1))
@@ -794,48 +802,11 @@ function saveTheme(value) {
   pageWindows?.repaint()
 }
 
-/** Axon 透過安全白名單修改 App 全站設定，並同步通知所有頁面即時生效 */
+/** Axon 與手機改 App 設定：跟設定頁走同一條驗證，再通知畫面重讀 */
 async function applySafeAppSetting(key, value) {
-  if (!store) await initStore()
-  if (key === 'theme') {
-    saveTheme(value)
-  } else if (key === 'termTheme') {
-    store.set(key, TERM_THEME_VALUES.has(value) ? value : 'black')
-  } else if (key === 'termBgOpacity') {
-    store.set(key, sanitizeBgOpacity(value))
-  } else if (key === 'termFontSize') {
-    store.set(key, sanitizeFontSize(value))
-  } else if (key === 'ttsVoices') {
-    store.set(key, sanitizeTtsVoices(value))
-  } else if (key === 'ttsRate') {
-    store.set(key, sanitizeTtsRate(value))
-  } else if (key === 'translator') {
-    store.set(key, TRANSLATOR_VALUES.has(value) ? value : 'local')
-  } else if (key === 'asrEngine') {
-    store.set(key, ASR_ENGINE_VALUES.has(value) ? value : 'local')
-  } else if (key === 'chatThinking') {
-    store.set(key, chatParams.sanitizeThinking(value))
-  } else if (key === 'sttLanguage') {
-    store.set(key, STT_LANGS.has(value) ? value : 'zh-TW')
-  } else if (key === 'liveAudioSource') {
-    store.set(key, ['mic', 'both'].includes(value) ? value : 'system')
-  } else if (key === 'recAudioSource') {
-    store.set(key, ['system', 'both'].includes(value) ? value : 'mic')
-  } else if (['closeToTray', 'autoUpdate', 'translateGlossaryBuiltin', 'dictationEnabled', 'dictationRawMic', 'hfAutoStart', 'sysmonSensors'].includes(key)) {
-    store.set(key, value === true)
-    if (key === 'dictationEnabled') applyDictation(value === true)
-    if (key === 'autoUpdate') loadUpdater().configure({ autoUpdate: value === true })
-  } else if (key === 'hfModelsMax') {
-    store.set(key, Math.max(1, Math.min(8, Math.round(Number(value) || 2))))
-  } else if (key === 'subtitleFontScale') {
-    store.set(key, Math.max(0.6, Math.min(2.4, Number(value) || 1)))
-  } else if (key === 'subtitleOpacity') {
-    store.set(key, Math.max(0.2, Math.min(1, Number(value) || 0.85)))
-  } else {
-    store.set(key, value)
-  }
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('axon:settingsSync', { key })
-  return store.get(key)
+  await writeSetting(key, value)
+  sendToPages('axon:settingsSync', { key })
+  return readSetting(key)
 }
 
 /** Axon 懸浮視窗的快捷鍵 @type {Map<string, () => void>} */
@@ -844,6 +815,33 @@ const axonHotkeys = new Map()
 /** Windows 的「文件」指到沒接上的磁碟或被刪掉時 getPath 會丟錯，整個 Axon 頁就打不開；退回家目錄底下那個 */
 function documentsPath() {
   try { return app.getPath('documents') } catch { return path.join(app.getPath('home'), 'Documents') }
+}
+
+/** 匯出與匯入會碰到的三個地方 */
+function transferRoots() {
+  return { home: os.homedir(), userData: app.getPath('userData'), documents: documentsPath() }
+}
+
+/** @type {ReturnType<typeof import('./transfer/service').createTransfer> | null} */
+let transferMod = null
+/** 匯入完要重新啟動：這次結束時別順便裝更新，兩邊會搶 */
+let relaunching = false
+function loadTransfer() {
+  transferMod ||= require('./transfer/service').createTransfer({
+    roots: transferRoots(), version: app.getVersion(), dialog, shell, session,
+    window: () => mainWindow,
+    onProgress: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('transfer:progress', state)
+      pageWindows?.broadcast('transfer:progress', state)
+    },
+    restart: () => {
+      const args = process.argv.slice(1).filter((arg) => arg !== HIDDEN_FLAG)
+      if (!relaunching) app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args } : { args })
+      relaunching = true
+      app.quit()
+    }
+  })
+  return transferMod
 }
 
 /** 手機連線：開著才連中繼站。跟畫面共用同一批 IPC，這裡只補它專用的東西 */
@@ -861,6 +859,7 @@ function loadRemote() {
     providers: async () => require('./remote/providers').createProviders(await initStore(), saveCloudProviders),
     theme: () => normalizeTheme(store?.get('theme')),
     setTheme: (theme) => applySafeAppSetting('theme', theme),
+    voice: () => loadAxon().phoneVoice,
     tellPages: toPages
   })
   remoteRegistry.setOnDone(remoteMod.noteLocal)
@@ -868,9 +867,21 @@ function loadRemote() {
   return remoteMod
 }
 
+/** Axon 開關 App 各功能用的那一層（手勢、降噪、額度顯示、反代、更新、AI 設定） */
+function axonControls() {
+  return require('./axon/app-controls').createAppControls({
+    version: app.getVersion(),
+    hands: loadHands, studio: loadStudio, usage: loadUsage, agy: loadAgy, ccswitch: loadCcSwitch, updater: loadUpdater, remote: loadRemote,
+    askUnsaved: () => Boolean(editorWindowMod?.askUnsaved()),
+    startup: { get: readStartup, set: writeStartup }
+  })
+}
+
 /** Axon（AI 助手）：第一次進那一頁才載；做事的程序要送出第一句話才開 */
 function loadAxon() {
-  axonMod ||= require('./axon/service').createAxonService({
+  if (axonMod) return axonMod
+  const controls = axonControls()
+  axonMod = require('./axon/service').createAxonService({
     userDataPath: app.getPath('userData'),
     documentsPath: documentsPath(),
     toPhones: (payload) => remoteMod?.event('axon:event', payload),
@@ -886,7 +897,7 @@ function loadAxon() {
       return require('./cloud-providers').read(store)
     },
     appBridge: {
-      getAppSetting: async (key) => { if (!store) await initStore(); return store.get(key) },
+      getAppSetting: (key) => readSetting(key),
       setAppSetting: (key, value) => applySafeAppSetting(key, value),
       listProvidersSafe: async () => {
         if (!store) await initStore()
@@ -894,6 +905,8 @@ function loadAxon() {
           id, name, apiUrl, models: (list || []).map((m) => (typeof m === 'string' ? m : { id: m.id, type: m.type }))
         }))
       },
+      controls,
+      aiSetup: controls.aiSetup,
       hfModels: () => loadHfModels(),
       transcribeFile: async ({ filePath, lang }) => {
         if (!store) await initStore()
@@ -1830,7 +1843,8 @@ function createSubtitleWindow() {
 // ===== IPC 處理器 =====
 
 // 設定相關
-ipcMain.handle('store:get', async (event, key, defaultValue) => {
+/** 讀一個設定（設定頁與 Axon 同一條路）：不合格的舊值在這裡就換成預設 */
+async function readSetting(key, defaultValue) {
   if (typeof key !== 'string' || !STORE_ALLOWLIST.has(key)) {
     throw new Error(`不允許的設定鍵: ${key}`)
   }
@@ -1911,9 +1925,12 @@ ipcMain.handle('store:get', async (event, key, defaultValue) => {
   // closeToTray 預設開：使用者要的就是「關掉視窗反代不斷」，沒設定過時不該退回關閉
   if (key === 'closeToTray') return val !== false
   return val
-})
+}
 
-ipcMain.handle('store:set', async (event, key, value) => {
+ipcMain.handle('store:get', (_event, key, defaultValue) => readSetting(key, defaultValue))
+
+/** 寫一個設定（設定頁與 Axon 同一條路）：每個 key 各自驗過才存 */
+async function writeSetting(key, value) {
   if (typeof key !== 'string' || !STORE_ALLOWLIST.has(key)) {
     throw new Error(`不允許的設定鍵: ${key}`)
   }
@@ -2144,7 +2161,9 @@ ipcMain.handle('store:set', async (event, key, value) => {
   }
   store.set(key, value)
   return true
-})
+}
+
+ipcMain.handle('store:set', (_event, key, value) => writeSetting(key, value))
 
 // ===== 主視窗控制（frameless）=====
 ipcMain.handle('window:minimize', (event) => {
@@ -2237,24 +2256,25 @@ function linuxStartup() {
   return require('./linux-autostart')
 }
 
-ipcMain.handle('system:getStartup', (event) => {
-  if (!assertMainWindowSender(event)) return { openAtLogin: false, supported: false }
+function readStartup() {
   if (isDev || userDataDir) return { openAtLogin: false, supported: false }
   if (process.platform === 'linux') {
     return { openAtLogin: linuxStartup().isEnabled(), supported: true }
   }
   return { openAtLogin: app.getLoginItemSettings(LOGIN_ITEM_OPTIONS).openAtLogin === true, supported: true }
-})
+}
 
-ipcMain.handle('system:setStartup', (event, enabled) => {
-  if (!assertMainWindowSender(event)) return { openAtLogin: false, supported: false }
+function writeStartup(enabled) {
   if (isDev || userDataDir) return { openAtLogin: false, supported: false }
   if (process.platform === 'linux') {
     return linuxStartup().setEnabled(enabled === true, { args: [HIDDEN_FLAG] })
   }
   app.setLoginItemSettings({ ...LOGIN_ITEM_OPTIONS, openAtLogin: enabled === true })
   return { openAtLogin: app.getLoginItemSettings(LOGIN_ITEM_OPTIONS).openAtLogin === true, supported: true }
-})
+}
+
+ipcMain.handle('system:getStartup', (event) => (assertMainWindowSender(event) ? readStartup() : { openAtLogin: false, supported: false }))
+ipcMain.handle('system:setStartup', (event, enabled) => (assertMainWindowSender(event) ? writeStartup(enabled) : { openAtLogin: false, supported: false }))
 
 // ===== 應用程式內更新 =====
 // 只有主視窗能碰；狀態一律由 main 推給 renderer（renderer 不指定任何網址）
@@ -3196,6 +3216,24 @@ registerHandsIpc({
   isMainSender: assertMainWindowSender
 })
 
+registerTransferIpc({
+  ipcMain,
+  service: {
+    status: () => loadTransfer().status(),
+    scan: () => loadTransfer().scan(),
+    exportTo: (ids, password) => loadTransfer().exportTo(ids, password),
+    reveal: () => loadTransfer().reveal(),
+    choose: () => loadTransfer().choose(),
+    inspect: (password) => loadTransfer().inspect(password),
+    importFrom: (ids) => loadTransfer().importFrom(ids),
+    cancel: () => loadTransfer().cancel(),
+    restart: () => loadTransfer().restart(),
+    openOld: () => loadTransfer().openOld(),
+    clearOld: () => loadTransfer().clearOld()
+  },
+  isMainSender: assertMainWindowSender
+})
+
 registerRemoteIpc({
   ipcMain,
   service: {
@@ -3851,7 +3889,10 @@ app.whenReady().then(() => {
       try { loadScreentime().start() } catch (err) {
         console.error('[screentime] start failed:', err?.message || err)
       }
-      void loadRemote().start()
+      // 匯入後第一次啟動：網頁登入、中繼站先放回去再連
+      void require('./transfer/late').restore({ session, userData: app.getPath('userData') })
+        .catch((err) => console.error('[transfer] restore failed:', err?.code || err?.name))
+        .then(() => loadRemote().start())
       loadStudio().resume().catch((err) => console.error('[studio] resume failed:', err?.code || err))
       const sysmon = loadSysmon()
       try { sysmon.start('normal', { background: true }) } catch (err) {
@@ -3980,6 +4021,7 @@ app.on('before-quit', (e) => {
     handsMod ? handsMod.stop() : Promise.resolve(),
     axonMod ? axonMod.shutdown() : Promise.resolve(),
     miroxenMod ? miroxenMod.shutdown() : Promise.resolve(),
+    transferMod ? transferMod.shutdown() : Promise.resolve(),
     stopTerminal,
     stopExplorer,
     stopSysmon,
@@ -3999,7 +4041,7 @@ app.on('before-quit', (e) => {
     .catch((err) => console.error('[engine] unloadAll on quit failed:', err))
     .finally(() => {
       // 已下載好的更新在這裡靜默安裝（autoInstallOnAppQuit 對這個 App 無效，見 updater.js）
-      if (updater) updater.installOnQuit(sessionEnding)
+      if (updater && !relaunching) updater.installOnQuit(sessionEnding)
       app.exit(0)
     })
 })

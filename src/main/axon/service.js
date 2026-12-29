@@ -8,10 +8,10 @@ const { fail } = require('../user-error')
 const { isDarwin, isWindows } = require('../platform')
 const { removeTreeSync } = require('../safe-rm')
 const { listModels, pickModel, pickImageModel, pickVoiceModel, listMcp } = require('./config')
+const { withEfforts } = require('./efforts')
 const { createAppBridge } = require('./app-bridge')
 const { createBridge } = require('./bridge')
 const { readImage, saveImage } = require('./gallery')
-const { readConsent } = require('./guard')
 const { createHostLink } = require('./host-link')
 const { mergeItem, packUserText } = require('./items')
 const { DAILY, MAIN_TITLE, createLibrary } = require('./library')
@@ -19,9 +19,8 @@ const { createMemory } = require('./memory')
 const { buildPrompt } = require('./persona')
 const { createRemindVoice } = require('./remind-voice')
 const { clock, createSchedule, describe } = require('./schedule')
-const { createScreenWatch } = require('./screen-watch')
 const { readPage, appendMessage } = require('./transcript')
-const { createVoiceLive } = require('./voice-live')
+const { createVoiceDesk } = require('./voice-desk')
 const { createWakeWord } = require('./wake-word')
 const { createGazeTracker } = require('./gaze')
 
@@ -87,10 +86,6 @@ function createAxonService(deps) {
   const memory = createMemory(memoryFile)
   let pageEmit = () => {}
   let pageVoiceEmit = () => {}
-  let voiceOwner = '' // 'main' | 'overlay'
-  let voiceThreadId = DAILY
-  /** 語音端最近一次看螢幕的脈絡，交辦給背景助手時自動帶上，避免跨螢幕找錯地方 */
-  let lastVoiceLook = null
   let viewing = ''
   let overlayVisible = false
   let snipping = false
@@ -124,8 +119,7 @@ function createAxonService(deps) {
     if (reason === 'hud') {
       for (const id of new Set([owner, ...cuaUsers])) stopThread(id).catch((error) => console.error('[axon] stop:', error?.code || error))
     }
-    if (owner && owner !== voiceThreadId) return
-    voice.notifyAborted(`使用者${require('./cua').ABORT_WHY[reason] || '喊停'}，Computer Use 已經停手。`)
+    for (const desk of desks) if (!owner || desk.threadId() === owner) desk.voice.notifyAborted(`使用者${require('./cua').ABORT_WHY[reason] || '喊停'}，Computer Use 已經停手。`)
   }
   const getCua = () => (cua ||= require('./cua').createCua({ getGlow, getPreferredDisplay, aroundCapture, onAbort: onCuaAbort }))
   function getOverlay() {
@@ -136,7 +130,7 @@ function createAxonService(deps) {
         gaze.setOverlayVisible(visible)
       },
       onManualMove: () => gaze.notifyManualMove(),
-      onHide: () => { if (!snipping && voiceOwner === 'overlay' && voice.isActive()) voice.stop('overlay_hidden') }
+      onHide: () => { if (!snipping && pcDesk.owner() === 'overlay' && pcDesk.voice.isActive()) pcDesk.voice.stop('overlay_hidden') }
     })
     void loadGaze()
     return overlay
@@ -242,7 +236,7 @@ function createAxonService(deps) {
       return await deps.look(target, { preferredDisplayId, ...opts, onCaptured: restore })
     } catch (error) {
       // 失敗時不要留著亮邊，除非別的事還在用它
-      if (!screenWatch.isWatching() && !cua?.isForegroundActive()) glow?.stop()
+      if (!desks.some((desk) => desk.watching()) && !cua?.isForegroundActive()) glow?.stop()
       throw error
     }
   })
@@ -254,44 +248,11 @@ function createAxonService(deps) {
   const wakeWord = createWakeWord({
     kwsDir: path.join(root, 'kws'),
     onWake: () => {
-      if (voice.isActive()) return
+      if (talking()) return
       getOverlay().show('voice', null, { wake: true })
     },
     onStatus: (wake) => pageEmit({ type: 'wake', wake })
   })
-  const screenWatch = createScreenWatch({
-    isVoiceActive: () => voice.isActive(),
-    sendFrame: (b64) => voice.sendFrame(b64),
-    captureFrame: (id) => require('./screen').captureFrame(id),
-    frameChanged: (prev, next) => require('./screen').frameChanged(prev, next),
-    holdGlow: (target) => getGlow().hold(target),
-    stopGlow: () => glow?.stop(),
-    onChange: (info) => {
-      const payload = { type: 'watch', ...info, threadId: voiceThreadId, owner: voiceOwner }
-      pageVoiceEmit(payload)
-      overlay?.sendVoice(payload)
-    }
-  })
-  const emitVoice = (payload) => {
-    const withMeta = { ...payload, owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() }
-    // 音訊封包與插話中斷只送給發起通話的那一端，避免主視窗與懸浮視窗重複播放
-    if (payload.type === 'audio' || payload.type === 'interrupt') {
-      if (voiceOwner === 'main') pageVoiceEmit(withMeta)
-      else if (voiceOwner === 'overlay') overlay?.sendVoice(withMeta)
-      return
-    }
-    let hideOverlayAfter = false
-    if (payload.type === 'status' && payload.status === 'idle') {
-      const wasOverlay = voiceOwner === 'overlay'
-      hideOverlayAfter = wasOverlay && payload.reason === 'user_voice'
-      voiceOwner = ''
-      screenWatch.stop({ silent: true })
-      wakeWord.setPaused(false)
-    }
-    pageVoiceEmit(withMeta)
-    overlay?.sendVoice(withMeta)
-    if (hideOverlayAfter) overlay?.hide()
-  }
   /** 點通知要打開的對話；頁面拿走就清掉 */
   let wanted = ''
   let tmpCleared = false
@@ -374,9 +335,12 @@ function createAxonService(deps) {
   /** 語音一次只問一個：同時問兩個的話，一句「同意」會不知道是對哪一個說的 */
   function speakAsk(threadId) {
     const ask = firstAsk(threadId)
-    if (!ask || ask.id === spokenAsk || threadId !== voiceThreadId || !voice.isActive()) return
+    if (!ask || ask.id === spokenAsk) return
+    const near = desks.filter((desk) => desk.voice.isActive() && desk.threadId() === threadId)
+    const desk = near.find((row) => row.voice.delegated()) || near[0]
+    if (!desk) return
     spokenAsk = ask.id
-    voice.notifyAgentAsk({ kind: ask.kind, title: ask.title, options: ask.options })
+    desk.voice.notifyAgentAsk({ kind: ask.kind, title: ask.title, options: ask.options })
   }
 
   function finish(id, { failed = false, stopped = false, items = [] }) {
@@ -385,23 +349,25 @@ function createAxonService(deps) {
     dropAsks((ask) => ask.threadId === id)
     // 還排著隊、模型沒看到的話（按了停止）：從哪邊送的就還到哪邊的輸入框
     const doneItems = [...live.get(id).values()]
-    const unsent = doneItems.filter((item) => item.waiting && !handing.has(item.key)).map(({ key, text, quotes, files, images, fromOverlay }) => ({ key, text, quotes: quotes || [], files, images, toOverlay: Boolean(fromOverlay && overlayVisible) }))
+    const unsent = doneItems.filter((item) => item.waiting && !item.relayed && !handing.has(item.key)).map(({ key, text, quotes, files, images, fromOverlay }) => ({ key, text, quotes: quotes || [], files, images, toOverlay: Boolean(fromOverlay && overlayVisible) }))
     live.delete(id)
     cuaUsers.delete(id)
     cua?.releaseThread(id, cuaUsers.size > 0)
     emit({ type: 'settled', id, unsent })
-    if (stopped && id === voiceThreadId) voice.forgetAgentTask()
-    if (!stopped && id === voiceThreadId && voice.isActive()) {
+    // 同一段對話兩邊都在講時，只有交辦的那一通會唸
+    const near = desks.filter((desk) => desk.threadId() === id && desk.voice.isActive())
+    if (stopped) for (const { voice } of near) voice.forgetAgentTask()
+    else if (near.length) {
       const rawText = doneItems.filter((item) => item.type === 'text' && item.text && !item.voice).map((item) => item.text).join('\n\n')
       const spokenText = rawText
         .replace(/```(?:visual|mermaid)[\s\S]*?```/g, '（已把圖表放進對話紀錄）')
         .replace(/<x-marks\b[^>]*>[\s\S]*?<\/x-marks>/g, '')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
-      const ranHighlight = doneItems.some((item) => item.type === 'tool' && item.name === 'highlight_screen' && item.state === 'ok')
+      const ranHighlight = doneItems.some((item) => item.type === 'tool' && item.name === 'screen' && item.input?.action === 'mark' && item.state === 'ok')
       const note = spokenText || (ranHighlight ? '已直接在螢幕上畫出發光框標示給使用者看。' : '')
       const lastErr = doneItems.findLast((item) => item.type === 'error')?.text || ''
-      voice.notifyAgentDone(failed ? (lastErr || note) : note, failed)
+      for (const { voice } of near) voice.notifyAgentDone(failed ? (lastErr || note) : note, failed, Boolean(failed ? lastErr : spokenText))
     }
     // 使用者自己按停的，不用再跟他說做完了
     if (!stopped) tell(id, failed ? 'Axon 沒做完' : 'Axon 做完了')
@@ -448,7 +414,10 @@ function createAxonService(deps) {
     listChannels: ({ threadId }) => bridge.listChannels(threadId),
     readChannel: ({ threadId, args }) => bridge.readChannel(threadId, args),
     sendToChannel: ({ threadId, args }) => bridge.sendToChannel(threadId, args),
+    appHelp: ({ args }) => appBridge.help(args),
     appSettings: ({ args }) => appBridge.settings(args),
+    appAiSetup: ({ args }) => appBridge.aiSetup(args),
+    appUpdate: ({ args }) => appBridge.update(args),
     appLocalSi: ({ args }) => appBridge.localSi(args),
     appTranscribe: ({ threadId, args }) => appBridge.transcribe(args, path.join(tmpRoot, threadId)),
     appTts: ({ args }) => appBridge.tts(args),
@@ -522,7 +491,7 @@ function createAxonService(deps) {
           observeAfter: args?.observe_after !== false
         })
       }
-      throw fail('BAD_ACTION', `不支援的 cua_desktop 動作：${action}`)
+      throw fail('BAD_ACTION', `不支援的操控動作：${action}`)
     }
   }
 
@@ -550,146 +519,62 @@ function createAxonService(deps) {
     return recordChain
   }
 
-  function recordVoiceTurn(entry) {
-    const targetId = voiceThreadId || DAILY
+  function recordVoiceTurn(threadId, entry) {
     recordChain = recordChain.then(async () => {
       if (host.running()) {
-        const done = await host.request('record', { threadId: targetId, ...entry }).catch(() => false)
-        if (done === 'queued') queuedVoice.set(targetId, [...queuedVoice.get(targetId) || [], entry])
+        const done = await host.request('record', { threadId, ...entry }).catch(() => false)
+        if (done === 'queued') queuedVoice.set(threadId, [...queuedVoice.get(threadId) || [], entry])
         if (done) return
       }
-      await writeVoiceTurn(targetId, entry)
+      await writeVoiceTurn(threadId, entry)
     }).catch((err) => console.warn('[axon-voice] persist:', err?.code || 'ERR'))
     return recordChain
   }
 
-  const voice = createVoiceLive({
-    onVoice: emitVoice,
-    onItems: (items) => {
-      const targetId = voiceThreadId || DAILY
-      // 標成語音講的：做完要口頭回報時，才不會把它自己剛講過的閒聊當成果再講一次
-      if (live.has(targetId)) pushItems(targetId, items.map((item) => ({ ...item, voice: true })))
-      else emit({ type: 'items', id: targetId, items, voice: true })
-    },
-    onRecord: recordVoiceTurn,
-    getContext: async () => {
-      const targetId = voiceThreadId || DAILY
-      const [{ settings, categories, channels }, globalMemory, threadMemory, recent] = await Promise.all([
-        library.read(),
-        memory.forPrompt(),
-        bridge.noteOf(targetId).forPrompt(),
-        readPage(library.sessionDir(targetId), 0)
-      ])
-      const isMain = targetId === DAILY
-      const threadLabel = isMain ? MAIN_TITLE : (channels.find((c) => c.id === targetId)?.name || '頻道')
-      const catMap = new Map(categories.map((cat) => [cat.id, cat.name]))
-      const channelsSummary = [
-        `- ${MAIN_TITLE}（實際路徑：${mainDir}${isMain ? '，目前位置' : ''}）`,
-        ...channels.map((c) => `- # ${c.name}${catMap.get(c.categoryId) ? ` [${catMap.get(c.categoryId)}]` : ''}（實際路徑：${c.dir}${c.id === targetId ? '，目前位置' : ''}）`)
-      ].join('\n')
-      // 助手還在做事時講的話還沒寫進紀錄檔，要從正在進行的那一輪補；兩邊都有的只留後面那份
-      const recentSummary = withLive(targetId, recent.items || [])
-        .filter((it) => (it.type === 'user' || it.type === 'text') && it.text)
-        .filter((it, index, all) => all.findLastIndex((other) => other.type === it.type && other.text === it.text) === index)
-        .slice(-6)
-        .map((it) => `${it.type === 'user' ? '使用者' : 'Axon'}：${String(it.text).replace(/\s+/g, ' ').slice(0, 260)}`)
-        .join('\n')
-      const screensSummary = describeCurrentScreens()
-      return { threadLabel, isMain, globalMemory, threadMemory, channelsSummary, recentSummary, screensSummary, searchKeys: settings.searchKeys || {} }
-    },
-    askAgent: async (task) => {
-      if (!task) return '缺少任務內容'
-      const targetId = voiceThreadId || DAILY
-      const recentLook = lastVoiceLook && lastVoiceLook.threadId === targetId && (Date.now() - lastVoiceLook.at) < 180_000
-        ? `語音端剛剛在看：${lastVoiceLook.screenText}${lastVoiceLook.image ? `（最新截圖 ${lastVoiceLook.image}，已含螢幕座標）` : ''}。`
-        : ''
-      const voiceContext = `由即時語音前端交辦，完成後回覆會唸給使用者聽請精簡口語。${recentLook}`
-      bridge.resetHop(targetId)
-      await start(targetId, { text: task, files: [], pictures: [], quotes: [], voiceContext })
-      if (targetId !== DAILY) await library.touch(targetId)
-      return '已交給助手在背景開始處理，完成後系統會把結果回傳給你。'
-    },
-    agentStatus: () => {
-      const targetId = voiceThreadId || DAILY
-      if (!live.has(targetId)) return '背景助手目前閒置，沒有正在執行的工作。'
-      const items = [...live.get(targetId).values()]
-      const running = items.filter((it) => it.type === 'tool' && it.state === 'running').map((it) => it.name)
-      const waitAsk = firstAsk(targetId)
-      if (waitAsk) return `助手正在等待使用者確認：${waitAsk.title}${waitAsk.options?.length ? `（選項：${waitAsk.options.join('、')}）` : ''}`
-      return running.length ? `助手正在執行：${running.join('、')}` : '助手正在思考與整理結果中。'
-    },
-    steerAgent: async (instruction) => {
-      if (!instruction) return '缺少指示內容'
-      const targetId = voiceThreadId || DAILY
-      await start(targetId, { text: instruction, files: [], pictures: [], quotes: [], voiceContext: '由即時語音前端插話補充，回覆請精簡口語。' })
-      return live.has(targetId) ? '已把補充指示插話送給背景助手。' : '已送出新指令給背景助手。'
-    },
-    answerAgent: async (reply) => {
-      const pending = firstAsk(voiceThreadId || DAILY)
-      if (!pending) return '目前背景助手沒有在等回答。'
-      const clean = String(reply || '').trim()
-      if (pending.kind !== 'approve') {
-        if (!clean) return `沒有聽到答案，請再問一次：${pending.title}`
-        answer(pending.id, clean)
-        return `已把使用者的決定「${clean}」轉達給背景助手繼續執行。`
-      }
-      const consent = readConsent(clean)
-      if (!consent) return `還不能算同意，動作先停著。請再問一次「${pending.title}，同意還是取消？」，並把使用者的原話一字不改傳回來，不要自己改寫成同意。`
-      answer(pending.id, consent === 'yes')
-      return consent === 'yes' ? '已轉達同意，背景助手繼續執行。' : '已轉達取消，背景助手會略過該動作。'
-    },
-    stopAgent: async () => {
-      const targetId = voiceThreadId || DAILY
-      if (!live.has(targetId)) return '目前沒有正在執行的背景工作。'
-      await stopThread(targetId)
-      return '已停止背景助手的工作。'
-    },
-    lookAtScreen: async (req) => {
-      const target = typeof req === 'string' ? req : String(req?.target || '')
-      const rawDur = typeof req === 'object' ? Number(req?.durationSeconds) || 0 : 0
-      const targetId = voiceThreadId || DAILY
-      const { settings } = await library.read()
-      const glowOn = settings.screenGlow !== false
-      const wayland = require('./capture').isWayland()
-      const watchSecs = wayland ? 0 : screenWatch.resolveDuration(rawDur)
-      const onLook = !glowOn
-        ? undefined
-        : (box) => {
-            if (watchSecs !== 0) getGlow().hold(box)
-            else getGlow().flash(box)
-          }
-      // 語音通道限制在 1280px JPEG 78，畫面清晰又不會撐爆 WebSocket 幀導致 1011
-      const shot = await takeLook(target, { onLook, maxSide: 1280, quality: 78, skipScreenProbe: true })
-      if (watchSecs !== 0) {
-        // 指定看某個視窗時沒有螢幕：看那個視窗所在的那塊，不要跟著滑鼠跑
-        const display = shot.display || (shot.rect ? require('electron').screen.getDisplayMatching(shot.rect) : null)
-        screenWatch.start(display, watchSecs, { glowTarget: shot.glowTarget, glow: glowOn, initialSample: shot.sample || null })
-      }
-      let savedName = ''
-      try {
-        const sessionDir = library.sessionDir(targetId)
-        fs.mkdirSync(sessionDir, { recursive: true })
-        savedName = await saveImage(sessionDir, Buffer.from(shot.data, 'base64'), { kind: 'screen', items: shot.items, ...(shot.rect ? { rect: shot.rect } : {}) })
-      } catch { /* 截圖留存失敗不擋語音看圖 */ }
-      lastVoiceLook = { threadId: targetId, screenText: shot.text, image: savedName, at: Date.now() }
-      const notes = [
-        wayland && rawDur ? 'Wayland 桌面每看一次都要使用者在系統視窗同意，所以不能持續看，只看了這一次。' : '',
-        !isWindows && watchSecs !== 0 && overlayVisible ? '接下來畫面底部中央那張卡是 Axon 自己的視窗，不用理它。' : ''
-      ].join('')
-      return { text: shot.text + notes, data: shot.data, watchingSeconds: watchSecs }
-    },
-    stopWatchingScreen: () => {
-      const was = screenWatch.stop({ reason: 'voice' })
-      return was ? '已停止持續看畫面並關閉螢幕亮邊。' : '目前沒有在持續看畫面。'
-    },
-    onActivity: () => screenWatch.touchActivity(),
-    onSessionRotated: () => screenWatch.syncAfterReconnect()
+  const deskDeps = {
+    library, memory, bridge, mainDir, live, emit, pushItems, withLive, firstAsk, takeLook, describeCurrentScreens,
+    providers: deps.providers,
+    record: recordVoiceTurn,
+    checkThread: (id) => checkThread(id),
+    startTask: (id, message) => start(id, message),
+    stopTask: (id) => stopThread(id),
+    answer: (id, value) => answer(id, value),
+    overlayVisible: () => overlayVisible,
+    // 任何一通在講，喚醒詞都先停：不然對著手機說話，旁邊的電腦會跟著醒來
+    onUse: () => wakeWord.setPaused(desks.some((desk) => desk.owner()))
+  }
+
+  /** 電腦上的通話（主視窗或懸浮視窗），跟手機那通各講各的 */
+  const pcDesk = createVoiceDesk({
+    ...deskDeps,
+    glowKey: 'watch',
+    getGlow,
+    stopGlow: (key) => glow?.stop(key),
+    canStart: (owner) => owner !== 'overlay' || overlayVisible || snipping,
+    deliver: (payload, owner) => {
+      // 音訊封包與插話中斷只送給發起通話的那一端，避免主視窗與懸浮視窗重複播放
+      const sound = payload.type === 'audio' || payload.type === 'interrupt'
+      if (!sound || owner === 'main') pageVoiceEmit(payload)
+      if (!sound || owner === 'overlay') overlay?.sendVoice(payload)
+      if (owner === 'overlay' && payload.type === 'status' && payload.status === 'idle' && payload.reason === 'user_voice') overlay?.hide()
+    }
   })
+  /** 手機上的通話，`owner` 是送回那一支的函式 */
+  const phoneDesk = createVoiceDesk({
+    ...deskDeps,
+    glowKey: 'phone-watch',
+    getGlow,
+    stopGlow: (key) => glow?.stop(key),
+    // 逐字稿手機從對話紀錄那邊就收得到
+    deliver: (payload, toPhone) => { if (payload.type !== 'transcript') toPhone?.(payload) }
+  })
+  const desks = [pcDesk, phoneDesk]
+  const talking = () => desks.some((desk) => desk.voice.isActive())
 
   const remindVoice = createRemindVoice({
     getStore: () => (deps.getStore ? deps.getStore() : Promise.resolve(null)),
-    isVoiceActive: () => voice.isActive(),
-    speakInLive: (text) => voice.injectReminder(text),
+    isVoiceActive: talking,
+    speakInLive: (text) => desks.find((desk) => desk.voice.isActive()).voice.injectReminder(text),
     playAudio: (payload) => deps.playAudio?.(payload)
   })
 
@@ -804,7 +689,8 @@ function createAxonService(deps) {
     return threadId
   }
 
-  async function start(threadId, message) {
+  /** `shots`＝已經存進圖庫的截圖（語音交辦附的） */
+  async function start(threadId, { shots = [], ...message }) {
     const thread = await library.find(threadId)
     const config = await buildConfig(thread)
     // 別的頻道或排程送來的不是使用者開口
@@ -814,7 +700,7 @@ function createAxonService(deps) {
     const round = live.get(threadId)
     const pendingKey = `p${crypto.randomUUID()}`
     if (message.byHand) handing.add(pendingKey)
-    pushItems(threadId, [{ key: pendingKey, type: 'user', at: Date.now(), text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: message.pictures, schedule: message.schedule, fromOverlay: message.fromOverlay, waiting: true, queued: !fresh }])
+    pushItems(threadId, [{ key: pendingKey, type: 'user', at: Date.now(), text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: message.pictures, schedule: message.schedule, fromOverlay: message.fromOverlay, waiting: true, queued: !fresh, ...(message.voiceContext ? { relayed: true } : {}) }])
     const sessionDir = library.sessionDir(threadId)
     try {
       fs.mkdirSync(sessionDir, { recursive: true })
@@ -825,8 +711,8 @@ function createAxonService(deps) {
         sessionDir,
         config,
         pendingKey,
-        pictures: message.pictures,
-        message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: names, schedule: message.schedule, voiceContext: message.voiceContext || '', phone: message.phone, now: nowText() })
+        pictures: [...message.pictures, ...shots.map((shot) => shot.url)],
+        message: packUserText({ text: message.text, quotes: message.quotes, from: message.from || '', files: message.files, images: [...names, ...shots.map((shot) => shot.name)], schedule: message.schedule, voiceContext: message.voiceContext || '', phone: message.phone, now: nowText() })
       })
     } catch (error) {
       // 沒送出去：送出的視窗會把話放回輸入框，這裡不能再留一份等收工時又還一次
@@ -851,7 +737,7 @@ function createAxonService(deps) {
     if (settings.overlayHotkey && !activeHotkey) {
       try { applyHotkey(settings.overlayHotkey) } catch { /* 衝突不擋讀取狀態 */ }
     }
-    const models = listModels(providers)
+    const models = await withEfforts(listModels(providers), providers)
     const imageModels = listModels(providers, 'image')
     const voiceModels = listModels(providers, 'realtime')
     const chosen = (rows, value) => (rows.some((row) => row.value === value) ? value : rows[0]?.value || '')
@@ -870,7 +756,7 @@ function createAxonService(deps) {
       models,
       imageModels,
       voiceModels,
-      voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
+      voice: pcDesk.state(),
       wake: wakeWord.status(),
       gaze: gaze.status(),
       wayland: require('./capture').isWayland(),
@@ -976,42 +862,13 @@ function createAxonService(deps) {
       wayland: require('./capture').isWayland(),
       hasModel: Boolean(picked),
       hasVoiceModel: Boolean(voicePicked),
-      voice: { ...voice.getState(), owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() },
+      voice: pcDesk.state(),
       gaze: gaze.status(),
       busy: page.busy,
       before: page.before,
       items: page.items,
       asks: page.asks
     }
-  }
-
-  async function startVoice(owner = 'overlay', threadId = DAILY) {
-    const targetId = owner === 'overlay' ? DAILY : String(threadId || DAILY)
-    await checkThread(targetId)
-    const [{ settings }, providers] = await Promise.all([library.read(), deps.providers()])
-    const model = pickVoiceModel(providers, settings.voiceModel)
-    if (!model) {
-      throw fail('NO_VOICE_MODEL', '尚未在設定 → 模型設定加入即時語音模型（例如 OpenRouter 的 google/gemini-4-live）')
-    }
-    // 等使用者答應用麥克風的時候，懸浮視窗可能已經收掉了；不擋的話會在背景接通並開始計費
-    if (owner === 'overlay' && !overlayVisible && !snipping) return { status: 'idle', cancelled: true }
-    if (voice.isActive() && (voiceOwner !== owner || voiceThreadId !== targetId)) voice.stop('switch_owner')
-    voiceOwner = owner
-    voiceThreadId = targetId
-    wakeWord.setPaused(true)
-    try {
-      const res = await voice.start(model, { voice: settings.voiceName || '' })
-      return { ...res, owner: voiceOwner, threadId: voiceThreadId, ...screenWatch.state() }
-    } catch (error) {
-      voiceOwner = ''
-      wakeWord.setPaused(false)
-      throw error
-    }
-  }
-
-  function sendVoiceAudio(owner, b64) {
-    if (voiceOwner !== owner) return false
-    return voice.sendAudio(b64)
   }
 
   async function overlaySnip() {
@@ -1108,9 +965,15 @@ function createAxonService(deps) {
     overlayState,
     overlaySnip,
     openExternalUrl,
-    voiceStart: (owner = 'overlay', threadId = DAILY) => startVoice(owner, threadId),
-    voiceStop: () => { screenWatch.stop({ silent: true }); voiceOwner = ''; wakeWord.setPaused(false); return voice.stop('user') },
-    voiceAudio: (owner, b64) => sendVoiceAudio(owner, b64),
+    voiceStart: (owner = 'overlay', threadId = DAILY) => pcDesk.start(owner, owner === 'overlay' ? DAILY : threadId),
+    voiceStop: pcDesk.stop,
+    voiceAudio: pcDesk.audio,
+    /** 手機的通話：`emit` 認得是哪一支，別支接手之後，舊的那支停不掉也送不進來 */
+    phoneVoice: {
+      start: (threadId, emit, name) => phoneDesk.start(emit, threadId, name),
+      stop: (emit) => phoneDesk.stopIf(emit),
+      audio: phoneDesk.audio
+    },
     wakeInstall: async () => { await wakeWord.install(); return state() },
     wakeRemove: async () => { wakeWord.remove(); await library.configure({ wakeWordEnabled: false }); return state() },
     gazeCalibrate: async () => { await gaze.startCalibration(); return state() },
@@ -1160,8 +1023,7 @@ function createAxonService(deps) {
       gaze.shutdown()
       wakeWord.shutdown()
       cua?.shutdown()
-      screenWatch.stop({ silent: true })
-      voice.stop('shutdown')
+      for (const desk of desks) desk.shutdown()
       glow?.destroy()
       overlay?.destroy()
       schedule.stop()

@@ -26,10 +26,11 @@ const PAIR_MS = 5 * 60 * 1000
 const CHANGES = {
   terminals: ['terminal:create', 'terminal:rename', 'terminal:delete', 'terminal:kill'],
   projects: ['workspace:addDropped', 'workspace:addProject', 'workspace:renameProject', 'workspace:removeProject', 'workspace:reorderProjects',
-    'workspace:createFolder', 'workspace:updateFolder', 'workspace:removeFolder'],
+    'workspace:createFolder', 'workspace:updateFolder', 'workspace:removeFolder', 'workspace:reorderFolders'],
   axon: ['axon:createChannel', 'axon:updateChannel', 'axon:removeChannel', 'axon:createCategory', 'axon:renameCategory', 'axon:removeCategory',
     'axon:toggleBookmark', 'axon:removeBookmark', 'axon:configure', 'axon:cancelSchedule'],
   providers: ['store:set', 'remote:saveProvider', 'remote:removeProvider'],
+  usage: ['usage:saveSettings', 'usage:redeemReset'],
   claude: ['ccswitch:activateClaude', 'ccswitch:saveClaudeModels', 'usage:claudeSwitch']
 }
 const CHANGED_BY = new Map(Object.entries(CHANGES).flatMap(([what, channels]) => channels.map((channel) => [channel, what])))
@@ -37,7 +38,7 @@ const b64url = (bytes) => Buffer.from(bytes).toString('base64url')
 
 /**
  * @param {{ userDataPath: string, version: string, terminal: () => any, workspace: () => any, providers: () => Promise<any>,
- *   theme: () => string, setTheme: (theme: string) => any, tellPages: (channel: string, payload: any) => void }} deps
+ *   voice: () => any, theme: () => string, setTheme: (theme: string) => any, tellPages: (channel: string, payload: any) => void }} deps
  */
 function createRemote(deps) {
   let relay = null

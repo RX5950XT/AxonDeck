@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -17,7 +18,10 @@ import javax.crypto.spec.GCMParameterSpec
 /** 配對好的電腦 */
 class Computer(val host: String, val port: Int, val room: ByteArray, val key: ByteArray, val psk: ByteArray, val name: String, val own: Noise.Pair)
 
-/** 手機上存的東西。配對用的金鑰先用系統保管庫（Android Keystore）的鑰匙鎖起來才寫進檔案。 */
+/**
+ * 手機上存的東西。配對用的金鑰先用系統保管庫（Android Keystore）的鑰匙鎖起來才寫進檔案。
+ * 可以配對好幾台電腦（`pc.<代號>`，順序在 `pcs`），一次只連 `now` 那一台。
+ */
 class Vault(context: Context) {
     private val prefs = context.getSharedPreferences("axondeck", Context.MODE_PRIVATE)
 
@@ -28,14 +32,27 @@ class Vault(context: Context) {
     fun setting(name: String, fallback: Boolean) = prefs.getBoolean("set.$name", fallback)
     fun setSetting(name: String, on: Boolean) = prefs.edit().putBoolean("set.$name", on).apply()
 
-    /** 正在試的新配對優先；還沒成功前，舊的那台不會被蓋掉 */
-    fun computer(): Computer? = read("next") ?: read("computer")
+    init {
+        // 只能配對一台的時候存在 `computer`
+        prefs.getString("computer", null)?.let { old -> read("computer")?.let { keep(it, old).remove("computer").apply() } }
+    }
+
+    private val ids get() = prefs.getString("pcs", "").orEmpty().split(",").filter { it.isNotEmpty() }
+    private val now get() = prefs.getString("now", null)
+    /** 同一台電腦重新配對還是同一個代號，才不會變成兩台 */
+    private fun idOf(computer: Computer) = MessageDigest.getInstance("SHA-256").digest(computer.room).take(6).joinToString("") { "%02x".format(it) }
+    private fun keep(computer: Computer, sealed: String) = idOf(computer).let { id ->
+        prefs.edit().putString("pc.$id", sealed).putString("pcs", (ids + id).distinct().joinToString(",")).putString("now", id)
+    }
+
+    /** 正在試的新配對優先；還沒成功前，原本那台還是目前這台 */
+    fun computer(): Computer? = read("next") ?: now?.let { read("pc.$it") }
     val pairing get() = prefs.contains("next")
 
     /** 新電腦認得這支手機了，才正式換過去 */
     fun confirm() {
         val next = prefs.getString("next", null) ?: return
-        prefs.edit().putString("computer", next).remove("next").apply()
+        read("next")?.let { keep(it, next).remove("next").apply() }
     }
     fun abandon() = prefs.edit().remove("next").apply()
 
@@ -48,7 +65,21 @@ class Vault(context: Context) {
         Computer(row.getString("h"), row.getInt("p"), bytes(row, "r"), bytes(row, "k"), bytes(row, "s"), row.optString("n"), Noise.Pair(bytes(row, "secret"), bytes(row, "public")))
     }.getOrNull()
 
-    fun forget() = prefs.edit().remove("computer").remove("next").apply()
+    /** 給畫面列的：配對過哪幾台、現在是哪一台 */
+    fun computers(): JSONObject = JSONObject().put("now", now ?: "").put("list", JSONArray(ids.map { id ->
+        JSONObject().put("id", id).put("name", prefs.getString("name.$id", null) ?: read("pc.$id")?.name?.ifBlank { null } ?: "電腦")
+    }))
+    fun use(id: String) { if (id in ids) prefs.edit().putString("now", id).remove("next").apply() }
+    fun rename(id: String, name: String) { if (id in ids && name.isNotBlank()) prefs.edit().putString("name.$id", name.trim().take(60)).apply() }
+
+    /** @return 拿掉的是不是正在用的那台；是的話已經換到剩下的第一台 */
+    fun forget(id: String): Boolean {
+        val left = ids - id
+        val using = id == now
+        prefs.edit().remove("pc.$id").remove("name.$id").remove("next").putString("pcs", left.joinToString(","))
+            .apply { if (using) putString("now", left.firstOrNull()) }.apply()
+        return using
+    }
 
     /** 配對碼 `axondeck://pair?d=…`；格式不對就丟例外。每次配對都用新的金鑰 */
     fun pair(link: String): Computer {

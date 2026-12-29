@@ -1327,6 +1327,7 @@ function onSettingsSectionVisible(target, visible) {
   if (!visible) return
   if (target === 'appearance') refreshTermPreviewIfPresent()
   if (target === 'phone') void import('./phone-setting.js').then((mod) => mod.showPhoneSetting())
+  if (target === 'transfer') void import('./transfer-setting.js').then((mod) => mod.showTransferSetting())
   if (target === 'install') void import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
   if (target === 'cli') void loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
 }

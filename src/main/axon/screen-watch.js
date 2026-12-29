@@ -60,7 +60,7 @@ function createScreenWatch(deps) {
     return was
   }
 
-  /** 依據這次 look_at_screen 的參數與當前觀看狀態，算出本次應採用的觀看秒數（0＝看一眼，-1＝一直看，>0＝指定秒數） */
+  /** 依據這次語音端要看多久與當前觀看狀態，算出本次應採用的觀看秒數（0＝看一眼，-1＝一直看，>0＝指定秒數） */
   function resolveDuration(rawDur) {
     const n = Number(rawDur)
     if (n < 0) return -1

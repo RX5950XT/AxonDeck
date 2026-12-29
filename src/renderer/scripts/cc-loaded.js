@@ -3,39 +3,11 @@
  * 怎麼查在 main（`ccswitch/loaded.js`），這裡只分組畫出來；要改就到來源那邊改。
  */
 
+import { EVENTS, GROUPS } from './cc-loaded-names.js'
 import { itemRow, setExtraCount, setTab } from './cc-tools-view.js'
 
 const api = window.electronAPI.ccswitch
 const KINDS = ['skills', 'agents', 'mcp', 'hooks']
-/** 分組的順序與標題 */
-const GROUPS = [
-  ['own', '自己設定的（寫在設定檔裡）'],
-  ['shared', '共用資料夾來的（到上面「.agents（共用）」改）'],
-  ['plugin', '外掛帶來的（到「外掛」分頁開關）'],
-  ['account', '跟著 Claude 帳號來的（在 claude.ai 設定）'],
-  ['claude', '借用 Claude Code 的'],
-  ['axondeck', 'AxonDeck 放的（終端機狀態燈靠它）'],
-  ['builtin', 'CLI 內建的'],
-  ['other', '其他地方來的']
-]
-const EVENTS = {
-  SessionStart: '對話開始時',
-  SessionEnd: '對話結束時',
-  UserPromptSubmit: '你送出訊息時',
-  PreToolUse: '使用工具前',
-  PostToolUse: '使用工具後',
-  PostToolUseFailure: '工具失敗時',
-  PermissionRequest: '要問你准不准時',
-  Notification: '跳通知時',
-  Stop: '回答完時',
-  StopFailure: '出錯停下時',
-  Interrupt: '被你打斷時',
-  SubagentStart: '子代理開始時',
-  SubagentStop: '子代理結束時',
-  PreCompact: '壓縮對話前',
-  PostCompact: '壓縮對話後'
-}
-
 /** 頁面共用的小工具，由 ccswitch-page.js 傳進來 @type {any} */
 let ui = null
 /** 每一種清單現在畫的是哪一家的 @type {Record<string, string>} */

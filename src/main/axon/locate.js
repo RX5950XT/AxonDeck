@@ -9,7 +9,7 @@
 const fs = require('fs/promises')
 const { NAME_RE, imagePath, readImage, saveImage } = require('./gallery')
 const { decode } = require('./pixels')
-const { params, string, text } = require('./tools')
+const { text } = require('./tool-kit')
 
 const LOOK_EDGE = 1600
 const LOOK_QUALITY = 82
@@ -54,34 +54,26 @@ async function findBox(photon, full, what, see, signal) {
 }
 
 /** @param {{ dir: string, see: (prompt: string, jpeg: Buffer, signal?: AbortSignal) => Promise<string> }} deps dir＝這段對話的資料夾 */
-function createLocateTool({ dir, see }) {
-  return {
-    name: 'find_in_image',
-    label: '在圖上找位置',
-    description: '找出圖上某個東西在哪裡，回傳可以圈起來的編號。截圖附的清單裡沒有、或圖是使用者貼的才用；清單裡有的直接用清單的編號，比較準。',
-    parameters: params({
-      image: string('圖名，例如 p4.jpg'),
-      things: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: MAX_THINGS, description: '每個要圈的東西長什麼樣、在圖的哪裡，寫到只看圖就找得到' }
-    }),
-    async execute(_id, { image, things }, signal) {
-      if (!NAME_RE.test(image)) throw new Error('image 要給圖名，例如 p4.jpg')
-      const bytes = await fs.readFile(imagePath(dir, image)).catch(() => { throw new Error(`沒有 ${image} 這張圖`) })
-      const photon = require('@silvia-odwyer/photon-node')
-      const full = decode(bytes)
-      const boxes = await Promise.all(things.map((what) => findBox(photon, full, what, see, signal))).finally(() => full.free())
-      if (!boxes.some(Boolean)) throw new Error('圖上找不到。換個說法再找一次，還是沒有就跟使用者說找不到，不要亂圈。')
-      const { about } = await readImage(dir, image)
-      const items = [...about.items || []]
-      const lines = things.map((what, index) => {
-        if (!boxes[index]) return `找不到：${what}`
-        items.push({ box: boxes[index].map((value) => Math.round(value * 1000)), guess: true })
-        return `${items.length}：${what}`
-      })
-      // 存成新的一張：原本那張可能已經畫在前面的回答裡，不去改它
-      const name = await saveImage(dir, bytes, { ...about, items })
-      return text(`找到了，圖名改用 ${name}（同一張圖，多了位置）：\n${lines.join('\n')}\n直接把 <x-marks src="${name}"> 寫進回答就好。圖名不是資料夾裡的檔案，不用去找或打開檢查。`)
-    }
+function createLocator({ dir, see }) {
+  return async function locate({ image, things }, signal) {
+    if (!Array.isArray(things) || !things.length) throw new Error('things 要寫要找的東西')
+    if (!NAME_RE.test(image)) throw new Error('image 要給圖名，例如 p4.jpg')
+    const bytes = await fs.readFile(imagePath(dir, image)).catch(() => { throw new Error(`沒有 ${image} 這張圖`) })
+    const photon = require('@silvia-odwyer/photon-node')
+    const full = decode(bytes)
+    const boxes = await Promise.all(things.map((what) => findBox(photon, full, what, see, signal))).finally(() => full.free())
+    if (!boxes.some(Boolean)) throw new Error('圖上找不到。換個說法再找一次，還是沒有就跟使用者說找不到，不要亂圈。')
+    const { about } = await readImage(dir, image)
+    const items = [...about.items || []]
+    const lines = things.map((what, index) => {
+      if (!boxes[index]) return `找不到：${what}`
+      items.push({ box: boxes[index].map((value) => Math.round(value * 1000)), guess: true })
+      return `${items.length}：${what}`
+    })
+    // 存成新的一張：原本那張可能已經畫在前面的回答裡，不去改它
+    const name = await saveImage(dir, bytes, { ...about, items })
+    return text(`找到了，圖名改用 ${name}（同一張圖，多了位置）：\n${lines.join('\n')}\n框在使用者的螢幕上用 screen 的 mark；圈在回答裡就寫 <x-marks src="${name}">。圖名不是資料夾裡的檔案，不用去找或打開檢查。`)
   }
 }
 
-module.exports = { createLocateTool }
+module.exports = { createLocator, MAX_THINGS }

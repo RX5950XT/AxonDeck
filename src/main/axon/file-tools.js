@@ -1,6 +1,6 @@
 'use strict'
 
-/** 跟檔案有關的兩個工具：讀文件（PDF、Word、Excel、簡報），以及把做好的檔案交給使用者。 */
+/** 跟檔案有關的兩個工具：讀檔案（Pi 的 `read` 加上 PDF、Word、Excel、簡報），以及把做好的檔案交給使用者。 */
 
 const crypto = require('crypto')
 const fs = require('fs/promises')
@@ -8,7 +8,7 @@ const path = require('path')
 const { READERS } = require('./office-text')
 const { readPdf } = require('./pdf-text')
 const { resolvePath } = require('./scope')
-const { params, string, text } = require('./tools')
+const { params, string, text } = require('./tool-kit')
 
 /** 一次給模型看這麼多字，其餘存成文字檔讓它自己翻 */
 const SHOW_CHARS = 20 * 1000
@@ -38,17 +38,18 @@ async function readAny(file, options) {
 }
 
 /**
- * @param {{ cwd: string, tmpDir: string, convert: (file: string, signal?: AbortSignal) => Promise<string> }} deps
+ * @param {{ cwd: string, tmpDir: string, convert: (file: string, signal?: AbortSignal) => Promise<string>, baseRead: any }} deps `baseRead`＝Pi 內建的讀檔工具
  */
-function createFileTools({ cwd, tmpDir, convert }) {
-  const readDocument = {
-    name: 'read_document',
-    label: '讀文件',
-    description: '讀 PDF、Word、Excel、簡報、LibreOffice 文件裡的字與表格，掃描的 PDF 會直接給你看那幾頁。這些檔案都用它讀，不要自己寫程式讀。圖片、文字檔、程式碼用 read。',
-    parameters: params({ path: string('檔案路徑'), pages: string('只有 PDF 能用：要看哪幾頁，像「3-5」。不給就是全部') }, ['path']),
-    async execute(_id, { path: shown, pages = '' }, signal) {
+function createFileTools({ cwd, tmpDir, convert, baseRead }) {
+  const { name, label, promptSnippet, promptGuidelines } = baseRead
+  const read = {
+    name, label, promptSnippet, promptGuidelines,
+    description: `${baseRead.description} PDF、Word、Excel、簡報、LibreOffice 文件也直接用它讀（回字與表格，掃描的 PDF 會給你看那幾頁），不要自己寫程式讀。`,
+    parameters: { ...baseRead.parameters, properties: { ...baseRead.parameters.properties, pages: string('只有 PDF 能用：要看哪幾頁，像「3-5」。不給就是全部') } },
+    async execute(id, args, signal, ...more) {
+      const { path: shown, pages = '' } = args
       const file = resolvePath(cwd, shown)
-      if (!isDocument(file)) throw new Error('這種檔案不是文件，用 read 讀。')
+      if (!isDocument(file)) return baseRead.execute(id, args, signal, ...more)
       const { size } = await statOf(file, shown)
       if (size > MAX_BYTES) throw new Error('這份檔案太大了（超過 200 MB）。')
       const { text: whole, about = '', pictures = [] } = await readAny(file, { pages, signal, convert: (old) => convert(old, signal) })
@@ -79,7 +80,7 @@ function createFileTools({ cwd, tmpDir, convert }) {
       return text(`使用者看到卡片了：${files.map((file) => file.name).join('、')}。回答裡不用再寫路徑，也不用重貼內容。`, { files })
     }
   }
-  return [readDocument, showFile]
+  return [read, showFile]
 }
 
-module.exports = { createFileTools, isDocument }
+module.exports = { createFileTools }

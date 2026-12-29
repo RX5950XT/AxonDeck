@@ -1,6 +1,8 @@
 /** 開新對話、加專案兩個面板。 */
 import { desk } from './bridge.js'
-import { modelsOf } from './commands.js'
+import { defaultBrain } from './brain-defaults.js'
+import { brainOf } from './commands.js'
+import { brainName, pickBrain } from './brain-sheet.js'
 import { agentIcon, loadProjects, store } from './desk.js'
 import { askInput, attempt, button, el, empty, field, listRow, onBack, sheet, skeleton, toast } from './ui.js'
 
@@ -11,43 +13,40 @@ export function newSession({ projectId, onMade }) {
   const project = store.projects.find((row) => row.id === projectId)
   const presets = (store.catalog?.presets || []).toSorted((a, b) => Number(a.key === 'shell') - Number(b.key === 'shell'))
   let preset = presets.some((row) => row.key === localStorage.getItem(LAST)) ? localStorage.getItem(LAST) : presets[0]?.key
-  let model = ''
+  let picked = defaultBrain(preset)
+  /** 這一種可以選的模型 @type {any} */
+  let brain = null
   const body = el('div', 'new-session')
   const agents = el('div', 'agent-grid')
-  const models = el('div', 'pills')
-  const modelBox = el('div', 'new-models')
-  modelBox.append(el('span', 'field-label', '模型'), models)
+  const brainBox = el('div', 'rows is-card')
   const first = field({ label: '第一句話', placeholder: '要它做什麼？也可以先空著', lines: 3 })
   const go = button({ label: '開始', className: 'btn btn-primary btn-wide', run: () => void start() })
   go.dataset.haptic = 'confirm'
 
   function paintAgents() {
     agents.replaceChildren(...presets.map((row) => {
-      const node = button({ icon: agentIcon(row.key), label: row.key === 'shell' ? '一般終端機' : row.label, className: `agent-choice${row.key === preset ? ' is-picked' : ''}`, run: () => { preset = row.key; model = ''; localStorage.setItem(LAST, preset); paintAgents(); void paintModels() } })
+      const node = button({ icon: agentIcon(row.key), label: row.key === 'shell' ? '一般終端機' : row.label, className: `agent-choice${row.key === preset ? ' is-picked' : ''}`, run: () => { preset = row.key; picked = defaultBrain(preset); localStorage.setItem(LAST, preset); paintAgents(); void paintBrain() } })
       node.setAttribute('aria-pressed', String(row.key === preset))
       return node
     }))
     first.node.querySelector('.field-label').textContent = preset === 'shell' ? '第一個指令' : '第一句話'
   }
-  async function paintModels() {
+  async function paintBrain() {
     const mine = preset
-    modelBox.hidden = preset === 'shell'
-    const rows = preset === 'shell' ? null : await modelsOf(preset)
+    brainBox.hidden = true
+    const next = preset === 'shell' ? null : await brainOf(preset)
     if (mine !== preset) return
-    if (!rows) { models.replaceChildren(el('p', 'field-note', '用它自己的預設，開好後按輸入框的調整鈕可以換。')); return }
-    const pill = (id, label) => {
-      const node = button({ label, className: `pill${id === model ? ' is-picked' : ''}`, run: () => { model = id; void paintModels() } })
-      node.setAttribute('aria-pressed', String(id === model))
-      return node
-    }
-    const custom = model && !rows.some((row) => row.id === model) ? [pill(model, model)] : []
-    models.replaceChildren(pill('', '照預設'), ...rows.filter((row) => row.id !== 'default').map((row) => pill(row.id, row.label)), ...custom,
-      button({ label: '自己打', className: 'pill', run: async () => { const name = await askInput('模型名稱', { placeholder: preset === 'grok' ? 'grok-4.5' : 'claude-opus-5-6' }); if (name) { model = name; void paintModels() } } }))
+    brain = next
+    drawBrain()
+  }
+  function drawBrain() {
+    brainBox.hidden = !brain
+    if (brain) brainBox.replaceChildren(listRow({ label: '模型', value: brainName(brain, picked), more: true, run: () => pickBrain({ title: '模型', models: brain, ...picked, auto: '自動', done: (next) => { picked = next; drawBrain() } }) }))
   }
   async function start() {
     go.disabled = true
     const text = first.input.value.trim()
-    const made = await attempt(desk('remote:start', { projectId, preset, model, text }))
+    const made = await attempt(desk('remote:start', { projectId, preset, ...picked, text }))
     go.disabled = false
     if (!made) return
     panel.close()
@@ -55,8 +54,8 @@ export function newSession({ projectId, onMade }) {
   }
 
   paintAgents()
-  void paintModels()
-  body.append(agents, modelBox, first.node, go)
+  void paintBrain()
+  body.append(agents, brainBox, first.node, go)
   const panel = sheet({ title: project ? `在「${project.name}」開新的` : '開新的', body })
 }
 

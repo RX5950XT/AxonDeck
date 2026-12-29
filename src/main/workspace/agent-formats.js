@@ -130,14 +130,14 @@ async function extraSessions(project, samePath, idRe, sessionId = '', titledOnly
   return out
 }
 
-// Antigravity CLI 的 steps.step_payload 是 protobuf；只讀已實測的對話／工具欄位。
-function protoFields(input) {
+// Antigravity CLI 的 steps.step_payload 是 protobuf；只讀已實測的對話／工具欄位。`numbers`＝整數欄位也要（`value` 就是那個數字）
+function protoFields(input, numbers = false) {
   const b = Buffer.from(input || []), out = []; let i = 0
-  const number = () => { let n = 0, shift = 0, byte; do { if (i >= b.length || shift > 49) throw Error('BAD_PROTO'); byte = b[i++]; n += (byte & 127) * 2 ** shift; shift += 7 } while (byte & 128); return n }
+  const number = () => { let n = 0, shift = 0, byte; do { if (i >= b.length || shift > 63) throw Error('BAD_PROTO'); byte = b[i++]; n += (byte & 127) * 2 ** shift; shift += 7 } while (byte & 128); return n }
   while (i < b.length) {
     const key = number(), wire = key % 8, field = Math.floor(key / 8)
     if (!field) throw Error('BAD_PROTO')
-    if (wire === 0) { number(); continue }
+    if (wire === 0) { const value = number(); if (numbers) out.push({ field, value }); continue }
     if (wire === 1 || wire === 5) { i += wire === 1 ? 8 : 4; continue }
     if (wire !== 2) throw Error('BAD_PROTO')
     const length = number(); if (i + length > b.length) throw Error('BAD_PROTO')
@@ -298,4 +298,4 @@ function agyOwnedFile(sessionId) {
   return { file: real, home, id: sessionId, mtime: stat.mtimeMs }
 }
 
-module.exports = { extraSessions, records, protoFields, logTurns, conversationTurns, dataPaths, agyOwnedFile }
+module.exports = { openDb, extraSessions, records, protoFields, logTurns, conversationTurns, dataPaths, agyOwnedFile }

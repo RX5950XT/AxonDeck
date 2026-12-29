@@ -21,7 +21,7 @@ const LATE_MS = 2 * MINUTE
 const REPEATS = ['once', 'minutes', 'daily', 'weekly', 'monthly', 'yearly']
 const WEEK = ['一', '二', '三', '四', '五', '六', '日']
 const AT_RE = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/
-const FIELDS = ['kind', 'text', 'at', 'repeat', 'every', 'days', 'until']
+const FIELDS = ['kind', 'text', 'at', 'in_minutes', 'repeat', 'every', 'days', 'until']
 
 /** `YYYY-MM-DD HH:mm` → [年, 月(0 起), 日, 時, 分]；沒有這一天就回 null */
 function parseAt(raw) {
@@ -30,6 +30,13 @@ function parseAt(raw) {
   const parts = [year, month - 1, ...rest]
   const date = new Date(...parts)
   return date.getMonth() === parts[1] && date.getDate() === parts[2] && date.getHours() === parts[3] ? parts : null
+}
+
+/** 毫秒 → `YYYY-MM-DD HH:mm`（當地時間） */
+function formatAt(time) {
+  const date = new Date(time)
+  const two = (value) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`
 }
 
 const weekdayOf = (date) => date.getDay() || 7
@@ -103,14 +110,19 @@ function checkRow(raw, now) {
   const days = [...new Set(Array.isArray(raw.days) ? raw.days.map(Number) : [])].sort()
   if (!['remind', 'task'].includes(raw.kind)) throw fail('BAD_SCHEDULE', 'kind 要是 remind（提醒）或 task（做事）')
   if (!text || text.length > MAX_TEXT) throw fail('BAD_SCHEDULE', `text 要寫，而且不超過 ${MAX_TEXT} 字`)
-  if (!parseAt(raw.at)) throw fail('BAD_SCHEDULE', 'at 要寫成 YYYY-MM-DD HH:mm，而且是真的有的日期')
+  // 「十分鐘後」由這裡算：模型想完再送來，它自己算的時間常常已經過了
+  const soon = raw.in_minutes === undefined ? 0 : Number(raw.in_minutes)
+  if (!Number.isFinite(soon) || soon < 0 || soon > 60 * 24 * 366 || (raw.in_minutes !== undefined && !soon)) throw fail('BAD_SCHEDULE', 'in_minutes 要是大於 0 的分鐘數，最多一年')
+  const first = soon ? now + soon * MINUTE : 0
+  const at = first ? formatAt(first) : raw.at
+  if (!parseAt(at)) throw fail('BAD_SCHEDULE', 'at 要寫成 YYYY-MM-DD HH:mm，而且是真的有的日期')
   if (!REPEATS.includes(repeat)) throw fail('BAD_SCHEDULE', `repeat 只能是 ${REPEATS.join('、')}`)
   if (!Number.isInteger(every) || every < 1 || every > 1000) throw fail('BAD_SCHEDULE', 'every 要是 1 到 1000 的整數')
   if (repeat === 'minutes' && raw.kind === 'task' && every < MIN_TASK_MINUTES) throw fail('BAD_SCHEDULE', `自動做事最快每 ${MIN_TASK_MINUTES} 分鐘一次（每次都要花錢）`)
   if (days.some((day) => !Number.isInteger(day) || day < 1 || day > 7)) throw fail('BAD_SCHEDULE', 'days 是星期幾：1 到 7（7 是星期日）')
   if (raw.until && !parseAt(`${raw.until} 00:00`)) throw fail('BAD_SCHEDULE', 'until 要寫成 YYYY-MM-DD')
-  const row = { kind: raw.kind, text, at: raw.at, repeat, every, days: repeat === 'weekly' ? days : [], until: raw.until || '' }
-  const next = nextTime(row, now)
+  const row = { kind: raw.kind, text, at, repeat, every, days: repeat === 'weekly' ? days : [], until: raw.until || '' }
+  const next = first || nextTime(row, now)
   if (!next) throw fail('BAD_SCHEDULE', `這個時間已經過了，現在是 ${clock(now)}`)
   return { ...row, next }
 }
@@ -179,7 +191,7 @@ function createSchedule({ read, write, fire, onChange, now = Date.now }) {
       if ((await read()).length >= MAX_ROWS) throw fail('TOO_MANY', `最多 ${MAX_ROWS} 個排程，先取消用不到的`)
       const row = { id: crypto.randomUUID().slice(0, 6), threadId, ...checkRow(args, now()) }
       await save((rows) => [...rows, row])
-      return `排好了。${brief(row)}`
+      return `排好了。${brief(row)}${args.in_minutes ? `（就是從現在起 ${args.in_minutes} 分鐘後，準到秒，不用再改）` : ''}`
     },
     list: async () => (await read()).map(brief).join('\n') || '現在沒有排程',
     change: async (_threadId, args) => {

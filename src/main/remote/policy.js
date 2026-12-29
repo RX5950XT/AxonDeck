@@ -9,16 +9,19 @@ const list = (prefix, names) => names.split(/\s+/).filter(Boolean).map((name) =>
 
 const CHANNELS = new Set([
   ...list('terminal', 'catalog list conversation context create rename delete write kill'),
-  ...list('workspace', `listProjects addDropped renameProject removeProject listFolders
+  ...list('workspace', `listProjects addDropped renameProject removeProject reorderProjects
+    listFolders createFolder updateFolder removeFolder reorderFolders
     listDir readFile listFiles search agentSessions agentSessionDetail
     gitStatus gitLog gitDiff gitBranches gitStage gitUnstage gitStageAll gitCommit gitPush gitPull`),
   ...list('explorer', 'bootstrap listDir listDrives createEntry'),
   ...list('axon', `state open send stop answer createChannel updateChannel removeChannel createCategory renameCategory
     removeCategory toggleBookmark removeBookmark image cancelSchedule configure resources saveMemory`),
-  ...list('usage', 'load sync claudeSwitch'),
+  ...list('usage', 'load sync claudeSwitch saveSettings redeemReset'),
   ...list('codeusage', 'stats sync'),
   ...list('ccswitch', `claudeSource activateClaude saveClaudeModels testClaudeModels mcpHomes listMcp toggleMcp
-    skillHomes listSkills setSkillEnabled memoryFiles readMemory writeMemory`),
+    skillHomes listSkills readSkill setSkillEnabled memoryFiles readMemory writeMemory
+    listAgents readAgent setAgentEnabled listPlugins readPlugin setPluginEnabled listLoaded readLoaded
+    openCodeConfig setOpenCodeProviderEnabled setOpenCodeModel`),
   ...list('chat', 'scanModels')
 ])
 

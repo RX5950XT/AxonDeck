@@ -2,9 +2,10 @@
 import { terminalTabTitle } from '@desk/term-title.js'
 import { mergeState } from '@desk/term-agent.js'
 import { desk, link, on } from './bridge.js'
+import { kept } from './computers.js'
 
 const CACHE = 'axon.desk'
-const saved = (() => { try { return JSON.parse(localStorage.getItem(CACHE) || '{}') } catch { return {} } })()
+const saved = (() => { try { return JSON.parse(kept.get(CACHE) || '{}') } catch { return {} } })()
 
 export const store = {
   projects: saved.projects || [],
@@ -22,7 +23,7 @@ const tell = () => { for (const run of watchers) run() }
 
 function keep() {
   const { projects, folders, terminals, catalog } = store
-  try { localStorage.setItem(CACHE, JSON.stringify({ projects, folders, terminals, catalog })) } catch { /* 存不下就算了，下次連上再抓 */ }
+  try { kept.set(CACHE, JSON.stringify({ projects, folders, terminals, catalog })) } catch { /* 存不下就算了，下次連上再抓 */ }
 }
 
 export async function loadProjects() {

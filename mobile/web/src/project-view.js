@@ -162,10 +162,18 @@ export function createProjectView({ onOpenTerminal, onOpenHistory, onGone }) {
     box.replaceChildren(text.trim() ? pre : empty('沒有可以看的差異', '可能是新檔案或圖片。'))
   }
 
+  function moveTo(project) {
+    const put = async (folderId) => { if (await attempt(desk('workspace:reorderProjects', orderOf({ ...project, folderId })))) await attempt(loadProjects()) }
+    choose('搬到哪個分類？', [
+      ...[...store.folders, { id: '', name: '未分類' }].map((row) => ({ label: row.name, on: (project.folderId || '') === row.id, run: () => void put(row.id) })),
+      { label: '新增分類', icon: 'plus', run: async () => { const made = await createFolder(); if (made) await put(made) } }
+    ])
+  }
   function menu() {
     const project = projectOf(id)
     choose(project?.name || '專案', [
       { label: '改名字', icon: 'pencil', run: async () => { const name = await askInput('專案名稱', { value: project.name, desc: '只改清單上的名字，資料夾不動。' }); if (name) await attempt(desk('workspace:renameProject', id, name)) } },
+      { label: '搬到分類', icon: 'folder', run: () => moveTo(project) },
       { label: '複製路徑', icon: 'copy', note: project?.path, run: () => { native('copy', project.path); toast('已複製') } },
       { label: '從清單拿掉', note: '電腦上的檔案不會刪', icon: 'trash', danger: true, run: async () => { if (await askConfirm(`把「${project.name}」從清單拿掉？`, { desc: '只是不列出來，資料夾和檔案都還在。', confirmText: '拿掉', danger: true }) && await attempt(desk('workspace:removeProject', id)) !== undefined) onGone() } }
     ])

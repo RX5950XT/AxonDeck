@@ -195,9 +195,9 @@ const contextById = new Map()
  * @param {{ id: string, preset?: string, claudeSessionId?: string }} item
  */
 async function refreshContext(item) {
-  if (!item || (item.preset !== 'codex' && item.preset !== 'claude' && !item.claudeSessionId)) return
+  if (!item || ((!item.preset || item.preset === 'shell') && !item.claudeSessionId)) return
   const res = await electronAPI.terminal.context(item.id).catch(() => null)
-  const next = res?.ok && res.data && Number.isFinite(res.data.used) ? res.data : null
+  const next = res?.ok && res.data?.used > 0 ? res.data : null
   const prev = contextById.get(item.id) || null
   if (prev?.used === next?.used && prev?.max === next?.max) return
   if (next) contextById.set(item.id, next)

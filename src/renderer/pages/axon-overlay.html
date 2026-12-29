@@ -262,6 +262,11 @@
         gap: 6px;
         white-space: pre-wrap;
       }
+      /* 語音端替你傳的話：你講的原話上面已經有了，這行小小的就好 */
+      .msg-relayed { align-self: flex-end; max-width: 80%; font-size: 12px; line-height: 1.5; color: var(--text-2); text-align: right; }
+      .msg-relayed-mark { font-weight: 600; }
+      .msg-relayed .msg-user-imgs { justify-content: flex-end; }
+      .msg-relayed .msg-user-imgs img { max-height: 56px; }
       .msg-user-imgs { display: flex; flex-wrap: wrap; gap: 6px; }
       .msg-user-imgs img { max-width: 160px; max-height: 110px; border-radius: 8px; object-fit: cover; display: block; }
       .msg-user-quotes { display: flex; flex-direction: column; gap: 4px; }
@@ -709,16 +714,10 @@
         const IMAGE_NAME_RE = /^p\d+\.(?:jpg|jpeg|png|webp|gif)$/i
         const LABELS = {
           read: '看檔案', write: '寫檔案', edit: '改檔案', powershell: '執行指令', bash: '執行指令',
-          web_search: '搜尋網路', web_fetch: '讀網頁', look_at_screen: '看畫面', highlight_screen: '在螢幕上框出來', remember: '記住',
-          channel_note: '記下筆記', list_channels: '查看頻道', read_channel: '讀頻道', send_to_channel: '傳訊息到頻道',
-          schedule: '排程', find_images: '找照片', make_image: '畫圖', read_document: '讀文件', show_file: '交付檔案',
-          axondeck_settings: '讀寫 App 設定', axondeck_local_si: '控制 Local SI', axondeck_transcribe: '音訊轉文字',
-          axondeck_tts: '語音朗讀', axondeck_translate: 'App 翻譯', axondeck_system: '查看系統狀態',
-          axondeck_usage: '查看額度與花費', axondeck_imagegen: '本機生圖／生影片', axondeck_navigate: '操作 App 畫面',
-          cua_browser: '背景操控網頁', cua_desktop: '操控電腦桌面',
-          spawn_subagent: '開啟子代理', message_subagent: '傳訊息給子代理', wait_subagent: '等待子代理完成', list_subagents: '查看子代理狀態', stop_subagent: '停止子代理',
-          ask_agent: '交給主對話處理', agent_status: '查看背景進度', steer_agent: '補充指示', answer_agent: '轉達回覆',
-          stop_agent: '停止背景工作', stop_watching_screen: '停止看畫面', end_voice: '結束語音'
+          web: '上網查', screen: '看螢幕', computer: '操控電腦', phone_control: '使用手機', axondeck: '操作 AxonDeck',
+          image: '找圖或畫圖', memory: '翻記憶', channels: '看其他頻道', schedule: '排程', show_file: '交付檔案', subagent: '找子代理幫忙',
+          ask_user: '問你', use_mcp: '打開擴充工具', tool_search: '找工具',
+          ask_agent: '把話傳給背景助手', watch_screen: '看畫面', end_voice: '結束語音'
         }
 
         const shown = new Map()
@@ -735,6 +734,8 @@
         let voiceCostDollars = 0
         let voiceRotation = false
         let voiceTool = ''
+        /** 背景助手正在做語音交辦的事 */
+        let voiceHelping = false
         const voiceCostText = () => (voiceCostDollars > 0 ? ` · 本次約 $${voiceCostDollars < 0.01 ? voiceCostDollars.toFixed(4) : voiceCostDollars.toFixed(3)}` : '')
         let voiceStarting = false
         let voiceUserStopped = false
@@ -835,12 +836,12 @@
         }
 
         function pushMicSamples(floats, sampleRate) {
-          // 一定要等 session.updated 進入 listening/speaking/working 才送音訊，避免剛連上搶跑被上游踢斷
-          if (voiceOwner !== 'overlay' || voiceStatus === 'idle' || voiceStatus === 'connecting' || voiceStatus === 'reconnecting') return
+          // 還沒接通也照送：主程序會先留著，接通就補上，所以按下去就能開口
+          if (voiceOwner !== 'overlay' || voiceStatus === 'idle') return
           let sumSq = 0
           for (let i = 0; i < floats.length; i += 1) sumSq += floats[i] * floats[i]
           const rms = Math.sqrt(sumSq / Math.max(1, floats.length))
-          if (voiceStatus === 'listening') setWaveLevel(Math.min(1, rms * 6.5))
+          if (voiceStatus !== 'speaking') setWaveLevel(Math.min(1, rms * 6.5))
           const resampled = resampleTo24k(floats, sampleRate)
           const pcm = floatToInt16(resampled)
           const merged = new Int16Array(pcmCarry.length + pcm.length)
@@ -957,7 +958,7 @@
           const hintEl = $('voiceHint')
           bar.hidden = !active
           bar.classList.toggle('is-speaking', voiceStatus === 'speaking')
-          bar.classList.toggle('is-working', voiceStatus === 'working' || voiceStatus === 'reconnecting')
+          bar.classList.toggle('is-working', voiceStatus === 'working' || voiceStatus === 'reconnecting' || (voiceStatus === 'listening' && voiceHelping))
           btn.classList.toggle('is-live', active)
           watchTag.hidden = !active || !voiceWatching
           watchTag.title = voiceWatchMode === 'continuous'
@@ -970,8 +971,8 @@
               : '尚未設定即時語音模型（點此查看設定）'
           const cost = voiceCostText()
           if (voiceStatus === 'connecting') {
-            statusEl.textContent = '正在連線端到端語音…'
-            hintEl.textContent = '連上後就能直接開口說話 · 再按一次麥克風可以取消'
+            statusEl.textContent = '請說，正在接通…'
+            hintEl.textContent = '現在講的會留著，接通就送出'
           } else if (voiceStatus === 'reconnecting') {
             statusEl.textContent = voiceRotation ? '整理對話記憶，無縫接續中…' : '連線抖動，正在自動重新連線…'
             hintEl.textContent = voiceRotation ? `幫你省流量，馬上接回${cost}` : `不用重按，稍等一下就好${cost}`
@@ -982,6 +983,9 @@
             const label = LABELS[voiceTool] || voiceTool || '處理中'
             statusEl.textContent = `正在${label}…`
             hintEl.textContent = `完成後會直接用語音回報${cost}`
+          } else if (voiceStatus === 'listening' && voiceHelping) {
+            statusEl.textContent = '背景助手正在處理…'
+            hintEl.textContent = `做完馬上唸給你聽，可以繼續講${cost}`
           } else if (voiceStatus === 'listening') {
             statusEl.textContent = voiceOwner === 'main' ? '主視窗語音通話中…' : '聆聽中，請說…'
             hintEl.textContent = `${voiceWatching ? '持續看畫面中（變動才更新）· 靜音不傳音訊' : '靜音自動省流量，可以慢慢想 · 再按麥克風或說結束即關閉'}${cost}`
@@ -1006,9 +1010,12 @@
           voiceTool = ''
           renderVoiceUi()
           try {
-            await startMicCapture()
-            if (voiceUserStopped) { stopMicCapture(); return }
-            const res = await api.voiceStart()
+            // 開麥克風跟撥號一起跑，不用一個等一個；麥克風開不起來就把電話掛掉
+            const calling = api.voiceStart()
+            calling.catch(() => {})
+            await startMicCapture().catch(async (error) => { await api.voiceStop().catch(() => {}); throw error })
+            if (voiceUserStopped) stopMicCapture()
+            const res = await calling
             if (!res?.ok) throw new Error(res?.error?.message || '無法開啟即時語音')
             if (voiceUserStopped || res.data?.cancelled) {
               // 取消時主程序可能還沒開始連，接著才連上：那條線要再關一次，不然會一直開著計費
@@ -1100,6 +1107,7 @@
             if (Number.isFinite(Number(ev.costDollars))) voiceCostDollars = Number(ev.costDollars)
             voiceRotation = voiceStatus === 'reconnecting' && Boolean(ev.rotation)
             voiceTool = ev.tool || ''
+            voiceHelping = Boolean(ev.helping)
             if (voiceStatus === 'idle' || voiceOwner !== 'overlay') {
               stopMicCapture()
               stopAudioPlayback()
@@ -1343,7 +1351,8 @@
         function buildNode(it) {
           let node
           if (it.type === 'user') {
-            node = el('div', 'msg msg-user')
+            node = el('div', it.relayed ? 'msg msg-relayed' : 'msg msg-user')
+            if (it.relayed) node.append(el('div', 'msg-relayed-mark', '交給背景助手'))
             if (it.images?.length) {
               const imgs = el('div', 'msg-user-imgs')
               for (const url of it.images) {
@@ -1372,7 +1381,7 @@
             node = el('div', 'msg msg-error', it.text)
           } else {
             node = el('div', `msg-step is-${it.state || 'running'}`)
-            node.append(el('span', 'msg-step-dot'), el('span', '', LABELS[it.name] || it.name || '處理中'))
+            node.append(el('span', 'msg-step-dot'), el('span', '', LABELS[it.name] || '用工具'))
           }
           node.dataset.key = it.key
           return node
@@ -1722,6 +1731,7 @@
           voiceStatus = data.voice?.active ? (data.voice.status || 'listening') : 'idle'
           voiceOwner = data.voice?.owner || ''
           voiceWatching = Boolean(data.voice?.watching)
+          voiceHelping = Boolean(data.voice?.helping)
           voiceWatchMode = data.voice?.watchMode || 'none'
           voiceCostDollars = Number(data.voice?.costDollars) || 0
           gazeState = data.gaze || null

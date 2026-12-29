@@ -1,6 +1,7 @@
 /** 第一次打開、或配對失效時的畫面。 */
-import { native, on } from './bridge.js'
-import { askInput, button, el, toast } from './ui.js'
+import { on } from './bridge.js'
+import { computerRows, computers, pasteCode, scanCode } from './computers.js'
+import { button, el, toast } from './ui.js'
 import mark from './mark.svg?raw'
 
 const TEXT = {
@@ -15,9 +16,9 @@ export function createPairing() {
   const title = el('h1')
   const text = el('p')
   const actions = el('div', 'pairing-actions')
-  const scan = button({ icon: 'qr', label: '掃描配對', className: 'btn btn-primary btn-wide', run: () => native('scan') })
-  actions.append(scan, button({ label: '貼上配對碼', className: 'btn btn-quiet btn-wide', run: async () => { const code = await askInput('配對碼', { desc: '在電腦上按「複製配對碼」，傳到手機再貼上。', placeholder: 'axondeck://pair?d=…', confirmText: '配對' }); if (code) native('pair', code) } }))
-  node.append(art, title, text, actions)
+  const others = el('div', 'rows is-card')
+  actions.append(button({ icon: 'qr', label: '掃描配對', className: 'btn btn-primary btn-wide', run: scanCode }), button({ label: '貼上配對碼', className: 'btn btn-quiet btn-wide', run: () => void pasteCode() }))
+  node.append(art, title, text, others, actions)
   node.hidden = true
   document.body.append(node)
   on('native:pairFailed', (reason) => toast(reason, true))
@@ -26,7 +27,12 @@ export function createPairing() {
       const words = TEXT[state]
       node.hidden = !words
       document.body.classList.toggle('is-pairing', Boolean(words))
-      if (words) { title.textContent = words[0]; text.textContent = words[1] }
+      if (!words) return
+      title.textContent = words[0]
+      text.textContent = words[1]
+      // 這台不認得了，還有別台可以用
+      others.hidden = computers.list.length < 2
+      others.replaceChildren(...computerRows())
     }
   }
 }

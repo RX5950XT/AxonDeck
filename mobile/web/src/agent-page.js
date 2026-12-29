@@ -1,14 +1,15 @@
 /** 第一頁：電腦上的專案與工作階段。側欄選專案，中間是總覽、專案或一個工作階段。 */
+import { createAgentSide } from './agent-side.js'
 import { link, native, on } from './bridge.js'
+import { kept } from './computers.js'
 import { createDrawer } from './drawer.js'
 import { onDesk, projectOf, sortTerminals, statusOf, store, terminalOf, titleOf } from './desk.js'
 import { addProject, newSession } from './new-session.js'
 import { createProjectView } from './project-view.js'
 import { terminalRow } from './rows.js'
 import { createSessionView } from './session-view.js'
-import { button, choose, el, empty, haptic, icon, onBack, skeleton } from './ui.js'
+import { button, choose, el, empty, haptic, onBack, skeleton } from './ui.js'
 
-const OPEN_FOLDERS = 'axon.folders'
 const LAST_SPOT = 'axon.spot'
 /** 離開不到這麼久，重開就回到剛才的對話（Android 會把背景的 App 收掉） */
 const COME_BACK_MS = 30 * 60 * 1000
@@ -16,7 +17,7 @@ const GONE_AFTER_MS = 3000
 
 function lastSpot() {
   try {
-    const { spot, at } = JSON.parse(localStorage.getItem(LAST_SPOT) || '{}')
+    const { spot, at } = JSON.parse(kept.get(LAST_SPOT) || '{}')
     return spot && Date.now() - at < COME_BACK_MS ? spot : null
   } catch { return null }
 }
@@ -33,14 +34,14 @@ export function createAgentPage(page, { topbar, goto }) {
   const bar = topbar(page, { menu: () => drawer.open() })
   main.append(home, project.node, session.node)
   page.append(main)
-  const drawer = createDrawer(page, panel, { onOpen: paintSide })
+  const drawer = createDrawer(page, { left: panel }, { onOpen: () => side.render() })
 
   function go(next) {
     const from = view
     if (from === 'session') session.leave()
     if (from === 'project' && next !== 'project') project.leave()
     view = next
-    if (next !== 'session') localStorage.removeItem(LAST_SPOT)
+    if (next !== 'session') kept.remove(LAST_SPOT)
     home.hidden = next !== 'home'
     project.node.hidden = next !== 'project'
     session.node.hidden = next !== 'session'
@@ -67,7 +68,7 @@ export function createAgentPage(page, { topbar, goto }) {
   }
   function keepSpot() {
     const { terminal, project: projectId, agent, session: chat, title } = session.spot
-    localStorage.setItem(LAST_SPOT, JSON.stringify({ spot: { terminal, project: projectId, agent, session: chat, title }, at: Date.now() }))
+    kept.set(LAST_SPOT, JSON.stringify({ spot: { terminal, project: projectId, agent, session: chat, title }, at: Date.now() }))
   }
   /** @param {{ id: string, preset?: string, projectId?: string }} row 清單裡的一列，或剛開好的 */
   function openTerminal(row, text = '') {
@@ -121,53 +122,19 @@ export function createAgentPage(page, { topbar, goto }) {
 
   /* ── 側欄 ── */
 
-  const search = el('input', 'side-search')
-  search.type = 'search'
-  search.placeholder = '找專案'
-  search.setAttribute('aria-label', '找專案')
-  const tree = el('div', 'side-list scroll')
-  const computer = el('div', 'side-computer')
-  const tools = el('div', 'side-tools')
-  tools.append(button({ icon: 'activity', label: '工作階段總覽', className: 'side-item', run: () => { drawer.close(); go('home') } }), button({ icon: 'folder-plus', label: '加入專案', className: 'side-item', run: () => addProject({ onAdded: openProject }) }))
-  panel.append(computer, tools, search, tree)
-  search.addEventListener('input', paintSide)
-  const folded = new Set(JSON.parse(localStorage.getItem(OPEN_FOLDERS) || 'null') || store.folders.filter((row) => row.collapsed).map((row) => row.id))
-
-  function projectNode(row) {
-    const box = el('div', 'side-project')
-    const line = el('div', 'side-line')
-    const name = button({ icon: 'folder', label: row.name, className: 'side-item', run: () => openProject(row.id) })
-    if (row.missing) name.classList.add('is-dim')
-    name.setAttribute('aria-current', String((view === 'project' ? project.id : view === 'session' ? projectNow() : '') === row.id))
-    line.append(name, button({ icon: 'plus', title: `在 ${row.name} 開新的`, className: 'icon-btn', run: () => { drawer.close(); newSession({ projectId: row.id, onMade: openTerminal }) } }))
-    box.append(line)
-    for (const item of sortTerminals(store.terminals.filter((terminal) => terminal.projectId === row.id))) {
-      const node = terminalRow(item, () => openTerminal(item))
-      node.setAttribute('aria-current', String(view === 'session' && session.spot?.terminal === item.id))
-      box.append(node)
-    }
-    return box
-  }
-  function paintSide() {
-    const states = { ready: '已連上', waiting: '電腦沒開 AxonDeck', connecting: '連線中', offline: '連不上，重試中' }
-    computer.replaceChildren(icon('desktop'), el('strong', '', link.welcome?.name || '電腦'), el('span', `dot is-${link.state}`), el('span', '', states[link.state] || ''))
-    const need = search.value.trim().toLowerCase()
-    if (need) { tree.replaceChildren(...store.projects.filter((row) => `${row.name} ${row.path}`.toLowerCase().includes(need)).map(projectNode)); return }
-    const loose = store.projects.filter((row) => !store.folders.some((folder) => folder.id === row.folderId))
-    tree.replaceChildren(...store.folders.flatMap((folder) => {
-      const mine = store.projects.filter((row) => row.folderId === folder.id)
-      const shut = folded.has(folder.id)
-      const head = button({ icon: shut ? 'next' : 'down', label: folder.name, className: 'side-folder', run: () => { if (shut) folded.delete(folder.id); else folded.add(folder.id); localStorage.setItem(OPEN_FOLDERS, JSON.stringify([...folded])); paintSide() } })
-      head.append(el('span', 'side-count', String(mine.length)))
-      head.setAttribute('aria-expanded', String(!shut))
-      return [head, ...(shut ? [] : mine.map(projectNode))]
-    }), ...loose.map(projectNode))
-  }
+  const side = createAgentSide(panel, {
+    project: () => (view === 'project' ? project.id : view === 'session' ? projectNow() : ''),
+    terminal: () => (view === 'session' && session.spot?.terminal) || '',
+    home: () => { drawer.close(); go('home') },
+    openProject,
+    openTerminal,
+    startIn: (id) => { drawer.close(); newSession({ projectId: id, onMade: openTerminal }) }
+  })
 
   function paint() {
     paintBar()
     if (view === 'home') paintHome()
-    if (drawer?.shown) paintSide()
+    if (drawer.shown) side.render()
   }
 
   const missing = () => view === 'session' && session.spot?.terminal && store.loaded && link.state === 'ready' && !terminalOf(session.spot.terminal)

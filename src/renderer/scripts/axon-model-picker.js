@@ -4,7 +4,12 @@
 import { el } from './axon-view.js'
 
 const $ = (id) => document.getElementById(id)
-const THINK_LABELS = Object.freeze({ off: '不思考', low: '想一下', high: '仔細想' })
+/** 思考強度由弱到強；手機的拉桿用同一組字 */
+export const THINK_LABELS = Object.freeze({ off: '不想', low: '想一下', medium: '普通', high: '仔細', xhigh: '深入', max: '全力' })
+const STEPS = Object.keys(THINK_LABELS)
+/** 模型沒有這一檔就用最近的（先往上找），跟 Pi 送出去時的換法一樣 @param {string[]} efforts @param {string} effort */
+export const nearestEffort = (efforts, effort) => (efforts.includes(effort) ? effort
+  : efforts.find((level) => STEPS.indexOf(level) > STEPS.indexOf(effort)) || efforts.at(-1) || '')
 const GAP = 6
 const EDGE = 8
 
@@ -87,16 +92,22 @@ export function initModelPicker({ onModel, onThinking }) {
   function render({ models, model, thinking }) {
     current = { models, model, thinking }
     const hit = models.find((row) => row.value === model) || models[0]
-    const thinkLabel = THINK_LABELS[thinking] || THINK_LABELS.low
+    const efforts = hit?.efforts || []
+    const level = nearestEffort(efforts, thinking)
+    const thinkLabel = THINK_LABELS[level] || ''
     btn.disabled = !models.length
     nameEl.textContent = hit ? hit.id : '尚未設定模型'
     thinkEl.textContent = thinkLabel
-    thinkEl.hidden = !hit
-    thinkEl.dataset.level = thinking
-    const tip = hit ? `${hit.id}${new Set(models.map((r) => r.group)).size > 1 ? `（${hit.group}）` : ''} · 思考：${thinkLabel}` : '尚未設定模型'
+    thinkEl.hidden = !level
+    thinkEl.dataset.level = level
+    const tip = hit ? `${hit.id}${new Set(models.map((r) => r.group)).size > 1 ? `（${hit.group}）` : ''}${level ? ` · 思考：${thinkLabel}` : ''}` : '尚未設定模型'
     btn.title = tip
     btn.setAttribute('aria-label', `模型與思考強度：${tip}`)
-    for (const option of thinkBtns) option.setAttribute('aria-checked', option.dataset.thinking === thinking ? 'true' : 'false')
+    $('axonThinkGroup').parentElement.hidden = !level
+    for (const option of thinkBtns) {
+      option.hidden = !efforts.includes(option.dataset.thinking)
+      option.setAttribute('aria-checked', String(option.dataset.thinking === level))
+    }
     renderList()
     if (!models.length) close(false)
     else if (open) position()
@@ -106,7 +117,7 @@ export function initModelPicker({ onModel, onThinking }) {
   for (const option of thinkBtns) {
     option.addEventListener('click', () => {
       const level = option.dataset.thinking
-      if (level && level !== current.thinking) onThinking(level)
+      if (level && option.getAttribute('aria-checked') !== 'true') onThinking(level)
     })
   }
   document.addEventListener('pointerdown', (event) => {

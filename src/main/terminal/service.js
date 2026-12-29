@@ -210,10 +210,10 @@ async function programAlive(id) {
 }
 
 /**
- * `model` 只管這一次：改成先開空殼層，`snapshot.command` 交給呼叫端打。
+ * `flags`（模型、思考強度，見 `remote/launch.js` 的 `startFlags`）只管這一次：改成先開空殼層，`snapshot.command` 交給呼叫端打。
  * 不能用 `/model 名稱`——Claude 會把它存成使用者以後的預設。已經在跑的不理會。
  */
-async function openSession(id, cols, rows, model = '') {
+async function openSession(id, cols, rows, flags = '') {
   const meta = await store.get(String(id || ''))
   if (!meta) {
     const error = new Error('NO_SESSION')
@@ -232,12 +232,12 @@ async function openSession(id, cols, rows, model = '') {
   const existing = states.some(item => item.id === safe.id)
   await agentResume.begin(safe, existing)
   void activity.follow(safe)
-  const bare = Boolean(model) && !existing
+  const bare = Boolean(flags) && !existing
   const opened = bare ? { ...safe, preset: 'shell', agentSessionId: '', claudeSessionId: '' } : { ...safe }
   const snapshot = await getClient().request('open', { sessionId: safe.id, meta: opened, cols, rows, editor, editorDir }, true)
   if (snapshot?.cwd) links.noteCwd(meta.id, snapshot.cwd)
   noteSize(meta.id, cols, rows)
-  const command = bare ? `${store.startupCommand(safe.preset, safe.claudeSessionId, safe.agentSessionId)} --model "${model}"` : ''
+  const command = bare ? `${store.startupCommand(safe.preset, safe.claudeSessionId, safe.agentSessionId)} ${flags}` : ''
   return { ...snapshot, command, hasHistory: existing || Boolean(safe.agentSessionId || safe.claudeSessionId) }
 }
 

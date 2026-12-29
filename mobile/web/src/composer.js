@@ -21,9 +21,9 @@ export function matchPaths(paths, query) {
 
 /**
  * @param {{ placeholder: string, send: (message: { text: string, files: Array<{ file: File, name: string, url: string }> }) => Promise<any>, stop?: () => any,
- *   paths?: () => Promise<string[]>, commands?: () => Promise<Array<{ name: string, note: string }>>, tools?: HTMLElement[] }} options
+ *   paths?: () => Promise<string[]>, commands?: () => Promise<Array<{ name: string, note: string }>>, tools?: HTMLElement[], talk?: HTMLElement }} options
  */
-export function createComposer({ placeholder, send, stop, paths, commands, tools = [] }) {
+export function createComposer({ placeholder, send, stop, paths, commands, tools = [], talk }) {
   const node = el('div', 'composer')
   const hints = el('div', 'composer-hints')
   const chips = el('div', 'composer-files')
@@ -45,7 +45,7 @@ export function createComposer({ placeholder, send, stop, paths, commands, tools
   bar.append(button({ icon: 'plus', title: '加照片或檔案', className: 'icon-btn', run: pickSource }))
   if (paths) bar.append(button({ icon: 'at', title: '指定專案裡的檔案', className: 'icon-btn', run: () => type('@') }))
   if (commands) bar.append(button({ icon: 'slash', title: '指令', className: 'icon-btn', run: () => { if (!input.value) type('/'); else { input.setSelectionRange(0, 0); type('/') } } }))
-  bar.append(...tools, el('span', 'spacer'), go)
+  bar.append(...tools, el('span', 'spacer'), ...(talk ? [talk] : []), go)
   node.append(hints, chips, input, bar)
 
   const filled = () => Boolean(input.value.trim() || files.length)
@@ -137,7 +137,7 @@ export function createComposer({ placeholder, send, stop, paths, commands, tools
     let rows
     try {
       rows = command
-        ? (await commands()).filter((row) => row.name.slice(1).toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.name.startsWith(`/${query}`)) - Number(a.name.startsWith(`/${query}`))).slice(0, MAX_HINTS)
+        ? (await commands()).filter((row) => row.name.slice(1).toLowerCase().includes(query.toLowerCase())).sort((a, b) => Number(b.name.startsWith(`/${query}`)) - Number(a.name.startsWith(`/${query}`)))
         : matchPaths(await paths(), query).map((path) => ({ name: path.slice(path.lastIndexOf('/') + 1), note: path, insert: `@${path}` }))
     } catch { rows = [] }
     if (token !== mine) return

@@ -7,22 +7,24 @@
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import {
-  convertToLlm, createAgentSession, createMcpExtension, createToolSearchExtension, DefaultResourceLoader,
+  convertToLlm, createAgentSession, createMcpExtension, createReadToolDefinition, createToolSearchExtension, DefaultResourceLoader,
   getLatestCompactionEntry, ModelRuntime, serializeConversation, SessionManager, SettingsManager
 } from '../../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js'
 
 const require = createRequire(import.meta.url)
 require('../http-dispatcher')
 const { LABELS, checkShell, sendsInput, checkMcp } = require('./guard')
-const { createFileTools, isDocument } = require('./file-tools')
+const { createFileTools } = require('./file-tools')
 const { DIGEST_TOKENS, digestPrompt, compactionFor } = require('./digest')
 const { dropSpares, readImage, saveImage } = require('./gallery')
 const { searchHistory } = require('./history')
 const { createImageSearch } = require('./image-search')
-const { createImageTools } = require('./image-tools')
+const { createImageTool } = require('./image-tools')
 const { TURN_ENTRY, itemsOf, resultItem, turnItem, digestItem, friendlyError } = require('./items')
-const { createLocateTool } = require('./locate')
-const { createTools, text, params, string } = require('./tools')
+const { createLocator } = require('./locate')
+const { withNewNames } = require('./tool-history')
+const { text, params, string } = require('./tool-kit')
+const { createHelperTools, createTools } = require('./tools')
 const { createWebSearch } = require('./web-search')
 import { createSubagentPool } from './subagents.mjs'
 
@@ -39,8 +41,7 @@ const SEE_TOKENS = 300
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
 /** 找來卻沒放進回答的照片留這麼多張，使用者說「換另一張」時還在 */
 const SPARE_PHOTOS = 24
-const USE_FOREGROUND = '不要用指令送滑鼠或按鍵，使用者插手時停不下來。改用 cua_desktop 的 fg_act（背景可以做的就用 bg_act 或 cua_browser）。'
-const USE_READER = '這種檔案直接讀是亂碼，改用 read_document。'
+const USE_FOREGROUND = '不要用指令送滑鼠或按鍵，使用者插手時停不下來。改用 computer 的 fg_act（背景可以做的就用 bg_act 或 web_act）。'
 const REFUSED = '使用者不同意這個動作。不要換別的方法做同一件事；跳過它，或問使用者想怎麼做。'
 
 const port = process.parentPort
@@ -80,7 +81,6 @@ function createGate(threadId, api) {
     return null
   }
   return async (event, ctx) => {
-    if (event.toolName === 'read' && isDocument(String(event.input.path || ''))) return { block: true, reason: USE_READER }
     if (event.toolName === SHELL && sendsInput(event.input.command)) return { block: true, reason: USE_FOREGROUND }
     const risk = risky(event)
     if (!risk) return undefined
@@ -197,28 +197,27 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     // 記憶、頻道與螢幕隨時在變：每一輪換上最新的就好，不必為此重開對話
     api.on('before_agent_start', (event) => { event.systemPromptOptions.customPrompt = thread.prompt })
     api.on('session_before_compact', (event) => writeDigest(event, { runtime, model, cwd }))
-    const tools = createTools({
-      search, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
+    api.on('context', (event) => withNewNames(event.messages))
+    const locate = createLocator({ dir: sessionDir, see: (prompt, jpeg, signal) => seeImage(thread, { runtime, model, prompt, jpeg, signal }) })
+    const toolDeps = {
+      search, locate, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),
       saveShot: (bytes, items, rect) => saveImage(sessionDir, bytes, { kind: 'screen', items, ...(rect ? { rect } : {}) }),
       readShot: (image) => readImage(sessionDir, image)
-    })
-    const imageTools = createImageTools({
+    }
+    const imageTool = createImageTool({
       dir: sessionDir, cwd, finder: createImageSearch({ webSearch: search }), maker: config.imageModel,
       onFound: (names) => thread.found.push(...names), onSpent: (usd) => { thread.spent += usd }
     })
-    const locate = createLocateTool({ dir: sessionDir, see: (prompt, jpeg, signal) => seeImage(thread, { runtime, model, prompt, jpeg, signal }) })
-    const fileTools = createFileTools({ cwd, tmpDir: config.tmpDir, convert: (file, signal) => rpc(threadId, 'convert', { path: file }, signal) })
-    const subToolNames = new Set(['web_search', 'web_fetch', 'search_history', 'list_channels', 'read_channel', 'cua_browser'])
+    const [read, showFile] = createFileTools({ cwd, tmpDir: config.tmpDir, baseRead: createReadToolDefinition(cwd), convert: (file, signal) => rpc(threadId, 'convert', { path: file }, signal) })
     const subagents = createSubagentPool({
       thread, runtime, model, cwd, tmpDir: config.tmpDir, agentDir, config, createGate,
       createSharedTools: (id) => [
-        ...tools.filter((t) => subToolNames.has(t.name)).map((t) => (t.name === 'cua_browser' ? ownBrowser(t, `${threadId}:${id}`) : t)),
-        ...fileTools.filter((t) => t.name === 'read_document')
+        ...createHelperTools(toolDeps).map((tool) => (tool.name === 'computer' ? ownBrowser(tool, `${threadId}:${id}`) : tool)), read
       ],
       releaseBrowser: (id) => { rpc(threadId, 'releaseBrowser', { id }).catch((error) => console.error('[axon] release browser:', error?.message || error)) }
     })
     thread.subagents = subagents
-    for (const tool of [...tools, ...imageTools, locate, ...fileTools, ...subagents.mainTools]) api.registerTool(tool)
+    for (const tool of [read, showFile, imageTool, ...createTools(toolDeps), subagents.mainTool]) api.registerTool(tool)
     if (!config.mcp.length) return
     const useMcp = mcpTool(api, config.mcp, thread.mcp)
     api.registerTool(useMcp)

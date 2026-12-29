@@ -11,7 +11,7 @@ const { readPage } = require('./transcript')
  * 主對話與所有頻道的全面雙向感知與協作橋接：
  * - 每個對話（主對話與各頻道）有獨立的工作紀錄檔 `<sessionDir>/memory.md` 與實體資料夾
  * - 主對話與所有頻道皆可互相感知名稱、分類、實際路徑、即時狀態、工作紀錄、對話內容與資料夾檔案
- * - 主對話與各頻道皆可透過 send_to_channel 互相發送訊息／派送任務，並以 hop 上限防止無窮轉發迴圈
+ * - 主對話與各頻道皆可透過 `channels` 互相發送訊息／派送任務，並以 hop 上限防止無窮轉發迴圈
  */
 
 const MAX_DIR_ENTRIES = 40
@@ -184,7 +184,7 @@ function createBridge({ library, mainDir, live, asks, dispatchToChannel }) {
     const { channels } = await library.read()
     const found = resolveTarget(channels, mainDir, channel)
     if (found.error) return found.error
-    if (found.target.id === callerId) return '這就是你目前所在的對話，直接檢視目前上下文或用 search_history 即可。'
+    if (found.target.id === callerId) return '這就是你目前所在的對話，直接檢視目前上下文或用 memory 的 search 即可。'
     return inspect(found.target.id, query)
   }
 
@@ -203,7 +203,7 @@ function createBridge({ library, mainDir, live, asks, dispatchToChannel }) {
     hops.set(found.target.id, nextHop)
     const { queued } = await dispatchToChannel(found.target.id, cleanMsg, { from, hop: nextHop })
     const targetName = found.target.isMain ? MAIN_TITLE : `# ${found.target.name}`
-    return `已把訊息送進「${targetName}」（實際路徑：${found.target.dir}；${queued ? '對方正在忙，已排入插話佇列' : '已開始處理'}）。稍後可用 read_channel 查看它的進度或結果。`
+    return `已把訊息送進「${targetName}」（實際路徑：${found.target.dir}；${queued ? '對方正在忙，已排入插話佇列' : '已開始處理'}）。稍後可用 channels 的 read 查看它的進度或結果。`
   }
 
   async function applyNote(callerId, args) {

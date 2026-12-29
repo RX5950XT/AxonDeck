@@ -43,7 +43,8 @@ function verifyAsar(archive) {
   const normalized = new Set(rawEntries.map((entry) => entry.replace(/\\/g, '/')))
   for (const required of ['dist/renderer/index.html', 'dist/renderer/page-chat.html', 'dist/renderer/page-explorer.html', 'dist/renderer/page-sysmon.html', 'dist/renderer/page-settings.html',
     // Axon 的代理核心是逐檔挑進來的，漏了要送出第一句話才會發現
-    'node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js', 'node_modules/@silvia-odwyer/photon-node/photon_rs_bg.wasm']) {
+    'node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js', 'node_modules/@earendil-works/pi-ai/dist/providers/data/openrouter.json',
+    'node_modules/@silvia-odwyer/photon-node/photon_rs_bg.wasm']) {
     if (!normalized.has(required)) throw new Error(`asar 缺少編譯前端檔案：${required}`)
   }
   const entries = rawEntries.filter((entry) => /^src[\\/]/.test(entry))

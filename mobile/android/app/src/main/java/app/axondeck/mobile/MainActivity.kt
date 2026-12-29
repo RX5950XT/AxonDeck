@@ -20,6 +20,7 @@ import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -72,6 +73,12 @@ class MainActivity : ComponentActivity() {
         photo = null
     }
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tellAbilities() }
+    /** 網頁在等麥克風的那一次 */
+    private var micWanted: PermissionRequest? = null
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        micWanted?.let { if (granted) it.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else it.deny() }
+        micWanted = null
+    }
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = Ui.event("native:back", null)
     }
@@ -116,6 +123,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (!isChangingConfigurations) LinkService.talk(false)
         Ui.detach(this)
         web.destroy()
         saver.close()
@@ -137,6 +145,8 @@ class MainActivity : ComponentActivity() {
                 allowFileAccess = false
                 allowContentAccess = false
                 textZoom = 100
+                // Axon 的聲音是電腦送來才播的，不是手指按下去的那一刻
+                mediaPlaybackRequiresUserGesture = false
                 setSupportZoom(false)
             }
         }
@@ -159,6 +169,7 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                voice(false)
                 Ui.detach(this@MainActivity)
                 page = null
                 val shown = view.visibility
@@ -170,6 +181,17 @@ class MainActivity : ComponentActivity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            /** 只給自己的頁面、只給麥克風 */
+            override fun onPermissionRequest(request: PermissionRequest) {
+                if (request.origin.host != HOST || !request.resources.contentEquals(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))) return request.deny()
+                if (LinkService.canHear(this@MainActivity)) return request.grant(request.resources)
+                micWanted?.deny()
+                micWanted = request
+                askMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) { if (micWanted === request) micWanted = null }
+
             override fun onShowFileChooser(view: WebView, wanted: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 filesWanted?.onReceiveValue(null)
                 filesWanted = wanted
@@ -246,6 +268,7 @@ class MainActivity : ComponentActivity() {
                 page = reply
                 Ui.attach(this, reply::postMessage)
                 Ui.event("native:insets", last)
+                Ui.computers()
                 Ui.state(LinkService.state())
                 tellAbilities()
                 pendingTarget?.let { Ui.event("native:target", it) }
@@ -259,10 +282,13 @@ class MainActivity : ComponentActivity() {
             "watching" -> { Ui.watching = args.optString(0); if (Ui.watching.isNotEmpty()) Notices.clear(this, Ui.watching) }
             "scan" -> scan()
             "pair" -> pair(args.optString(0))
-            "forget" -> { LinkService.stop(this); vault.forget(); Ui.state("off") }
+            "use" -> { vault.use(args.optString(0)); relink() }
+            "rename" -> { vault.rename(args.optString(0), args.optString(1)); Ui.computers() }
+            "forget" -> if (vault.forget(args.optString(0))) relink() else Ui.computers()
             "retry" -> LinkService.start(this, again = true)
             "set" -> { vault.setSetting(args.getString(0), args.getBoolean(1)); applySetting(args.getString(0), args.getBoolean(1)) }
             "permit" -> permit(args.optString(0))
+            "voice" -> voice(args.optBoolean(0))
             "openLink" -> openOutside(Uri.parse(args.optString(0)))
             "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, args.optString(0)), null))
             "copy" -> getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("AxonDeck", args.optString(0)))
@@ -271,7 +297,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 換了一台電腦：舊那台的通知點下去找不到對話，先收掉 */
+    private fun relink() {
+        Notices.clearAll(this)
+        Ui.computers()
+        if (vault.computer() != null) return LinkService.start(this, again = true).let {}
+        LinkService.stop(this)
+        Ui.state("off")
+    }
+
     private val saver by lazy { PhoneTools(this) }
+
+    /** 跟 Axon 講話時螢幕不要自己關；切到別的 App 也要繼續聽得到 */
+    private fun voice(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        LinkService.talk(on)
+    }
 
     /** 從電腦抓來的檔案存進「下載」；一段一段來（一次整份，大檔會把記憶體吃光），存好一段才回報、網頁才給下一段 */
     private fun savePart(row: JSONObject) = kotlin.concurrent.thread {

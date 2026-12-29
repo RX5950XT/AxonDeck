@@ -101,7 +101,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 遞迴刪除一律 `safe-rm.js` 的 `removeTreeSync`（腳本用 `test-temp.js`）：Node 24 的 `rmSync({recursive})` 會穿過 junction 刪掉對面真資料。守門 `test-temp-hygiene.js`。
 - 碰使用者任意路徑用 `raw-fs.js`（＝`original-fs`）：Electron `fs` 碰過 `.asar` 就鎖到關 App。App 自己的資源不要用它讀。
 - 雲端錯誤只記狀態摘要；上游 body／token／`error.message` 不進 console／IPC／UI。代理只透傳 429，其餘 502。回歸 `test-error-hygiene.js`。
-- 不收 renderer 給的網址（上游位址由 main 從 store 取）；圖片只收 `data:` URI（防 SSRF）。外部 CLI 憑證只讀不寫，例外只有：Claude 的 `~/.claude/.credentials.json`（續期、切帳號）與 `~/.claude.json` 的 `oauthAccount`（只在切帳號時換這一欄）；Codex 的 `~/.codex/auth.json` 在閘道續期後寫回 tokens（refresh token 用一次就作廢，不寫回 CLI 會被登出；寫前重讀，CLI 已換過就不蓋）。
+- 不收 renderer 給的網址（上游位址由 main 從 store 取）；圖片只收 `data:` URI（防 SSRF）。外部 CLI 憑證只讀不寫，例外只有：Claude 的 `~/.claude/.credentials.json`（續期、切帳號）與 `~/.claude.json` 的 `oauthAccount`（只在切帳號時換這一欄）；Codex 的 `~/.codex/auth.json` 在閘道續期後寫回 tokens（refresh token 用一次就作廢，不寫回 CLI 會被登出；寫前重讀，CLI 已換過就不蓋）；使用者自己匯入備份時，把整份 CLI 登入換上（下面「匯出與匯入」）。
 - 工作區檔案只走 `workspace/files.js` 的 `resolveIn`（`{ projectId, relPath }`＋分隔符比對＋兩邊 `realpathSync.native`）；整機檔案走 `explorer/paths.js` 的 `resolveAbs`。
 - git 一律 `spawn(..., { shell: false })`＋陣列參數＋`GIT_TERMINAL_PROMPT=0`；stderr 不透傳（含遠端 URL／token）。
 - 主程序不准對可能是網路路徑的東西做同步 I/O（NAS 睡著 → AppHang）；一律 `fs.promises`＋逾時（`drives.js` 的 `withTimeout`）。
@@ -143,14 +143,19 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 對話自動整理的門檻與格式在 `digest.js`；升 Pi 後要確認 `session_before_compact` 還會被叫到（沒叫到會默默退回內建格式，「日常」多件事會混在一起）。
 - 回答裡的圖：`axon-visual.js` 切碼塊、`visual.js` 給沙箱框（協定 `axon-visual`，CSP 只在這裡）、`src/renderer/visual/` 是框裡的程式。`frame.js`／`chart.js` 會塞進行內 script，不能出現 HTML 註解開頭或 script 收尾標籤；iframe 放進頁面後不可搬動或重建（會整個重載）；iframe 不要設 `color-scheme`（深色主題會墊黑底）。CSP 管不到 WebRTC，靠 `frame.js` 開頭拿掉入口，加新的 DOM 能力時要重試外洩；mermaid 的 srcdoc 也要帶 CSP（圖片節點會連外）；連結與 `data-ask` 只認使用者真的點在框裡。樣式、`<x-chart>`、`<x-marks>` 改了要同步 `persona.js`。
 - 圖庫（`gallery.js`）：每段對話的圖在 `threads/<id>/images/pN.*`＋`pN.json`，模型只寫圖名；**不准載入模型寫的外部圖片網址**（會被惡意網頁拿來把資料帶出去），出處與「AI 生成」由程式標。網路來的圖解碼前先用 `sizeOf` 擋超大尺寸；下載只走 `image-search.js`（每次轉址都重查位址、擋內網），搜尋服務回的錯誤文字不可轉給模型（實測夾帶叫 AI 停下的字）。
-- 圈螢幕：位置一律來自 `axondeck-probe ui-elements`（系統無障礙資料）或 `find_in_image`，存在 `pN.json` 的 `items`，模型只給編號；不要改回讓模型直接寫座標（命中 95.7% → 56%）。`ui-elements` 只能非同步呼叫：看自己的視窗時同步等會卡到逾時。
+- 圈螢幕：位置一律來自 `axondeck-probe ui-elements`（系統無障礙資料）或 `screen` 的 `find`，存在 `pN.json` 的 `items`，模型只給編號；不要改回讓模型直接寫座標（命中 95.7% → 56%）。`ui-elements` 只能非同步呼叫：看自己的視窗時同步等會卡到逾時。
 - Computer Use 慢在「來回次數」，不在滑鼠：每多問一次模型要 2～5 秒。操作完一律順手帶回畫面＋按鈕編號（`cua.js` 的 `observeAfter` 預設開），載入由 `cua_look.rs`（前景）／`waitCalm`（背景瀏覽器）邊等邊看，不要改回固定秒數，也不要讓模型自己送 `wait`。前景的 `look` 只有 Windows；Mac／Linux 用 `capture.js` 的 `waitStill` 等畫面停下來，再問探針的 `page`（網頁空的、還在忙、有轉圈圈就繼續等），用 `front` 跟到新視窗。
 - 使用者一碰真的滑鼠或鍵盤，前景操控就要停，而且同一輪不准再動（`cua.js` 的 `halted`，使用者再開口才由 `allow` 解開）；三平台一起維護。單獨的 Ctrl／Alt／Shift、F13 以後、媒體鍵不算插手（說話熱鍵會用到），自己送的訊號要濾掉。背景操作碰到使用者正在用的視窗回 `USER_BUSY`；用指令送滑鼠鍵盤由 `guard.js` 的 `sendsInput` 擋下，因為停不下來。
 - 子代理還在做時主代理不算收工，做完由 `host.mjs` 的 `gather()` 交回成果。語音核准只認 `guard.js` 的 `readConsent()`，不要改回只比開頭（「好像怪怪的」會變成同意）。
+- 即時語音只當「使用者 ↔ 背景助手」的橋（提示詞與三個工具在 `voice-session.js`）：除了閒聊，每一句都用 `ask_agent` 傳過去；是新的事、補充還是回答提問由 `voice-desk.js` 分，不要拆回好幾個工具讓模型選。**不可以再給它「看一眼畫面自己答」或查網路的工具**：兩邊會各答一次，而且它常認錯。跟畫面有關的，交辦當下就拍好附上。它還是自己答時由 `voice-handoff.js` 替它交辦（只靠提示詞擋不住）。
+- 要語音端開口的話（答案、提問、提醒）一律走 `voice-live.js` 的 `say()` 排隊，等雙方講完才送，直接送會把講到一半的話切掉。背景助手的答案已經寫在對話裡，語音唸的那次標 `offRecord`，不再記一則。
+- Axon 工具盡量少：同一類收成一個、用 `action`／`do` 分（`tools.js`、`computer-tool.js`、`app-tool.js`、`image-tools.js`、`subagents.mjs`），新功能先想能不能加進現有的。工具改名要同步 `tool-history.js`（舊紀錄送模型前換成新名）與 `axon-view.js` 的 `MERGED`（畫面標籤）。
+- `gemini-4-live` 約一半的連線剛接上就被上游踢掉（1007，跟我們送什麼無關），所以 `voice-dial.js` 同時撥 3 條、先好的先用。OpenRouter 每把金鑰每分鐘最多撥 20 次，不可拿掉計數；麥克風與撥號同時開始，接通前的聲音由 `voice-live.js` 留著補送，不可改回「先接通再開麥克風」。
+- 收音與播放的共用版是 `voice-io.js`（Axon 頁、手機）；懸浮視窗是單檔頁面，自己有一份，改一邊要看另一邊。
 - 記憶是 `文件\Axon\記憶.md`，使用者會自己改：讀取失敗要報錯，不可以當成空的再寫回去。測試一律給假的 `documentsPath`。
 - 排程（`schedule.js`）先存「下一次」再動手，不要倒過來（中途被關會重做）；`axon.json` 有排程時開機 15 秒後才載 Axon。
 - 讀文件的 pdf.js 跑在 `utilityProcess`（`pdf-text.js`），缺的瀏覽器物件用空殼補、檔案自己讀；升 pdfjs-dist 後要在打包版裡讀一次文字 PDF 與掃描 PDF。
-- `look_at_screen` 選視窗靠 `axondeck-probe front-windows`（最近用過的排前面）；`desktopCapturer` 的順序不是，單獨用會拍到釘在最上層的小工具。
+- `screen`／`watch_screen` 選視窗靠 `axondeck-probe front-windows`（最近用過的排前面）；`desktopCapturer` 的順序不是，單獨用會拍到釘在最上層的小工具。
 
 ### Telegram（Web A）
 - 開著的 Web A 被外部改 hash（`loadURL` 只差 hash、`location.hash`）一律立刻彈回聊天列表（真實頁面實測）；帶回聊天室要先導到 about:blank 再整頁載。mock 測不出來，fixture 要模擬彈回。
@@ -207,15 +212,29 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - Ctrl+G 橋接：batch 只能 ASCII、路徑不出 batch；`EDITOR=notepad` 不算使用者選過；`EDITOR`／`VISUAL` 都要蓋；存檔不收分頁、關分頁才放走；放走過的請求進忽略名單。
 - 桌布：store 只存檔名、renderer 轉 `blob:`（CSS 塞 data URI 超過約 2M 字元會安靜失效）；強度下限 10；管理員終端機用 `Start-Process -Verb RunAs` 開 host；host 模式 userData 指到暫存。
 
+### 匯出與匯入（`src/main/transfer/`）
+
+- 要不要搬只看 `catalog.js` 那張表，匯入也只收表裡的路徑。**新增會存使用者資料的檔案時要一起加進去**；只適合原本那台的設定 key 加到 `remap.js` 的 `THIS_PC_ONLY`，裡面寫了絕對路徑的檔案加到 `WITH_PATHS`。
+- 換檔只在 `apply.js`，在 `main.js` 搶到單一實例鎖後、任何設定被讀進來之前做；App 跑著時不准直接蓋。舊檔一律先收進 `transfer-old`。帶 `--user-data-dir` 的只換 userData，不碰家目錄與文件。
+- `safeStorage` 加密過的、被 Chromium 鎖住的、在系統鑰匙圈裡的，抄檔案沒有用，走 `late.js`。手機配對的金鑰不搬（兩台共用會在中繼站互踢）。
+- 備份檔等於所有帳號的鑰匙：一定要密碼；`transfer:*` 不開放給手機。
+- 用 `--inspect` 測「重新啟動」時要先斷開除錯器，否則舊程序會一直等、不會結束。
+
 ### 手機連線（`src/main/remote/`、`mobile/`、`native/axondeck-relay`）
 - 中繼站只轉送密文，協議改動要三邊一起改：Rust 中繼站、`noise.js`／`codec.js`、Kotlin。手機能叫的功能只有 `policy.js` 的 `CHANNELS` 與 `methods.js` 的 `remote:*`，新的 IPC 預設不開放。
 - 中繼站位址與通行碼不可寫進版控、不可印到日誌。
-- **不要用 `/model 名稱` 替使用者換模型**：Claude 會把它存成 `~/.claude/settings.json` 的預設。開新對話指定模型走 `openSession(…, model)`，啟動指令帶 `--model`。
+- **不要自己用 `/model 名稱` 替使用者換模型**：Claude 會把它存成 `~/.claude/settings.json` 的預設。只有使用者在手機面板按了「用這個」才送（`remote/brain.js`，沒變的不送）。開新對話指定模型與思考強度走 `launch.js` 的 `startFlags` → `openSession(…, flags)`，只管那一次。
+- 跑著的對話換模型（`remote/brain.js`）：agy 不可寫 `/model 名稱 強度`（後面會變成提問），強度在名稱裡；Codex 一行帶 `--reasoning=`；UltraCode 是另一個開關 `/effort ultracode on|off`；OpenCode 的斜線指令不收參數，走它的背景服務（`opencode-api.js`，密碼每次重讀、不留不印），開新對話要指定模型就先建好 session 再接上去。
+- 送出的字結尾是 `@路徑` 要補一格空白，不然 Enter 會變成選檔案。各家斜線清單在 `mobile/web/src/command-list.js`，CLI 改版要重查。
 - 自動打字前要確認 CLI 真的在（`programAlive`）又沒停在選單（信任資料夾、登入）：CLI 沒開起來時，那句話會被殼層當指令執行（`launch.js`）。
 - 同一段 Claude 對話不能兩邊同時開：接續前先問 `claudeInUse`（`~/.claude/sessions/<pid>.json`）。猜「這顆終端機是哪段對話」也要排除別的程序登記的。
 - 手機配對先存成 `next`，收到電腦的 `welcome` 才換掉舊的；Android 重開 App 會重送舊的配對連結，用過的要擋。
 - Android 正式版會瘦身，靠名稱叫起的類別可能被刪掉（v2.1.0 第一版 APK 一按掃碼就當掉）：發行前要拿**正式簽章的 APK** 在真機按過「掃描配對」，用網址或貼上配對碼測不到。
 - 補送等候中的終端機輸出前要先清掉 `early`，否則無限迴圈吃光記憶體；`LinkService` 的 `Ui` 畫面與通道要認擁有者：Activity 重開時舊的比新的晚收，會把新的拆掉。
+- 手機重用電腦的 `src/renderer/scripts/*`（`@desk/`）：被 import 的那幾支頂層不能碰 `window.electronAPI` 或 `app.js`，改了要重跑 `npm run mobile:web` 看兩邊。
+- 手機浮在最上層的東西（面板、日曆）都要接 `onBack`，不然返回鍵會把底下那頁關掉。面板從任何地方往下滑都能收（`ui.js` 的 `dragToClose`）：內容沒捲到頂、拉桿上都不算。
+- 電腦與手機各有一通語音（`voice-desk.js` 開兩份），可以同時講、互不打斷；答案只唸給交辦的那一通。手機來的事一樣會亮邊框、有停止鈕，那是提醒電腦前的人。
+- 手機語音：聲音走 `remote:voice*`，同時只有一支能講；手機斷線（`methods.leave`）或還沒接通就掛斷，都要真的收掉電腦那條線，不然會一直計費。Android 要先有麥克風權限，`LinkService` 才掛得上 microphone 前景服務。
 - 側欄橫滑：`touch-action` 只算到最近的捲動容器，每一層都要 `pan-y`。隱藏中的輸入框量不到高度，用 CSS `field-sizing`。
 
 ### Local SI／本地 LLM／翻譯

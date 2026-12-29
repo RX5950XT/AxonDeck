@@ -126,26 +126,51 @@ export function sheet({ title = '', body, tall = false, onClose }) {
   }
   const release = onBack(close)
   layer.addEventListener('click', (event) => { if (event.target === layer) close() })
-  dragToClose(panel, grip, close)
+  dragToClose(panel, close)
   requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add('is-open')))
   return { node: panel, close }
 }
 
-function dragToClose(panel, grip, close) {
+const DRAG_START = 6
+/** 手指底下可以捲的東西都已經在最上面，往下滑才算要收起來 */
+function atTop(from, panel) {
+  for (let node = from; node && node !== panel; node = node.parentElement) if (node.scrollTop > 0) return false
+  return true
+}
+/** 面板任何地方往下滑都能收；拉桿要留給自己左右拉 @param {HTMLElement} panel @param {() => void} close */
+function dragToClose(panel, close) {
+  /** @type {{ x: number, y: number, at: number, dragging: boolean } | null} */
   let from = null
-  grip.addEventListener('pointerdown', (event) => { from = { y: event.clientY, at: event.timeStamp }; grip.setPointerCapture(event.pointerId); panel.style.transition = 'none' })
-  grip.addEventListener('pointermove', (event) => { if (from) panel.style.transform = `translateY(${Math.max(0, event.clientY - from.y)}px)` })
-  const end = (event) => {
+  panel.addEventListener('touchstart', (event) => {
+    const target = /** @type {HTMLElement} */ (event.target)
+    const [touch] = event.touches
+    from = event.touches.length === 1 && !target.closest('input[type="range"]') && atTop(target, panel) ? { x: touch.clientX, y: touch.clientY, at: event.timeStamp, dragging: false } : null
+  }, { passive: true })
+  panel.addEventListener('touchmove', (event) => {
     if (!from) return
-    const moved = event.clientY - from.y
+    const [touch] = event.touches
+    const down = touch.clientY - from.y
+    if (!from.dragging) {
+      if (Math.max(Math.abs(down), Math.abs(touch.clientX - from.x)) < DRAG_START) return
+      // 往上是捲內容，橫的是別的手勢
+      if (down < Math.abs(touch.clientX - from.x)) { from = null; return }
+      from = { ...from, dragging: true }
+      panel.style.transition = 'none'
+    }
+    if (event.cancelable) event.preventDefault()
+    panel.style.transform = `translateY(${Math.max(0, down)}px)`
+  }, { passive: false })
+  const end = (event) => {
+    if (!from?.dragging) { from = null; return }
+    const moved = event.changedTouches[0].clientY - from.y
     const speed = moved / Math.max(1, event.timeStamp - from.at)
     from = null
     panel.style.transition = ''
     panel.style.transform = ''
-    if (moved > 110 || speed > 0.6) close()
+    if (event.type === 'touchend' && (moved > 90 || (moved > 24 && speed > 0.45))) close()
   }
-  grip.addEventListener('pointerup', end)
-  grip.addEventListener('pointercancel', end)
+  panel.addEventListener('touchend', end)
+  panel.addEventListener('touchcancel', end)
 }
 
 /** 一排選項；`rows` 的 `run` 按了就關 @param {string} title @param {Array<{ label: string, note?: string, icon?: string, danger?: boolean, on?: boolean, run: () => any } | null>} rows */
@@ -172,6 +197,27 @@ export function listRow({ label, note = '', icon: name = '', value = '', on: pic
   if (value) node.append(el('span', 'row-value', value))
   if (picked) { node.append(icon('check')); node.classList.add('is-picked') }
   if (more) node.append(icon('next'))
+  return node
+}
+
+/** 一張卡片，一列一件事 @param {...(Node | false | null | undefined)} rows */
+export function card(...rows) {
+  const box = el('div', 'rows is-card')
+  box.append(...rows.filter(Boolean))
+  return box
+}
+
+/** 點左邊看內容、右邊開關；`change` 沒給就只能看 @param {{ label: string, note?: string, on?: boolean, open?: () => any, change?: ((on: boolean) => any) | null }} row */
+export function toggleRow({ label, note = '', on: checked = true, open, change }) {
+  const node = el('div', 'row-pair')
+  const words = listRow({ label, note, run: open })
+  if (!checked && !change) words.classList.add('is-dim')
+  node.append(words)
+  if (change) {
+    const flip = switchRow({ label, on: checked, change })
+    flip.querySelector('.row-words').remove()
+    node.append(flip)
+  }
   return node
 }
 

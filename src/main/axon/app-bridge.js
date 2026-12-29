@@ -13,61 +13,7 @@ const path = require('path')
 const edgeTts = require('../edge-tts')
 const { fail } = require('../user-error')
 const { NAV_PAGES, resolvePath } = require('./scope')
-
-const SAFE_APP_SETTINGS = Object.freeze([
-  'theme',
-  'closeToTray',
-  'autoUpdate',
-  'translator',
-  'translateGlossaryBuiltin',
-  'localTranslateModel',
-  'translateProviderId',
-  'translateModelId',
-  'chatProviderId',
-  'chatModelId',
-  'chatThinking',
-  'asrEngine',
-  'asrModelKey',
-  'fileAsr',
-  'fileLlm',
-  'liveAsr',
-  'liveLlm',
-  'dictationEnabled',
-  'dictationRawMic',
-  'dictationAsr',
-  'dictationLlm',
-  'sttLanguage',
-  'liveAudioSource',
-  'recAudioSource',
-  'ttsVoices',
-  'ttsRate',
-  'subtitleFontScale',
-  'subtitleOpacity',
-  'termTheme',
-  'termBgOpacity',
-  'termFontSize',
-  'hfModelsMax',
-  'hfAutoStart',
-  'sysmonSensors'
-])
-
-const SAFE_APP_SET = new Set(SAFE_APP_SETTINGS)
-
-const SAFE_AXON_SETTINGS = Object.freeze([
-  'model',
-  'imageModel',
-  'voiceModel',
-  'voiceName',
-  'thinking',
-  'overlayHotkey',
-  'screenGlow',
-  'wakeWordEnabled',
-  'wakeWordPhrase',
-  'wakeWordDevice',
-  'remindVoice'
-])
-
-const SAFE_AXON_SET = new Set(SAFE_AXON_SETTINGS)
+const { APP_SETTINGS, AXON_SETTINGS, SCOPE_NOTES, help } = require('./app-guide')
 
 const NAV_SET = new Set(NAV_PAGES)
 
@@ -86,6 +32,8 @@ const fmtJson = (obj, max = 5500) => {
  *   listProvidersSafe: () => Promise<Array<{ id: string, name: string, apiUrl: string, models: any[] }>>,
  *   getAxonSettings: () => Promise<any>,
  *   setAxonSettings: (patch: Record<string, any>) => Promise<any>,
+ *   controls: { read: (scope: string) => Promise<any>, write: (scope: string, key: string, value: any) => Promise<any>, state: () => Promise<any>, update: (action: string) => Promise<any> },
+ *   aiSetup: { list: (kind: string, home: string) => Promise<any>, set: (kind: string, home: string, id: string, on: boolean) => Promise<any> },
  *   hfModels: () => any,
  *   transcribeFile: (req: { filePath: string, lang: string }) => Promise<any>,
  *   translateText: (text: string, targetLang: string) => Promise<string>,
@@ -101,45 +49,74 @@ const fmtJson = (obj, max = 5500) => {
  * }} deps
  */
 function createAppBridge(deps) {
-  async function handleSettings({ action = 'list', scope = 'app', key = '', value } = {}) {
-    if (action === 'list') {
-      const appObj = {}
-      for (const k of SAFE_APP_SETTINGS) appObj[k] = await deps.getAppSetting(k).catch(() => undefined)
-      const axonObj = await deps.getAxonSettings()
-      const providers = await deps.listProvidersSafe().catch(() => [])
-      return fmtJson({
-        app: appObj,
-        axon: Object.fromEntries(SAFE_AXON_SETTINGS.map((k) => [k, axonObj[k]])),
-        providers
-      })
+  /** 開關在別的模組手上的功能，一律收成「讀現況」與「改幾個欄位」 */
+  const scopes = {
+    app: {
+      notes: APP_SETTINGS,
+      read: async () => Object.fromEntries(await Promise.all(Object.keys(APP_SETTINGS).map(async (key) => [key, await deps.getAppSetting(key)]))),
+      write: (key, value) => deps.setAppSetting(key, value)
+    },
+    axon: {
+      notes: AXON_SETTINGS,
+      read: async () => { const all = await deps.getAxonSettings(); return Object.fromEntries(Object.keys(AXON_SETTINGS).map((key) => [key, all[key]])) },
+      write: writeAxonSetting
+    },
+    ...Object.fromEntries(Object.entries(SCOPE_NOTES).map(([name, { keys }]) => [name, {
+      notes: keys, read: () => deps.controls.read(name), write: (key, value) => deps.controls.write(name, key, value)
+    }]))
+  }
+
+  async function writeAxonSetting(key, value) {
+    const updated = await deps.setAxonSettings({ [key]: value })
+    const wake = /^wakeWord/.test(key) ? updated?.wake : null
+    if (wake && key === 'wakeWordEnabled' && value === true && !(wake.supported && wake.installed)) {
+      await deps.setAxonSettings({ [key]: false })
+      throw fail('KWS_NOT_READY', wake.supported ? '喚醒詞模型還沒下載，請使用者到 Axon 設定的「懸浮與語音」按下載' : '這個版本沒有附本機喚醒詞引擎')
     }
-    if (action === 'get') {
-      const k = String(key || '').trim()
-      if (scope === 'axon') {
-        if (!SAFE_AXON_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可讀取 Axon 設定「${k}」，允許項目：${SAFE_AXON_SETTINGS.join('、')}`)
-        const axonObj = await deps.getAxonSettings()
-        return fmtJson({ scope: 'axon', key: k, value: axonObj[k] })
-      }
-      if (!SAFE_APP_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可讀取設定「${k}」（金鑰類欄位受保護），允許項目：${SAFE_APP_SETTINGS.join('、')}`)
-      return fmtJson({ scope: 'app', key: k, value: await deps.getAppSetting(k) })
+    return updated?.settings?.[key]
+  }
+
+  /** 不給 scope 就列全部的現值；給了才連同說明與可以填的值一起列，不然太長 */
+  async function listSettings(name) {
+    if (!name) {
+      const rows = await Promise.all(Object.entries(scopes).map(async ([key, scope]) => [key, await scope.read().catch((error) => error?.userMessage || '現在讀不到')]))
+      return fmtJson({ ...Object.fromEntries(rows), tip: '要看每一項是什麼、能填什麼，list 時帶 scope' }, 9000)
     }
-    if (action === 'set') {
-      const k = String(key || '').trim()
-      if (scope === 'axon') {
-        if (!SAFE_AXON_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可修改 Axon 設定「${k}」，允許項目：${SAFE_AXON_SETTINGS.join('、')}`)
-        const updated = await deps.setAxonSettings({ [k]: value })
-        const wake = /^wakeWord/.test(k) ? updated?.wake : null
-        if (wake && k === 'wakeWordEnabled' && value === true && !(wake.supported && wake.installed)) {
-          await deps.setAxonSettings({ [k]: false })
-          throw fail('KWS_NOT_READY', wake.supported ? '喚醒詞模型還沒下載，請使用者到 Axon 設定的「懸浮與喚醒」按下載' : '這個版本沒有附本機喚醒詞引擎')
-        }
-        return fmtJson({ ok: true, scope: 'axon', key: k, value: updated?.settings?.[k], ...(wake ? { wake: { state: wake.state, error: wake.error || '' } } : {}) })
-      }
-      if (!SAFE_APP_SET.has(k)) throw fail('FORBIDDEN_KEY', `不可修改設定「${k}」（金鑰類欄位受保護），允許項目：${SAFE_APP_SETTINGS.join('、')}`)
-      const saved = await deps.setAppSetting(k, value)
-      return fmtJson({ ok: true, scope: 'app', key: k, value: saved })
-    }
-    throw fail('BAD_ACTION', `不支援的 action：${action}（請用 list、get 或 set）`)
+    const { notes, read } = scopes[name]
+    const values = await read()
+    return fmtJson({
+      scope: name, ...(SCOPE_NOTES[name] ? { about: SCOPE_NOTES[name].note } : {}),
+      settings: Object.entries(notes).map(([key, note]) => ({ key, value: values[key], note })),
+      ...(name === 'app' || name === 'axon' ? { providers: await deps.listProvidersSafe().catch(() => []) } : {})
+    }, 12000)
+  }
+
+  async function handleSettings({ action = 'list', scope: name = '', key = '', value } = {}) {
+    if (name && !Object.hasOwn(scopes, name)) throw fail('BAD_SCOPE', `scope 只能是 ${Object.keys(scopes).join('、')}`)
+    if (action === 'list') return listSettings(name)
+    if (action !== 'get' && action !== 'set') throw fail('BAD_ACTION', `不支援的 action：${action}（請用 list、get 或 set）`)
+    const scope = scopes[name || 'app']
+    const wanted = String(key || '').trim()
+    if (!Object.hasOwn(scope.notes, wanted)) throw fail('FORBIDDEN_KEY', `${name || 'app'} 沒有「${wanted}」這個可以用的設定（金鑰類不開放），有的是：${Object.keys(scope.notes).join('、')}`)
+    if (action === 'get') return fmtJson({ scope: name || 'app', key: wanted, value: (await scope.read())[wanted], note: scope.notes[wanted] })
+    if (value === undefined) throw fail('NO_VALUE', `set 要給 value。${wanted}：${scope.notes[wanted]}`)
+    const saved = await scope.write(wanted, value)
+    const same = JSON.stringify(saved) === JSON.stringify(value)
+    return fmtJson({ ok: same || typeof value === 'object', scope: name || 'app', key: wanted, value: saved, ...(same ? {} : { note: `存進去的值跟你給的不一樣，請核對。可以填：${scope.notes[wanted]}` }) })
+  }
+
+  const handleHelp = async (args) => help(args, await deps.controls.state())
+
+  /** 五家 AI CLI 的 MCP、Skills、外掛、子代理（「AI 設定」那一塊） */
+  async function handleAiSetup({ action = 'list', kind = '', home = 'claude', id = '', on } = {}) {
+    if (action === 'list') return fmtJson(await deps.aiSetup.list(kind, home), 9000)
+    if (!id || typeof on !== 'boolean') throw fail('BAD_ARGS', 'set 要給 id（list 拿得到）與 on（true／false）')
+    await deps.aiSetup.set(kind, home, String(id), on)
+    return fmtJson({ ok: true, kind, home, id, on, note: '已經開著的 AI 對話要重開才會套用' })
+  }
+
+  async function handleUpdate({ action = 'status' } = {}) {
+    return fmtJson(await deps.controls.update(action))
   }
 
   async function handleLocalSi({ action = 'status', model_id: modelId = '' } = {}) {
@@ -511,14 +488,17 @@ function createAppBridge(deps) {
         outputPath,
         hint: job.type === 'video'
           ? '請呼叫 show_file 附上這支影片卡片給使用者預覽。'
-          : '請呼叫 show_image 把這張本機生成的圖片放進回答給使用者看。'
+          : '請用 image 的 show 把這張本機生成的圖片放進回答給使用者看。'
       })
     }
     throw fail('BAD_ACTION', `不支援的 imagegen 動作：${action}`)
   }
 
   return {
+    help: handleHelp,
     settings: handleSettings,
+    aiSetup: handleAiSetup,
+    update: handleUpdate,
     localSi: handleLocalSi,
     transcribe: handleTranscribe,
     tts: handleTts,
@@ -530,4 +510,4 @@ function createAppBridge(deps) {
   }
 }
 
-module.exports = { createAppBridge, SAFE_APP_SETTINGS, SAFE_AXON_SETTINGS, NAV_PAGES }
+module.exports = { createAppBridge }

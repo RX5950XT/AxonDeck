@@ -148,7 +148,9 @@ export function createScreen({ onChange, onTaken }) {
     lines: () => (term ? viewportLines(/** @type {any} */ (term.buffer.active), term.rows) : []),
     repaint() { if (term) term.options.theme = themeColorsOf('app') },
     /** 貼上一段話再按 Enter。CLI 開了貼上模式就照它的格式包，多行才不會被拆成好幾句 */
-    async say(text) {
+    async say(words) {
+      // 結尾是 `@檔案` 時 CLI 的檔案清單還開著，Enter 會變成選檔案；補一格空白先收掉它
+      const text = /(?:^|\s)@\S+$/.test(words) ? `${words} ` : words
       // 中間會等一下，這時換到別的終端機，Enter 不能按到那邊去
       const to = id
       if (!to) throw new Error('終端機還沒接上，再送一次。')

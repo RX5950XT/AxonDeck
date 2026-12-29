@@ -1,5 +1,6 @@
 package app.axondeck.mobile
 
+import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -43,7 +45,7 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            startForeground(1, status(TITLES[link?.state] ?: "正在連電腦"), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            hold()
         } catch (error: ForegroundServiceStartNotAllowedException) {
             // 系統自己重開服務時不一定准；下次打開 App 會再接上
             android.util.Log.w("AxonDeck", "系統不讓服務在背景開", error)
@@ -54,6 +56,16 @@ class LinkService : Service() {
         if (link == null) connect()
         return START_STICKY
     }
+
+    /** 正在跟 Axon 講話：服務要多掛「麥克風」，切到別的 App 系統才不會把聲音關掉 */
+    @Volatile private var talking = false
+
+    private fun hold() {
+        val mic = if (talking && canHear(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        startForeground(1, status(title(link?.state)), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or mic)
+    }
+
+    private fun title(state: String?) = if (talking) "正在跟 Axon 講話" else TITLES[state] ?: "正在連電腦"
 
     private fun unlink() {
         link?.stop()
@@ -70,10 +82,14 @@ class LinkService : Service() {
                 if (state == "refused" && App.instance.vault.pairing) return Ui.later(::giveUp)
                 if (state != "ready") { welcome = null; tools.dropFiles() }
                 Ui.state(state)
-                getSystemService(NotificationManager::class.java).notify(1, status(TITLES[state] ?: state))
+                getSystemService(NotificationManager::class.java).notify(1, status(title(state)))
                 if (state == "ready") tellInfo()
             }
-            override fun onWelcome(welcome: JSONObject) { App.instance.vault.confirm(); this@LinkService.welcome = welcome }
+            override fun onWelcome(welcome: JSONObject) {
+                App.instance.vault.confirm()
+                this@LinkService.welcome = welcome
+                Ui.computers()
+            }
             override fun onMessage(json: String) = receive(json)
         }).also { it.pingSeconds = if (Ui.visible) 50 else 150; it.start() }
     }
@@ -157,6 +173,15 @@ class LinkService : Service() {
             if (visible) link.nudge()
         }
         fun tellInfo() { current?.tellInfo() }
+
+        fun canHear(context: Context) = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        fun talk(on: Boolean) {
+            val service = current ?: return
+            if (service.talking == on) return
+            service.talking = on
+            // 剛好退到背景時系統不給掛麥克風：通話照常，只是切走後會聽不到
+            runCatching { service.hold() }.onFailure { android.util.Log.w("AxonDeck", "麥克風服務掛不上去", it) }
+        }
     }
 }
 
@@ -185,5 +210,6 @@ object Ui {
     fun later(work: () -> Unit) { main.post(work) }
     fun post(json: String) { if (page != null) main.post { page?.invoke(json) } }
     fun state(state: String) = post(JSONObject().put("e", "native:state").put("p", JSONObject().put("state", state).put("welcome", LinkService.welcome() ?: JSONObject.NULL)).toString())
+    fun computers() = event("native:computers", App.instance.vault.computers())
     fun event(name: String, payload: Any?) = post(JSONObject().put("e", name).put("p", payload ?: JSONObject.NULL).toString())
 }

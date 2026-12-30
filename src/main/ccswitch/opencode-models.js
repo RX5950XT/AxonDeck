@@ -95,8 +95,7 @@ async function serviceRunning() {
 async function liveModels() {
   await reloading
   if (await serviceRunning()) {
-    const payload = plugins.pickJson(await plugins.cli('opencode', ['api', 'model.list'], CLI_MS), '{', '}')
-    return (Array.isArray(payload?.data) ? payload.data : [])
+    return (await require('../remote/opencode-api').listModels())
       .filter((row) => typeof row?.id === 'string' && typeof row?.providerID === 'string')
       .map((row) => ({ provider: row.providerID, id: row.id, name: text(row.name, 200) || row.id }))
   }

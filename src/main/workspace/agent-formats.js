@@ -13,10 +13,10 @@ function openDb(file) {
   catch { return null }
 }
 
-// OpenCode 2 把對話搬到 session_v2／session_message（內容直接嵌在 data.content），舊表不再寫入。
-function opencodeV2(db) {
-  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_v2'").get())
-}
+// OpenCode 2 把對話搬到 session_v2／session_message，舊表不再寫入。
+// 回答的內容早期嵌在 data.content；2.6 起另存 session_part（一段一列），data.content 留空。
+const hasTable = (db, name) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name))
+const opencodeV2 = (db) => hasTable(db, 'session_v2')
 
 /** OpenCode 沒取到標題（模型出錯就不會取）的對話，拿第一句使用者的話當標題的子查詢 */
 function opencodePrompt(db) {
@@ -27,10 +27,11 @@ function opencodePrompt(db) {
 }
 
 // 轉成 1.x 的 message＋parts 形狀，讓下游同一套邏輯處理；synthetic／system／compaction 不算對話。
-function opencodeV2Message(type, data) {
+function opencodeV2Message(type, data, stored) {
   if (type === 'user') return { message: { role: 'user', time: data?.time }, parts: [{ type: 'text', text: String(data?.text || '') }] }
   if (type !== 'assistant') return null
-  const parts = (Array.isArray(data?.content) ? data.content : []).map(p => p?.type === 'tool' ? { type: 'tool', tool: p.name, state: p.state } : p)
+  const content = Array.isArray(data?.content) && data.content.length ? data.content : stored()
+  const parts = content.map(p => p?.type === 'tool' ? { type: 'tool', callID: p.id, tool: p.name, state: p.state } : p)
   return { message: { role: 'assistant', time: data?.time, finish: data?.finish }, parts }
 }
 
@@ -201,6 +202,15 @@ function logTurns(agent, obj) {
   return text || tools.length ? [{ role: obj.type === 'user' && !tools.length ? 'user' : 'assistant', text, tools }] : []
 }
 
+/** 完整記錄照發生的順序：想的、說的、做的各自一塊（`id` 拿來把工具跟結果對起來） */
+function opencodeTurns(role, parts) {
+  return parts.flatMap(p => {
+    if (p?.type === 'tool') return [{ role, text: '', tools: [{ id: p.callID || '', name: p.tool || 'tool', detail: JSON.stringify(p.state || {}) }] }]
+    const text = textParts([p])
+    return text ? [{ role, text, ...(p.type === 'reasoning' ? { thought: true } : {}) }] : []
+  })
+}
+
 /** 從 offset 開始一段一段讀；`.zst`（Codex 壓過的舊對話）的 offset 是解開後的位置，只能從頭解到那裡 */
 async function* fileChunks(file, offset) {
   if (!file.endsWith('.zst')) { yield* fs.createReadStream(file, { start: offset }); return }
@@ -260,20 +270,21 @@ async function* records(found, agent, offset, conversationOnly = false) {
   try {
     const v2 = agent === 'opencode' && opencodeV2(db)
     const sql = agent === 'agy' ? 'SELECT idx,step_type,step_payload FROM steps WHERE idx >= ? ORDER BY idx'
-      : v2 ? 'SELECT rowid,type,data FROM session_message WHERE session_id = ? AND rowid >= ? ORDER BY rowid'
+      : v2 ? 'SELECT rowid,id,type,data FROM session_message WHERE session_id = ? AND rowid >= ? ORDER BY rowid'
         : 'SELECT rowid,id,data FROM message WHERE session_id = ? AND rowid >= ? ORDER BY rowid'
+    const partRows = v2 && hasTable(db, 'session_part') ? db.prepare('SELECT data FROM session_part WHERE message_id = ? ORDER BY ordinal') : null
     for (const row of db.prepare(sql).iterate(...(agent === 'agy' ? [offset] : [found.id, offset]))) {
       let turns = []
-      const entry = agent === 'agy' ? null : v2 ? opencodeV2Message(row.type, JSON.parse(row.data))
+      const entry = agent === 'agy' ? null : v2 ? opencodeV2Message(row.type, JSON.parse(row.data), () => (partRows?.all(row.id) || []).map(p => JSON.parse(p.data)))
         : { message: JSON.parse(row.data), parts: db.prepare('SELECT data FROM part WHERE message_id = ? ORDER BY time_created,id').all(row.id).map(p => JSON.parse(p.data)) }
       if (agent === 'agy') turns = agyTurns(row).filter(t => !conversationOnly || (!t.thought && !t.tools?.length))
       else if (entry) {
         const { message, parts } = entry
-        const text = textParts(conversationOnly ? parts.filter(p => p.type === 'text' && !p.synthetic && !p.ignored) : parts)
-        const tools = conversationOnly ? [] : parts.filter(p => p.type === 'tool').map(p => ({ name: p.tool || 'tool', detail: JSON.stringify(p.state || {}) }))
+        const role = message.role === 'user' ? 'user' : 'assistant'
+        const text = conversationOnly ? textParts(parts.filter(p => p.type === 'text' && !p.synthetic && !p.ignored)) : ''
         const pending = message.role === 'assistant' && !message.time?.completed
         if (conversationOnly && message.role !== 'user' && !pending && (message.role !== 'assistant' || ['tool-calls', 'unknown'].includes(message.finish))) continue
-        if (text || tools.length) turns.push({ role: message.role === 'user' ? 'user' : 'assistant', text, tools })
+        turns = conversationOnly ? (text ? [{ role, text, tools: [] }] : []) : opencodeTurns(role, parts)
       }
       const n = agent === 'agy' ? row.idx : row.rowid
       yield { offset: n, next: n + 1, turns }

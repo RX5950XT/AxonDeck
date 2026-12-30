@@ -4,8 +4,10 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**，另有 **Android** 手機版可以遠端操作：AI 對話、Axon 語音與電腦操控助手、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、手勢滑鼠、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v2.3.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v2.3.1** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
+> **v2.3.1**：修好手機看 OpenCode 對話是空白、模型選單點不開。
+>
 > **v2.3.0**：Android 手機可以把 Google 助理換成 Axon（角落滑入或說「Hey Axon」，用講的、打字都行，看得懂手機現在的畫面）；排程可以加條件，例如「會下雨才提醒」；Axon 語音重做，接通更快、答案更準；手機一支可配對多台電腦；設定與資料可以整包搬到新電腦。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
 
 ## 下載與安裝

@@ -224,7 +224,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 中繼站只轉送密文，協議改動要三邊一起改：Rust 中繼站、`noise.js`／`codec.js`、Kotlin。手機能叫的功能只有 `policy.js` 的 `CHANNELS` 與 `methods.js` 的 `remote:*`，新的 IPC 預設不開放。
 - 中繼站位址與通行碼不可寫進版控、不可印到日誌。
 - **不要自己用 `/model 名稱` 替使用者換模型**：Claude 會把它存成 `~/.claude/settings.json` 的預設。只有使用者在手機面板按了「用這個」才送（`remote/brain.js`，沒變的不送）。開新對話指定模型與思考強度走 `launch.js` 的 `startFlags` → `openSession(…, flags)`，Claude、Codex、agy 只管那一次；Grok 連啟動參數都會記成以後的預設（`~/.grok/config.toml`），agy 打 `/model` 也會記（`settings.json`）。
-- 跑著的對話換模型（`remote/brain.js`）：agy 不可寫 `/model 名稱 強度`（後面會變成提問），強度在名稱裡；Codex 一行帶 `--reasoning=`；UltraCode 是另一個開關 `/effort ultracode on|off`；OpenCode 的斜線指令不收參數，走它的背景服務（`opencode-api.js`，密碼每次重讀、不留不印），開新對話要指定模型就先建好 session 再接上去。
+- 跑著的對話換模型（`remote/brain.js`）：agy 不可寫 `/model 名稱 強度`（後面會變成提問），強度在名稱裡；Codex 一行帶 `--reasoning=`；UltraCode 是另一個開關 `/effort ultracode on|off`；OpenCode 的斜線指令不收參數，走它的背景服務（`opencode-api.js`，密碼每次重讀、不留不印），開新對話要指定模型就先建好 session 再接上去。問模型清單要等連兩次一樣：服務剛醒的半秒內會先回空的、再回沒套設定的。
 - 送出的字結尾是 `@路徑` 要補一格空白，不然 Enter 會變成選檔案。各家斜線清單在 `mobile/web/src/command-list.js`，CLI 改版要重查。
 - 自動打字前要確認 CLI 真的在（`programAlive`）又沒停在選單（信任資料夾、登入）：CLI 沒開起來時，那句話會被殼層當指令執行（`launch.js`）。有沒有跳選單只看按下 Enter 以後的畫面：打 `/` 時的指令清單長得跟選單一樣。
 - 手機工具（`phone-tool.js` ↔ `PhoneTools.kt`）：新動作兩邊都要加，並在 `GROUPS` 歸到一個開關；看得到個資或會動到手機的預設關。`sms_send`、`call`、`notice_reply`、`calendar_delete` 由 `guard.js` 的 `checkPhone` 攔下來請使用者同意，不能只靠提示詞。有宣告 `CAMERA` 的 App 叫系統相機前也要先拿到權限，不然會當掉。

@@ -83,12 +83,22 @@ function follow({ locate, onTurns }) {
   let current = null
   let marker = ''
   let end = 0
+  /** 上次重讀那幾筆的樣子：key → 內容 @type {Map<string, string>} */
+  let seen = new Map()
+
+  /** 重讀的那幾筆只送有變的：沒有編號的工具結果送兩次，手機會接到下一個工具上 */
+  function changed(turns) {
+    const before = seen
+    seen = new Map(turns.map((turn) => [turn.key, JSON.stringify(turn)]))
+    return turns.filter((turn) => before.get(turn.key) !== seen.get(turn.key))
+  }
 
   async function begin(spot) {
     current = spot
     marker = await stamp(spot.found.file)
     const first = await page(spot.found, spot.agent)
     end = first.end
+    if (!isLines(spot.agent, spot.found.file)) changed(first.turns)
     onTurns({ session: spot.sessionId, agent: spot.agent, reset: true, turns: first.turns, before: first.before })
   }
 
@@ -102,7 +112,8 @@ function follow({ locate, onTurns }) {
         turns.push(...recordToTurns(current.agent, record))
         end = record.offset
       }
-      if (turns.length) onTurns({ session: current.sessionId, turns })
+      const fresh = changed(turns)
+      if (fresh.length) onTurns({ session: current.sessionId, turns: fresh })
       return
     }
     const { size } = await fsp.stat(current.found.file)

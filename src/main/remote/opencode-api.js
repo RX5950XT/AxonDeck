@@ -8,6 +8,7 @@
 const fs = require('fs/promises')
 const os = require('os')
 const path = require('path')
+const { setTimeout: delay } = require('timers/promises')
 const { fail } = require('../user-error')
 
 const ASK_MS = 15 * 1000
@@ -50,7 +51,21 @@ function modelRef(model, effort) {
   return { providerID: model.slice(0, at), id: model.slice(at + 1), ...(effort ? { variant: effort } : {}) }
 }
 
-const listModels = async () => (await ask('GET', '/api/model')).data
+/** 間隔要比它載入時停在半套清單的時間長（2.6.7 實測最久 0.2 秒） */
+const SETTLE_MS = 400
+const SETTLE_TRIES = 12
+/** 服務剛醒的半秒內先回空的、再回還沒套用設定的；連兩次一樣才是真的 @returns {Promise<any[]>} */
+async function listModels() {
+  let rows = []
+  for (let last = '', tries = 0; tries < SETTLE_TRIES; tries++) {
+    rows = (await ask('GET', '/api/model')).data
+    const now = JSON.stringify(rows)
+    if (rows.length && now === last) break
+    last = now
+    await delay(SETTLE_MS)
+  }
+  return rows
+}
 const switchModel = (sessionId, model, effort) => ask('POST', `/api/session/${encodeURIComponent(sessionId)}/model`, { model: modelRef(model, effort) })
 /** 開畫面時不能指定模型，所以先開好一段對話再接上去 @returns {Promise<string>} */
 const createSession = async (directory, model, effort) => String((await ask('POST', '/api/session', { location: { directory }, model: modelRef(model, effort) })).data.id)

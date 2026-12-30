@@ -87,26 +87,29 @@ function linesToTurns(agent, line, offset) {
   return PARSERS[agent](value).map((turn, index) => ({ key: `${offset}:${index}`, ...turn }))
 }
 
-function opencodeTool(name, detail) {
+function opencodeTool(id, name, detail) {
   let state = {}
-  try { state = JSON.parse(detail) } catch { return [tool('', name, detail)] }
-  const done = state.output ?? state.error ?? (Array.isArray(state.content) ? plain(state.content) : undefined)
-  return [tool('', name, state.input), ...(done === undefined ? [] : [result('', typeof done === 'string' ? done : json(done), Boolean(state.error))])]
+  try { state = JSON.parse(detail) } catch { return [tool(id, name, detail)] }
+  // 還在跑的也可能先有一點輸出，等它說做完才算結果
+  const done = state.status && !['completed', 'error'].includes(state.status) ? undefined : state.output ?? state.error ?? (Array.isArray(state.content) ? plain(state.content) : undefined)
+  return [tool(id, name, state.input), ...(done === undefined ? [] : [result(id, typeof done === 'string' ? done : json(done), Boolean(state.error))])]
 }
 
 /** OpenCode、Antigravity（資料庫）與壓縮過的 Codex 舊對話：沿用現成的讀法 */
 function recordToTurns(agent, record) {
+  let blocks = 0
   return record.turns.flatMap((turn) => {
     if (turn.tools?.length) {
       const said = turn.text ? say(turn.role === 'user' ? 'user' : 'text', turn.text) : []
-      return [...said, ...turn.tools.flatMap(({ name, detail }) => {
-        if (agent === 'opencode') return opencodeTool(name, detail)
+      return [...said, ...turn.tools.flatMap(({ id = '', name, detail }) => {
+        if (agent === 'opencode') return opencodeTool(id, name, detail)
         return /結果$/.test(name) ? [result('', detail)] : [tool('', name, detail)]
       })]
     }
     if (turn.thought) return say('think', turn.text)
     return turn.role === 'user' ? userParts(turn.text) : say('text', turn.text)
-  }).map((turn, index) => ({ key: `${record.offset}:${index}`, ...turn }))
+    // 結果另外編號：工具做完會多出一塊結果，後面那幾塊的 key 不能跟著變，不然手機會重畫成兩份
+  }).map((turn, index) => ({ key: turn.kind === 'result' ? `${record.offset}:r${index}` : `${record.offset}:${blocks++}`, ...turn }))
 }
 
 module.exports = { linesToTurns, recordToTurns, isLines: (agent, file) => Object.hasOwn(PARSERS, agent) && !file.endsWith('.zst'), formats }

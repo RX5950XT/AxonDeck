@@ -116,7 +116,11 @@ function modelsOf(agent) {
   if (!Object.hasOwn(SOURCES, agent)) return Promise.resolve([])
   const old = kept.get(agent)
   if (old && Date.now() - old.at < KEEP_MS) return old.rows
-  const rows = SOURCES[agent]().catch((error) => {
+  const rows = SOURCES[agent]().then((found) => {
+    // 空的不留著，不然接下來十分鐘選單都打不開
+    if (!found.length) kept.delete(agent)
+    return found
+  }).catch((error) => {
     kept.delete(agent)
     console.warn('[remote] 讀不到模型清單：', agent, error?.code || error?.message)
     return []

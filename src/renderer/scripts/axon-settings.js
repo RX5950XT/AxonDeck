@@ -463,6 +463,7 @@ export function initAxonSettings({ api, call, onSaved }) {
   function stopHotkeyRecord() {
     if (!recordingHotkey) return
     recordingHotkey = false
+    void attempt(api.recordHotkey(false))
     window.removeEventListener('keydown', onHotkeyKeyDown, true)
     window.removeEventListener('blur', stopHotkeyRecord)
     const btn = $('axonHotkeyBtn')
@@ -478,6 +479,11 @@ export function initAxonSettings({ api, call, onSaved }) {
     if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return
     const acc = eventToAccelerator(event)
     if (!acc) { showToast(`請搭配 ${IS_MAC ? '⌘、⌃、⌥ 或 ⇧' : 'Ctrl、Alt 或 Shift'} 加上字母／數字／空白鍵（或單按 F1–F12）`, 'error'); return }
+    finishHotkeyRecord(acc)
+  }
+
+  function finishHotkeyRecord(acc) {
+    if (!recordingHotkey) return
     stopHotkeyRecord()
     void save({ overlayHotkey: acc }).then((ok) => {
       if (ok) showToast(`已設定懸浮視窗快捷鍵：${formatHotkey(acc)}`)
@@ -544,6 +550,7 @@ export function initAxonSettings({ api, call, onSaved }) {
   $('axonHotkeyBtn').addEventListener('click', () => {
     if (recordingHotkey) { stopHotkeyRecord(); return }
     recordingHotkey = true
+    void attempt(api.recordHotkey(true))
     const btn = $('axonHotkeyBtn')
     btn.classList.add('is-recording')
     btn.textContent = '請按下想要的組合鍵…（Esc 取消）'
@@ -613,6 +620,7 @@ export function initAxonSettings({ api, call, onSaved }) {
     syncState: (state) => { showExtraModels(state); showOverlaySettings(state.settings, state.wake, state.gaze) },
     onWake: (wake) => showWakeState(wake),
     onGaze: (gaze) => showGazeState(gaze),
+    onHotkey: finishHotkeyRecord,
     onMemory
   }
 }

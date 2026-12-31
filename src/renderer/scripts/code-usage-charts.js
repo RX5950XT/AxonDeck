@@ -63,7 +63,7 @@ function tipHead(title, cell, metric) {
  * @param {HTMLElement} host
  * @param {(index: number) => Node[]} linesOf
  */
-function bindTip(host, linesOf) {
+export function bindTip(host, linesOf) {
   host.cuLines = linesOf
   if (host.dataset.tip) return
   host.dataset.tip = '1'
@@ -210,10 +210,10 @@ export function sparkline(values) {
 // ===== 深淺格 =====
 
 /** 深淺照開根號給：少數幾格特別高時，其他格才不會全部糊成一片 */
-const levelOf = (value, max) => (value > 0 && max > 0 ? Math.max(0.12, Math.sqrt(value / max)) : 0)
+export const levelOf = (value, max) => (value > 0 && max > 0 ? Math.max(0.12, Math.sqrt(value / max)) : 0)
 
 /** @param {number} level 0～1 @param {number} index */
-function heatCell(level, index) {
+export function heatCell(level, index) {
   const cell = el('span', 'cu-cell')
   if (level) cell.style.setProperty('--level', `${Math.round(level * 100)}%`)
   cell.dataset.i = String(index)
@@ -227,19 +227,18 @@ const WEEK_NAMES = ['日', '一', '二', '三', '四', '五', '六']
 /**
  * 星期 × 小時。
  * @param {HTMLElement} host
- * @param {number[][]} hours 168 格 `[tokens, 花費, 請求]`，星期日 0 點起
- * @param {keyof typeof METRICS} metric
- * @returns {string} 最常用的時段
+ * @param {number[]} values 168 格，星期日 0 點起
+ * @param {(when: string, index: number) => Node[]} linesOf 滑過去的數字
+ * @returns {string} 最多的那一格，例如「週三 21 時」
  */
-export function renderHours(host, hours, metric) {
-  const { at } = METRICS[metric]
-  const max = Math.max(...hours.map((cell) => cell[at]))
+export function renderWeekHours(host, values, linesOf) {
+  const max = Math.max(...values)
   const grid = el('div', 'cu-hours')
   for (const day of WEEK_ORDER) {
     grid.append(el('span', 'cu-heat-label', WEEK_NAMES[day]))
     for (let hour = 0; hour < 24; hour += 1) {
       const index = day * 24 + hour
-      grid.append(heatCell(levelOf(hours[index][at], max), index))
+      grid.append(heatCell(levelOf(values[index], max), index))
     }
   }
   grid.append(el('span'))
@@ -249,21 +248,32 @@ export function renderHours(host, hours, metric) {
   }
   host.replaceChildren(grid)
   const when = (index) => `週${WEEK_NAMES[Math.floor(index / 24)]} ${index % 24} 時`
-  bindTip(host, (index) => tipHead(when(index), hours[index], metric))
-  return max ? `最忙 ${when(hours.findIndex((cell) => cell[at] === max))}` : ''
+  bindTip(host, (index) => linesOf(when(index), index))
+  return max ? when(values.indexOf(max)) : ''
 }
 
 /**
- * 每日活動：一欄一週、一格一天，最近一年。
+ * 用量統計的星期 × 小時。
  * @param {HTMLElement} host
- * @param {number[][]} days `[零點, tokens, 花費, 請求]`，由舊到新
+ * @param {number[][]} hours 168 格 `[tokens, 花費, 請求]`，星期日 0 點起
  * @param {keyof typeof METRICS} metric
- * @param {{ from: number, to: number, onPick: (ts: number) => void }} options 目前選的範圍會框起來
+ * @returns {string} 最常用的時段
  */
-export function renderDays(host, days, metric, { from, to, onPick }) {
+export function renderHours(host, hours, metric) {
   const { at } = METRICS[metric]
-  const byTs = new Map(days.map((day) => [day[0], day.slice(1)]))
-  const max = Math.max(0, ...days.map((day) => day[at + 1]))
+  const top = renderWeekHours(host, hours.map((cell) => cell[at]), (when, index) => tipHead(when, hours[index], metric))
+  return top && `最忙 ${top}`
+}
+
+/**
+ * 一欄一週、一格一天，最近一年。
+ * @param {HTMLElement} host
+ * @param {[number, number][]} days `[當天零點, 量]`，由舊到新
+ * @param {{ from: number, to: number, onPick: (ts: number) => void, lines: (ts: number) => Node[] }} options 目前選的範圍會框起來
+ */
+export function renderYearDays(host, days, { from, to, onPick, lines }) {
+  const byTs = new Map(days)
+  const max = Math.max(0, ...days.map((day) => day[1]))
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const monday = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7))
@@ -283,7 +293,7 @@ export function renderDays(host, days, metric, { from, to, onPick }) {
     for (let d = 0; d < 7; d += 1) {
       const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + d)
       const ts = date.getTime()
-      const cell = heatCell(levelOf(byTs.get(ts)?.[at] || 0, max), stamps.length)
+      const cell = heatCell(levelOf(byTs.get(ts) || 0, max), stamps.length)
       stamps.push(ts)
       cell.classList.toggle('is-future', ts > today.getTime())
       cell.classList.toggle('is-picked', ts + DAY_MS > from && ts < to)
@@ -295,7 +305,22 @@ export function renderDays(host, days, metric, { from, to, onPick }) {
     const cell = event.target instanceof Element ? event.target.closest('.cu-cell:not(.is-future)') : null
     if (cell) onPick(stamps[Number(cell.dataset.i)])
   }
-  bindTip(host, (i) => tipHead(formatDay(stamps[i]), byTs.get(stamps[i]) || [0, 0, 0], metric))
+  bindTip(host, (i) => lines(stamps[i]))
+}
+
+/**
+ * 用量統計的每日活動。
+ * @param {HTMLElement} host
+ * @param {number[][]} days `[零點, tokens, 花費, 請求]`，由舊到新
+ * @param {keyof typeof METRICS} metric
+ * @param {{ from: number, to: number, onPick: (ts: number) => void }} options
+ */
+export function renderDays(host, days, metric, options) {
+  const { at } = METRICS[metric]
+  const byTs = new Map(days.map((day) => [day[0], day.slice(1)]))
+  renderYearDays(host, days.map((day) => [day[0], day[at + 1]]), {
+    ...options, lines: (ts) => tipHead(formatDay(ts), byTs.get(ts) || [0, 0, 0], metric)
+  })
 }
 
 // ===== token 組成 =====

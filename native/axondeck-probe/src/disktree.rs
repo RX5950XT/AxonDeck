@@ -1,13 +1,15 @@
 //! `axondeck-probe disk-tree <path> <maxMs> <maxDepth> <keep>`：磁碟空間樹，
 //! 對照 `src/main/sysmon/disktree.js`。
 //!
-//! `read_dir` 自帶大小、不跟 symlink／junction、讀不到記 incomplete。由下往上。
-//! 額度＝`available_parallelism`（上限 16，主執行緒佔一格）：一開始借光開 scoped thread，
-//! 結束才還。資料夾進同一條佇列。額度 1 不分支。列舉超過 8 秒沒有新項目就取消該次呼叫。
+//! 列舉在 `dirlist.rs`（Windows 用相對於上層的 handle 開、64KB 一批），不跟 symlink／junction、
+//! 讀不到記 incomplete。由下往上。
+//! 工作執行緒固定 `available_parallelism` 條（上限 16），資料夾進同一條佇列。主執行緒只當看門狗：
+//! 某一條卡在同一次列舉超過 8 秒，就把那個資料夾記成讀不到、補一條新的執行緒接手。
 //! 每層留前 `keep` 個，其餘與小於根總量 1/20000 的併成「其他」；超過 `maxDepth` 只加總（`t:1`）。
 //! stdout：每 200ms 一列 `P <bytes> <files> <dirs>`（一次寫整行）；最後 `J <json>`。根讀不到印 `E read`。
+use crate::dirlist::{self, Entry, Place};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
@@ -17,6 +19,7 @@ const PROGRESS_MS: u64 = 200;
 const RELATIVE: u64 = 20_000;
 const MAX_THREADS: usize = 16;
 const STUCK_MS: u64 = 8_000;
+const WATCH_MS: u64 = 500;
 #[derive(Serialize)]
 struct Node {
     n: String,
@@ -59,14 +62,6 @@ struct Ctx {
     deadline: Instant,
     started: Instant,
     last_ms: AtomicU64,
-    /// 還能再借的執行緒數，含主執行緒。初值就是額度。
-    permits: AtomicUsize,
-}
-struct Slot<'a>(&'a Ctx);
-impl Drop for Slot<'_> {
-    fn drop(&mut self) {
-        self.0.permits.fetch_add(1, Ordering::Release);
-    }
 }
 fn emit_line(line: &str) {
     let mut out = std::io::stdout().lock();
@@ -138,14 +133,8 @@ fn lock<'a, T>(mutex: &'a Mutex<T>) -> MutexGuard<'a, T> {
 fn thread_budget() -> usize {
     thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, MAX_THREADS)
 }
-fn try_acquire(ctx: &Ctx) -> bool {
-    ctx.permits
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| cur.checked_sub(1))
-        .is_ok()
-}
 impl Ctx {
-    fn new(max_depth: u32, keep: usize, started: Instant, max_ms: u64, budget: usize) -> Self {
-        let budget = budget.clamp(1, MAX_THREADS);
+    fn new(max_depth: u32, keep: usize, started: Instant, max_ms: u64) -> Self {
         Self {
             bytes: AtomicU64::new(0),
             files: AtomicU64::new(0),
@@ -156,7 +145,6 @@ impl Ctx {
             deadline: started + Duration::from_millis(max_ms),
             started,
             last_ms: AtomicU64::new(0),
-            permits: AtomicUsize::new(budget),
         }
     }
     fn timed_out(&self) -> bool {
@@ -192,12 +180,10 @@ impl Ctx {
             self.dirs.load(Ordering::Relaxed),
         ));
     }
-    fn add_file(&self, size: u64) {
-        self.bytes.fetch_add(size, Ordering::Relaxed);
-        self.files.fetch_add(1, Ordering::Relaxed);
-    }
-    fn add_dir(&self) {
-        self.dirs.fetch_add(1, Ordering::Relaxed);
+    fn add(&self, bytes: u64, files: u64, dirs: u64) {
+        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+        self.files.fetch_add(files, Ordering::Relaxed);
+        self.dirs.fetch_add(dirs, Ordering::Relaxed);
     }
     fn outcome(&self) -> (bool, String) {
         let state = lock(&self.state);
@@ -219,16 +205,20 @@ struct Gate {
     left: AtomicUsize,
 }
 struct Task {
-    path: PathBuf,
+    place: Place,
     gate: Arc<Gate>,
 }
 struct Shared {
     queue: Vec<Task>,
+    idle: usize,
     out: Option<std::io::Result<Node>>,
 }
+/// 一條工作執行緒正在列舉哪個資料夾、上次有進展是什麼時候。看門狗拿走＝這條執行緒被放棄。
+type Busy = Arc<Mutex<Option<(Instant, Arc<Gate>)>>>;
 struct Pool {
     shared: Mutex<Shared>,
     wait: Condvar,
+    done: Condvar,
 }
 fn gate(name: String, depth: u32, rollup: bool, parent: Option<Arc<Gate>>) -> Arc<Gate> {
     Arc::new(Gate {
@@ -239,25 +229,31 @@ fn gate(name: String, depth: u32, rollup: bool, parent: Option<Arc<Gate>>) -> Ar
     })
 }
 fn push_tasks(pool: &Pool, tasks: Vec<Task>) {
-    if tasks.is_empty() { return; }
-    lock(&pool.shared).queue.extend(tasks);
-    pool.wait.notify_all();
+    let mut shared = lock(&pool.shared);
+    // 只叫醒真的閒著的：每個資料夾都 notify_all 會讓全部執行緒搶同一把鎖
+    let wake = shared.idle.min(tasks.len());
+    shared.queue.extend(tasks);
+    drop(shared);
+    for _ in 0..wake { pool.wait.notify_one(); }
 }
 fn pop_task(pool: &Pool) -> Option<Task> {
     let mut shared = lock(&pool.shared);
     loop {
-        if let Some(task) = shared.queue.pop() {
-            return Some(task);
-        }
         if shared.out.is_some() {
             return None;
         }
+        if let Some(task) = shared.queue.pop() {
+            return Some(task);
+        }
+        shared.idle += 1;
         shared = pool.wait.wait(shared).unwrap_or_else(|err| err.into_inner());
+        shared.idle -= 1;
     }
 }
 fn finish_root(pool: &Pool, result: std::io::Result<Node>) {
     lock(&pool.shared).out = Some(result);
     pool.wait.notify_all();
+    pool.done.notify_all();
 }
 fn finish_dir(name: String, children: Vec<Node>, keep: usize, cut: bool) -> Node {
     let (children, trimmed) = trim_keep(children, keep);
@@ -299,129 +295,107 @@ fn finalize(ctx: &Ctx, pool: &Pool, mut gate: Arc<Gate>) {
         gate = parent;
     }
 }
-struct Listed {
-    files: Vec<Node>,
-    subs: Vec<(String, PathBuf)>,
-    sum_bytes: u64,
-    sum_files: u64,
-    any: bool,
-    cut: bool,
-}
-struct Raw {
-    name: String,
-    path: PathBuf,
-    dir: bool,
-    len: u64,
-}
-fn read_raw(path: &Path) -> std::io::Result<(Vec<Raw>, bool)> {
-    let mut items = Vec::new();
-    let mut failed = false;
-    for entry in std::fs::read_dir(path)? {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(_) => { failed = true; continue; }
-        };
-        let meta = match entry.metadata() {
-            Ok(meta) => meta,
-            Err(_) => { failed = true; continue; }
-        };
-        if meta.file_type().is_symlink() { continue; }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if meta.is_dir() {
-            items.push(Raw { name, path: entry.path(), dir: true, len: 0 });
-        } else {
-            items.push(Raw { name, path: PathBuf::new(), dir: false, len: meta.len() });
-        }
-    }
-    Ok((items, failed))
-}
-fn absorb(ctx: &Ctx, items: Vec<Raw>, failed: bool, rollup: bool) -> Listed {
-    let mut out = Listed { files: Vec::new(), subs: Vec::new(), sum_bytes: 0, sum_files: 0, any: failed, cut: false };
-    if failed { ctx.mark("read"); }
-    for item in items {
-        if ctx.timed_out() { out.cut = true; out.any = true; break; }
-        out.any = true;
-        if item.dir {
-            ctx.add_dir();
-            out.subs.push((item.name, item.path));
-        } else {
-            ctx.add_file(item.len);
-            if rollup {
-                out.sum_bytes = out.sum_bytes.saturating_add(item.len);
-                out.sum_files += 1;
-                ctx.progress();
-            } else {
-                out.files.push(file_node(item.name, item.len));
-            }
-        }
-        if !rollup { ctx.progress(); }
-    }
-    out
-}
-/// 列舉放在另一條執行緒。超過 8 秒沒回來就放棄，呼叫端當成讀取失敗，不把掃描執行緒卡住。
-fn list_bounded(ctx: &Ctx, path: &Path, rollup: bool) -> std::io::Result<Listed> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let owned = path.to_path_buf();
-    thread::spawn(move || { let _ = tx.send(read_raw(&owned)); });
-    match rx.recv_timeout(Duration::from_millis(STUCK_MS)) {
-        Ok(Ok((items, failed))) => Ok(absorb(ctx, items, failed, rollup)),
-        Ok(Err(err)) => Err(err),
-        Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "read")),
-    }
-}
 fn fail_gate(ctx: &Ctx, pool: &Pool, gate: Arc<Gate>) {
     ctx.mark("read");
     gate.cut.store(true, Ordering::Relaxed);
     gate.any.store(true, Ordering::Relaxed);
     finalize(ctx, pool, gate);
 }
-fn expand(ctx: &Ctx, pool: &Pool, task: Task) {
-    if task.gate.depth > 0 && ctx.timed_out() {
-        task.gate.cut.store(true, Ordering::Relaxed);
-        finalize(ctx, pool, task.gate);
-        return;
+/// 列舉一個資料夾。回傳 false＝卡太久、已經被看門狗放棄，這條執行緒該收工。
+fn expand(ctx: &Ctx, pool: &Pool, busy: &Busy, task: Task) -> bool {
+    let Task { place, gate: here } = task;
+    if here.depth > 0 && ctx.timed_out() {
+        here.cut.store(true, Ordering::Relaxed);
+        finalize(ctx, pool, here);
+        return true;
     }
-    let listed = match list_bounded(ctx, &task.path, task.gate.rollup) {
-        Ok(listed) => listed,
-        Err(err) if task.gate.depth == 0 => { finish_root(pool, Err(err)); return; }
-        Err(_) => { fail_gate(ctx, pool, task.gate); return; }
-    };
-    task.gate.cut.store(listed.cut, Ordering::Relaxed);
-    task.gate.any.store(listed.any, Ordering::Relaxed);
-    task.gate.sum_bytes.store(listed.sum_bytes, Ordering::Relaxed);
-    task.gate.sum_files.store(listed.sum_files, Ordering::Relaxed);
-    *lock(&task.gate.file_nodes) = listed.files;
-    let n = listed.subs.len();
-    task.gate.left.store(n, Ordering::Release);
-    if n == 0 { finalize(ctx, pool, task.gate); return; }
-    let depth = task.gate.depth;
-    let mut tasks = Vec::with_capacity(n);
-    for (name, path) in listed.subs {
-        let child = gate(name, depth + 1, depth + 1 > ctx.max_depth, Some(Arc::clone(&task.gate)));
-        tasks.push(Task { path, gate: child });
-    }
-    push_tasks(pool, tasks);
-}
-fn worker(ctx: &Ctx, pool: &Pool) {
-    while let Some(task) = pop_task(pool) { expand(ctx, pool, task); }
-}
-fn run_pool(ctx: &Ctx, root: &Path, name: String) -> std::io::Result<Node> {
-    let pool = Pool { shared: Mutex::new(Shared { queue: Vec::new(), out: None }), wait: Condvar::new() };
-    let pool = &pool;
-    push_tasks(pool, vec![Task { path: root.to_path_buf(), gate: gate(name, 0, false, None) }]);
-    let _main = try_acquire(ctx).then(|| Slot(ctx));
-    thread::scope(|scope| {
-        while try_acquire(ctx) {
-            scope.spawn(move || {
-                let _slot = Slot(ctx);
-                worker(ctx, pool);
-            });
-        }
-        worker(ctx, pool);
+    *lock(busy) = Some((Instant::now(), Arc::clone(&here)));
+    let listed = dirlist::list(&place, || {
+        if let Some(state) = lock(busy).as_mut() { state.0 = Instant::now(); }
     });
-    match lock(&pool.shared).out.take() {
-        Some(result) => result,
-        None => Err(std::io::Error::other("read")),
+    drop(place);
+    if lock(busy).take().is_none() {
+        return false;
+    }
+    match listed {
+        Ok(listed) => absorb(ctx, pool, here, listed),
+        Err(err) if here.depth == 0 => finish_root(pool, Err(err)),
+        Err(_) => fail_gate(ctx, pool, here),
+    }
+    true
+}
+fn text(name: std::ffi::OsString) -> String {
+    name.into_string().unwrap_or_else(|raw| raw.to_string_lossy().into_owned())
+}
+fn absorb(ctx: &Ctx, pool: &Pool, here: Arc<Gate>, listed: dirlist::Listed) {
+    if listed.failed { ctx.mark("read"); }
+    here.any.store(listed.failed || !listed.items.is_empty(), Ordering::Relaxed);
+    let handle = Arc::new(listed.handle);
+    let (mut files, mut tasks) = (Vec::new(), Vec::new());
+    let (mut bytes, mut count) = (0u64, 0u64);
+    let deep = here.depth + 1 > ctx.max_depth;
+    for Entry { name, dir, len } in listed.items {
+        if dir {
+            let child = gate(text(name.clone()), here.depth + 1, deep, Some(Arc::clone(&here)));
+            tasks.push(Task { place: Place::Child(Arc::clone(&handle), name), gate: child });
+            continue;
+        }
+        bytes = bytes.saturating_add(len);
+        count += 1;
+        if !here.rollup { files.push(file_node(text(name), len)); }
+    }
+    ctx.add(bytes, count, tasks.len() as u64);
+    ctx.progress();
+    here.sum_bytes.store(bytes, Ordering::Relaxed);
+    here.sum_files.store(count, Ordering::Relaxed);
+    *lock(&here.file_nodes) = files;
+    here.left.store(tasks.len(), Ordering::Release);
+    if tasks.is_empty() { finalize(ctx, pool, here); } else { push_tasks(pool, tasks); }
+}
+fn spawn_worker(ctx: &Arc<Ctx>, pool: &Arc<Pool>) -> Busy {
+    let busy: Busy = Arc::new(Mutex::new(None));
+    let (ctx, pool, mine) = (Arc::clone(ctx), Arc::clone(pool), Arc::clone(&busy));
+    thread::spawn(move || {
+        while let Some(task) = pop_task(&pool) {
+            if !expand(&ctx, &pool, &mine, task) { return; }
+        }
+    });
+    busy
+}
+/// 卡住的那條沒辦法從外面叫停，只能放著它、把資料夾記成讀不到再補一條。
+fn replace_stuck(ctx: &Arc<Ctx>, pool: &Arc<Pool>, workers: &mut [Busy]) {
+    for slot in workers.iter_mut() {
+        let mut state = lock(slot);
+        let stuck = state.as_ref().is_some_and(|(since, _)| since.elapsed() >= Duration::from_millis(STUCK_MS));
+        let Some((_, gate)) = stuck.then(|| state.take()).flatten() else { continue };
+        drop(state);
+        *slot = spawn_worker(ctx, pool);
+        if gate.depth == 0 {
+            finish_root(pool, Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "read")));
+        } else {
+            fail_gate(ctx, pool, gate);
+        }
+    }
+}
+fn run_pool(ctx: &Arc<Ctx>, root: &Path, name: String, budget: usize) -> std::io::Result<Node> {
+    let first = Task { place: Place::Root(root.to_path_buf()), gate: gate(name, 0, false, None) };
+    let pool = Arc::new(Pool {
+        shared: Mutex::new(Shared { queue: vec![first], idle: 0, out: None }),
+        wait: Condvar::new(),
+        done: Condvar::new(),
+    });
+    let mut workers: Vec<Busy> = (0..budget.clamp(1, MAX_THREADS)).map(|_| spawn_worker(ctx, &pool)).collect();
+    loop {
+        let shared = lock(&pool.shared);
+        let (mut shared, _) = pool.done
+            .wait_timeout_while(shared, Duration::from_millis(WATCH_MS), |shared| shared.out.is_none())
+            .unwrap_or_else(|err| err.into_inner());
+        if let Some(result) = shared.out.as_mut() {
+            // 留一個假結果在原位：還在醒來路上的執行緒靠 `out` 有值知道該收工
+            return std::mem::replace(result, Err(std::io::Error::other("done")));
+        }
+        drop(shared);
+        replace_stuck(ctx, &pool, &mut workers);
     }
 }
 fn build_with(
@@ -432,9 +406,9 @@ fn build_with(
     budget: usize,
 ) -> std::io::Result<Report> {
     let started = Instant::now();
-    let ctx = Ctx::new(max_depth, keep, started, max_ms, budget);
+    let ctx = Arc::new(Ctx::new(max_depth, keep, started, max_ms));
     let name = root.to_string_lossy().into_owned();
-    let mut tree = run_pool(&ctx, root, name.clone())?;
+    let mut tree = run_pool(&ctx, root, name.clone(), budget)?;
     let threshold = tree.s / RELATIVE;
     apply_threshold(&mut tree, threshold);
     let (incomplete, reason) = ctx.outcome();
@@ -475,6 +449,7 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     fn file(name: &str, size: u64) -> Node {
         file_node(name.to_string(), size)
     }

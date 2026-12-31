@@ -370,6 +370,7 @@ function onEvent(event) {
   if (event.type === 'memory') { settings.onMemory(event.text); return }
   if (event.type === 'wake') { state.wake = event.wake; settings.onWake?.(event.wake); return }
   if (event.type === 'gaze') { state.gaze = event.gaze; settings.onGaze?.(event.gaze); return }
+  if (event.type === 'hotkey') { settings.onHotkey(event.accelerator); return }
   if (event.type === 'schedules') { state.schedules = event.rows; schedules.render(event.rows); return }
   if (event.type === 'ask') {
     asking.add(event.id)

@@ -8,7 +8,7 @@
 const fs = require('fs')
 const path = require('path')
 const { fail } = require('../user-error')
-const { NAV_PAGES } = require('./scope')
+const { NAV_PAGES, SETTINGS_SECTIONS } = require('./scope')
 
 const ROOT = path.join(__dirname, '../../..')
 const HELP_CHARS = 6000
@@ -80,7 +80,7 @@ const SCOPE_NOTES = Object.freeze({
 const TOPICS = Object.freeze({
   chat: 'AI 對話、專案、終端機、AI 設定、額度與用量都在這頁',
   axon: '你自己：對話、頻道、排程、語音、喚醒詞', browser: '內建瀏覽器', explorer: '檔案總管', stt: '檔案轉錄、錄音機、即時字幕、語音輸入',
-  translate: '文字、螢幕、PDF 翻譯', speech: '文字轉語音', imagegen: '本機生圖生影片', studio: '麥克風降噪與虛擬背景', hands: '手勢滑鼠',
+  translate: '文字、螢幕、PDF 翻譯', speech: '文字轉語音', imagegen: '本機生圖生影片', studio: '麥克風降噪與虛擬背景（在設定頁）', hands: '手勢滑鼠（在設定頁）',
   sysmon: '硬體、溫度、使用時長、磁碟空間', hfmodels: 'Local SI 本機模型', settings: '全部設定、更新、匯出匯入、CLI 版本', phone: '手機版與配對'
 })
 const README_WORDS = {
@@ -109,12 +109,13 @@ const plain = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|
 
 /** 那一頁畫面上真的有的標題、按鈕與欄位名稱（動態長出來的不在裡面） */
 function labelsOf(topic) {
-  const page = topic === 'phone' ? 'settings' : topic
+  const inSettings = SETTINGS_SECTIONS.includes(topic)
+  const page = topic === 'phone' || inSettings ? 'settings' : topic
   const built = path.join(ROOT, `dist/renderer/page-${page}.html`)
   const html = fs.readFileSync(fs.existsSync(built) ? built : path.join(ROOT, 'src/renderer/index.html'), 'utf8')
-  const start = html.indexOf(`<section id="page-${page}"`)
+  const start = html.indexOf(inSettings ? `<section class="settings-section" id="set-${topic}"` : `<section id="page-${page}"`)
   if (start < 0) return ''
-  const next = html.indexOf('<section id="page-', start + 20)
+  const next = html.indexOf(inSettings ? '<section class="settings-section"' : '<section id="page-', start + 20)
   const part = html.slice(start, next < 0 ? undefined : next).replace(/<!--[\s\S]*?-->/g, '')
   const seen = new Set()
   for (const [, tag, attrs, inner] of part.matchAll(/<(h1|h2|h3|h4|button|label|option)\b([^>]*)>([\s\S]*?)<\/\1>/g)) {

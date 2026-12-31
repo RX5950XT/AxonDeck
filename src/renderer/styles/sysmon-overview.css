@@ -1,0 +1,250 @@
+/* ===== 系統監控 ▸ 總覽 =====
+   左側欄列出每種硬體的現況，中間是選到的那一種，段落多時右邊才出現目錄。
+   顏色只有一種：主題強調色；快滿或過熱才換成警告色。 */
+
+.sysmon-overview-layout { display: flex; align-items: flex-start; gap: 12px; }
+
+/* 黏住的位置會被 .content 的 28px 上內距往下推，top 要扣回來才貼得到頂 */
+.sysmon-rail,
+.sysmon-toc {
+  position: sticky;
+  top: -20px;
+  max-height: calc(100vh - 80px);
+}
+
+.sysmon-toc { width: 176px; }
+/* 只有兩三段時一眼就看完，目錄只是多一塊東西 */
+.sysmon-toc:not(:has(> :nth-child(5))) { display: none; }
+
+.sysmon-toc-item {
+  flex-shrink: 0;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sysmon-toc-item.is-sub { padding-left: 18px; }
+.sysmon-toc-item:hover { background: var(--surface-hover); color: var(--text-primary); }
+.sysmon-toc-item.active { background: var(--accent-soft); color: var(--text-primary); font-weight: 600; }
+.sysmon-toc-item:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+
+/* 中間欄會被擠到看不清楚，先收目錄 */
+@media (max-width: 1100px) {
+  .sysmon-toc { display: none; }
+}
+
+/* ── 側欄 ── */
+
+.settings-nav-item.sysmon-rail-item {
+  flex-direction: column;
+  align-items: stretch;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 10px;
+}
+
+.sysmon-rail-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+
+.sysmon-rail-top > strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sysmon-rail-value { flex: none; color: var(--text-primary); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.sysmon-gauge {
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--surface-hover);
+}
+
+.sysmon-gauge[hidden] { display: none; }
+
+.sysmon-gauge > i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-primary);
+  transition: width 0.3s var(--ease-out);
+}
+
+.sysmon-gauge > i.is-hot { background: var(--warning); }
+
+.sysmon-blocks { flex: 1; min-width: 0; }
+
+/* 窄視窗：側欄變成頂部橫排 */
+@media (max-width: 640px) {
+  .sysmon-overview-layout { flex-direction: column; align-items: stretch; }
+  .sysmon-rail { position: static; max-height: none; }
+  .settings-nav-item.sysmon-rail-item { width: 156px; white-space: normal; }
+}
+
+/* ── 選到的硬體 ── */
+
+.sysmon-block:not(.is-open) { display: none; }
+
+.sysmon-block {
+  container: sysmon-block / inline-size;
+  --spark-line: var(--accent-primary);
+  --spark-fill: color-mix(in srgb, var(--accent-primary) 16%, transparent);
+  min-width: 0;
+}
+
+/* 捲到下面也看得到現在的讀數；貼齊捲動區頂端，上方才不會露出捲過去的內容 */
+.sysmon-block-hero { position: sticky; top: -28px; z-index: 2; overflow: hidden; }
+
+@media (max-width: 640px) {
+  .sysmon-block-hero { position: static; }
+}
+
+.sysmon-block-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 18px 10px; }
+.sysmon-block-title { display: flex; flex: 1 1 200px; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* 標題列固定單行，全名在 title */
+.sysmon-block-title strong { overflow: hidden; font-size: 17px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+
+.sysmon-block-sub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sysmon-block-stats { display: flex; gap: 22px; }
+.sysmon-block-stats:empty { display: none; }
+.sysmon-stat { display: flex; flex-direction: column-reverse; gap: 1px; }
+.sysmon-stat > b { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sysmon-stat > i { color: var(--text-secondary); font-size: 12px; font-style: normal; white-space: nowrap; }
+
+.sysmon-block-value {
+  flex: none;
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+}
+
+.sysmon-block-spark { display: block; width: 100%; height: 72px; }
+.sysmon-block-spark[hidden] { display: none; }
+
+.sysmon-block-body { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+/* display 會壓過瀏覽器內建的 [hidden]，少了這行區塊會永遠展開 */
+.sysmon-block-body[hidden] { display: none; }
+
+/* ── 段落 ── */
+
+.sysmon-section { padding: 16px 18px; }
+
+.sysmon-section > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sysmon-section > h3 > span { color: var(--text-tertiary); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* 每條執行緒一格，水位就是負載：16～32 條一眼看完 */
+.sysmon-viz-cores .sysmon-viz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(54px, 1fr)); gap: 6px; }
+
+.sysmon-corecell {
+  position: relative;
+  display: grid;
+  height: 52px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+}
+
+.sysmon-corecell > i {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--accent-primary) 42%, transparent);
+  transform: scaleY(var(--level, 0));
+  transform-origin: bottom;
+  transition: transform 0.3s var(--ease-out);
+}
+
+.sysmon-corecell > i.is-hot { background: color-mix(in srgb, var(--warning) 50%, transparent); }
+.sysmon-corecell > em { position: relative; font-size: 13px; font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.sysmon-viz-meters .sysmon-viz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px 28px; }
+
+.sysmon-metercell {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+/* 網路卡、磁碟區的名稱長度不受控：折行，不截成「…」 */
+.sysmon-metercell > i { min-width: 60px; max-width: 168px; color: var(--text-secondary); font-style: normal; line-height: 1.45; overflow-wrap: anywhere; }
+.sysmon-metercell > em { font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.sysmon-track { height: 6px; min-width: 28px; overflow: hidden; border-radius: 3px; background: var(--surface-hover); }
+
+.sysmon-track > b {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent-primary);
+  transition: width 0.3s var(--ease-out);
+}
+
+.sysmon-track > b.is-hot { background: var(--warning); }
+
+/* ── 規格表 ── */
+
+/* 值會折行，所以欄要寬一點、列距要鬆一點，折了才看得出是同一組 */
+.sysmon-spec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 7px 28px; margin: 0; font-size: 13px; }
+
+/* 每一組 dt/dd 包在 div 裡，多欄時才不會把標籤與值拆散 */
+.sysmon-spec-grid > div { display: grid; grid-template-columns: minmax(64px, 96px) 1fr; gap: 12px; align-items: baseline; min-width: 0; }
+.sysmon-spec-grid dt { min-width: 0; color: var(--text-secondary); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* 值一律完整顯示；序號這種沒有空白的長字串要 anywhere 才折得下去 */
+.sysmon-spec-grid dd { min-width: 0; margin: 0; font-variant-numeric: tabular-nums; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* 多顆硬碟、多張顯示卡：每個裝置一個小標題，底下是它自己的幾段 */
+.sysmon-device { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding-top: 10px; }
+.sysmon-device-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 0 4px; }
+.sysmon-device-title { display: flex; flex: 1 1 160px; flex-direction: column; gap: 2px; min-width: 0; }
+.sysmon-device-title strong { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.sysmon-device-title span { color: var(--text-secondary); font-size: 12px; }
+.sysmon-device-title span:empty { display: none; }
+
+/* 看卡片自己的寬度（旁邊有側欄，不能看視窗寬度） */
+@container sysmon-block (max-width: 620px) {
+  .sysmon-block-stats { order: 3; width: 100%; }
+}
+
+@container sysmon-block (max-width: 320px) {
+  .sysmon-spec-grid > div { grid-template-columns: 1fr; gap: 0; }
+}

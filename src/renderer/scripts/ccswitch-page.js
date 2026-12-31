@@ -791,6 +791,8 @@ async function runUpdate(tool) {
 
 const tools = { home: () => home, call, el, iconButton, armDelete, disarmDelete, showStatus, showError, clearDialogMessages, showDoc, openDir, reloadLoaded }
 
+let versionsBound = false
+
 function bindOnce() {
   if (bound) return
   bound = true
@@ -807,7 +809,6 @@ function bindOnce() {
   bindAgents(tools)
   bindPlugins(tools)
 
-  document.getElementById('ccCheckVersionBtn')?.addEventListener('click', () => void reloadVersions())
   document.getElementById('ccMemoryBackupBtn')?.addEventListener('click', () => openDir(backupDir))
   document.getElementById('ccMemorySyncBtn')?.addEventListener('click', () => void syncRules())
   document.getElementById('ccMemorySaveBtn')?.addEventListener('click', () => void saveMemory())
@@ -822,7 +823,11 @@ function bindOnce() {
 
 /** 設定頁的 CLI 區用：面板搬過去了，邏輯留在這裡 */
 export function refreshVersionsSection() {
-  bindOnce()
+  // 設定頁沒有「AI 設定」那些元件，叫 bindOnce 會出錯，清單就不會開始查
+  if (!versionsBound) {
+    versionsBound = true
+    document.getElementById('ccCheckVersionBtn')?.addEventListener('click', () => void reloadVersions())
+  }
   if (!versions.length) void reloadVersions()
 }
 

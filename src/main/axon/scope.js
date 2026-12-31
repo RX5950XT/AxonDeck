@@ -7,12 +7,15 @@ const path = require('path')
 const { fileURLToPath } = require('url')
 const { isDarwin, isLinux, isWindows } = require('../platform')
 
-/** 導覽列在這個平台藏起來的頁（跟 main.css 的 `html[data-platform]` 規則一致） */
+/** 這個平台沒有的頁或區（跟 app.js 的 `initSettingsNav` 一致） */
 const HIDDEN_PAGES = isDarwin ? ['studio'] : []
+
+/** 住在設定頁裡、但可以直接切過去的區 */
+const SETTINGS_SECTIONS = Object.freeze(['studio', 'hands'])
 
 const NAV_PAGES = Object.freeze([
   'chat', 'axon', 'browser', 'explorer', 'stt', 'translate',
-  'speech', 'imagegen', 'studio', 'hands', 'sysmon', 'hfmodels', 'settings'
+  'speech', 'imagegen', 'sysmon', 'hfmodels', 'settings', ...SETTINGS_SECTIONS
 ].filter((page) => !HIDDEN_PAGES.includes(page)))
 
 /** 本機生圖（Miroxen）在 macOS 不開放；PDF 翻譯看有沒有能用的 Paddle */
@@ -34,4 +37,4 @@ function resolvePath(base, raw) {
   return path.resolve(base, clean)
 }
 
-module.exports = { NAV_PAGES, HAS_MIROXEN, HAS_PDF_TRANSLATE, HAS_HIDDEN_DESKTOP, HIDDEN_DESKTOP, HIDDEN_DESKTOP_TIP, SHELL, resolvePath }
+module.exports = { NAV_PAGES, SETTINGS_SECTIONS, HAS_MIROXEN, HAS_PDF_TRANSLATE, HAS_HIDDEN_DESKTOP, HIDDEN_DESKTOP, HIDDEN_DESKTOP_TIP, SHELL, resolvePath }

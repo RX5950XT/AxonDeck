@@ -1,0 +1,320 @@
+/* ===== 系統監控 ▸ 使用時長 =====
+   長條、深淺格、浮動數字與六色分類都是 codeusage.css 那一套（容器掛 .cu-root 就有）。 */
+
+.stime-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.stime-bar .btn-icon {
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--radius-sm);
+}
+
+.stime-bar .btn-icon:hover:not(:disabled) { background: var(--surface-hover); }
+.stime-bar .btn-icon:disabled { opacity: 0.35; }
+
+.stime-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.stime-date {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 148px;
+  height: var(--control-h);
+  padding: 0 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.stime-date:hover { background: var(--surface-hover); }
+.stime-date-icon { display: inline-flex; color: var(--accent-primary); }
+
+.stime-date:focus-visible,
+.stime-cat:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.stime-note {
+  flex: 1 1 120px;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stime-note.is-problem { color: var(--warning); }
+
+.stime-empty {
+  margin: 0 0 12px;
+  padding: 56px 16px;
+  border: 1px dashed var(--border-light);
+  border-radius: var(--radius-card);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.stime-empty[hidden],
+.stime-grid[hidden],
+.stime-card[hidden] { display: none; }
+
+/* --- 版面：左窄右寬，上下兩排 --- */
+
+.stime-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 2.4fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.stime-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+}
+
+.stime-card h2 {
+  margin: 0;
+  font-size: var(--title-sm);
+  font-weight: 700;
+}
+
+.stime-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.stime-card.is-trend { min-height: 270px; }
+
+/* 清單跟著右邊那張一樣高，多的在裡面捲 */
+.stime-card.is-list {
+  height: 0;
+  min-height: 100%;
+}
+
+.stime-card.is-when { min-height: 236px; }
+
+/* --- 總計 --- */
+
+.stime-top {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.stime-donut-box {
+  position: relative;
+  flex: none;
+  width: 148px;
+  height: 148px;
+}
+
+.stime-donut {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.stime-donut circle {
+  fill: none;
+  stroke-width: 11;
+}
+
+.stime-donut-track { stroke: var(--surface-subtle); }
+.stime-donut-arc { stroke: var(--c); }
+.stime-donut-arc:hover { stroke-width: 14; }
+
+.stime-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.stime-donut-center > strong {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.stime-donut-center > span {
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stime-facts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stime-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.stime-fact > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.stime-fact > strong {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stime-cats {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) max-content 40px;
+  gap: 2px 8px;
+}
+
+.stime-cat {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  height: 25px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: default;
+}
+
+.stime-cat:hover { background: var(--surface-hover); }
+
+/* 未分類：比「其他」再淡一階 */
+.is-m7 { --c: color-mix(in srgb, var(--text-tertiary) 28%, transparent); }
+
+/* --- 長條：選了某一小時，其他的淡掉 --- */
+
+.is-trend .cu-bar { max-width: 34px; }
+.is-trend .cu-col:disabled { cursor: default; }
+.is-trend .has-pick .cu-col:not(.is-picked) .cu-bar { opacity: 0.35; }
+
+/* --- 最常使用 --- */
+
+.stime-list {
+  display: grid;
+  flex: 1;
+  /* 頭尾兩欄多 8px：那是 .stime-row 的左右留白 */
+  grid-template-columns: 34px minmax(0, 1fr) max-content 46px;
+  align-content: start;
+  gap: 2px 10px;
+  min-height: 0;
+  margin: 0 -8px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.stime-row {
+  position: relative;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 8px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.stime-row:hover { background: var(--surface-hover); }
+
+.stime-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--c) 24%, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.stime-icon.has-image { background: none; }
+
+.stime-icon > img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+/* 細線長短＝跟第一名比，顏色＝分類 */
+.stime-meter {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  left: 44px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--c) var(--fill), var(--surface-subtle) var(--fill));
+}
+
+/* --- 一天的時間軸 --- */
+
+.stime-lanes {
+  display: grid;
+  grid-template-columns: minmax(70px, 130px) repeat(24, minmax(0, 1fr));
+  grid-auto-rows: 22px;
+  align-items: center;
+  gap: 4px 2px;
+  font-size: 12.5px;
+}
+
+.stime-lanes > .cu-cell {
+  height: 100%;
+  background: color-mix(in oklab, var(--c) var(--level, 0%), var(--surface-subtle));
+}
+
+.stime-lanes > .is-hour { grid-column: span 6; }
+
+.is-when .cu-hours {
+  grid-auto-rows: 28px;
+  gap: 3px;
+}
+
+@media (max-width: 960px) {
+  .stime-grid { grid-template-columns: minmax(0, 1fr); }
+  .stime-card.is-list { height: auto; min-height: 0; max-height: 420px; }
+  .stime-note { flex-basis: 100%; order: 1; text-align: left; }
+}

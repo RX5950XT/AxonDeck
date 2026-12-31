@@ -352,11 +352,6 @@ html[data-platform="darwin"] .sysmon-tab[data-subtab="fans"] {
   display: none;
 }
 
-/* macOS 沒有收音與鏡頭：虛擬鏡頭要 Apple 付費簽章的系統延伸功能，虛擬麥克風要另裝音訊驅動 */
-html[data-platform="darwin"] .nav-tab[data-page="studio"] {
-  display: none;
-}
-
 /* 視窗控制鈕 */
 .window-controls {
   display: flex;
@@ -501,9 +496,9 @@ body.is-maximized .win-btn#winMax {
   transition: none;
 }
 
-/* 錄音機或即時字幕在背景錄音中 */
-.nav-tab.is-recording { position: relative; }
-.nav-tab.is-recording::after {
+/* 錄音機、即時字幕或手勢滑鼠在背景開著 */
+:is(.nav-tab, .settings-nav-item).is-recording { position: relative; }
+:is(.nav-tab, .settings-nav-item).is-recording::after {
   content: '';
   position: absolute;
   top: 5px;
@@ -519,9 +514,9 @@ body.is-maximized .win-btn#winMax {
   opacity: 0.55;
 }
 
-/* 十三個分頁的完整文字要約 1690px，SI 頁右邊多兩顆收合鈕約 1770px；再窄就只留目前這頁的字，
+/* 十一個分頁的完整文字要約 1440px，SI 頁右邊多兩顆收合鈕約 1520px；再窄就只留目前這頁的字，
    其他只剩圖示（title 有全名），不然字會被擠成直排。加減分頁時這個數字要重量 */
-@media (max-width: 1780px) {
+@media (max-width: 1530px) {
   .nav-tab:not(.active) .nav-text {
     display: none;
   }
@@ -3743,9 +3738,7 @@ body:has(.ws-monaco .find-widget.visible) .workbench-hover-container {
 .ex-main,
 .ex-detail,
 .sysmon-stress-card,
-.stime-card,
-.stime-chart,
-.stime-cards .stime-metric {
+.stime-card {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-card);
   background: var(--surface-glass);
@@ -6770,6 +6763,10 @@ label.setting-row { cursor: pointer; }
 .setting-row-control { display: flex; align-items: center; gap: 8px; flex: none; }
 .setting-row-control.is-select { width: 200px; }
 .setting-row-control.is-select .custom-select { width: 100%; }
+/* 裝置名稱長、滑桿要好拉的列 */
+.setting-row-control.is-wide { width: min(280px, 100%); }
+.setting-row-control.is-wide .range-input { flex: 1; min-width: 0; }
+.setting-row-control.is-wide output { flex: none; width: 3ch; text-align: right; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .setting-row > .segmented { min-width: 184px; }
 .setting-row.is-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; }
 .setting-row-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0; }
@@ -6832,7 +6829,7 @@ label.setting-row { cursor: pointer; }
 #termPreviewStatus:empty { display: none; }
 @media (max-width: 640px) {
   .setting-row { flex-wrap: wrap; }
-  .setting-row-control.is-select { width: 100%; }
+  .setting-row-control.is-select, .setting-row-control.is-wide { width: 100%; }
 }
 
 /* ===== 生成圖片影像（內嵌 Miroxen 工作台，滿版）===== */

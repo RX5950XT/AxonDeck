@@ -10,6 +10,7 @@
  */
 
 import '../styles/sysmon.css'
+import '../styles/sysmon-overview.css'
 import { electronAPI } from './app.js'
 import { initCustomSelects } from './custom-select.js'
 import { showFanPanel, hideFanPanel } from './sysmon-fans.js'
@@ -548,7 +549,6 @@ function describeStorage(s, inv, sensors) {
   const summary = {
     id: 'storage',
     title: '儲存',
-    accent: 'var(--accent-hover)',
     sub: pdisks.length ? pdisks.map((d) => d.name).join('、') : '偵測中…',
     value: null,
     valueText: read + write >= 1024 ? fmtRate(read + write) : '閒置',
@@ -561,6 +561,8 @@ function describeStorage(s, inv, sensors) {
     viz: {
       kind: 'meters',
       label: '各硬碟讀寫速率',
+      // 長條是跟最快的那顆比，滿格不代表快滿了
+      relative: true,
       items: diskRows.map((d) => ({
         label: d.label,
         value: d.read + d.write,
@@ -692,7 +694,6 @@ function mergeGpuBlocks(list, nvCards) {
   return [{
     id: 'gpu',
     title: 'GPU',
-    accent: 'var(--success)',
     sub: list.map((d) => d.sub).join('、'),
     value: busiest,
     valueText: `${Math.round(busiest)}%`,
@@ -740,7 +741,6 @@ function describeBlocks(s, inv) {
     out.push({
       id: 'cpu',
       title: 'CPU',
-      accent: 'var(--accent-primary)',
       sub: cpu ? `${cpu.name} · ${cpu.cores} 核心 / ${cpu.threads} 執行緒` : '偵測中…',
       value: total,
       valueText: `${total.toFixed(1)}%`,
@@ -810,7 +810,6 @@ function describeBlocks(s, inv) {
     out.push({
       id: 'memory',
       title: '記憶體',
-      accent: 'var(--accent-warm)',
       sub: mods.length
         ? `${fmtBytes(total)} · ${mods.length} 條 ${[first.type, speed ? `${speed} MHz` : ''].filter(Boolean).join(' ')}`
         : fmtBytes(total),
@@ -914,7 +913,6 @@ function describeBlocks(s, inv) {
       pushGpu({
         id: `gpu${i}`,
         title: nvCards.length > 1 || i > 0 ? `GPU ${i + 1}` : 'GPU',
-        accent: 'var(--success)',
         sub: g.name,
         value: util,
         valueText: `${Math.round(util)}%`,
@@ -969,7 +967,6 @@ function describeBlocks(s, inv) {
     pushGpu({
       id: `gpu${idx}`,
       title: (nvCards.length + leftovers.length) > 1 ? `GPU ${idx + 1}` : 'GPU',
-      accent: 'var(--success)',
       sub: g.name,
       value: utilKnown ? pct : null,
       valueText: utilKnown ? `${Math.round(pct)}%` : DASH,
@@ -1001,7 +998,6 @@ function describeBlocks(s, inv) {
       id: 'gpu0',
       span: 2,
       title: 'GPU',
-      accent: 'var(--success)',
       sub: '未偵測到 GPU',
       value: null,
       valueText: DASH,
@@ -1025,7 +1021,6 @@ function describeBlocks(s, inv) {
     pushGpu({
       id: 'gpu0',
       title: 'GPU',
-      accent: 'var(--success)',
       sub: IS_MAC && inv ? 'Mac 顯示卡' : '偵測中…',
       value: pct,
       valueText: `${Math.round(pct)}%`,
@@ -1055,7 +1050,6 @@ function describeBlocks(s, inv) {
     out.push({
       id: 'network',
       title: '網路',
-      accent: 'var(--warning)',
       sub: online.length ? online.map((n) => n.connection || n.name).join('、') : '偵測中…',
       value: null,
       valueText: rx + tx >= 1024 ? fmtRate(rx + tx) : '閒置',
@@ -1068,6 +1062,7 @@ function describeBlocks(s, inv) {
       viz: {
         kind: 'meters',
         label: '各介面速率',
+        relative: true,
         // 速率沒有天花板，就用「這一輪最忙的那條」當滿格，看得出相對忙碌程度
         items: s.nets.map((n) => ({
           label: n.name,
@@ -1127,7 +1122,6 @@ function describeBlocks(s, inv) {
     out.push({
       id: 'board',
       title: '主機板',
-      accent: 'var(--accent-primary)',
       sub: board
         ? `${board.vendor} ${board.product}`.trim() || board.product || board.vendor
         : (inv?.platform === 'linux' ? (inv?.system?.vendor || inv?.system?.model ? `${inv.system.vendor || ''} ${inv.system.model || ''}`.trim() || '無法讀取 DMI' : '無法讀取 DMI（容器／虛擬機常見）') : '偵測中…'),
@@ -1197,7 +1191,6 @@ function describeBlocks(s, inv) {
       out.push({
         id: 'monitors',
         title: '顯示器',
-        accent: 'var(--success)',
         sub: monitors.length
           ? monitors.map((m) => m.name || m.vendor).join('、')
           : displays.map((d) => d.label || '顯示器').join('、'),
@@ -1263,7 +1256,6 @@ function describeBlocks(s, inv) {
     out.push({
       id: 'system',
       title: '系統',
-      accent: 'var(--accent-warm)',
       sub: osInfo
         ? (inv?.platform === 'linux' ? `${osInfo.caption} · 核心 ${osInfo.build}` : `${osInfo.caption} · 組建 ${osInfo.build}`)
         : '偵測中…',
@@ -1405,7 +1397,6 @@ function ensureBlock(desc) {
   const el = document.createElement('section')
   el.className = 'sysmon-block'
   el.dataset.block = desc.id
-  if (desc.accent) el.style.setProperty('--block-accent', desc.accent)
 
   const head = document.createElement('div')
   head.className = 'sysmon-block-head'
@@ -1427,16 +1418,11 @@ function ensureBlock(desc) {
   const value = document.createElement('span')
   value.className = 'sysmon-block-value'
 
-  head.append(title, stats, spark, value)
-
-  const gauge = document.createElement('div')
-  gauge.className = 'sysmon-gauge'
-  const gaugeFill = document.createElement('i')
-  gauge.appendChild(gaugeFill)
+  head.append(title, stats, value)
 
   const hero = document.createElement('div')
   hero.className = 'sysmon-block-hero'
-  hero.append(head, gauge)
+  hero.append(head, spark)
 
   const body = document.createElement('div')
   body.className = 'sysmon-block-body'
@@ -1446,11 +1432,10 @@ function ensureBlock(desc) {
   host.appendChild(el)
 
   const rail = createRailItem(desc.id)
-  if (desc.accent) rail.item.style.setProperty('--block-accent', desc.accent)
   $('sysmonRail')?.appendChild(rail.item)
 
   b = {
-    el, head, name, sub, stats, spark, value, gauge, gaugeFill, body, rail,
+    el, head, name, sub, stats, spark, value, body, rail,
     statFields: new Map(), sig: '', slots: null
   }
   blocks.set(desc.id, b)
@@ -1517,14 +1502,10 @@ function buildViz(viz, slots) {
     viz.values.forEach((_, i) => {
       const cell = document.createElement('span')
       cell.className = 'sysmon-corecell'
-      const label = document.createElement('i')
-      label.textContent = `#${i}`
-      const track = document.createElement('span')
-      track.className = 'sysmon-track'
-      const fill = document.createElement('b')
-      track.appendChild(fill)
+      cell.title = `執行緒 ${i}`
+      const fill = document.createElement('i')
       const pct = document.createElement('em')
-      cell.append(label, track, pct)
+      cell.append(fill, pct)
       grid.appendChild(cell)
       slots.push({ fill, text: pct })
     })
@@ -1556,7 +1537,7 @@ function updateViz(viz, slots) {
       const slot = slots[i]
       if (!slot) return
       const clamped = Math.max(0, Math.min(100, pct))
-      slot.fill.style.width = `${clamped}%`
+      slot.fill.style.setProperty('--level', String(clamped / 100))
       slot.fill.classList.toggle('is-hot', clamped >= 80)
       slot.text.textContent = `${Math.round(clamped)}%`
     })
@@ -1567,7 +1548,7 @@ function updateViz(viz, slots) {
     if (!slot) return
     const ratio = item.max > 0 ? Math.max(0, Math.min(1, item.value / item.max)) : 0
     slot.fill.style.width = `${ratio * 100}%`
-    slot.fill.classList.toggle('is-hot', ratio >= 0.85)
+    slot.fill.classList.toggle('is-hot', !viz.relative && ratio >= 0.85)
     slot.text.textContent = item.text
   })
 }
@@ -1737,25 +1718,23 @@ function renderBlocks() {
     // 標題列必須是單行（不然每塊高度會跳），所以放不下時靠 title 補完整內容
     b.sub.title = desc.sub
     b.value.textContent = desc.valueText
-    setStats(b, desc.stats)
+    // 讀不到的不要排一整排「—」
+    setStats(b, desc.stats.filter(([, text]) => text && text !== DASH))
     b.rail.name.textContent = desc.title
     b.rail.value.textContent = desc.valueText
     b.rail.sub.textContent = desc.sub
     b.rail.item.title = desc.sub ? `${desc.title}：${desc.sub}` : desc.title
 
-    if (desc.value == null) {
-      b.gauge.hidden = true
-      b.rail.gauge.hidden = true
-    } else {
-      b.gauge.hidden = false
-      b.rail.gauge.hidden = false
+    b.rail.gauge.hidden = desc.value == null
+    if (desc.value != null) {
       const pct = Math.max(0, Math.min(100, desc.value))
-      for (const fill of [b.gaugeFill, b.rail.fill]) {
-        fill.style.width = `${pct}%`
-        fill.classList.toggle('is-hot', pct >= 85)
-      }
+      b.rail.fill.style.width = `${pct}%`
+      b.rail.fill.classList.toggle('is-hot', pct >= 85)
     }
 
+    const open = desc.id === shownBlock
+    // 先顯示再畫：藏著的時候量不到寬度，畫出來會糊掉
+    b.el.classList.toggle('is-open', open)
     if (desc.spark) {
       b.spark.hidden = false
       drawSpark(b.spark, pushHistory(desc.spark.key, desc.spark.value), desc.spark.max)
@@ -1763,11 +1742,9 @@ function renderBlocks() {
       b.spark.hidden = true
     }
 
-    const open = desc.id === shownBlock
     b.rail.item.classList.toggle('active', open)
     if (open) b.rail.item.setAttribute('aria-current', 'true')
     else b.rail.item.removeAttribute('aria-current')
-    b.el.classList.toggle('is-open', open)
     b.body.hidden = !open
     if (!open) return
 
@@ -2186,6 +2163,7 @@ function startStress() {
 
   $('sysmonStressStart').disabled = true
   $('sysmonStressStop').disabled = false
+  paintStressTimers()
   // 視窗被遮住時 Chromium 會把這個 renderer 降級，GPU 負載會安靜地垮掉（實測掉到 3%）。
   // 只在測試期間關掉節流；`stopStress` 一定要打開回來
   void electronAPI.sysmon.gpuStress(true)
@@ -2208,9 +2186,8 @@ function startStress() {
     stress.frames += 1
     if (now - stress.lastFpsAt >= 500 && stat) {
       const fps = (stress.frames / ((now - stress.startedAt) / 1000)).toFixed(1)
-      const secs = Math.round((now - stress.startedAt) / 1000)
-      const extra = engines.length > 1 ? ` · ${engines.length} 個 GL 環境` : ''
-      stat.textContent = `執行中 · ${fps} FPS · 每 frame ${stress.passes} 次繪製／${stress.lastFrameMs.toFixed(0)}ms · ${secs}s${allocated ? ` · 已配置 ${allocated} MB VRAM` : ''}${extra}`
+      const extra = engines.length > 1 ? ` · ${engines.length} 張卡` : ''
+      stat.textContent = `執行中 · ${fps} FPS${allocated ? ` · 已佔用 ${allocated} MB` : ''}${extra}`
       stress.lastFpsAt = now
     }
     schedule(loop)
@@ -2234,6 +2211,7 @@ function stopStress(reason = '') {
   if (stop) stop.disabled = true
   const stat = $('sysmonStressStat')
   if (stat) stat.textContent = reason || '已停止。'
+  paintStressTimers()
 }
 
 // ===== CPU／記憶體壓力測試 =====
@@ -2258,9 +2236,10 @@ async function toggleCpuStress(run) {
   if (stop) stop.disabled = !cpu.running
   if (stat) {
     stat.textContent = cpu.running
-      ? `執行中 · ${cpu.threads} 條執行緒 · 5 分鐘後自動停止`
+      ? `執行中 · ${cpu.threads} 條執行緒`
       : '已停止。'
   }
+  paintStressTimers()
 }
 
 async function toggleMemStress(run) {
@@ -2280,15 +2259,37 @@ async function toggleMemStress(run) {
   const mem = res.data.memory
   if (start) start.disabled = mem.running
   if (stop) stop.disabled = !mem.running
+  paintStressTimers()
   if (stat) {
     if (!mem.running) stat.textContent = '已停止，記憶體已釋放。'
     else {
       const actual = mem.allocatedBytes / (1024 ** 3)
       // 配不到要求的量本身就是有用的資訊，不要默默少配
       stat.textContent = actual + 0.25 < gb
-        ? `已配置 ${actual.toFixed(2)} GB（可用記憶體不足，未達要求的 ${gb} GB）`
-        : `執行中 · 已配置 ${actual.toFixed(2)} GB · 5 分鐘後自動釋放`
+        ? `執行中 · 只佔用到 ${actual.toFixed(1)} GB（可用的不夠 ${gb} GB）`
+        : `執行中 · 已佔用 ${actual.toFixed(1)} GB`
     }
+  }
+}
+
+const STRESS_LIMIT_MS = 5 * 60 * 1000
+/** 停止鈕 id → 什麼時候開始跑的 @type {Map<string, number>} */
+const stressStarted = new Map()
+
+/** 三項壓力測試的 5 分鐘倒數：停止鈕能按就是在跑 */
+function paintStressTimers() {
+  for (const timer of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.stress-timer'))) {
+    const id = timer.dataset.stop || ''
+    const running = !(/** @type {HTMLButtonElement} */ ($(id))).disabled
+    timer.hidden = !running
+    if (!running) {
+      stressStarted.delete(id)
+      continue
+    }
+    if (!stressStarted.has(id)) stressStarted.set(id, Date.now())
+    const left = Math.max(0, STRESS_LIMIT_MS - (Date.now() - stressStarted.get(id)))
+    timer.querySelector('i').style.width = `${(left / STRESS_LIMIT_MS) * 100}%`
+    timer.querySelector('b').textContent = `剩 ${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`
   }
 }
 
@@ -2321,6 +2322,7 @@ function syncStressStatus() {
  */
 function renderStressGauges() {
   syncStressStatus()
+  paintStressTimers()
   const s = state.sample
   const diskHost = $('sysmonStressDisks')
   if (!diskHost || !s) return
@@ -2350,7 +2352,7 @@ function renderStressGauges() {
       // 尺規跟著看過的峰值走：不同機器的 SSD 差好幾倍，寫死上限不是滿格就是永遠貼底
       const peak = Math.max((diskPeaks.get(d.key) || 0) * 0.995, d.rate, 100 * 1024 * 1024)
       diskPeaks.set(d.key, peak)
-      return { key: d.key, label: d.label, value: d.rate, max: peak, text: d.rate >= 1024 ? fmtRate(d.rate) : '閒置' }
+      return { key: d.key, label: d.label, relative: true, value: d.rate, max: peak, text: d.rate >= 1024 ? fmtRate(d.rate) : '閒置' }
     })
   ]
 
@@ -2393,7 +2395,7 @@ function renderGaugeRow(host, items, slots, rebuildOnChange = false) {
     if (!slot) return
     const ratio = item.max > 0 ? Math.max(0, Math.min(1, item.value / item.max)) : 0
     slot.fill.style.width = `${ratio * 100}%`
-    slot.fill.classList.toggle('is-hot', ratio >= 0.85)
+    slot.fill.classList.toggle('is-hot', !item.relative && ratio >= 0.85)
     slot.text.textContent = item.text
   })
 }
@@ -2480,11 +2482,26 @@ async function runBench() {
     return
   }
   const d = res.data
-  showBenchResult(
-    `${drive}　序列寫入 ${d.writeMbPerSec.toFixed(1)} MB/s（含 fsync，實際落盤）\n` +
-    `序列讀取 ${d.readMbPerSec.toFixed(1)} MB/s（含系統快取）\n` +
-    `測試檔 ${d.sizeMb} MB，已刪除`
-  )
+  showBenchSpeeds([['寫入', d.writeMbPerSec, '真的寫進硬碟的速度'], ['讀取', d.readMbPerSec, '含系統快取，可能比硬碟本身快']])
+}
+
+/** @param {Array<[string, number, string]>} rows */
+function showBenchSpeeds(rows) {
+  const list = document.createElement('dl')
+  list.className = 'bench-speeds'
+  for (const [label, speed, note] of rows) {
+    const item = document.createElement('div')
+    const term = document.createElement('dt')
+    const value = document.createElement('dd')
+    const unit = document.createElement('small')
+    term.textContent = label
+    unit.textContent = 'MB/s'
+    value.append(Math.round(speed).toLocaleString(), unit)
+    item.title = note
+    item.append(term, value)
+    list.append(item)
+  }
+  $('sysmonBenchResult')?.replaceChildren(list)
 }
 
 function showBenchResult(text) {

@@ -62,6 +62,9 @@ function checkMessage({ text, files, images, quotes }) {
   return { text: clean, files: paths, pictures, quotes: refs }
 }
 
+/** Windows 會先拿這兩組去開視窗選單，頁面收不到；錄快捷鍵時由 main 先占住 */
+const SYSTEM_MENU_KEYS = isWindows ? ['Alt+Space', 'Alt+Shift+Space'] : []
+
 const nowText = () => new Date().toLocaleString('zh-TW', { dateStyle: 'full', timeStyle: 'short', hour12: false })
 
 /**
@@ -91,6 +94,9 @@ function createAxonService(deps) {
   let overlayVisible = false
   let snipping = false
   let activeHotkey = ''
+  let recordingHotkey = false
+  /** @type {string[]} */
+  let heldKeys = []
   /** @type {ReturnType<typeof import('./screen-glow').createScreenGlow> | null} */
   let glow = null
   /** @type {ReturnType<typeof import('./cua').createCua> | null} */
@@ -867,6 +873,20 @@ function createAxonService(deps) {
     }
   }
 
+  const onHotkey = (accelerator) => {
+    if (recordingHotkey) pageEmit({ type: 'hotkey', accelerator })
+    else getOverlay().toggle('type')
+  }
+
+  /** 設定頁正在錄快捷鍵：占住系統選單鍵，已設好的那組也改成回報給頁面、不開懸浮視窗 */
+  function recordHotkey(on) {
+    for (const key of heldKeys) deps.unregisterHotkey?.(key)
+    recordingHotkey = on === true
+    heldKeys = recordingHotkey
+      ? SYSTEM_MENU_KEYS.filter((key) => key !== activeHotkey && deps.registerHotkey?.(key, () => onHotkey(key)))
+      : []
+  }
+
   function applyHotkey(nextAcc) {
     const clean = String(nextAcc || '').trim()
     if (clean === activeHotkey) return
@@ -876,10 +896,10 @@ function createAxonService(deps) {
       activeHotkey = ''
     }
     if (!clean || !deps.registerHotkey) return
-    const ok = deps.registerHotkey(clean, () => getOverlay().toggle('type'))
+    const ok = deps.registerHotkey(clean, () => onHotkey(clean))
     if (!ok) {
       if (prev) {
-        if (deps.registerHotkey(prev, () => getOverlay().toggle('type'))) activeHotkey = prev
+        if (deps.registerHotkey(prev, () => onHotkey(prev))) activeHotkey = prev
       }
       // macOS 15 起，只用 Option／Shift 的組合系統可能不給
       if (isDarwin && !/Command|Control/.test(clean)) throw fail('HOTKEY_CONFLICT', '這組快捷鍵設不起來：macOS 可能不允許只用 Option 或 Shift，請加上 Command 或 Control')
@@ -946,7 +966,10 @@ function createAxonService(deps) {
 
   async function configure(patch) {
     ensureDisplayWatch()
-    if (patch && Object.hasOwn(patch, 'overlayHotkey')) applyHotkey(patch.overlayHotkey)
+    if (patch && Object.hasOwn(patch, 'overlayHotkey')) {
+      recordHotkey(false)
+      applyHotkey(patch.overlayHotkey)
+    }
     if (patch?.gazeEnabled) await gaze.ensureAssets()
     await library.configure(patch)
     if (patch && (Object.hasOwn(patch, 'wakeWordEnabled') || Object.hasOwn(patch, 'wakeWordPhrase') || Object.hasOwn(patch, 'wakeWordDevice'))) {
@@ -1069,6 +1092,7 @@ function createAxonService(deps) {
     },
     checkSchedules: () => schedule.check(),
     configure,
+    recordHotkey,
     resources,
     saveMemory: (text, base) => memory.save(text, base),
     setViewing: (id) => { viewing = typeof id === 'string' ? id : '' },
@@ -1076,6 +1100,7 @@ function createAxonService(deps) {
     setVoiceEmitter: (fn) => { pageVoiceEmit = fn },
     reveal: (id) => { wanted = id; pageEmit({ type: 'reveal', id }) },
     shutdown: async () => {
+      recordHotkey(false)
       if (activeHotkey && deps.unregisterHotkey) deps.unregisterHotkey(activeHotkey)
       activeHotkey = ''
       displayWatchOff?.()

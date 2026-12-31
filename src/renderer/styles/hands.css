@@ -1,27 +1,9 @@
-/* ── 手勢滑鼠正式版 ── 左側實況預覽＋同頁互動練習場，右側設定＋手勢指示燈 */
-#page-hands [hidden] { display: none !important; }
-#page-hands :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+/* ── 設定頁「手勢滑鼠」：列的排版用 main.css 的 .setting-row，這裡只留鏡頭畫面、手勢指示與練習場 ── */
+#set-hands [hidden] { display: none !important; }
+#set-hands :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+#set-hands .settings-card { container: hands-card / inline-size; }
+#handsState[data-live="true"] { color: var(--success); font-weight: 600; }
 
-.hands {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 356px);
-  gap: var(--page-gap);
-  align-items: start;
-  max-width: 1280px;
-  margin: 0 auto;
-  color: var(--text-primary);
-}
-
-.hands-head {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-}
-.hands-head-title { display: flex; align-items: center; gap: 10px; }
-.hands-head h2 { margin: 0; font-size: var(--title-lg); font-weight: 700; letter-spacing: -.01em; }
 .hands-badge {
   display: inline-flex;
   align-items: center;
@@ -39,14 +21,13 @@
   border-color: color-mix(in srgb, var(--success) 45%, transparent);
   background: color-mix(in srgb, var(--success) 10%, transparent);
 }
-.hands-power { display: inline-flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
 .hands-problem {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 14px;
+  margin-bottom: 12px;
   padding: 11px 14px;
   border-radius: var(--radius-md);
   border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
@@ -58,17 +39,9 @@
 .hands-problem[data-tone="note"] { border-color: var(--border-light); background: var(--surface-subtle); }
 .hands-problem .btn, .hands-practice-off .btn, .hands-speech-off .btn { flex: none; }
 
-.hands-main, .hands-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.hands-card {
-  padding: 16px 18px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-light);
-  background: var(--bg-secondary);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.hands-card h3 { margin: 0; font-size: var(--title-md); font-weight: 700; color: var(--text-primary); }
+/* 鏡頭畫面與手勢指示並排：比手勢時兩邊同時看得到 */
+.hands-live { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr); gap: 18px; align-items: center; padding: 4px 0 14px; }
+.hands-guide { min-width: 0; }
 
 /* 鏡頭舞台 */
 .hands-stage {
@@ -125,8 +98,10 @@
 }
 
 /* 同頁互動練習場 */
-.hands-practice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.hands-practice-title-row { display: flex; align-items: center; gap: 8px; }
+.hands-practice { display: flex; flex-direction: column; gap: 12px; }
+.hands-practice-head { display: flex; align-items: center; gap: 8px; }
+.hands-practice-head .settings-group-title { margin: 0; }
+.hands-practice-head .btn { margin-left: auto; }
 .hands-practice-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -338,18 +313,7 @@
 .hands-talk-text { grid-column: 1 / -1; min-height: 58px; padding: 8px 10px; font-size: 13px; user-select: text; }
 .hands-speech-off { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; grid-column: 1 / -1; color: var(--text-primary); font-size: 12.5px; line-height: 1.5; }
 
-/* 右側控制與手勢一覽 */
-.hands-controls { gap: 10px; }
-.hands-field-wrap { display: flex; flex-direction: column; gap: 4px; }
-.hands-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; font-size: 13.5px; font-weight: 500; }
-.hands-field > span:first-child { flex: none; color: var(--text-primary); }
-.hands-field .select, .hands-field .custom-select { flex: 1 1 160px; max-width: 210px; min-width: 0; }
-.hands-range { display: flex; align-items: center; gap: 10px; flex: 1 1 160px; max-width: 210px; }
-.hands-range .range-input { flex: 1; min-width: 0; }
-.hands-range output { flex: none; width: 3ch; text-align: right; color: var(--text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.hands-share-note:empty { display: none; }
-.hands-share-note { font-size: 11.5px; color: var(--text-tertiary); line-height: 1.45; }
-
+/* 手勢一覽 */
 .hands-moves { margin: 0; display: flex; flex-direction: column; }
 .hands-moves > div {
   display: flex;
@@ -370,9 +334,9 @@
 .hands-moves > div[data-on="true"] { background: var(--accent-soft); }
 .hands-moves > div[data-on="true"] dt { color: var(--text-primary); font-weight: 500; }
 .hands-moves > div[data-on="true"] .hands-move-dot { background: var(--accent-primary); }
-.hands-hint { margin: 2px 0 0; color: var(--text-tertiary); font-size: 12px; line-height: 1.5; }
+.hands-hint { margin: 8px 8px 0; color: var(--text-tertiary); font-size: 12px; line-height: 1.5; }
 
-@media (max-width: 960px) { .hands { grid-template-columns: minmax(0, 1fr); } }
+@container hands-card (max-width: 680px) { .hands-live { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) {
   .hands-step-tab, .hands-target-btn, .hands-drag-zone, .hands-right-pad, .hands-pose-card, .hands-moves > div, .hands-scroll-bar { transition: none; }
 }

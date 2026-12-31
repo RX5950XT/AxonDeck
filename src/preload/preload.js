@@ -830,6 +830,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     cancelSchedule: (id) => ipcRenderer.invoke('axon:cancelSchedule', id),
     tuneSchedule: (id, action) => ipcRenderer.invoke('axon:tuneSchedule', id, action),
     configure: (patch) => ipcRenderer.invoke('axon:configure', patch),
+    recordHotkey: (on) => ipcRenderer.invoke('axon:recordHotkey', on),
     resources: () => ipcRenderer.invoke('axon:resources'),
     saveMemory: (text, base) => ipcRenderer.invoke('axon:saveMemory', text, base),
     viewing: (id) => ipcRenderer.invoke('axon:viewing', id || ''),
@@ -866,15 +867,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // ===== 使用時長（Tai 相容庫）=====
-  // kind／range／date 是白名單；路徑與 SQL 不出 renderer。
+  // kind 與日期在 main 驗過；執行檔路徑與 SQL 不出 main。
   screentime: {
     status: () => ipcRenderer.invoke('screentime:status'),
-    /** @param {{ kind?: 'app'|'web', range?: 'day'|'week'|'month'|'year', date?: string }} q */
-    stats: (q) => ipcRenderer.invoke('screentime:stats', q || {}),
+    /** @param {{ kind: 'app'|'web', from: string, to: string }} q 日期 YYYY-MM-DD，含頭尾 */
+    insight: (q) => ipcRenderer.invoke('screentime:insight', q),
+    /** @param {number[]} ids 應用編號 @returns 編號 → 圖示 data URL */
+    icons: (ids) => ipcRenderer.invoke('screentime:icons', ids),
     /** @param {{ kind?: 'app'|'web', stamp?: string }} q */
     drill: (q) => ipcRenderer.invoke('screentime:drill', q || {}),
-    /** @param {{ kind?: 'app'|'web', range?: 'day'|'week'|'month'|'year', date?: string }} q */
-    exportCsv: (q) => ipcRenderer.invoke('screentime:export', q || {}),
+    /** @param {{ kind: 'app'|'web', from: string, to: string }} q */
+    exportCsv: (q) => ipcRenderer.invoke('screentime:export', q),
     openFolder: () => ipcRenderer.invoke('screentime:openFolder')
   },
 

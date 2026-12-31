@@ -286,15 +286,12 @@ function queryDrill(db, q) {
 /**
  * 匯出目前選取範圍的明細（不分頁）。
  * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ kind: 'app'|'web', range: 'day'|'week'|'month'|'year', date: string }} q
+ * @param {{ kind: 'app'|'web', from: string, to: string }} q 日期 `YYYY-MM-DD`，含頭尾
  */
 function queryExport(db, q) {
   const kind = q?.kind === 'web' ? 'web' : 'app'
-  const range = ['day', 'week', 'month', 'year'].includes(q?.range) ? q.range : 'day'
-  const cursor = q?.date ? new Date(`${q.date}T00:00:00`) : new Date()
-  const bounds = rangeBounds(range, Number.isFinite(cursor.getTime()) ? cursor : new Date())
-  const start = stampDay(bounds.start)
-  const end = range === 'day' ? stampEnd(bounds.start) : stampDay(bounds.end).slice(0, 10) + ' 23:59:59'
+  const start = `${q.from} 00:00:00`
+  const end = `${q.to} 23:59:59`
   if (kind === 'web') {
     const rows = db.prepare(`
       SELECT l.LogTime AS time, s.Title AS name, s.Alias AS alias, s.Domain AS domain,

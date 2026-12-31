@@ -1,0 +1,218 @@
+/* ===== 系統監控 ▸ 效能與壓力測試 =====
+   上面即時卡，下面切換「壓力測試」與「效能調整」。 */
+
+.oc-notices:not(:empty) { display: grid; gap: 6px; margin-bottom: 12px; }
+
+.oc-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.oc-note-warn {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--text-primary);
+}
+
+/* ── 即時卡 ── */
+
+.oc-dash {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 12px;
+}
+
+.oc-live-card,
+.oc-strip,
+.sysmon-stress-card,
+.oc-card {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-card);
+  background: var(--surface-glass);
+}
+
+.oc-live-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.oc-live-head h3 { flex: none; margin: 0; font-size: 15px; font-weight: 600; }
+
+.oc-live-head span {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oc-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
+.oc-tile { display: grid; gap: 2px; min-width: 0; }
+.oc-tile-label { color: var(--text-secondary); font-size: 12px; }
+.oc-tile-value { white-space: nowrap; }
+.oc-tile strong { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.oc-tile i { margin-left: 3px; color: var(--text-secondary); font-size: 12px; font-style: normal; }
+.oc-tile svg { display: block; width: 100%; height: 36px; margin-top: 6px; border-bottom: 1px solid var(--border-light); }
+.oc-tile polyline { fill: none; stroke: var(--accent-primary); stroke-width: 1.75; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.oc-tile polygon { fill: var(--accent-primary); fill-opacity: 0.12; }
+.oc-tile.is-hot strong { color: var(--warning); }
+.oc-tile.is-hot polyline { stroke: var(--warning); }
+.oc-tile.is-hot polygon { fill: var(--warning); }
+
+.oc-cores-live { display: flex; gap: 4px; height: 26px; margin-top: 14px; }
+.oc-cores-live[hidden] { display: none; }
+
+.oc-cores-live span {
+  flex: 1;
+  height: 100%;
+  max-width: 14px;
+  border-radius: 3px;
+  background: linear-gradient(to top, var(--accent-primary) calc(var(--level, 0) * 100%), var(--surface-hover) 0);
+}
+
+.oc-live-facts { margin: 12px 0 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.oc-live-facts:empty { display: none; }
+
+.oc-strip { margin-top: 12px; padding: 12px 16px; }
+
+/* ── 切換列 ── */
+
+.oc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 18px 0 12px;
+}
+
+.oc-status { color: var(--text-secondary); font-size: 13px; }
+.oc-tune-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+.oc-hint { flex: 1; margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+
+/* ── 壓力測試 ── */
+
+.sysmon-stress-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.sysmon-stress-card { display: flex; flex-direction: column; gap: 10px; }
+.sysmon-stress-card h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.sysmon-stress-desc { margin: -6px 0 2px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.sysmon-stress-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sysmon-stress-row > label { flex: 0 0 72px; color: var(--text-secondary); font-size: 13px; }
+.sysmon-stress-row > input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent-primary); }
+.sysmon-stress-row > .custom-select { flex: 1; min-width: 0; }
+.sysmon-stress-row > output { min-width: 54px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+
+.sysmon-stress-actions { display: flex; align-items: center; gap: 12px; margin-top: auto; padding-top: 4px; }
+.sysmon-stress-actions .btn { flex: none; min-width: 88px; }
+/* 開始與停止看起來是同一顆：能停的時候只留停止，不能停就收起來 */
+.sysmon-stress-actions .btn-secondary:disabled,
+.sysmon-stress-actions .btn-primary:has(+ .btn-secondary:not(:disabled)) { display: none; }
+.sysmon-stress-stat { min-width: 0; color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.4; }
+
+/* 5 分鐘倒數 */
+.stress-timer { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.stress-timer[hidden] { display: none; }
+.stress-timer > span { flex: 1; height: 4px; border-radius: 2px; background: var(--surface-hover); overflow: hidden; }
+.stress-timer i { display: block; height: 100%; border-radius: 2px; background: var(--accent-primary); transition: width 1s linear; }
+
+.sysmon-gpu-pick { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.sysmon-gpu-pick[hidden] { display: none; }
+.sysmon-gpu-pick label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.sysmon-gpu-pick input { accent-color: var(--accent-primary); }
+
+.sysmon-bench-result { color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.sysmon-bench-result:empty { display: none; }
+.bench-speeds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
+.bench-speeds dt { font-size: 12px; }
+.bench-speeds dd { margin: 0; color: var(--text-primary); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bench-speeds dd small { margin-left: 3px; color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+
+/* ── 效能調整 ── */
+
+.oc-layout,
+.oc-gpu-host { display: grid; gap: 12px; align-items: start; min-width: 0; }
+.oc-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.oc-card { display: grid; gap: 12px; }
+.oc-card-head { display: flex; align-items: baseline; gap: 10px; }
+.oc-card h2 { flex: none; margin: 0; font-size: 15px; font-weight: 600; }
+.oc-card-hint { color: var(--text-secondary); font-size: 13px; overflow-wrap: anywhere; }
+.oc-sliders { display: grid; }
+.oc-empty { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+
+.oc-fold { border-top: 1px solid var(--border-light); }
+.oc-fold[hidden] { display: none; }
+
+.oc-fold-sum {
+  padding: 11px 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.oc-fold-sum::-webkit-details-marker { display: none; }
+
+.oc-fold-sum::before {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 10px;
+  border-right: 2px solid var(--text-tertiary);
+  border-bottom: 2px solid var(--text-tertiary);
+  content: "";
+  transform: rotate(-45deg);
+  transition: transform 0.16s var(--ease-out);
+  vertical-align: 2px;
+}
+
+.oc-fold[open] > .oc-fold-sum::before { transform: rotate(45deg); }
+.oc-fold-sum:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+.oc-fold-body { display: grid; gap: 4px; padding-bottom: 12px; }
+
+/* 一項一列：名稱、滑桿、數值 */
+.oc-slider {
+  display: grid;
+  grid-template-columns: minmax(96px, 0.8fr) minmax(0, 1.4fr) 84px;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+
+.oc-slider-head { display: contents; }
+.oc-slider-label { color: var(--text-secondary); font-size: 13px; line-height: 1.35; }
+.oc-slider-out { grid-column: 3; grid-row: 1; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.oc-range { grid-column: 2; grid-row: 1; width: 100%; accent-color: var(--accent-primary); }
+
+.oc-select {
+  grid-column: 2 / -1;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.oc-cores { display: grid; }
+
+.oc-vf { display: block; width: 100%; height: 190px; touch-action: none; }
+.oc-vf-line { fill: none; stroke: var(--accent-primary); stroke-width: 2; }
+.oc-vf-axis { fill: var(--text-tertiary); font-size: 9px; }
+.oc-vf-point { fill: var(--surface-solid); stroke: var(--accent-primary); stroke-width: 1.5; cursor: ns-resize; }
+.oc-vf-read { margin: 4px 0 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .oc-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 560px) {
+  .oc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

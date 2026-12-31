@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="./styles/themes.css" />
     <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat browser axon" />
     <link rel="stylesheet" href="./styles/main.css" />
+    <link rel="stylesheet" href="./styles/studio.css" data-page-style="settings" />
+    <link rel="stylesheet" href="./styles/hands.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/theme-deepseek.css" />
     <link rel="stylesheet" href="./styles/theme-nailong.css" />
   </head>
@@ -57,14 +59,6 @@
           <button class="nav-tab" data-page="imagegen" title="生成圖片影像" aria-label="生成圖片影像">
             <span class="nav-icon" data-icon="image"></span>
             <span class="nav-text">生成圖片影像</span>
-          </button>
-          <button class="nav-tab" data-page="studio" title="收音與鏡頭" aria-label="收音與鏡頭">
-            <span class="nav-icon" data-icon="webcam"></span>
-            <span class="nav-text">收音與鏡頭</span>
-          </button>
-          <button class="nav-tab" data-page="hands" title="手勢滑鼠" aria-label="手勢滑鼠">
-            <span class="nav-icon" data-icon="pointer"></span>
-            <span class="nav-text">手勢滑鼠</span>
           </button>
           <button class="nav-tab" data-page="sysmon" title="系統監控" aria-label="系統監控">
             <span class="nav-icon" data-icon="activity"></span>
@@ -1804,177 +1798,7 @@
             </div>
           </section>
 
-          <section id="page-hands" class="page" aria-label="手勢滑鼠">
-            <div class="hands">
-              <header class="hands-head">
-                <div class="hands-head-title">
-                  <h2>手勢滑鼠</h2>
-                  <span id="handsState" class="hands-badge" role="status">已關閉</span>
-                </div>
-                <label class="hands-power">
-                  <span>用手控制滑鼠</span>
-                  <input type="checkbox" class="switch" id="handsOn" disabled />
-                </label>
-              </header>
-              <div id="handsProblem" class="hands-problem" role="alert" hidden>
-                <span id="handsProblemText"></span>
-                <button type="button" id="handsProblemBtn" class="btn btn-secondary btn-sm">再試一次</button>
-              </div>
-              <div class="hands-main">
-                <div class="hands-stage">
-                  <canvas id="handsView" aria-label="鏡頭看到的手"></canvas>
-                  <span id="handsLivePose" class="hands-live-pill" hidden></span>
-                  <span id="handsStats" class="hands-live-stats" hidden></span>
-                  <div id="handsStageHint" class="hands-stage-empty">
-                    <p>伸出食指當滑鼠；畫面不離開本機</p>
-                    <p id="handsDownloadNote"></p>
-                    <button type="button" id="handsStartBtn" class="btn btn-primary btn-sm">開啟手勢滑鼠</button>
-                  </div>
-                </div>
-                <section class="hands-card hands-practice" aria-labelledby="handsPracticeTitle">
-                  <header class="hands-practice-head">
-                    <div class="hands-practice-title-row">
-                      <h3 id="handsPracticeTitle">互動練習</h3>
-                      <span id="handsPracticeScore" class="hands-badge">0 / 5</span>
-                    </div>
-                    <button type="button" id="handsPracticeReset" class="btn btn-secondary btn-sm">重練</button>
-                  </header>
-                  <div id="handsPracticeOff" class="hands-practice-off">
-                    <span id="handsPracticeOffText">開啟後就能練習</span>
-                    <button type="button" id="handsPracticeStart" class="btn btn-secondary btn-sm">開啟</button>
-                  </div>
-                  <nav id="handsPracticeTabs" class="hands-practice-tabs" role="tablist" aria-label="練習關卡">
-                    <button type="button" class="hands-step-tab is-active" role="tab" id="handsStep-click" data-step="click" aria-controls="handsArena" aria-selected="true"><span class="hands-step-dot"></span>點擊</button>
-                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-drag" data-step="drag" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>拖曳</button>
-                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-scroll" data-step="scroll" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>滾動</button>
-                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-right" data-step="right" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>右鍵</button>
-                    <button type="button" class="hands-step-tab" role="tab" id="handsStep-lift" data-step="lift" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>提起與語音</button>
-                  </nav>
-                  <p id="handsPracticePrompt" class="hands-practice-prompt" aria-live="polite"></p>
-                  <div id="handsArena" class="hands-arena" role="tabpanel" aria-labelledby="handsStep-click"></div>
-                </section>
-              </div>
-              <aside class="hands-side">
-                <section class="hands-card hands-controls" aria-label="手勢設定">
-                  <label class="hands-field">
-                    <span>游標速度</span>
-                    <span class="hands-range">
-                      <input type="range" class="range-input" id="handsSpeed" min="0" max="100" value="50" />
-                      <output id="handsSpeedOut">50</output>
-                    </span>
-                  </label>
-                  <div class="hands-field-wrap">
-                    <label class="hands-field">
-                      <span>追蹤鏡頭</span>
-                      <select class="select" id="handsCamera" disabled><option value="">讀取鏡頭中…</option></select>
-                    </label>
-                    <small id="handsCameraNote" class="hands-share-note"></small>
-                  </div>
-                </section>
-                <section class="hands-card hands-guide" aria-label="手勢一覽">
-                  <h3>手勢一覽</h3>
-                  <dl id="handsMoves" class="hands-moves">
-                    <div data-state="point"><dt><span class="hands-move-dot"></span>食指指著螢幕</dt><dd>移動游標</dd></div>
-                    <div data-state="press"><dt><span class="hands-move-dot"></span>拇指按下去再放開</dt><dd>左鍵／連點</dd></div>
-                    <div data-state="drag hold"><dt><span class="hands-move-dot"></span>拇指按住再移動（握拳可換位置）</dt><dd>拖曳搬運</dd></div>
-                    <div data-state="scroll"><dt><span class="hands-move-dot"></span>食指中指一起伸上下移</dt><dd>頁面滾動</dd></div>
-                    <div data-state="right"><dt><span class="hands-move-dot"></span>兩指伸著，拇指按一下</dt><dd>右鍵點擊</dd></div>
-                    <div data-state="lift"><dt><span class="hands-move-dot"></span>手張開</dt><dd>提起暫停</dd></div>
-                    <div data-state="talk"><dt><span class="hands-move-dot"></span>打電話手勢（拇指小指伸）</dt><dd>語音輸入</dd></div>
-                  </dl>
-                  <p class="hands-hint"><kbd class="keycap">Esc</kbd> <kbd class="keycap">Esc</kbd> 停止　碰真滑鼠暫停 2 秒</p>
-                </section>
-              </aside>
-            </div>
-          </section>
           <!-- 系統監控 -->
-          <section id="page-studio" class="page" aria-label="收音與鏡頭">
-            <div class="studio">
-              <p id="studioNotice" class="studio-notice" role="status" hidden></p>
-              <!-- 左：鏡頭 -->
-              <section id="studioCamera" class="studio-panel" aria-labelledby="studioCameraTitle">
-                <header class="studio-head">
-                  <h2 id="studioCameraTitle">鏡頭</h2>
-                  <p id="studioCameraState" class="studio-state" role="status"></p>
-                  <label class="studio-power"><span>使用虛擬鏡頭</span><input type="checkbox" class="switch" id="studioCameraOn" disabled /></label>
-                </header>
-                <ul id="studioCameraSetup" class="studio-setup" hidden>
-                  <li data-step="download"><span class="studio-step-text"><strong>下載去背與找臉模型</strong><span id="studioCameraSize"></span></span><button type="button" class="btn btn-primary btn-sm" data-action="download-camera">下載</button></li>
-                  <li data-step="install"><span class="studio-step-text"><strong>安裝虛擬鏡頭</strong><span>Windows 會問一次要不要允許</span></span><button type="button" class="btn btn-primary btn-sm" data-action="install-camera">安裝</button></li>
-                </ul>
-                <p id="studioCameraProblem" class="studio-problem" role="alert" hidden></p>
-                <div class="studio-stage" id="studioStage">
-                  <img id="studioPreview" alt="鏡頭預覽" hidden />
-                  <p id="studioStageHint">預覽只有你看得到</p>
-                </div>
-                <div class="studio-stage-bar">
-                  <button type="button" class="btn btn-secondary btn-sm" id="studioPreviewBtn" aria-pressed="false" disabled>開啟預覽</button>
-                  <span id="studioStats" class="studio-stats"></span>
-                </div>
-                <div class="studio-fields">
-                  <div class="studio-field studio-wide">
-                    <span class="studio-label" id="studioBackgroundLabel">背景</span>
-                    <div id="studioBackground" class="studio-switch" role="radiogroup" aria-labelledby="studioBackgroundLabel">
-                      <button type="button" role="radio" data-value="none">不處理</button>
-                      <button type="button" role="radio" data-value="blur">模糊</button>
-                      <button type="button" role="radio" data-value="image">圖片</button>
-                      <button type="button" role="radio" data-value="color">純色</button>
-                    </div>
-                  </div>
-                  <label class="studio-field" data-for="blur"><span class="studio-label">模糊程度</span><span class="studio-range"><input type="range" class="range-input" min="0" max="100" data-kind="camera" data-key="blur" /><output></output></span></label>
-                  <div class="studio-field" data-for="image"><span class="studio-label">背景圖片</span><span class="studio-picture"><img id="studioThumb" alt="目前的背景圖片" hidden /><button type="button" class="btn btn-secondary btn-sm" id="studioPickImage">選擇圖片</button></span></div>
-                  <label class="studio-field" data-for="color"><span class="studio-label">背景顏色</span><input type="color" class="studio-color" data-kind="camera" data-key="color" /></label>
-                  <label class="studio-field"><span class="studio-label">自動置中</span><input type="checkbox" class="switch" data-kind="camera" data-key="follow" /></label>
-                  <label class="studio-field" data-for="follow"><span class="studio-label">取景遠近</span><span class="studio-range"><input type="range" class="range-input" min="0" max="100" data-kind="camera" data-key="framing" /><output></output></span></label>
-                  <label class="studio-field"><span class="studio-label">使用的鏡頭</span><select class="select" data-kind="camera" data-key="camera"></select></label>
-                </div>
-                <p id="studioCameraUse" class="studio-hint" hidden></p>
-                <details class="studio-more">
-                  <summary>進階設定</summary>
-                  <div class="studio-fields">
-                    <label class="studio-field"><span class="studio-label">去背品質</span><select class="select" data-kind="camera" data-key="quality"><option value="auto">自動</option><option value="gpu">高品質（用顯示卡）</option><option value="light">輕量（用處理器）</option></select></label>
-                    <label class="studio-field" data-for="gpu"><span class="studio-label">顯示卡</span><select class="select" data-kind="camera" data-key="gpu"></select></label>
-                    <label class="studio-field"><span class="studio-label">左右翻轉</span><input type="checkbox" class="switch" data-kind="camera" data-key="mirror" /></label>
-                    <div class="studio-field" id="studioShareCamera"><span class="studio-label">多個程式同時用</span><button type="button" class="btn btn-secondary btn-sm" data-action="camera-settings">開啟 Windows 設定</button></div>
-                    <div class="studio-field" id="studioRemoveCamera"><span class="studio-label">虛擬鏡頭</span><button type="button" class="btn btn-secondary btn-sm" data-action="uninstall-camera">從這台電腦移除</button></div>
-                  </div>
-                  <p id="studioShareHint" class="studio-hint">AxonDeck Camera › 進階相機選項 › 允許多個應用程式同時使用</p>
-                </details>
-              </section>
-              <!-- 右：麥克風 -->
-              <section id="studioMic" class="studio-panel" aria-labelledby="studioMicTitle">
-                <header class="studio-head">
-                  <h2 id="studioMicTitle">麥克風</h2>
-                  <p id="studioMicState" class="studio-state" role="status"></p>
-                  <label class="studio-power"><span>使用降噪麥克風</span><input type="checkbox" class="switch" id="studioMicOn" disabled /></label>
-                </header>
-                <ul id="studioMicSetup" class="studio-setup" hidden>
-                  <li data-step="download"><span class="studio-step-text"><strong>下載降噪模型</strong><span id="studioMicSize"></span></span><button type="button" class="btn btn-primary btn-sm" data-action="download-mic">下載</button></li>
-                  <li data-step="install"><span class="studio-step-text"><strong>安裝虛擬麥克風</strong><span id="studioCableHint">Windows 會問一次要不要允許。裝好後，Discord 等軟體的麥克風清單會多一支「AxonDeck 麥克風」。驅動是 VB-Audio 的 VB-CABLE，從官網下載；它是捐贈軟體、不是開源，覺得好用可以到 <button type="button" class="studio-link" data-action="cable-page">www.vb-cable.com</button> 支持作者。</span></span><button type="button" class="btn btn-primary btn-sm" data-action="install-cable">安裝</button></li>
-                </ul>
-                <p id="studioMicProblem" class="studio-problem" role="alert" hidden></p>
-                <div class="studio-meters" id="studioMeters" hidden>
-                  <div><span>原本的聲音</span><span class="studio-meter" id="studioMeterIn"><i></i></span></div>
-                  <div><span>處理後</span><span class="studio-meter" id="studioMeterOut"><i></i></span></div>
-                </div>
-                <div class="studio-sample">
-                  <button type="button" class="btn btn-secondary" id="studioSampleBtn" disabled>錄 5 秒試聽</button>
-                  <p id="studioSampleHint" class="studio-hint">比較處理前後；錄音不會存檔</p>
-                  <div id="studioSampleResult" class="studio-sample-result" hidden>
-                    <label><span>處理前</span><audio id="studioBefore" controls></audio></label>
-                    <label><span>處理後</span><audio id="studioAfter" controls></audio></label>
-                  </div>
-                </div>
-                <div class="studio-fields">
-                  <label class="studio-field"><span class="studio-label">降噪強度</span><span class="studio-range"><input type="range" class="range-input" min="0" max="100" data-kind="mic" data-key="strength" /><output></output></span></label>
-                  <label class="studio-field"><span class="studio-label">自動調整音量</span><input type="checkbox" class="switch" data-kind="mic" data-key="autoLevel" /></label>
-                  <label class="studio-field"><span class="studio-label">使用的麥克風</span><select class="select" data-kind="mic" data-key="input"></select></label>
-                </div>
-                <p id="studioMicUse" class="studio-hint" hidden></p>
-              </section>
-            </div>
-          </section>
-
           <section id="page-sysmon" class="page">
             <div class="sysmon-shell">
               <!-- 頂排：左子分頁、右操作 -->
@@ -2022,49 +1846,65 @@
                 </div>
               </div>
 
-              <!-- 使用時長：Tai 相容的應用／網站累積時長 -->
-              <div id="sysmon-screentime" class="sysmon-panel" role="tabpanel">
+              <!-- 使用時長：選一段日期，底下全部一起換（sysmon-screentime.js、screentime-charts.js） -->
+              <div id="sysmon-screentime" class="sysmon-panel cu-root" role="tabpanel">
                 <div class="stime-bar">
-                  <div class="sysmon-tabs" id="stimeKind" role="tablist" aria-label="應用或網站">
-                    <button type="button" class="sysmon-tab active" data-kind="app" aria-selected="true">應用</button>
-                    <button type="button" class="sysmon-tab" data-kind="web" aria-selected="false">網站</button>
+                  <div class="sysmon-tabs" id="stimeKind" role="group" aria-label="應用或網站">
+                    <button type="button" class="sysmon-tab active" data-kind="app" aria-pressed="true">應用</button>
+                    <button type="button" class="sysmon-tab" data-kind="web" aria-pressed="false">網站</button>
                   </div>
-                  <div class="sysmon-tabs" id="stimeRange" role="tablist" aria-label="時間範圍">
-                    <button type="button" class="sysmon-tab active" data-range="day" aria-selected="true">日</button>
-                    <button type="button" class="sysmon-tab" data-range="week" aria-selected="false">週</button>
-                    <button type="button" class="sysmon-tab" data-range="month" aria-selected="false">月</button>
-                    <button type="button" class="sysmon-tab" data-range="year" aria-selected="false">年</button>
+                  <div class="sysmon-tabs" id="stimeUnit" role="group" aria-label="一次看多長">
+                    <button type="button" class="sysmon-tab active" data-unit="day" aria-pressed="true">日</button>
+                    <button type="button" class="sysmon-tab" data-unit="week" aria-pressed="false">週</button>
+                    <button type="button" class="sysmon-tab" data-unit="month" aria-pressed="false">月</button>
+                    <button type="button" class="sysmon-tab" data-unit="year" aria-pressed="false">年</button>
                   </div>
                   <div class="stime-nav">
-                    <button type="button" id="stimePrev" class="btn btn-secondary btn-sm" aria-label="上一段">‹</button>
-                    <span id="stimeDateLabel" class="stime-date">—</span>
-                    <button type="button" id="stimeNext" class="btn btn-secondary btn-sm" aria-label="下一段">›</button>
+                    <button type="button" id="stimePrev" class="btn-icon" data-ic="back" title="上一段" aria-label="上一段"></button>
+                    <button type="button" id="stimeDate" class="stime-date" aria-haspopup="dialog" title="用日曆選日期">
+                      <span class="stime-date-icon" data-ic="calendar" aria-hidden="true"></span><span id="stimeDateText">今天</span>
+                    </button>
+                    <button type="button" id="stimeNext" class="btn-icon" data-ic="forward" title="下一段" aria-label="下一段"></button>
                   </div>
-                  <span class="stime-bar-spacer"></span>
-                  <button type="button" id="stimeExport" class="btn btn-secondary btn-sm">匯出 CSV</button>
-                  <button type="button" id="stimeFolder" class="btn btn-secondary btn-sm">資料夾</button>
+                  <span id="stimeNote" class="stime-note" role="status"></span>
+                  <button type="button" id="stimeExport" class="btn-icon" data-ic="download" title="匯出 CSV" aria-label="匯出 CSV"></button>
+                  <button type="button" id="stimeFolder" class="btn-icon" data-ic="folder" title="打開資料夾" aria-label="打開資料夾"></button>
                 </div>
-                <p id="stimeNote" class="stime-hint hidden" role="status"></p>
-                <div id="stimeCards" class="stime-cards"></div>
-                <div id="stimeChart" class="stime-chart" role="img" aria-label="時長柱狀圖">
-                  <div id="stimeTip" class="stime-tip" hidden role="tooltip"></div>
-                </div>
-                <section id="stimeDrillWrap" class="stime-card hidden">
-                  <header class="stime-card-head">
-                    <h2 id="stimeDrillTitle">此時段</h2>
-                  </header>
-                  <div id="stimeDrill" class="stime-list"></div>
-                </section>
-                <div class="stime-split">
-                  <section class="stime-card">
-                    <header class="stime-card-head"><h2>最常使用</h2></header>
+                <p id="stimeEmpty" class="stime-empty" hidden>這段時間沒有紀錄</p>
+                <div id="stimeBody" class="stime-grid" hidden>
+                  <section class="stime-card is-summary" aria-label="總計">
+                    <div class="stime-top">
+                      <div id="stimeDonut" class="stime-donut-box"></div>
+                      <div id="stimeFacts" class="stime-facts"></div>
+                    </div>
+                    <div id="stimeCats" class="stime-cats"></div>
+                  </section>
+                  <section class="stime-card is-trend" aria-labelledby="stimeChartTitle">
+                    <h2 id="stimeChartTitle">每小時</h2>
+                    <div id="stimeChart" class="cu-chart"></div>
+                  </section>
+                  <section class="stime-card is-list" aria-labelledby="stimeListTitle">
+                    <header class="stime-card-head">
+                      <h2 id="stimeListTitle">最常使用</h2>
+                      <button type="button" id="stimeListAll" class="cu-toggle" hidden>看整天</button>
+                    </header>
                     <div id="stimeList" class="stime-list"></div>
                   </section>
-                  <section class="stime-card">
-                    <header class="stime-card-head"><h2>分類</h2></header>
-                    <div id="stimeCats" class="stime-list"></div>
+                  <section class="stime-card is-when" aria-labelledby="stimeWhenTitle">
+                    <header class="stime-card-head">
+                      <h2 id="stimeWhenTitle">時間軸</h2>
+                      <span id="stimeWhenHint" class="cu-card-meta"></span>
+                    </header>
+                    <div id="stimeWhen"></div>
                   </section>
                 </div>
+                <section id="stimeYearCard" class="stime-card is-year" aria-labelledby="stimeYearTitle" hidden>
+                  <header class="stime-card-head">
+                    <h2 id="stimeYearTitle">每日活動</h2>
+                    <span class="cu-card-meta">點一格看那天</span>
+                  </header>
+                  <div id="stimeYear"></div>
+                </section>
               </div>
 
               <!-- 處理程序：虛擬捲動的完整清單 -->
@@ -2087,78 +1927,65 @@
                 </div>
               </div>
 
-              <!--
-                風扇控制：左邊是通用機殼示意圖（晶片給不出實體位置，所以是槽位＋使用者指派，
-                配一顆「識別」按鈕讓人用聽的認），右邊是可拖點的轉速曲線。
-                內容全部由 sysmon-fans.js 產生。
-              -->
+              <!-- 風扇控制：機殼圖、通道清單、選中那條的設定。內容由 sysmon-fans.js 產生。 -->
               <div id="sysmon-fans" class="sysmon-panel" role="tabpanel">
                 <div class="fan-bar">
                   <label class="fan-switch">
                     <input type="checkbox" id="fanEnabled" />
                     <span class="fan-switch-track" aria-hidden="true"></span>
-                    <span class="fan-switch-text">接管風扇</span>
+                    <span>接管風扇</span>
                   </label>
-                  <span id="fanStatus" class="fan-status" role="status" aria-live="polite"></span>
+                  <span id="fanStatus" class="fan-status" role="status"></span>
                   <span class="fan-bar-spacer"></span>
                   <button type="button" id="fanTaskBtn" class="btn btn-secondary btn-sm" hidden>建立排程工作</button>
                   <button type="button" id="fanResetBtn" class="btn btn-secondary btn-sm">全部還原 BIOS</button>
                 </div>
                 <div id="fanNotices" class="fan-notices"></div>
                 <div class="fan-layout">
-                  <section class="fan-card fan-chassis-card">
+                  <section id="fanCaseCard" class="fan-card">
                     <header class="fan-card-head">
                       <h2>機殼配置</h2>
+                      <span id="fanCaseHint" class="fan-hint" role="status"></span>
+                      <button type="button" id="fanPlaceCancel" class="btn btn-secondary btn-sm" hidden>取消</button>
+                      <button type="button" id="fanCaseReset" class="btn btn-secondary btn-sm">轉回正面</button>
                     </header>
                     <div id="fanChassis" class="fan-chassis"></div>
-                    <p class="fan-hint">按「識別」聽是哪一顆在轉</p>
+                    <div class="fan-legend"><span>進風</span><span class="is-out">排風</span></div>
                   </section>
-                  <section class="fan-card fan-list-card">
-                    <header class="fan-card-head">
-                      <h2>風扇通道</h2>
-                    </header>
+                  <section class="fan-card">
+                    <header class="fan-card-head"><h2>風扇</h2></header>
                     <div id="fanList" class="fan-list"></div>
+                  </section>
+                  <section class="fan-card fan-editor-card">
                     <div id="fanEditor" class="fan-editor" hidden></div>
                   </section>
                 </div>
               </div>
 
-              <!--
-                效能與壓力測試：上面是即時儀表（套用或壓測時看得到時脈／功耗／溫度在動），
-                中間一排四項壓力測試，下面兩欄是 Ryzen Master／Afterburner 的可調項。套用是按鈕。
-              -->
+              <!-- 效能與壓力測試：上面即時卡，下面切換「壓力測試」與「效能調整」。套用是按鈕，不會自動寫硬體。 -->
               <div id="sysmon-oc" class="sysmon-panel" role="tabpanel">
-                <div class="oc-bar">
-                  <span id="ocStatus" class="oc-status" role="status" aria-live="polite"></span>
-                  <span class="oc-bar-spacer"></span>
-                  <button type="button" id="ocAuthBtn" class="btn btn-secondary btn-sm" hidden>授權效能調整（pkexec）</button>
-                  <button type="button" id="ocResetBtn" class="btn btn-secondary btn-sm">還原出廠</button>
-                  <button type="button" id="ocApplyBtn" class="btn btn-primary btn-sm">套用</button>
-                </div>
                 <div id="ocNotices" class="oc-notices"></div>
-                <div class="oc-dash" id="ocDash" role="status" aria-live="off" aria-label="效能調整即時儀表">
-                  <section class="oc-dash-group">
-                    <h3>處理器即時</h3>
-                    <div id="ocCpuGauges" class="sysmon-gauges"></div>
-                    <div id="ocCpuCores" class="oc-coregrid" aria-label="每核時脈"></div>
-                    <p class="oc-spark-legend"><i class="oc-spark-swatch is-clock"></i>時脈（這一分鐘）<i class="oc-spark-swatch is-temp"></i>溫度</p>
-                    <canvas id="ocCpuSpark" class="oc-spark" width="640" height="56" aria-hidden="true"></canvas>
-                  </section>
-                  <div id="ocGpuDashHost" class="oc-gpu-dash-host"></div>
-                  <section class="oc-dash-group">
-                    <h3>記憶體與硬碟</h3>
-                    <div id="sysmonStressDisks" class="sysmon-gauges sysmon-gauges-disk"></div>
-                  </section>
+                <div class="oc-dash" id="ocDash" aria-label="處理器與顯示卡即時狀態"></div>
+                <section class="oc-strip" aria-label="記憶體與硬碟">
+                  <div id="sysmonStressDisks" class="sysmon-gauges"></div>
+                </section>
+                <div class="oc-bar">
+                  <div class="sysmon-tabs" id="ocViews" role="tablist" aria-label="壓力測試或效能調整">
+                    <button type="button" class="sysmon-tab active" data-view="stress" role="tab" aria-selected="true">壓力測試</button>
+                    <button type="button" class="sysmon-tab" data-view="tune" role="tab" aria-selected="false">效能調整</button>
+                  </div>
                 </div>
+                <div id="ocStressView">
                 <div class="sysmon-stress-grid">
                   <section class="sysmon-stress-card">
-                    <h2>CPU 壓力測試</h2>
-                    <p class="sysmon-stress-desc">壓滿所有核心，5 分鐘自動停止</p>
+                    <h2>處理器</h2>
+                    <p class="sysmon-stress-desc">壓滿所有核心</p>
                     <div class="sysmon-stress-row">
                       <label for="sysmonCpuThreads">執行緒數</label>
                       <input id="sysmonCpuThreads" type="range" min="1" max="64" step="1" value="1" />
                       <output id="sysmonCpuThreadsOut">1</output>
                     </div>
+                    <div class="stress-timer" data-stop="sysmonCpuStressStop" hidden><span><i></i></span><b></b></div>
                     <div class="sysmon-stress-actions">
                       <button type="button" id="sysmonCpuStressStart" class="btn btn-primary btn-sm">開始</button>
                       <button type="button" id="sysmonCpuStressStop" class="btn btn-secondary btn-sm" disabled>停止</button>
@@ -2167,10 +1994,8 @@
                   </section>
 
                   <section class="sysmon-stress-card">
-                    <h2>GPU 壓力測試</h2>
-                    <p class="sysmon-stress-desc">
-                      壓滿顯示卡，畫面會卡；5 分鐘自動停止
-                    </p>
+                    <h2>顯示卡</h2>
+                    <p class="sysmon-stress-desc">壓滿顯示卡，畫面會卡</p>
                     <div id="sysmonGpuPick" class="sysmon-gpu-pick" hidden></div>
                     <div class="sysmon-stress-row">
                       <label for="sysmonGpuLoad">負載強度</label>
@@ -2178,10 +2003,11 @@
                       <output id="sysmonGpuLoadOut">3</output>
                     </div>
                     <div class="sysmon-stress-row">
-                      <label for="sysmonVram">VRAM 配置</label>
+                      <label for="sysmonVram">顯示記憶體</label>
                       <input id="sysmonVram" type="range" min="0" max="8192" step="256" value="0" />
                       <output id="sysmonVramOut">0 MB</output>
                     </div>
+                    <div class="stress-timer" data-stop="sysmonStressStop" hidden><span><i></i></span><b></b></div>
                     <div class="sysmon-stress-actions">
                       <button type="button" id="sysmonStressStart" class="btn btn-primary btn-sm">開始</button>
                       <button type="button" id="sysmonStressStop" class="btn btn-secondary btn-sm" disabled>停止</button>
@@ -2199,13 +2025,14 @@
                   </section>
 
                   <section class="sysmon-stress-card">
-                    <h2>記憶體壓力測試</h2>
-                    <p class="sysmon-stress-desc">持續寫入記憶體</p>
+                    <h2>記憶體</h2>
+                    <p class="sysmon-stress-desc">佔住記憶體並持續寫入</p>
                     <div class="sysmon-stress-row">
-                      <label for="sysmonMemSize">配置容量</label>
+                      <label for="sysmonMemSize">佔用容量</label>
                       <input id="sysmonMemSize" type="range" min="1" max="64" step="1" value="4" />
                       <output id="sysmonMemSizeOut">4 GB</output>
                     </div>
+                    <div class="stress-timer" data-stop="sysmonMemStressStop" hidden><span><i></i></span><b></b></div>
                     <div class="sysmon-stress-actions">
                       <button type="button" id="sysmonMemStressStart" class="btn btn-primary btn-sm">開始</button>
                       <button type="button" id="sysmonMemStressStop" class="btn btn-secondary btn-sm" disabled>停止</button>
@@ -2215,7 +2042,7 @@
 
                   <section class="sysmon-stress-card">
                     <h2>磁碟測速</h2>
-                    <p class="sysmon-stress-desc">循序讀寫，跑完自動清掉測試檔</p>
+                    <p class="sysmon-stress-desc">連續讀寫一個測試檔，跑完自動刪掉</p>
                     <div class="sysmon-stress-row">
                       <label for="sysmonBenchDisk">測試位置</label>
                       <select id="sysmonBenchDisk" class="select">
@@ -2223,7 +2050,7 @@
                       </select>
                     </div>
                     <div class="sysmon-stress-row">
-                      <label for="sysmonBenchSize">測試檔大小</label>
+                      <label for="sysmonBenchSize">檔案大小</label>
                       <select id="sysmonBenchSize" class="select">
                         <option value="256">256 MB</option>
                         <option value="1024" selected>1 GB</option>
@@ -2237,45 +2064,57 @@
                     <div id="sysmonBenchResult" class="sysmon-bench-result" role="status" aria-live="polite"></div>
                   </section>
                 </div>
-                <p class="oc-hint" id="ocHint">只在這次開機有效，過熱自動還原</p>
+                </div>
+                <div id="ocTuneView" hidden>
+                <div class="oc-tune-bar">
+                  <span id="ocStatus" class="oc-status" role="status"></span>
+                  <p class="oc-hint" id="ocHint">只在這次開機有效，過熱自動還原</p>
+                  <button type="button" id="ocAuthBtn" class="btn btn-secondary btn-sm" hidden>授權效能調整（pkexec）</button>
+                  <button type="button" id="ocResetBtn" class="btn btn-secondary btn-sm">還原出廠</button>
+                  <button type="button" id="ocApplyBtn" class="btn btn-primary btn-sm">套用</button>
+                </div>
                 <div class="oc-layout">
                   <section class="oc-card" id="ocCpuCard">
                     <header class="oc-card-head">
                       <h2>處理器</h2>
                       <span id="ocCpuHint" class="oc-card-hint"></span>
                     </header>
-                    <p id="ocCpuLive" class="oc-live"></p>
                     <div id="ocCpuSliders" class="oc-sliders"></div>
                   </section>
                   <div id="ocGpuHost" class="oc-gpu-host"></div>
                 </div>
+                </div>
               </div>
 
               <!-- 磁碟空間：磁碟清單、squarified treemap、標記後丟進資源回收筒 -->
-              <div id="sysmon-disk" class="sysmon-panel" role="tabpanel">
+              <div id="sysmon-disk" class="sysmon-panel cu-root" role="tabpanel" data-view="start">
+                <p class="disk-intro">選一顆磁碟，看看空間被什麼佔走。</p>
                 <div class="disk-bar">
                   <div id="diskDrives" class="disk-drives" role="list">
                     <p class="disk-empty-inline">讀取中</p>
                   </div>
-                  <button type="button" id="diskPick" class="btn btn-secondary btn-sm">選擇資料夾…</button>
+                  <button type="button" id="diskPick" class="disk-drive disk-pick">選擇資料夾…</button>
+                </div>
+                <p id="diskNote" class="disk-note hidden" role="status"></p>
+                <div class="disk-tools">
+                  <nav id="diskCrumbs" class="disk-crumbs" aria-label="路徑"></nav>
+                  <span id="diskProgress" class="disk-progress" role="status"></span>
                   <div class="sysmon-tabs disk-modes" id="diskModes" role="tablist" aria-label="量測方式">
                     <button type="button" class="sysmon-tab active" data-disk-mode="size" role="tab" aria-selected="true">大小</button>
                     <button type="button" class="sysmon-tab" data-disk-mode="count" role="tab" aria-selected="false">檔案數</button>
                   </div>
                   <input id="diskFilter" class="input disk-filter" type="search" placeholder="篩選名稱"
                     aria-label="篩選名稱" autocomplete="off" spellcheck="false" />
-                  <span id="diskProgress" class="disk-progress" role="status" aria-live="polite"></span>
                   <button type="button" id="diskCancel" class="btn btn-secondary btn-sm" hidden>取消</button>
-                </div>
-                <p id="diskNote" class="disk-note hidden" role="status"></p>
-                <div class="disk-crumb-row">
-                  <nav id="diskCrumbs" class="disk-crumbs" aria-label="路徑"></nav>
-                  <span class="disk-hint">右鍵回上層</span>
                 </div>
                 <div class="disk-layout">
                   <section class="disk-map-card" aria-label="空間分布">
                     <div id="diskMapHost" class="disk-map-host">
-                      <p id="diskEmpty" class="disk-empty">還沒掃描</p>
+                      <div id="diskEmpty" class="disk-empty">
+                        <strong id="diskPercent"></strong>
+                        <div id="diskScanTrack" class="disk-scan-track"><i></i></div>
+                        <p id="diskEmptyText"></p>
+                      </div>
                       <canvas id="diskCanvas" class="disk-canvas" hidden aria-label="磁碟空間圖"></canvas>
                       <div id="diskTip" class="disk-tip" hidden role="tooltip"></div>
                     </div>
@@ -2286,10 +2125,10 @@
                       <li><i class="disk-swatch is-video"></i>影片</li>
                       <li><i class="disk-swatch is-audio"></i>音樂</li>
                       <li><i class="disk-swatch is-archive"></i>壓縮檔</li>
-                      <li><i class="disk-swatch is-bin"></i>執行檔</li>
-                      <li><i class="disk-swatch is-cache is-hatch"></i>快取</li>
+                      <li><i class="disk-swatch is-cache"></i>快取</li>
                       <li><i class="disk-swatch is-dir"></i>資料夾</li>
-                      <li><i class="disk-swatch is-other"></i>其他</li>
+                      <li><i class="disk-swatch"></i>其他</li>
+                      <li class="disk-hint">右鍵回上層</li>
                     </ul>
                   </section>
                   <aside class="disk-side" aria-label="詳細資料">
@@ -2316,7 +2155,7 @@
                         <p class="disk-empty-inline">還沒掃描</p>
                       </div>
                     </section>
-                    <section class="disk-card" aria-labelledby="diskMarkedTitle">
+                    <section id="diskMarkedCard" class="disk-card" aria-labelledby="diskMarkedTitle" hidden>
                       <header class="disk-card-head">
                         <h2 id="diskMarkedTitle">已標記</h2>
                         <span id="diskMarkedSum" class="disk-card-meta"></span>
@@ -2324,7 +2163,7 @@
                       <div id="diskMarked" class="disk-list">
                         <p class="disk-empty-inline">尚未標記</p>
                       </div>
-                      <button type="button" id="diskTrash" class="btn btn-danger btn-sm" hidden>檢閱並丟到資源回收筒</button>
+                      <button type="button" id="diskTrash" class="btn btn-danger btn-sm" hidden>丟到資源回收筒</button>
                     </section>
                   </aside>
                 </div>
@@ -2953,6 +2792,13 @@
                 <button type="button" class="settings-nav-item" data-section="cli">
                   <span class="nav-icon" data-icon="terminal"></span>CLI 版本
                 </button>
+                <p class="settings-nav-group">裝置</p>
+                <button type="button" class="settings-nav-item" data-section="studio">
+                  <span class="nav-icon" data-icon="webcam"></span>收音與鏡頭
+                </button>
+                <button type="button" class="settings-nav-item" data-section="hands">
+                  <span class="nav-icon" data-icon="pointer"></span>手勢滑鼠
+                </button>
                 <p class="settings-nav-group">程式</p>
                 <button type="button" class="settings-nav-item" data-section="install">
                   <span class="nav-icon" data-icon="download"></span>安裝
@@ -3475,6 +3321,257 @@
                       </div>
                       <p class="setting-hint" id="ccCliInstallHint">在背景執行，缺的環境會一起裝</p>
                       <div id="ccVersionList" class="cc-list" role="list" aria-live="polite"></div>
+                    </div>
+                  </section>
+
+                  <!-- 收音與鏡頭（studio-page.js）；macOS 沒有這一區，app.js 會整塊拿掉 -->
+                  <section class="settings-section" id="set-studio" data-section="studio">
+                    <header class="settings-section-head">
+                      <h2 class="settings-section-title">收音與鏡頭</h2>
+                      <p id="studioNotice" class="settings-section-desc" role="status" hidden></p>
+                    </header>
+                    <div class="settings-card settings-basic-card">
+                      <section id="studioMic" class="settings-group" aria-labelledby="studioMicTitle">
+                        <h3 id="studioMicTitle" class="settings-group-title">麥克風</h3>
+                        <div class="settings-rows">
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">使用降噪麥克風</span>
+                              <span id="studioMicState" class="setting-row-desc" role="status"></span>
+                            </span>
+                            <input type="checkbox" class="switch" id="studioMicOn" disabled />
+                          </label>
+                          <div id="studioMicSetup" class="studio-setup" hidden>
+                            <div class="setting-row" data-step="download">
+                              <span class="setting-row-text">
+                                <span class="setting-row-title">下載降噪模型</span>
+                                <span id="studioMicSize" class="setting-row-desc"></span>
+                              </span>
+                              <button type="button" class="btn btn-primary btn-sm" data-action="download-mic">下載</button>
+                            </div>
+                            <div class="setting-row" data-step="install">
+                              <span class="setting-row-text">
+                                <span class="setting-row-title">安裝虛擬麥克風</span>
+                                <span id="studioCableHint" class="setting-row-desc">Windows 會問一次要不要允許。裝好後，Discord 等軟體的麥克風清單會多一支「AxonDeck 麥克風」。驅動是 VB-Audio 的 VB-CABLE，從官網下載；它是捐贈軟體、不是開源，覺得好用可以到 <button type="button" class="studio-link" data-action="cable-page">www.vb-cable.com</button> 支持作者。</span>
+                              </span>
+                              <button type="button" class="btn btn-primary btn-sm" data-action="install-cable">安裝</button>
+                            </div>
+                          </div>
+                          <p id="studioMicProblem" class="studio-problem" role="alert" hidden></p>
+                          <div id="studioMeters" class="setting-row" hidden>
+                            <span class="setting-row-title">即時音量</span>
+                            <div class="setting-row-control is-wide studio-meters">
+                              <span>處理前</span><span class="studio-meter" id="studioMeterIn"><i></i></span>
+                              <span>處理後</span><span class="studio-meter" id="studioMeterOut"><i></i></span>
+                            </div>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="studioInput"><span class="setting-row-title">使用的麥克風</span></label>
+                            <span class="setting-row-control is-select is-wide"><select class="select select-full" id="studioInput" data-kind="mic" data-key="input"></select></span>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="studioStrength"><span class="setting-row-title">降噪強度</span></label>
+                            <span class="setting-row-control is-wide"><input type="range" class="range-input" id="studioStrength" min="0" max="100" data-kind="mic" data-key="strength" /><output></output></span>
+                          </div>
+                          <label class="setting-row">
+                            <span class="setting-row-text"><span class="setting-row-title">自動調整音量</span></span>
+                            <input type="checkbox" class="switch" data-kind="mic" data-key="autoLevel" />
+                          </label>
+                          <div class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">試聽效果</span>
+                              <span class="setting-row-desc">比較處理前後；錄音不會存檔</span>
+                            </span>
+                            <button type="button" class="btn btn-secondary btn-sm" id="studioSampleBtn" disabled>錄 5 秒試聽</button>
+                          </div>
+                          <div id="studioSampleResult" class="studio-sample-result" hidden>
+                            <label><span>處理前</span><audio id="studioBefore" controls></audio></label>
+                            <label><span>處理後</span><audio id="studioAfter" controls></audio></label>
+                          </div>
+                        </div>
+                        <p id="studioMicUse" class="setting-hint" hidden></p>
+                      </section>
+                      <section id="studioCamera" class="settings-group" aria-labelledby="studioCameraTitle">
+                        <h3 id="studioCameraTitle" class="settings-group-title">鏡頭</h3>
+                        <div class="settings-rows">
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">使用虛擬鏡頭</span>
+                              <span id="studioCameraState" class="setting-row-desc" role="status"></span>
+                            </span>
+                            <input type="checkbox" class="switch" id="studioCameraOn" disabled />
+                          </label>
+                          <div id="studioCameraSetup" class="studio-setup" hidden>
+                            <div class="setting-row" data-step="download">
+                              <span class="setting-row-text">
+                                <span class="setting-row-title">下載去背與找臉模型</span>
+                                <span id="studioCameraSize" class="setting-row-desc"></span>
+                              </span>
+                              <button type="button" class="btn btn-primary btn-sm" data-action="download-camera">下載</button>
+                            </div>
+                            <div class="setting-row" data-step="install">
+                              <span class="setting-row-text">
+                                <span class="setting-row-title">安裝虛擬鏡頭</span>
+                                <span class="setting-row-desc">Windows 會問一次要不要允許</span>
+                              </span>
+                              <button type="button" class="btn btn-primary btn-sm" data-action="install-camera">安裝</button>
+                            </div>
+                          </div>
+                          <p id="studioCameraProblem" class="studio-problem" role="alert" hidden></p>
+                          <div class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">預覽</span>
+                              <span id="studioStats" class="setting-row-desc">只有你看得到，按下才會開鏡頭</span>
+                            </span>
+                            <button type="button" class="btn btn-secondary btn-sm" id="studioPreviewBtn" aria-pressed="false" disabled>開啟預覽</button>
+                          </div>
+                          <div class="studio-stage" id="studioStage" hidden>
+                            <img id="studioPreview" alt="鏡頭預覽" hidden />
+                            <p id="studioStageHint">正在開鏡頭…</p>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="studioLens"><span class="setting-row-title">使用的鏡頭</span></label>
+                            <span class="setting-row-control is-select is-wide"><select class="select select-full" id="studioLens" data-kind="camera" data-key="camera"></select></span>
+                          </div>
+                          <div class="setting-row">
+                            <span class="setting-row-title" id="studioBackgroundLabel">背景</span>
+                            <div id="studioBackground" class="segmented" role="radiogroup" aria-labelledby="studioBackgroundLabel">
+                              <button type="button" class="seg-btn" role="radio" data-value="none">不處理</button>
+                              <button type="button" class="seg-btn" role="radio" data-value="blur">模糊</button>
+                              <button type="button" class="seg-btn" role="radio" data-value="image">圖片</button>
+                              <button type="button" class="seg-btn" role="radio" data-value="color">純色</button>
+                            </div>
+                          </div>
+                          <div class="setting-row" data-for="blur">
+                            <label class="setting-row-text" for="studioBlur"><span class="setting-row-title">模糊程度</span></label>
+                            <span class="setting-row-control is-wide"><input type="range" class="range-input" id="studioBlur" min="0" max="100" data-kind="camera" data-key="blur" /><output></output></span>
+                          </div>
+                          <div class="setting-row" data-for="image">
+                            <span class="setting-row-title">背景圖片</span>
+                            <span class="setting-row-control"><img id="studioThumb" alt="目前的背景圖片" hidden /><button type="button" class="btn btn-secondary btn-sm" id="studioPickImage">選擇圖片</button></span>
+                          </div>
+                          <label class="setting-row" data-for="color">
+                            <span class="setting-row-title">背景顏色</span>
+                            <input type="color" class="studio-color" data-kind="camera" data-key="color" />
+                          </label>
+                          <label class="setting-row">
+                            <span class="setting-row-title">自動置中</span>
+                            <input type="checkbox" class="switch" data-kind="camera" data-key="follow" />
+                          </label>
+                          <div class="setting-row" data-for="follow">
+                            <label class="setting-row-text" for="studioFraming"><span class="setting-row-title">取景遠近</span></label>
+                            <span class="setting-row-control is-wide"><input type="range" class="range-input" id="studioFraming" min="0" max="100" data-kind="camera" data-key="framing" /><output></output></span>
+                          </div>
+                        </div>
+                        <p id="studioCameraUse" class="setting-hint" hidden></p>
+                        <details class="studio-more">
+                          <summary>進階設定</summary>
+                          <div class="settings-rows">
+                            <div class="setting-row">
+                              <label class="setting-row-text" for="studioQuality"><span class="setting-row-title">去背品質</span></label>
+                              <span class="setting-row-control is-select is-wide"><select class="select select-full" id="studioQuality" data-kind="camera" data-key="quality"><option value="auto">自動</option><option value="gpu">高品質（用顯示卡）</option><option value="light">輕量（用處理器）</option></select></span>
+                            </div>
+                            <div class="setting-row" data-for="gpu">
+                              <label class="setting-row-text" for="studioGpu"><span class="setting-row-title">顯示卡</span></label>
+                              <span class="setting-row-control is-select is-wide"><select class="select select-full" id="studioGpu" data-kind="camera" data-key="gpu"></select></span>
+                            </div>
+                            <label class="setting-row">
+                              <span class="setting-row-title">左右翻轉</span>
+                              <input type="checkbox" class="switch" data-kind="camera" data-key="mirror" />
+                            </label>
+                            <div class="setting-row" id="studioShareCamera">
+                              <span class="setting-row-text">
+                                <span class="setting-row-title">多個程式同時用</span>
+                                <span class="setting-row-desc">AxonDeck Camera › 進階相機選項 › 允許多個應用程式同時使用</span>
+                              </span>
+                              <button type="button" class="btn btn-secondary btn-sm" data-action="camera-settings">開啟 Windows 設定</button>
+                            </div>
+                            <div class="setting-row" id="studioRemoveCamera">
+                              <span class="setting-row-title">虛擬鏡頭</span>
+                              <button type="button" class="btn btn-secondary btn-sm" data-action="uninstall-camera">從這台電腦移除</button>
+                            </div>
+                          </div>
+                        </details>
+                      </section>
+                    </div>
+                  </section>
+
+                  <!-- 手勢滑鼠（hands-page.js） -->
+                  <section class="settings-section" id="set-hands" data-section="hands">
+                    <header class="settings-section-head">
+                      <h2 class="settings-section-title">手勢滑鼠</h2>
+                      <p class="settings-section-desc">伸出食指當滑鼠；畫面不離開本機</p>
+                    </header>
+                    <div class="settings-card settings-basic-card">
+                      <section class="settings-group" aria-label="開關與調整">
+                        <div class="settings-rows">
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">用手控制滑鼠</span>
+                              <span id="handsState" class="setting-row-desc" role="status">已關閉</span>
+                            </span>
+                            <input type="checkbox" class="switch" id="handsOn" disabled />
+                          </label>
+                          <div id="handsProblem" class="hands-problem" role="alert" hidden>
+                            <span id="handsProblemText"></span>
+                            <button type="button" id="handsProblemBtn" class="btn btn-secondary btn-sm">再試一次</button>
+                          </div>
+                          <div class="hands-live">
+                            <div class="hands-stage">
+                              <canvas id="handsView" aria-label="鏡頭看到的手"></canvas>
+                              <span id="handsLivePose" class="hands-live-pill" hidden></span>
+                              <span id="handsStats" class="hands-live-stats" hidden></span>
+                              <div id="handsStageHint" class="hands-stage-empty">
+                                <p id="handsDownloadNote"></p>
+                                <button type="button" id="handsStartBtn" class="btn btn-primary btn-sm">開啟手勢滑鼠</button>
+                              </div>
+                            </div>
+                            <div class="hands-guide">
+                              <dl id="handsMoves" class="hands-moves" aria-label="手勢一覽">
+                                <div data-state="point"><dt><span class="hands-move-dot"></span>食指指著螢幕</dt><dd>移動游標</dd></div>
+                                <div data-state="press"><dt><span class="hands-move-dot"></span>拇指按下去再放開</dt><dd>左鍵／連點</dd></div>
+                                <div data-state="drag hold"><dt><span class="hands-move-dot"></span>拇指按住再移動（握拳可換位置）</dt><dd>拖曳搬運</dd></div>
+                                <div data-state="scroll"><dt><span class="hands-move-dot"></span>食指中指一起伸上下移</dt><dd>頁面滾動</dd></div>
+                                <div data-state="right"><dt><span class="hands-move-dot"></span>兩指伸著，拇指按一下</dt><dd>右鍵點擊</dd></div>
+                                <div data-state="lift"><dt><span class="hands-move-dot"></span>手張開</dt><dd>提起暫停</dd></div>
+                                <div data-state="talk"><dt><span class="hands-move-dot"></span>打電話手勢（拇指小指伸）</dt><dd>語音輸入</dd></div>
+                              </dl>
+                              <p class="hands-hint"><kbd class="keycap">Esc</kbd> <kbd class="keycap">Esc</kbd> 停止　碰真滑鼠暫停 2 秒</p>
+                            </div>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="handsSpeed"><span class="setting-row-title">游標速度</span></label>
+                            <span class="setting-row-control is-wide"><input type="range" class="range-input" id="handsSpeed" min="0" max="100" value="50" /><output id="handsSpeedOut">50</output></span>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="handsCamera">
+                              <span class="setting-row-title">追蹤鏡頭</span>
+                              <span id="handsCameraNote" class="setting-row-desc"></span>
+                            </label>
+                            <span class="setting-row-control is-select is-wide"><select class="select select-full" id="handsCamera" disabled><option value="">讀取鏡頭中…</option></select></span>
+                          </div>
+                        </div>
+                      </section>
+                      <section class="settings-group hands-practice" aria-labelledby="handsPracticeTitle">
+                        <header class="hands-practice-head">
+                          <h3 id="handsPracticeTitle" class="settings-group-title">互動練習</h3>
+                          <span id="handsPracticeScore" class="hands-badge">0 / 5</span>
+                          <button type="button" id="handsPracticeReset" class="btn btn-secondary btn-sm">重練</button>
+                        </header>
+                        <div id="handsPracticeOff" class="hands-practice-off">
+                          <span id="handsPracticeOffText">開啟後就能練習</span>
+                          <button type="button" id="handsPracticeStart" class="btn btn-secondary btn-sm">開啟</button>
+                        </div>
+                        <nav id="handsPracticeTabs" class="hands-practice-tabs" role="tablist" aria-label="練習關卡">
+                          <button type="button" class="hands-step-tab is-active" role="tab" id="handsStep-click" data-step="click" aria-controls="handsArena" aria-selected="true"><span class="hands-step-dot"></span>點擊</button>
+                          <button type="button" class="hands-step-tab" role="tab" id="handsStep-drag" data-step="drag" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>拖曳</button>
+                          <button type="button" class="hands-step-tab" role="tab" id="handsStep-scroll" data-step="scroll" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>滾動</button>
+                          <button type="button" class="hands-step-tab" role="tab" id="handsStep-right" data-step="right" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>右鍵</button>
+                          <button type="button" class="hands-step-tab" role="tab" id="handsStep-lift" data-step="lift" aria-controls="handsArena" aria-selected="false"><span class="hands-step-dot"></span>提起與語音</button>
+                        </nav>
+                        <p id="handsPracticePrompt" class="hands-practice-prompt" aria-live="polite"></p>
+                        <div id="handsArena" class="hands-arena" role="tabpanel" aria-labelledby="handsStep-click"></div>
+                      </section>
                     </div>
                   </section>
 

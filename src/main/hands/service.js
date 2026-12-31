@@ -142,7 +142,7 @@ function screenHeight() {
  *   speechProblem: () => Promise<{ message: string, page: string } | null>,
  *   onLive: () => void, onCrash: (message: string, watching: boolean) => void }} deps
  *   onTalk＝打電話手勢：開始錄音、收掉送出、不要了；speechProblem＝語音輸入現在為什麼不能用；
- *   onLive＝開著或關掉了；onCrash＝不是使用者自己關的，watching＝手勢頁正開著
+ *   onLive＝開著或關掉了；onCrash＝不是使用者自己關的，watching＝正看著設定裡的手勢滑鼠
  */
 function createHandsService({ userDataPath, onTalk, speechProblem, onLive, onCrash }) {
   const { getStore, withStore } = createSerialStore('hands')

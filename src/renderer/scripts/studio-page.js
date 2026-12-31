@@ -1,17 +1,19 @@
 /**
- * 收音與鏡頭頁：麥克風降噪、虛擬背景、自動置中。
- * 影音都在 main 底下的引擎處理，這裡只有設定、預覽與試聽；離開這一頁就放開鏡頭和麥克風的預覽。
+ * 設定頁的「收音與鏡頭」：麥克風降噪、虛擬背景、自動置中。
+ * 影音都在 main 底下的引擎處理，這裡只有設定、預覽與試聽；捲走或離開設定頁就放開鏡頭和麥克風的預覽。
  */
-import '../styles/studio.css'
 import { electronAPI, showToast } from './app.js'
 import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { registerRetireGuard } from './page-windows.js'
 
 const $ = (id) => document.getElementById(id)
-const page = $('page-studio')
+const section = $('set-studio')
 const api = electronAPI.studio
 const SAVE_DELAY_MS = 120
+/** 看音量會打開麥克風：設定頁捲動時只是路過就不要開 */
+const SETTLE_MS = 600
+const PREVIEW_HINT = '只有你看得到，按下才會開鏡頭'
 /** 音量條左端的分貝；再小聲就當作安靜 */
 const METER_FLOOR_DB = -60
 const DIM_FPS = 15
@@ -19,6 +21,7 @@ const ENGINE_NAMES = { gpu: '顯示卡去背', light: '輕量去背', off: '沒�
 
 let status = null
 let visible = false
+let settleTimer = 0
 let previewing = false
 let sampling = false
 let sampleUrls = []
@@ -66,7 +69,7 @@ function change(kind, key, value) {
 /* ── 畫面 ── */
 
 function fillSelect(key, options, empty) {
-  const select = page.querySelector(`select[data-key="${key}"]`)
+  const select = section.querySelector(`select[data-key="${key}"]`)
   const list = options.length ? options : [['', empty]]
   const signature = JSON.stringify(list)
   if (select.dataset.options === signature) return
@@ -82,7 +85,7 @@ function fillDevices() {
 }
 
 function renderInputs() {
-  for (const input of page.querySelectorAll('[data-kind][data-key]')) {
+  for (const input of section.querySelectorAll('[data-kind][data-key]')) {
     const value = valueOf(input.dataset.kind, input.dataset.key)
     if (input.type === 'checkbox') input.checked = value
     else {
@@ -101,6 +104,7 @@ function renderBackground() {
   for (const button of $('studioBackground').children) {
     const on = button.dataset.value === background
     button.setAttribute('aria-checked', String(on))
+    button.classList.toggle('active', on)
     button.tabIndex = on ? 0 : -1
   }
   const shown = {
@@ -110,7 +114,7 @@ function renderBackground() {
     follow: valueOf('camera', 'follow'),
     gpu: valueOf('camera', 'quality') !== 'light' && (status.devices?.gpus.length || 0) > 1
   }
-  for (const field of page.querySelectorAll('[data-for]')) field.hidden = !shown[field.dataset.for]
+  for (const field of section.querySelectorAll('[data-for]')) field.hidden = !shown[field.dataset.for]
   const { thumb } = status.camera.config
   $('studioThumb').hidden = !thumb
   if (thumb && $('studioThumb').src !== thumb) $('studioThumb').src = thumb
@@ -174,7 +178,7 @@ function render() {
   const cameraReady = status.engine && status.camera.supported && status.camera.ready
   $('studioPreviewBtn').disabled = !cameraReady
   const noCamera = !['ready', 'outdated'].includes(status.devices?.vcam)
-  for (const id of ['studioRemoveCamera', 'studioShareCamera', 'studioShareHint']) $(id).hidden = noCamera
+  for (const id of ['studioRemoveCamera', 'studioShareCamera']) $(id).hidden = noCamera
   $('studioSampleBtn').disabled = sampling || !status.engine || !status.mic.ready
   $('studioMeters').hidden = !status.mic.running
   const { cable, vcamName } = status.devices || {}
@@ -192,8 +196,7 @@ async function setPreview(on) {
   const button = $('studioPreviewBtn')
   button.textContent = on ? '關閉預覽' : '開啟預覽'
   button.setAttribute('aria-pressed', String(on))
-  $('studioStage').dataset.on = String(on)
-  $('studioStageHint').textContent = on ? '正在開鏡頭…' : '預覽只在這台電腦顯示，按下才會開鏡頭。'
+  $('studioStage').hidden = !on
   if (!on) clearPreview()
   if (!await attempt(api.watch('camera', on)) && on) void setPreview(false)
 }
@@ -202,7 +205,7 @@ function clearPreview() {
   $('studioPreview').hidden = true
   $('studioPreview').removeAttribute('src')
   $('studioStageHint').hidden = false
-  $('studioStats').textContent = ''
+  $('studioStats').textContent = PREVIEW_HINT
 }
 
 function showFrame(jpeg) {
@@ -238,7 +241,7 @@ function receive(event) {
   }
 }
 
-/** 降噪開著、而且人在這一頁，才顯示音量（會打開麥克風） */
+/** 降噪開著、而且人停在這一區，才顯示音量（會打開麥克風） */
 function watchMic() {
   void attempt(api.watch('mic', visible && Boolean(status?.mic.config.enabled)))
 }
@@ -306,8 +309,8 @@ function onBackgroundKey(event) {
 }
 
 function bind() {
-  page.addEventListener('input', onInput)
-  page.addEventListener('click', (event) => {
+  section.addEventListener('input', onInput)
+  section.addEventListener('click', (event) => {
     const button = event.target.closest('[data-action]')
     if (button) void ACTIONS[button.dataset.action](button)
   })
@@ -327,11 +330,13 @@ function bind() {
 bind()
 
 export async function refreshStudioPage() {
+  if (visible) return
   visible = true
   try {
     status = await call(api.status())
     render()
-    if (visible) watchMic()
+    clearTimeout(settleTimer)
+    if (visible) settleTimer = setTimeout(watchMic, SETTLE_MS)
   } catch (error) {
     showToast(error.message, 'error')
   }
@@ -340,6 +345,7 @@ export async function refreshStudioPage() {
 export function cooldownStudioPage() {
   if (!visible) return
   visible = false
+  clearTimeout(settleTimer)
   void setPreview(false)
   watchMic()
 }

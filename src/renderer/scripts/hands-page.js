@@ -1,10 +1,9 @@
 /**
- * 手勢滑鼠頁（正式版）：
- * - 左上即時鏡頭舞台（骨架高亮食指與拇指、右上低調效能數值、左上即時動作膠囊）
- * - 左下同頁互動練習場（點擊／拖曳／滾動／右鍵／提起與語音 5 關）
- * - 右側精簡控制＋即時手勢指示表；離開頁面手勢照常運作，只停畫面預覽
+ * 設定頁的「手勢滑鼠」：
+ * - 即時鏡頭畫面（骨架高亮食指與拇指）與旁邊的手勢指示表
+ * - 互動練習場（點擊／拖曳／滾動／右鍵／提起與語音 5 關）
+ * 捲走或離開設定頁手勢照常運作，只停畫面預覽
  */
-import '../styles/hands.css'
 import { electronAPI, openSettingsPage, showToast, switchPage } from './app.js'
 import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
@@ -87,7 +86,7 @@ async function attempt(promise) {
     status = await call(promise)
   } catch (error) {
     status = await call(api.status()).catch(() => status)
-    // 剛出現的原因已經寫在頁面上方，不用再跳一次；跟原本一樣的才要提醒「又失敗了」
+    // 剛出現的原因已經寫在開關下面，不用再跳一次；跟原本一樣的才要提醒「又失敗了」
     if (!status?.problem || status.problem.code === before) showToast(error.message, 'error')
   }
   render()
@@ -538,6 +537,7 @@ bind()
 setPracticeStep(STEPS.find((s) => !practiceDone.has(s)) || 'click')
 
 export async function refreshHandsPage() {
+  if (visible) return
   visible = true
   // 先接上畫面再問狀態，切回來才不會停一下
   void call(api.watch(true)).catch((error) => console.error('[hands]', error.message))

@@ -6,7 +6,7 @@
 ## 專案
 
 跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
-導覽十三頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜收音與鏡頭（`studio`；Windows 全功能、Linux 只有麥克風、macOS 隱藏）｜手勢滑鼠（`hands`；Linux 限 X11）｜系統監控｜Local SI（`hfmodels`）｜設定。各頁內容與入口位置見 tasks/todo.md。
+導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定（「裝置」裡有收音與鏡頭 `set-studio`：Windows 全功能、Linux 只有麥克風、macOS 沒有；手勢滑鼠 `set-hands`：Linux 限 X11）。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
 
@@ -282,11 +282,13 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 取樣器開機常駐、沒人看走 `idle()`；nvidia-smi 看門狗從 spawn 就武裝。讀不到值不可用 0 佔位；有 `LIMIT` 的清單不拿來算總數。
 - 感測器 sidecar：只有它提權、AboveNormal＋Highest、斷線指數退避一直重拉；看門狗不算 `_inCommand`、只交還不結束；寫管道 `lock (writer)`；管道 `PipeOptions.Asynchronous`。硬碟溫度排除 `Warning|Critical` 門檻值。
 - 風扇手動 PWM 會留在晶片：`minPwm` ≥20、5 秒看門狗、目標值每秒重送。效能調整卡住要還原、≥95°C 立刻還原、開機不自動套用、CDP 不准按套用。
+- 畫面分檔：總覽 `sysmon-page.js`＋`sysmon-overview.css`、使用時長 `sysmon-screentime.js`＋`screentime-charts.js`（查詢在 main `screentime/insight.js`，日曆共用 `range-calendar.js`）、風扇 `sysmon-fans.js`＋`fan-case.js`（機殼圖，單位是真實 mm）＋`fan-curve.js`、效能 `sysmon-oc.js`＋`oc-dash.js`、磁碟 `sysmon-disk.js`。圖表類別色一律用 `--cu-m0..5`（容器要掛 `.cu-root`），只跟最大值比的速率條不可以變警告色。
+- 磁碟掃描 `disktree.rs`＋`dirlist.rs`：固定工作執行緒、一次讀一整批目錄項目；某個資料夾卡住由看門狗略過，不拖住整次掃描。
 
 ### UI／CSS
 - `themes.css` 沒有 `--surface`／`--accent`／`--border`（是 `--surface-glass`／`--accent-primary`／`--border-color`）；打錯不報錯，回歸量 computed 顏色。
 - 用 `el.hidden` 收合的元素若 CSS 寫了 `display`，要自補 `[hidden] { display: none }`；`<dialog>` 的 `display` 要帶 `[open]`。斷言量 `offsetHeight`。
-- `backdrop-filter` 會偷走 `position: fixed` 基準；程式改 `<select>.value` 要 `syncCustomSelects()`；renderer JS 不准 `import './x.css'`（打包版用 `file://` 直接載 ES module，整條 import 鏈死掉）。
+- `backdrop-filter` 會偷走 `position: fixed` 基準；程式改 `<select>.value` 要 `syncCustomSelects()`；不經 vite 打包、用 `file://` 直接載的視窗（懸浮視窗那類）JS 不准 `import './x.css'`，整條 import 鏈會死掉；主視窗各頁可以。
 - 禁用左側強調條／裝飾條；值不准 ellipsis（用 `overflow-wrap: anywhere`）；hover 才出現的操作等於沒有。
 
 ### 主題一致（App 的每一扇視窗、彈窗、懸浮視窗都要跟主題）

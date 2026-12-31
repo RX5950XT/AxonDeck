@@ -47,6 +47,7 @@ mod claude_hook;
 #[cfg(windows)]
 mod detail;
 mod dirsize;
+mod dirlist;
 mod disktree;
 #[cfg(windows)]
 mod hook;

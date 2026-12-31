@@ -12,6 +12,8 @@ const path = require('path')
 const dbMod = require('./db')
 const write = require('./write')
 const stats = require('./stats')
+const insight = require('./insight')
+const { createAppIcons } = require('./app-icons')
 const csv = require('./csv')
 const {
   isIgnoredName, isSystemPath, IDLE_SLEEP_MS, sanitizeWebNotify, friendlyName
@@ -30,6 +32,7 @@ function createScreentimeService(deps = {}) {
   const hostPlatform = deps.platform || ((typeof process === 'object' && process) ? process.platform : 'win32')
   const nowFn = deps.now || (() => new Date())
   let db = null
+  const appIcons = createAppIcons({ getFileIcon: deps.getFileIcon })
   let importInfo = { imported: false, reason: 'idle', dest: '', source: '' }
   let webEnabled = true
   let sleepWatch = true
@@ -238,6 +241,20 @@ function createScreentimeService(deps = {}) {
     return stats.queryStats(db, q || {})
   }
 
+  /** 使用時長頁整頁的資料（任意一段日期） @param {{ kind: 'app'|'web', from: string, to: string }} q */
+  function getInsight(q) {
+    if (!db) return null
+    return insight.queryInsight(db, q)
+  }
+
+  /** 應用圖示。只收資料庫裡的編號，執行檔路徑不出 main @param {number[]} ids @returns {Promise<Record<number, string>>} */
+  async function getIcons(ids) {
+    if (!db || !ids.length) return {}
+    const rows = db.prepare(`SELECT ID AS id, File AS file, IconFile AS icon FROM AppModels WHERE ID IN (${ids.map(() => '?').join(',')})`).all(...ids)
+    const found = await Promise.all(rows.map((row) => appIcons.read(row, dbMod.destDir(userDataPath))))
+    return Object.fromEntries(rows.map((row, i) => [row.id, found[i]]))
+  }
+
   function getDrill(q) {
     if (!db) return []
     return stats.queryDrill(db, q || {})
@@ -245,14 +262,15 @@ function createScreentimeService(deps = {}) {
 
   /**
    * 匯出目前範圍的 CSV。路徑由系統存檔對話框決定，測試可傳 writeTo。
-   * @param {{ kind?: string, range?: string, date?: string }} q
+   * @param {{ kind: string, from: string, to: string }} q
    * @param {{ writeTo?: string }} [opts]
    */
   async function exportCsv(q, opts = {}) {
     if (!db) db = dbMod.openDb(userDataPath, { Database: deps.Database })
-    const table = stats.queryExport(db, q || {})
+    const table = stats.queryExport(db, q)
     const body = `\uFEFF${csv.toCsv(table.headers, table.rows)}`
-    const suggested = `使用時長-${table.kind === 'web' ? '網站' : '應用'}-${table.start.slice(0, 10)}.csv`
+    const days = q.from === q.to ? q.from : `${q.from}～${q.to}`
+    const suggested = `使用時長-${table.kind === 'web' ? '網站' : '應用'}-${days}.csv`
     let out = typeof opts.writeTo === 'string' ? opts.writeTo : ''
     if (!out) {
       const { dialog, BrowserWindow } = require('electron')
@@ -307,7 +325,7 @@ function createScreentimeService(deps = {}) {
 
   return {
     start, stop, shutdown, status,
-    stats: getStats, drill: getDrill, exportCsv, openFolder,
+    stats: getStats, insight: getInsight, icons: getIcons, drill: getDrill, exportCsv, openFolder,
     recordApp, recordWeb, handleWeb, handleTick, currentForeground
   }
 }

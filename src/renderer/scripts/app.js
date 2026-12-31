@@ -561,10 +561,11 @@ export async function getSettings() {
 const navItems = document.querySelectorAll('.nav-tab')
 // 手勢會動滑鼠又開著鏡頭：在哪一頁都要看得出來開著
 window.electronAPI?.hands?.onLive?.((on) => {
-  const nav = document.querySelector('.nav-tab[data-page="hands"]')
+  document.querySelector('.settings-nav-item[data-section="hands"]')?.classList.toggle('is-recording', on)
+  const nav = document.querySelector('.nav-tab[data-page="settings"]')
   if (!nav) return
   nav.classList.toggle('is-recording', on)
-  nav.title = on ? '手勢滑鼠（開著）' : '手勢滑鼠'
+  nav.title = on ? '設定（手勢滑鼠開著）' : '設定（右鍵開獨立視窗）'
 })
 const pages = document.querySelectorAll('.page')
 const ttsRateInput = document.getElementById('ttsRateInput')
@@ -1233,9 +1234,7 @@ export function switchPage(pageName, subtab = '') {
   }
   if (pageName === 'imagegen') import('./imagegen-page.js').then((m) => m.refreshImagegenPage())
   if (pageName === 'sysmon') loadSysmonPage().then((m) => m.refreshSysmonPage())
-  if (pageName === 'studio') loadStudioPage().then((m) => m.refreshStudioPage())
   if (pageName === 'axon') loadAxonPage().then((m) => m.refreshAxonPage())
-  if (pageName === 'hands') loadHandsPage().then((m) => m.refreshHandsPage())
   if (pageName === 'stt') {
     loadSttPage().then((m) => {
       m.refreshSttPage()
@@ -1249,6 +1248,8 @@ export function switchPage(pageName, subtab = '') {
   if (pageName === 'settings') {
     // 有沒存的修改就不重灌草稿（切頁回來、再點一次「設定」都不能把剛打的字洗掉）
     loadSettingsForm({ keepDraft: settingsDirty })
+    // 切回來時捲動位置沒變，觀察器不會再通知一次：還看得到的即時區自己接上
+    for (const section of settingsInView) refreshLiveSection(section)
   }
   cooldownPage(pageName)
   noteLocation()
@@ -1259,11 +1260,9 @@ function cooldownPage(pageName = '') {
   if (pageName !== 'translate') translatePage?.cooldownTranslatePage()
   // 取樣器常駐：離開這一頁只收壓力測試與面板，不停 probe / nvidia-smi
   if (pageName !== 'sysmon') sysmonPage?.cooldownSysmonPage()
-  if (pageName !== 'studio') studioPage?.cooldownStudioPage()
   if (pageName !== 'axon') axonPage?.cooldownAxonPage()
-  if (pageName !== 'hands') handsPage?.cooldownHandsPage()
-  // AGY 反代在設定頁裡：離開設定頁就收它的輪詢
-  if (pageName !== 'settings') agyPage?.cooldownAgyPage()
+  // 反代、收音與鏡頭、手勢滑鼠都在設定頁裡：離開設定頁就收輪詢與預覽
+  if (pageName !== 'settings') Object.keys(LIVE_SECTIONS).forEach(cooldownLiveSection)
   // **離開 HF模型頁不關 router**：聊天要用它，關掉等於每次切頁都把模型卸載一次。
   // 這裡只收自己的計時器。
   if (pageName !== 'explorer') explorerPage?.cooldownExplorerPage()
@@ -1272,7 +1271,7 @@ function cooldownPage(pageName = '') {
 
 /**
  * 供聊天／翻譯頁的「前往設定」呼叫。
- * @param {'cloud'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'install'} [section]
+ * @param {'cloud'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'studio'|'hands'|'install'} [section]
  */
 export function openSettingsPage(section = 'cloud') {
   if (pageOwner && pageOwner !== 'settings') return navigateToPage({ page: 'settings', subtab: section })
@@ -1282,6 +1281,8 @@ export function openSettingsPage(section = 'cloud') {
 
 /** 點導航捲動中，別讓捲動時亮燈跳過中間每一區 */
 let settingsSpyLock = 0
+/** 點導航要去的那一區；使用者自己捲了就清掉 */
+let settingsAim = ''
 
 /** 導航亮起目前看到的那一區 */
 function markSettingsNav(target) {
@@ -1304,9 +1305,17 @@ function activateSettingsSection(target, smooth = false) {
   if (!scroll || !section) return
   markSettingsNav(target)
   clearTimeout(settingsSpyLock)
-  settingsSpyLock = setTimeout(() => { settingsSpyLock = 0 }, smooth ? 900 : 50)
-  const top = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
-  scroll.scrollTo({ top: Math.max(0, top - 12), behavior: smooth ? 'smooth' : 'auto' })
+  settingsAim = target
+  const go = (behavior) => {
+    const top = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
+    scroll.scrollTo({ top: Math.max(0, top - 12), behavior })
+  }
+  settingsSpyLock = setTimeout(() => {
+    settingsSpyLock = 0
+    // 捲動途中上面的區才載入、變高，會停在目標上方：補正一次
+    if (settingsAim === target) go('auto')
+  }, smooth ? 900 : 50)
+  go(smooth ? 'smooth' : 'auto')
 }
 
 /** 捲動時：最後一個頂端已經過了視窗上緣的那一區算「目前這區」；捲到底就是最後一區 */
@@ -1318,13 +1327,25 @@ function spySettingsSection(scroll, sections) {
   markSettingsNav(current.dataset.section)
 }
 
-/** 某一區捲進畫面才載入：CLI 版本、安裝清單第一次看到才查；AGY 反代只在看得到時輪詢 */
+/** 只在看得到時才輪詢或開預覽的區；cooldown 不載入還沒用過的模組 */
+const LIVE_SECTIONS = {
+  agy: { refresh: () => loadAgyPage().then((mod) => mod.refreshAgyPage()), cooldown: () => agyPage?.cooldownAgyPage() },
+  studio: { refresh: () => loadStudioPage().then((mod) => mod.refreshStudioPage()), cooldown: () => studioPage?.cooldownStudioPage() },
+  hands: { refresh: () => loadHandsPage().then((mod) => mod.refreshHandsPage()), cooldown: () => handsPage?.cooldownHandsPage() }
+}
+/** 目前捲得到的設定區 @type {Set<string>} */
+const settingsInView = new Set()
+
+const refreshLiveSection = (target) => void LIVE_SECTIONS[target]?.refresh()
+const cooldownLiveSection = (target) => LIVE_SECTIONS[target]?.cooldown()
+
+/** 某一區捲進畫面才載入：CLI 版本、安裝清單第一次看到才查；即時區離開畫面就停 */
 function onSettingsSectionVisible(target, visible) {
-  if (target === 'agy') {
-    if (visible) void loadAgyPage().then((mod) => mod.refreshAgyPage())
-    else agyPage?.cooldownAgyPage()
-  }
-  if (!visible) return
+  if (visible) settingsInView.add(target)
+  else settingsInView.delete(target)
+  if (!visible) { cooldownLiveSection(target); return }
+  // 在背景預載時不算看到，等真的切過來再接上
+  if (!document.hidden) refreshLiveSection(target)
   if (target === 'appearance') refreshTermPreviewIfPresent()
   if (target === 'phone') void import('./phone-setting.js').then((mod) => mod.showPhoneSetting())
   if (target === 'transfer') void import('./transfer-setting.js').then((mod) => mod.showTransferSetting())
@@ -1339,10 +1360,13 @@ function initSettingsNav() {
   const nav = document.getElementById('settingsNav')
   const scroll = document.getElementById('settingsScroll')
   if (!nav || !scroll) return
+  // macOS 沒有收音與鏡頭：虛擬鏡頭要 Apple 付費簽章的系統延伸功能，虛擬麥克風要另裝音訊驅動
+  if (electronAPI.platform === 'darwin') document.querySelectorAll('#settingsNav [data-section="studio"], #set-studio').forEach((el) => el.remove())
   const sections = [...scroll.querySelectorAll('.settings-section')]
   nav.querySelectorAll('.settings-nav-item').forEach((item) => {
     item.addEventListener('click', () => activateSettingsSection(item.dataset.section, true))
   })
+  for (const type of ['wheel', 'pointerdown', 'keydown']) scroll.addEventListener(type, () => { settingsAim = '' }, { passive: true })
   let frame = 0
   scroll.addEventListener('scroll', () => {
     if (frame) return

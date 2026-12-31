@@ -27,6 +27,7 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
       service.setEmitter(() => {})
       service.setVoiceEmitter(() => {})
       service.setViewing('')
+      service.recordHotkey(false)
     }
     sender.once('destroyed', release)
     sender.once('render-process-gone', release)
@@ -53,6 +54,7 @@ function registerAxonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('axon:cancelSchedule', (event, id) => invoke(event, () => service.cancelSchedule(String(id))))
   ipcMain.handle('axon:tuneSchedule', (event, id, action) => invoke(event, () => service.tuneSchedule(String(id), String(action))))
   ipcMain.handle('axon:configure', (event, patch) => invoke(event, () => service.configure(patch)))
+  ipcMain.handle('axon:recordHotkey', (event, on) => invoke(event, () => service.recordHotkey(on === true)))
   ipcMain.handle('axon:resources', (event) => invoke(event, () => service.resources()))
   ipcMain.handle('axon:saveMemory', (event, text, base) => invoke(event, () => service.saveMemory(text, base)))
   ipcMain.handle('axon:viewing', (event, id) => invoke(event, () => service.setViewing(id)))

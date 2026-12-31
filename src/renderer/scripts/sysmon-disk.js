@@ -3,6 +3,7 @@
  * 檔名與路徑一律 textContent。
  */
 
+import '../styles/disk.css'
 import { electronAPI, openInFilesPage } from './app.js'
 import { showAlert } from './app-dialog.js'
 import {
@@ -63,11 +64,23 @@ function pctText(part, whole) {
   return `${p.toFixed(2)}%`
 }
 
+/** 掃的是整顆磁碟時已掃的比例；掃資料夾不知道總量，回 null */
+function scanRatio() {
+  const root = state.rootPath.toLowerCase()
+  const disk = (state.drives || []).find((one) => (one.path || `${one.letter}:\\`).toLowerCase() === root)
+  const used = disk ? (disk.total || 0) - (disk.free || 0) : 0
+  // 系統還原點這類讀不到的也算在已用裡，掃完前不會到 100%；硬連結重複算時也不可以超過
+  return used > 0 ? Math.min(0.99, state.progress.bytes / used) : null
+}
+
+function scannedText() {
+  const p = state.progress
+  return `已掃 ${formatBytes(p.bytes)} · ${fmtInt(p.files)} 個檔案`
+}
+
 function summaryText() {
-  if (state.scanning) {
-    const p = state.progress || {}
-    return `已掃 ${formatBytes(p.bytes)} · ${fmtInt(p.files)} 個檔案 · ${fmtInt(p.dirs)} 個資料夾`
-  }
+  // 第一次掃描的進度畫在圖的位置，這裡只寫重掃的
+  if (state.scanning) return state.result ? scannedText() : ''
   const tree = state.result?.tree
   if (!tree) return ''
   const sec = state.result.ms ? ` · ${(state.result.ms / 1000).toFixed(1)} 秒` : ''
@@ -83,13 +96,18 @@ function noteText() {
   return '這份結果不完整。'
 }
 
-function emptyText() {
-  if (state.scanning && !state.result) return '掃描中'
-  if (state.result) return '沒有內容'
-  return '還沒掃描'
+function paintScan() {
+  const scanning = state.scanning && !state.result
+  $('sysmon-disk').dataset.view = scanning ? 'scanning' : state.result ? 'map' : 'start'
+  const ratio = scanning ? scanRatio() : null
+  $('diskPercent').textContent = ratio === null ? '' : `${Math.floor(ratio * 100)}%`
+  $('diskScanTrack').classList.toggle('is-unknown', ratio === null)
+  $('diskScanTrack').querySelector('i').style.width = ratio === null ? '' : `${ratio * 100}%`
+  $('diskEmptyText').textContent = scanning ? scannedText() : '沒有內容'
 }
 
 function paintProgress() {
+  paintScan()
   const progress = $('diskProgress')
   if (progress) progress.textContent = summaryText()
   const note = $('diskNote')
@@ -97,6 +115,7 @@ function paintProgress() {
     const text = noteText()
     note.textContent = text
     note.classList.toggle('hidden', !text)
+    note.classList.toggle('is-error', Boolean(state.error))
   }
   const cancel = $('diskCancel')
   if (cancel) cancel.hidden = !state.scanning
@@ -249,10 +268,8 @@ function paintMarked() {
   const total = items.reduce((s, item) => s + (Number(item.bytes) || 0), 0)
   if (sum) sum.textContent = items.length ? formatBytes(total) : ''
   if (trash) trash.hidden = items.length === 0
-  if (!items.length) {
-    host.append(el('p', 'disk-empty-inline', '尚未標記'))
-    return
-  }
+  // 沒標記任何東西時整張卡不佔位
+  $('diskMarkedCard').hidden = !items.length
   for (const item of items) host.append(markedRow(item))
 }
 
@@ -572,15 +589,16 @@ function onClick(event) {
   else choose(cell.node)
 }
 
-function cssColor(name, fallback) {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
-  return value || fallback
+/** 類別 → 顏色變數。執行檔與其他不是重點，用灰的；快取是灰底加斜線 */
+const CATEGORY_COLORS = {
+  code: '--cu-m0', archive: '--cu-m1', image: '--cu-m2', video: '--cu-m3', doc: '--cu-m4', audio: '--cu-m5',
+  bin: '--disk-other', other: '--disk-other', cache: '--disk-dir', dir: '--disk-dir'
 }
 
 function palette() {
-  const keys = ['code', 'cache', 'video', 'image', 'audio', 'doc', 'archive', 'bin', 'other', 'dir']
-  const colors = {}
-  for (const key of keys) colors[key] = cssColor(`--disk-${key}`, '#888888')
+  const style = getComputedStyle($('sysmon-disk'))
+  const cssColor = (name, fallback) => style.getPropertyValue(name).trim() || fallback
+  const colors = Object.fromEntries(Object.entries(CATEGORY_COLORS).map(([key, name]) => [key, cssColor(name, '#888888')]))
   return {
     colors,
     gap: cssColor('--disk-gap', '#101416'),
@@ -638,17 +656,17 @@ function draw() {
   const { ctx, w, h } = fitted
   state.cells = view ? layoutTree(view, { x: 0, y: 0, w, h }, valueOf, state.stack.slice()) : []
   canvas.hidden = state.cells.length === 0
-  if (empty) {
-    empty.textContent = emptyText()
-    empty.classList.toggle('hidden', state.cells.length > 0)
-  }
+  empty?.classList.toggle('hidden', state.cells.length > 0)
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = pal.gap
   ctx.fillRect(0, 0, w, h)
   paintCanvasHatch(ctx, view, pal, w, h)
   const query = state.filter.trim().toLowerCase()
   const memo = new Map()
-  for (const cell of state.cells) drawCell(ctx, cell, pal, query ? !nameMatches(cell.node, query, memo) : false)
+  const parents = new Set(state.cells.map((cell) => cell.chain[cell.chain.length - 2]))
+  for (const cell of state.cells) {
+    drawCell(ctx, cell, pal, query ? !nameMatches(cell.node, query, memo) : false, !parents.has(cell.node))
+  }
   strokeMark(ctx, state.hover, pal.paper, 1)
   strokeMark(ctx, state.selected, pal.ink, 2.5)
   strokeMark(ctx, state.selected, pal.paper, 1.25)
@@ -664,9 +682,42 @@ function paintCanvasHatch(ctx, view, pal, w, h) {
   ctx.restore()
 }
 
-function drawCell(ctx, cell, pal, dim) {
+/** 資料夾 → 裡面佔最多空間的類別 @type {WeakMap<object, string>} */
+const mainCategory = new WeakMap()
+
+function sumCategories(node, sums) {
+  for (const child of node.c || []) {
+    if (child.k === 'd' && !isReclaimable(child.n)) sumCategories(child, sums)
+    else sums[categorize(child)] = (sums[categorize(child)] || 0) + (Number(child.s) || 0)
+  }
+  return sums
+}
+
+function mainCategoryOf(node) {
+  if (!mainCategory.has(node)) {
+    const [top] = Object.entries(sumCategories(node, {})).sort((a, b) => b[1] - a[1])
+    mainCategory.set(node, top ? top[0] : 'dir')
+  }
+  return mainCategory.get(node)
+}
+
+/** 兩個 `#rrggbb` 混色；格式不對就用第一個 */
+function mixHex(a, b, share) {
+  const parse = (hex) => /^#[0-9a-f]{6}$/i.test(hex) && [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+  const [from, to] = [parse(a), parse(b)]
+  if (!from || !to) return a
+  return `#${from.map((n, i) => Math.round(n + (to[i] - n) * share).toString(16).padStart(2, '0')).join('')}`
+}
+
+/** 檔案照類別上色；最底層的資料夾染一點它主要內容的顏色，不然整張圖只剩一片灰 */
+function cellFill(cell, pal, isLeaf) {
   const key = categorize(cell.node)
-  const fill = pal.colors[key] || pal.colors.other
+  if (key !== 'dir' || !isLeaf) return pal.colors[key] || pal.colors.other
+  return mixHex(pal.colors.dir, pal.colors[mainCategoryOf(cell.node)], 0.55)
+}
+
+function drawCell(ctx, cell, pal, dim, isLeaf) {
+  const fill = cellFill(cell, pal, isLeaf)
   const label = labelInk(fill, pal.ink, pal.paper)
   const inset = 1
   const x = cell.x + inset
@@ -674,6 +725,9 @@ function drawCell(ctx, cell, pal, dim) {
   const w = Math.max(0, cell.w - inset * 2)
   const h = Math.max(0, cell.h - inset * 2)
   ctx.save()
+  // 先鋪一層縫的顏色：資料夾一層包一層時才看得出邊界
+  ctx.fillStyle = pal.gap
+  ctx.fillRect(cell.x, cell.y, cell.w, cell.h)
   ctx.globalAlpha = dim ? 0.34 : 1
   ctx.fillStyle = fill
   ctx.fillRect(x, y, w, h)

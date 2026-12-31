@@ -711,7 +711,7 @@ function loadScreentime() {
 }
 
 /**
- * 收音與鏡頭：麥克風降噪、虛擬背景、自動置中。上次開著的話開機就接手，不必等使用者點開那一頁。
+ * 收音與鏡頭：麥克風降噪、虛擬背景、自動置中。上次開著的話開機就接手，不必等使用者點開設定。
  * @returns {ReturnType<typeof import('./studio').createStudioService>}
  */
 function loadStudio() {
@@ -729,7 +729,7 @@ function loadStudio() {
   return studioMod
 }
 
-/** 手勢滑鼠：第一次進那一頁才載，鏡頭要使用者自己打開 */
+/** 手勢滑鼠：第一次看到那一區才載，鏡頭要使用者自己打開 */
 function loadHands() {
   if (handsMod) return handsMod
   handsMod = require('./hands/service').createHandsService({
@@ -745,7 +745,7 @@ function loadHands() {
       sendToPages('hands:live', handsMod.live)
       refreshTray()
     },
-    // 正看著手勢頁就不用再跳通知，頁面上已經寫了
+    // 正看著手勢那一區就不用再跳通知，畫面上已經寫了
     onCrash: (message, watching) => { if (!watching || !BrowserWindow.getFocusedWindow()) notifyHands(message) }
   })
   let paused = false
@@ -768,7 +768,7 @@ function notifyHands(message) {
   const note = new Notification({ title: '手勢滑鼠', body: message, icon: APP_ICON })
   note.on('click', () => {
     showMainWindow()
-    pageWindows.navigate({ page: 'hands' }).then(() => showPageWindow('hands')).catch(() => console.warn('[hands] 開不了頁面'))
+    pageWindows.navigate({ page: 'settings', subtab: 'hands' }).then(() => showPageWindow('settings')).catch(() => console.warn('[hands] 開不了頁面'))
   })
   note.show()
 }
@@ -946,8 +946,9 @@ function loadAxon() {
           return `已在內建瀏覽器開啟：${url}`
         }
         if (page) {
-          await pageWindows.navigate({ page })
-          showPageWindow(page)
+          const inSettings = require('./axon/scope').SETTINGS_SECTIONS.includes(page)
+          await pageWindows.navigate(inSettings ? { page: 'settings', subtab: page } : { page })
+          showPageWindow(inSettings ? 'settings' : page)
           return `已切換至「${page}」頁`
         }
         return '未指定操作目標'
@@ -3296,6 +3297,7 @@ registerAxonIpc({
     cancelSchedule: (...args) => loadAxon().cancelSchedule(...args),
     tuneSchedule: (...args) => loadAxon().tuneSchedule(...args),
     configure: (...args) => loadAxon().configure(...args),
+    recordHotkey: (...args) => loadAxon().recordHotkey(...args),
     resources: (...args) => loadAxon().resources(...args),
     saveMemory: (...args) => loadAxon().saveMemory(...args)
   },
@@ -3361,7 +3363,8 @@ registerScreentimeIpc({
   ipcMain,
   service: {
     status: (...args) => loadScreentime().status(...args),
-    stats: (...args) => loadScreentime().stats(...args),
+    insight: (...args) => loadScreentime().insight(...args),
+    icons: (...args) => loadScreentime().icons(...args),
     drill: (...args) => loadScreentime().drill(...args),
     exportCsv: (...args) => loadScreentime().exportCsv(...args),
     openFolder: (...args) => loadScreentime().openFolder(...args)

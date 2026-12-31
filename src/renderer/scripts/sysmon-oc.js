@@ -1,15 +1,16 @@
 /**
  * AxonDeck — 系統監控 ▸ 效能調整。
  *
- * 上面即時儀表（負載／時脈／電壓／功耗／溫度／每核），下面兩欄滑桿。
+ * 上面即時卡在 `oc-dash.js`；下面切換「壓力測試」與「效能調整」，這支管後者的滑桿。
  * 套用是按鈕（SMU／NVAPI 不該每秒灌一次）。偵測不到可寫路徑時卡片改說明，不留白。
  */
 
+import '../styles/oc.css'
 import { electronAPI } from './app.js'
 import { askConfirm } from './app-dialog.js'
+import { renderOcDash } from './oc-dash.js'
 
 const POLL_MS = 1000
-const HISTORY = 60
 
 const state = {
   inited: false,
@@ -31,22 +32,6 @@ const state = {
   vfGpuIndex: 0
 }
 
-/** @type {Array<{ fill: HTMLElement, text: HTMLElement }>} */
-const cpuGaugeSlots = []
-/** @type {Map<number, Array<{ fill: HTMLElement, text: HTMLElement }>>} */
-const gpuGaugeSlotMap = new Map()
-/** @type {Array<{ fill: HTMLElement, text: HTMLElement }>} */
-const coreSlots = []
-const hist = {
-  cpuClock: /** @type {number[]} */ ([]),
-  cpuTemp: /** @type {number[]} */ ([]),
-  cpuPower: /** @type {number[]} */ ([]),
-  gpuClock: /** @type {number[]} */ ([]),
-  gpuPower: /** @type {number[]} */ ([]),
-  gpuTemp: /** @type {number[]} */ ([])
-}
-let lastHistAt = 0
-
 const $ = (id) => document.getElementById(id)
 
 /**
@@ -59,12 +44,6 @@ function el(tag, className, text = '') {
   if (className) node.className = className
   if (text) node.textContent = text
   return node
-}
-
-/** @param {number|null|undefined} value @param {string} unit */
-function fmt(value, unit) {
-  if (value == null || !Number.isFinite(Number(value))) return '—'
-  return `${Math.round(Number(value))}${unit}`
 }
 
 /**
@@ -268,14 +247,8 @@ function renderCpu(data) {
   const live = data.live?.cpu || {}
   const draft = data.draft?.cpu || {}
   const hint = $('ocCpuHint')
-  const liveEl = $('ocCpuLive')
   const sliders = $('ocCpuSliders')
   if (hint) hint.textContent = (isLinux(data) ? data.linux?.cpu?.name : live.name) || ''
-  if (liveEl) {
-    liveEl.textContent = data.available
-      ? `目前 ${fmt(live.clock, ' MHz')} · ${fmt(live.temp, ' °C')} · ${fmt(live.powerW, ' W')}` + (isLinux(data) ? '' : ` / 牆 ${fmt(live.pptW, ' W')}`)
-      : '感測器尚未連線'
-  }
   if (!sliders) return
   if (isLinux(data)) {
     const sig = `lx|${data.available}|${JSON.stringify(data.linux?.cpu || {})}|${JSON.stringify(data.draft?.cpu || {})}`
@@ -291,7 +264,10 @@ function renderCpu(data) {
   if (document.activeElement && sliders.contains(document.activeElement)) return
   state.cpuSig = sig
   sliders.replaceChildren()
-  if (!data.available) return
+  if (!data.available) {
+    sliders.append(el('p', 'oc-empty', '感測器尚未連線'))
+    return
+  }
   if (!live.writable) {
     sliders.append(el('p', 'oc-empty', live.reason || '這顆處理器還沒接（目前寫 Matisse／Vermeer：PBO、Curve Optimizer、全核鎖頻）。'))
     return
@@ -408,12 +384,8 @@ function renderGpu(data) {
       const card = el('section', 'oc-card')
       const head = el('header', 'oc-card-head')
       head.append(el('h2', '', g.name || '顯示卡'), el('span', 'oc-card-hint', g.kind === 'amd' ? 'AMD' : 'NVIDIA'))
-      const live = (data.live?.gpus || []).find((x) => x.name === g.name) || {}
-      const liveEl = el('p', 'oc-live', data.available
-        ? `目前 ${fmt(live.clock, ' MHz')} · ${fmt(live.temp, ' °C')} · ${fmt(live.powerW, ' W')}`
-        : '感測器尚未連線')
       const sliders = el('div', 'oc-sliders')
-      card.append(head, liveEl, sliders)
+      card.append(head, sliders)
       host.appendChild(card)
       renderLinuxPanel(sliders, g, g.id, data)
     }
@@ -437,17 +409,10 @@ function renderGpu(data) {
       el('h2', '', n > 1 ? `顯示卡 ${i + 1}` : '顯示卡'),
       el('span', 'oc-card-hint', live.name || '')
     )
-    const liveEl = el('p', 'oc-live')
-    const feed = feedGpus(data)[i] || {}
-    const clock = live.clock ?? feed.clockSm
-    const temp = live.temp ?? feed.temperature
-    const power = live.powerW ?? feed.power
-    liveEl.textContent = data.available
-      ? `目前 ${fmt(clock, ' MHz')} · ${fmt(temp, ' °C')} · ${fmt(power, ' W')} · 牆 ${fmt(live.powerPct, '%')}`
-      : '感測器尚未連線'
     const sliders = el('div', 'oc-sliders')
-    card.append(head, liveEl, sliders)
+    card.append(head, sliders)
     if (!data.available) {
+      sliders.append(el('p', 'oc-empty', '感測器尚未連線'))
       host.appendChild(card)
       continue
     }
@@ -712,285 +677,14 @@ function render(data) {
   renderVf(data)
 }
 
-/** @param {...unknown} values */
-function pick(...values) {
-  for (const value of values) {
-    if (value == null) continue
-    const n = Number(value)
-    if (Number.isFinite(n)) return n
-  }
-  return null
-}
-
-/** @param {string} text */
-function dashText(value, unit, digits = 0) {
-  if (value == null || !Number.isFinite(Number(value))) return '—'
-  const n = Number(value)
-  return `${digits ? n.toFixed(digits) : Math.round(n)}${unit}`
-}
-
-/**
- * 結構固定時只改文字與長條，不重建 DOM（跟壓力測試儀表同一套）。
- * @param {HTMLElement|null} host
- * @param {Array<{ label: string, value: number, max: number, text: string }>} items
- * @param {Array<{ fill: HTMLElement, text: HTMLElement }>} slots
- */
-function renderGaugeRow(host, items, slots) {
-  if (!host) return
-  if (!slots.length || slots.length !== items.length) {
-    host.replaceChildren()
-    slots.length = 0
-    for (const item of items) {
-      const cell = el('span', 'sysmon-metercell')
-      const label = el('i', '', item.label)
-      label.title = item.label
-      const track = el('span', 'sysmon-track')
-      const fill = el('b', '')
-      track.appendChild(fill)
-      const text = el('em', '', item.text)
-      cell.append(label, track, text)
-      host.appendChild(cell)
-      slots.push({ fill, text })
-    }
-    return
-  }
-  items.forEach((item, i) => {
-    const slot = slots[i]
-    if (!slot) return
-    const ratio = item.max > 0 ? Math.max(0, Math.min(1, item.value / item.max)) : 0
-    slot.fill.style.width = `${ratio * 100}%`
-    slot.fill.classList.toggle('is-hot', ratio >= 0.85)
-    slot.text.textContent = item.text
-  })
-}
-
-/**
- * @param {HTMLElement|null} host
- * @param {number[]} clocks
- */
-function renderCores(host, clocks) {
-  if (!host) return
-  if (!clocks.length) {
-    if (coreSlots.length) {
-      host.replaceChildren()
-      coreSlots.length = 0
-    }
-    return
-  }
-  if (coreSlots.length !== clocks.length) {
-    host.replaceChildren()
-    coreSlots.length = 0
-    clocks.forEach((mhz, i) => {
-      const cell = el('span', 'sysmon-corecell')
-      const label = el('i', '', `${i}`)
-      const track = el('span', 'sysmon-track')
-      const fill = el('b', '')
-      track.appendChild(fill)
-      const text = el('em', '', dashText(mhz, ' MHz'))
-      cell.append(label, track, text)
-      host.appendChild(cell)
-      coreSlots.push({ fill, text })
-    })
-    return
-  }
-  clocks.forEach((mhz, i) => {
-    const slot = coreSlots[i]
-    if (!slot) return
-    const ratio = Math.max(0, Math.min(1, (mhz || 0) / 5000))
-    slot.fill.style.width = `${ratio * 100}%`
-    slot.fill.classList.toggle('is-hot', ratio >= 0.9)
-    slot.text.textContent = dashText(mhz, ' MHz')
-  })
-}
-
-/**
- * @param {number[]} series
- * @param {number|null} value
- */
-function pushHist(series, value) {
-  if (value == null || !Number.isFinite(value)) {
-    // 還沒有真值就不要拿 0 佔位：曲線是自動縮放的，一顆 0 會把整條線壓在頂上一整分鐘
-    if (!series.length) return
-    series.push(series[series.length - 1])
-  } else series.push(value)
-  if (series.length > HISTORY) series.shift()
-}
-
-/**
- * 兩條線各自縮放，所以 Y 軸也各標各的：左邊是第一條、右邊是第二條，
- * 只標上下限＋單位（沒有單位的曲線等於在猜數量級）。
- * @param {HTMLCanvasElement|null} canvas
- * @param {Array<{ values: number[], color: string, unit: string }>} lines
- */
-function drawSpark(canvas, lines) {
-  if (!canvas) return
-  const dpr = window.devicePixelRatio || 1
-  const cssW = Math.max(1, canvas.clientWidth || 640)
-  const cssH = Math.max(1, canvas.clientHeight || 56)
-  if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-    canvas.width = Math.round(cssW * dpr)
-    canvas.height = Math.round(cssH * dpr)
-  }
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-  ctx.clearRect(0, 0, cssW, cssH)
-  ctx.font = '10px system-ui, sans-serif'
-  const gutter = Math.min(58, Math.max(34, cssW * 0.09))
-  const plotW = Math.max(1, cssW - gutter * 2)
-  lines.forEach((line, idx) => {
-    const nums = line.values.filter((n) => Number.isFinite(n))
-    if (nums.length < 2) return
-    const min = Math.min(...nums)
-    const max = Math.max(...nums)
-    const span = max - min
-    // 這一分鐘都同一個值時，線走中間、只標一次；貼底再標兩個一樣的數字看起來像壞掉
-    const flat = span < 1e-9
-    ctx.beginPath()
-    ctx.strokeStyle = line.color
-    ctx.lineWidth = 1.4
-    line.values.forEach((v, i) => {
-      const x = gutter + (i / Math.max(1, HISTORY - 1)) * plotW
-      const y = flat ? cssH / 2 : cssH - 3 - ((v - min) / span) * (cssH - 6)
-      if (i === 0) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    })
-    ctx.stroke()
-    ctx.fillStyle = line.color
-    ctx.textAlign = idx === 0 ? 'right' : 'left'
-    const tx = idx === 0 ? gutter - 6 : cssW - gutter + 6
-    if (flat) {
-      ctx.textBaseline = 'middle'
-      ctx.fillText(axisText(max, line.unit), tx, cssH / 2)
-      return
-    }
-    ctx.textBaseline = 'top'
-    ctx.fillText(axisText(max, line.unit), tx, 1)
-    ctx.textBaseline = 'bottom'
-    ctx.fillText(axisText(min, line.unit), tx, cssH - 1)
-  })
-}
-
-/**
- * @param {number} v
- * @param {string} unit
- */
-function axisText(v, unit) {
-  const n = Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10
-  return `${n}${unit}`
-}
-
 /** @param {any} data */
 function renderDash(data) {
-  const live = data.live || {}
-  const cpu = live.cpu || {}
-  const gpus = liveGpus(data)
-  const feed = data.feed || state.feed || {}
-  const cards = feedGpus(data)
-  const cpuLoad = pick(cpu.load, feed.cpuTotal)
-  const cpuClock = pick(cpu.clock)
-  const cpuTemp = pick(cpu.temp)
-  const cpuPower = pick(cpu.powerW)
-  const cpuVolt = pick(cpu.volt)
-  const pptWall = pick(cpu.pptW, data.draft?.cpu?.pptW)
-  renderGaugeRow($('ocCpuGauges'), [
-    { label: '負載', value: cpuLoad || 0, max: 100, text: dashText(cpuLoad, '%') },
-    { label: '時脈', value: cpuClock || 0, max: 5000, text: dashText(cpuClock, ' MHz') },
-    { label: '電壓', value: cpuVolt || 0, max: 1.5, text: cpuVolt != null ? `${cpuVolt.toFixed(3)} V` : '—' },
-    { label: '功耗', value: cpuPower || 0, max: Math.max(pptWall || 0, cpuPower || 1, 1), text: cpuPower != null && pptWall != null ? `${Math.round(cpuPower)} / ${Math.round(pptWall)} W` : dashText(cpuPower, ' W') },
-    { label: '溫度', value: cpuTemp || 0, max: 100, text: dashText(cpuTemp, ' °C') }
-  ], cpuGaugeSlots)
-
-  paintOcGpuDash(data, gpus, cards)
-
-  renderCores($('ocCpuCores'), Array.isArray(cpu.cores) ? cpu.cores : [])
-
-  const now = Date.now()
-  if (now - lastHistAt >= 400) {
-    lastHistAt = now
-    pushHist(hist.cpuClock, cpuClock)
-    pushHist(hist.cpuTemp, cpuTemp)
-    pushHist(hist.cpuPower, cpuPower)
-    const g0 = gpus[0] || {}
-    const c0 = cards[0] || {}
-    pushHist(hist.gpuClock, pick(g0.clock, c0.clockSm))
-    pushHist(hist.gpuPower, pick(g0.powerW, c0.power))
-    pushHist(hist.gpuTemp, pick(g0.temp, c0.temperature))
-  }
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-primary').trim() || '#6ea8ff'
-  const warn = getComputedStyle(document.documentElement).getPropertyValue('--warning').trim() || '#e8b84a'
-  drawSpark(/** @type {HTMLCanvasElement|null} */ ($('ocCpuSpark')), [
-    { values: hist.cpuClock, color: accent, unit: ' MHz' },
-    { values: hist.cpuTemp, color: warn, unit: ' °C' }
-  ])
-  document.querySelectorAll('#ocGpuDashHost canvas.oc-spark').forEach((canvas, i) => {
-    const g = gpus[i] || {}
-    const c = cards[i] || {}
-    if (i === 0) {
-      drawSpark(canvas, [
-        { values: hist.gpuClock, color: accent, unit: ' MHz' },
-        { values: hist.gpuPower, color: warn, unit: ' W' }
-      ])
-      return
-    }
-    drawSpark(canvas, [
-      { values: [pick(g.clock, c.clockSm) || 0], color: accent, unit: ' MHz' },
-      { values: [pick(g.powerW, c.power) || 0], color: warn, unit: ' W' }
-    ])
-  })
-}
-
-function paintOcGpuDash(data, gpus, cards) {
-  const host = $('ocGpuDashHost')
-  if (!host) return
-  const n = Math.max(gpus.length, 1)
-  if (host.childElementCount !== n) {
-    host.replaceChildren()
-    gpuGaugeSlotMap.clear()
-    for (let i = 0; i < n; i += 1) {
-      const section = el('section', 'oc-dash-group')
-      section.append(el('h3', '', n > 1 ? `顯示卡 ${i + 1} 即時` : '顯示卡即時'))
-      const gauges = el('div', 'sysmon-gauges')
-      gauges.id = i === 0 ? 'ocGpuGauges' : `ocGpuGauges${i}`
-      section.append(gauges)
-      if (i === 0) {
-        const legend = el('p', 'oc-spark-legend')
-        const a = el('i', 'oc-spark-swatch is-clock')
-        const b = el('i', 'oc-spark-swatch is-power')
-        legend.append(a, document.createTextNode('核心時脈（這一分鐘）'), b, document.createTextNode('功耗'))
-        const spark = document.createElement('canvas')
-        spark.id = 'ocGpuSpark'
-        spark.className = 'oc-spark'
-        spark.width = 640
-        spark.height = 56
-        spark.setAttribute('aria-hidden', 'true')
-        section.append(legend, spark)
-      }
-      host.appendChild(section)
-      gpuGaugeSlotMap.set(i, [])
-    }
-  }
-  gpus.forEach((gpu, i) => {
-    const card = cards[i] || {}
-    const gauges = host.children[i]?.querySelector('.sysmon-gauges')
-    const slots = gpuGaugeSlotMap.get(i) || []
-    const gpuLoad = pick(gpu.load, card.utilization)
-    const gpuClock = pick(gpu.clock, card.clockSm)
-    const gpuMem = pick(gpu.mem, card.clockMem)
-    const gpuTemp = pick(gpu.temp, card.temperature)
-    const gpuPower = pick(gpu.powerW, card.power)
-    const gpuVolt = pick(gpu.volt)
-    renderGaugeRow(gauges, [
-      { label: '負載', value: gpuLoad || 0, max: 100, text: dashText(gpuLoad, '%') },
-      { label: '核心', value: gpuClock || 0, max: 3200, text: dashText(gpuClock, ' MHz') },
-      { label: '記憶體', value: gpuMem || 0, max: 30000, text: dashText(gpuMem, ' MHz') },
-      { label: '功耗', value: gpuPower || 0, max: 400, text: dashText(gpuPower, ' W') },
-      { label: '溫度', value: gpuTemp || 0, max: 100, text: dashText(gpuTemp, ' °C') },
-      { label: '電壓', value: gpuVolt || 0, max: 1.2, text: gpuVolt != null ? `${gpuVolt.toFixed(3)} V` : '—' }
-    ], slots)
-    gpuGaugeSlotMap.set(i, slots)
-    const title = host.children[i]?.querySelector('h3')
-    if (title && gpu.name) title.textContent = n > 1 ? `顯示卡 ${i + 1} · ${gpu.name}` : '顯示卡即時'
+  renderOcDash($('ocDash'), {
+    cpu: data.live?.cpu || {},
+    gpus: liveGpus(data),
+    feed: data.feed || state.feed || {},
+    feedCards: feedGpus(data),
+    draftCpu: data.draft?.cpu
   })
 }
 
@@ -1014,10 +708,24 @@ function poll() {
   }).catch(() => {})
 }
 
+/** @param {string} view `stress` 或 `tune` */
+function showView(view) {
+  for (const node of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#ocViews [data-view]'))) {
+    node.classList.toggle('active', node.dataset.view === view)
+    node.setAttribute('aria-selected', String(node.dataset.view === view))
+  }
+  $('ocStressView').hidden = view !== 'stress'
+  $('ocTuneView').hidden = view !== 'tune'
+}
+
 /** 綁套用／還原一次。 */
 function initOcPanel() {
   if (state.inited) return
   state.inited = true
+  $('ocViews')?.addEventListener('click', (event) => {
+    const view = /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.target).closest('[data-view]'))?.dataset.view
+    if (view) showView(view)
+  })
   async function doApply(confirmed) {
     const res = await electronAPI.sysmon.ocApply({ confirmed })
     if (res?.ok) {

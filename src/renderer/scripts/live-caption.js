@@ -111,7 +111,7 @@ export function initLiveCaption() {
     settings = await getSettings()
     // 未擷取且已預熱：重載以套用這一頁的 liveAsr / liveLlm
     if (isCapturing || isStarting || !electronAPI.engine) return
-    // 語音轉文字頁在前景才重新預熱（開始字幕跟語音輸入在同一頁）
+    // 語音轉文字頁在前景才重新預熱
     const page = document.getElementById('page-stt')
     if (document.hidden || !page?.classList.contains('active')) return
     if (prewarmed || prewarmInFlight) {

@@ -1,32 +1,34 @@
 /**
- * 文字轉語音頁。左邊寫稿（整段／逐句／字幕配音／變聲），右邊選聲音與版本，底部播放列。
- * Breeze 的四種模式由畫面組合推出來：
- *   描述聲音＝design；用錄音的聲音＝clone，有填語氣＝direction；變聲＝convert。
+ * 文字轉語音頁。左邊寫稿（文字／字幕配音／變聲），右邊選聲音或翻版本，底部播放列。
+ * 聲音是同一份清單，`choice` 記選到哪一個；Breeze 的四種模式由它推出來：
+ *   範本或自己描述＝design；存起來的或新錄的聲音＝clone，有填語氣＝direction；變聲＝convert。
  */
 import '../styles/speech.css'
 import { initCloudSpeech, refreshCloudSpeech, cloudReady, cloudSnapshot, cloudModelKey, generateCloud, cancelCloud, CLOUD_MAX_CHARS } from './cloud-speech.js'
 import { electronAPI, switchPage } from './app.js'
 import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
-import { splitSentences, parseSubtitles, formatTime, PRESETS, PRESET_SAMPLE } from './speech-script.js'
+import { splitSentences, parseSubtitles, formatTime, scriptLanguage, estimateSeconds, plainMarkdown, PRESETS, PRESET_SAMPLE } from './speech-script.js'
 import { createPronounce } from './speech-pronounce.js'
 import { createAudioInput } from './speech-audio-input.js'
 import { createTakeDock } from './speech-takes.js'
 import { createStream } from './speech-stream.js'
-import { svgIcon } from './speech-wave.js'
+import { bindDrop, decodeText } from './speech-import.js'
+import { groupRow, voiceRow } from './speech-voice-row.js'
 import { registerRetireGuard } from './page-windows.js'
 
 const $ = (id) => document.getElementById(id)
 const MODE_NAMES = { design: '聲音設計', clone: '語音克隆', direction: '語氣指導', convert: '變聲' }
-const MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
+const MAX_IMPORT_BYTES = 2 * 1024 * 1024
 const LOCAL_MAX_CHARS = 100000
 const PARAMS = ['speechCfg', 'speechSeed', 'speechTemperature', 'speechTopK', 'speechTopP', 'speechRepetition', 'speechSplit', 'speechMaxTokens', 'speechAcoustic']
 const TEXT_PARAMS = ['speechTopP', 'speechRepetition', 'speechSplit', 'speechMaxTokens']
 let engine = 'local'
-let script = 'whole'
-let voiceKind = 'describe'
-let selectedVoice = ''
-let presetLang = 'zh'
+let script = 'whole' // whole（整段）｜sentences（逐句）｜subtitle｜convert
+/** 選到的聲音：'preset:0'｜'describe'｜'voice:名字'｜'record' */
+let choice = 'preset:0'
+/** 稿子與變聲的逐字稿共用同一個輸入框，不在畫面上的那一份先放這裡 */
+let parkedText = ''
 let reference = null
 let source = null
 let requestId = ''
@@ -37,6 +39,7 @@ const queue = []
 let streaming = false
 let stopped = false
 let installed = false
+let statusKnown = false
 let serviceBusy = false
 let savingVoice = false
 let inputBusy = false
@@ -66,11 +69,20 @@ async function call(name, payload) {
 const cloud = () => engine === 'cloud'
 /** 雲端只有整段；其他生成方式的設定保留著，切回本機就還原。 */
 const view = () => cloud() ? 'whole' : script
-const kind = () => view() === 'convert' ? 'mine' : voiceKind
+/** 變聲一定要有目標聲音，範本與描述用不上；選到的留著，切回來就還原 */
+const chosen = () => view() === 'convert' && !isMine(choice) ? 'record' : choice
+const isMine = (id) => id === 'record' || id.startsWith('voice:')
+const voiceId = () => chosen().startsWith('voice:') ? chosen().slice(6) : ''
+const preset = () => chosen().startsWith('preset:') ? PRESETS[Number(chosen().slice(7))] : null
+/** 本機模型還沒下載：生成鈕改成帶人去下載 */
+const needsModel = () => !cloud() && statusKnown && !installed
+const scriptText = () => view() === 'subtitle' ? (subtitle?.cues || []).slice(0, 20).map((cue) => cue.text).join('') : $('speechText').value
+/** 送給模型的聲音描述；範本照稿子的語言挑中文或英文那份 */
+const instruction = (text = scriptText()) => preset() ? preset()[scriptLanguage(text)] : $('speechInstruction').value.trim()
 
 function currentMode() {
   if (view() === 'convert') return 'convert'
-  if (kind() === 'describe') return 'design'
+  if (!isMine(chosen())) return 'design'
   return $('speechTone').value.trim() ? 'direction' : 'clone'
 }
 
@@ -85,6 +97,7 @@ function pickRadios(selector, attr, value) {
 
 function paintStatus(status) {
   installed = Boolean(status.installed)
+  statusKnown = true
   serviceBusy = Boolean(status.busy)
   $('speechModelStatus').textContent = `Breeze-TTS-2 · ${status.busy ? '正在生成' : status.loading ? '正在載入模型…' : status.ready ? '已就緒' : installed ? '已安裝，生成時載入' : '尚未下載'}`
   paint()
@@ -99,31 +112,25 @@ function paint() {
   form.dataset.engine = engine
   form.dataset.script = now
   form.dataset.mode = currentMode()
-  pickRadios('.speech-script-mode', 'script', now)
+  pickRadios('.speech-script-mode', 'script', now === 'sentences' || now === 'whole' ? 'text' : now)
   pickRadios('#speechBackend button', 'backend', engine)
-  pickRadios('#speechVoiceKind button', 'kind', kind())
-  $('speechInstallNotice').hidden = cloud() || installed
   $('speechModelStatus').hidden = cloud()
   $('speechLocalVoice').hidden = cloud()
   $('speechCloudVoice').hidden = !cloud()
   document.querySelector('.speech-script-modes').hidden = cloud()
   $('speechText').hidden = now === 'subtitle'
   $('speechCues').hidden = now !== 'subtitle'
-  $('speechImportSubtitle').hidden = now !== 'subtitle'
+  $('speechImport').hidden = convert
+  $('speechBySentenceLabel').hidden = cloud() || convert || now === 'subtitle'
+  $('speechBySentence').checked = script === 'sentences'
   $('speechEvents').hidden = cloud() || now === 'subtitle' || convert
   $('speechSource').hidden = !convert
   $('speechTextHint').hidden = !convert
   $('speechStreamLabel').hidden = cloud() || convert
-  // 變聲一定要有目標聲音：只能用錄音的聲音
-  document.querySelector('#speechVoiceKind [data-kind="describe"]').disabled = convert
-  $('speechDescribe').hidden = kind() !== 'describe'
-  $('speechReference').hidden = kind() !== 'mine'
-  $('speechToneGroup').hidden = convert
-  $('speechVoiceLabel').textContent = convert ? '換成誰的聲音' : '選一個聲音'
   $('speechAcousticGroup').hidden = !convert
   for (const id of TEXT_PARAMS) { $(id).disabled = convert; $(id).closest('label').hidden = convert }
   $('speechTextLabel').textContent = convert ? '原錄音逐字稿（可不填）' : '想說的話'
-  $('speechText').placeholder = convert ? '原錄音逐字稿（可不填）：寫下原錄音的內容，能讓變聲更準確。' : '寫下想讓聲音說的話…'
+  $('speechText').placeholder = convert ? '原錄音逐字稿（可不填）：寫下原錄音的內容，能讓變聲更準確。' : '寫下想讓聲音說的話，或把文字檔拖進來…'
   $('speechText').maxLength = cloud() ? CLOUD_MAX_CHARS : LOCAL_MAX_CHARS
   $('speechTextHint').textContent = '變聲需要原錄音和目標聲音，整段完成後才能試聽。逐字稿可選填；歌曲可展開進階設定調整旋律。'
   paintVoices()
@@ -133,7 +140,7 @@ function paint() {
 
 function canGenerate() {
   if (savingVoice || inputBusy) return false
-  return cloud() ? cloudReady() : installed && (!serviceBusy || job)
+  return cloud() ? cloudReady() : needsModel() || (installed && (!serviceBusy || job))
 }
 
 function paintGenerate() {
@@ -141,8 +148,16 @@ function paintGenerate() {
   button.disabled = !canGenerate()
   $('speechCancel').hidden = !job && !savingVoice
   if (job) { button.textContent = queue.length ? `加入排隊 · 已排 ${queue.length} 個` : '加入排隊'; return }
+  if (needsModel()) { button.textContent = '下載語音模型'; return }
   const count = view() === 'sentences' ? splitSentences($('speechText').value).length : view() === 'subtitle' ? subtitle?.cues.length || 0 : 0
   button.textContent = currentMode() === 'convert' ? '開始變聲' : count > 1 ? `生成語音 · ${count} 句` : '生成語音'
+}
+
+/** @param {number} length */
+function estimate(length) {
+  if (!length || view() === 'convert') return ''
+  const seconds = Math.max(1, Math.round(estimateSeconds($('speechText').value)))
+  return ` · 約 ${seconds < 60 ? `${seconds} 秒` : `${Math.round(seconds / 60)} 分鐘`}`
 }
 
 function updateCount() {
@@ -150,7 +165,7 @@ function updateCount() {
   const limit = cloud() ? CLOUD_MAX_CHARS : LOCAL_MAX_CHARS
   $('speechCount').textContent = view() === 'subtitle'
     ? (subtitle ? `${subtitle.cues.length} 句 · ${subtitle.speakers.filter(Boolean).length} 個角色` : '尚未匯入')
-    : `${length} / ${limit}`
+    : length > limit ? `${length} / ${limit} 字` : `${length} 字${estimate(length)}`
   $('speechCount').classList.toggle('over', view() !== 'subtitle' && length > limit)
   paintGenerate()
 }
@@ -160,64 +175,72 @@ function setScript(next) {
   if ((script === 'convert') !== (next === 'convert')) {
     $('speechTemperature').value = next === 'convert' ? '0.3' : '0.9'
     $('speechTopK').value = next === 'convert' ? '1' : '50'
+    const text = $('speechText').value
+    $('speechText').value = parkedText
+    parkedText = text
   }
   script = next
+  $('speechError').hidden = true
   paint()
   saveDraft()
 }
 
 function setEngine(next) {
   engine = next
+  $('speechError').hidden = true
   paint()
   if (cloud()) void refreshCloudSpeech()
   saveDraft()
 }
 
-function setVoiceKind(next) { voiceKind = next; paint(); saveDraft() }
+/** @param {string} next */
+function choose(next) { choice = next; paint(); saveDraft() }
 
 // ── 聲音清單 ──
 
-function voiceRow(id, name, meta, invalid) {
-  const row = document.createElement('li')
-  const pick = document.createElement('button')
-  pick.type = 'button'
-  pick.className = 'speech-voice-pick'
-  pick.setAttribute('role', 'radio')
-  pick.dataset.voice = id
-  pick.disabled = invalid
-  pick.innerHTML = '<span class="voice-name"></span><span class="voice-meta"></span>'
-  pick.querySelector('.voice-name').textContent = name
-  pick.querySelector('.voice-meta').textContent = meta
-  row.append(pick)
-  if (id) {
-    const remove = document.createElement('button')
-    remove.type = 'button'
-    remove.className = 'btn-icon voice-delete'
-    remove.dataset.remove = id
-    remove.setAttribute('aria-label', `刪除聲音「${id}」`)
-    remove.title = '刪除這個聲音'
-    remove.innerHTML = svgIcon('trash')
-    row.append(remove)
-  }
-  return row
-}
-
 function renderVoices() {
-  if (voicesLoaded && selectedVoice && !savedVoices.some((voice) => voice.id === selectedVoice && !voice.invalid)) selectedVoice = ''
+  if (voicesLoaded && choice.startsWith('voice:') && !savedVoices.some((voice) => `voice:${voice.id}` === choice && !voice.invalid)) choice = 'preset:0'
+  // 清單重建時展開的那一塊先移出來，免得跟著被丟掉
+  $('speechVoiceList').after($('speechVoiceDetail'))
   $('speechVoiceList').replaceChildren(
-    ...savedVoices.map((voice) => voiceRow(voice.id, voice.id, voice.invalid ? '聲音檔損壞' : `${Number(voice.seconds || 0).toFixed(1)} 秒`, voice.invalid === true)),
-    voiceRow('', '新的錄音', reference ? reference.name : '選檔或現場錄一段', false))
+    ...(savedVoices.length ? [groupRow('我的聲音')] : []),
+    ...savedVoices.map((voice) => voiceRow({ id: `voice:${voice.id}`, name: voice.id, meta: voice.invalid ? '聲音檔損壞' : '', invalid: voice.invalid === true, listen: true, remove: voice.id })),
+    groupRow('範本'),
+    ...PRESETS.map((item, index) => voiceRow({ id: `preset:${index}`, name: item.name, listen: true })),
+    groupRow('自己做一個'),
+    voiceRow({ id: 'describe', name: '用文字描述' }),
+    voiceRow({ id: 'record', name: '用一段錄音', meta: reference ? reference.name : '' }))
   paintVoices()
 }
 
 function paintVoices() {
-  pickRadios('.speech-voice-pick', 'voice', selectedVoice)
+  const now = chosen()
+  const convert = view() === 'convert'
+  pickRadios('.speech-voice-pick', 'voice', now)
+  let group = null
+  for (const row of $('speechVoiceList').children) {
+    if (row.classList.contains('speech-voice-group')) { group = row; row.hidden = true; continue }
+    const id = row.querySelector('.speech-voice-pick')?.dataset.voice
+    if (!id) continue
+    row.hidden = convert && !isMine(id)
+    if (!row.hidden && group) group.hidden = false
+  }
   document.querySelectorAll('.speech-voice-pick').forEach((button) => {
-    button.disabled = savedVoices.some((voice) => voice.id === button.dataset.voice && voice.invalid)
+    button.disabled = savedVoices.some((voice) => `voice:${voice.id}` === button.dataset.voice && voice.invalid)
   })
-  $('speechNewReference').hidden = Boolean(selectedVoice)
+  const detail = $('speechVoiceDetail')
+  const row = document.querySelector(`.speech-voice-pick[data-voice="${CSS.escape(now)}"]`)?.closest('li')
+  // 同一列就不要搬：搬動會讓正在打字的欄位失去焦點
+  if (row && detail.parentElement !== row) row.append(detail)
+  $('speechPresetText').hidden = !preset()
+  if (preset()) $('speechPresetDesc').textContent = instruction()
+  $('speechDescribe').hidden = now !== 'describe'
+  $('speechNewReference').hidden = now !== 'record'
+  $('speechToneGroup').hidden = convert || !isMine(now)
+  detail.hidden = convert && now !== 'record'
   const locked = job || savingVoice || inputBusy
   document.querySelectorAll('.voice-delete').forEach((button) => { button.disabled = locked })
+  document.querySelectorAll('.voice-listen').forEach((button) => { button.disabled = locked || !installed || serviceBusy })
   $('speechSaveVoice').disabled = locked
 }
 
@@ -235,7 +258,7 @@ async function saveVoice() {
   $('speechProgress').textContent = '正在編碼並保存聲音…'
   try {
     const voice = await call('saveVoice', { name: $('speechVoiceName').value.trim(), refAudioId: reference.audioId, refText: $('speechRefText').value.trim() })
-    selectedVoice = voice.id
+    choice = `voice:${voice.id}`
     await refreshVoices()
     $('speechProgress').textContent = '聲音已保存，下次可以直接點選。'
     saveDraft()
@@ -245,7 +268,7 @@ async function saveVoice() {
 async function deleteVoice(id) {
   await call('removeVoice', { id })
   for (const [speaker, voice] of speakerVoices) if (voice === id) speakerVoices.delete(speaker)
-  if (selectedVoice === id) selectedVoice = ''
+  if (choice === `voice:${id}`) choice = 'preset:0'
   await refreshVoices()
   saveDraft()
 }
@@ -268,12 +291,12 @@ function payload({ text, speaker, seed }) {
   const itemMode = assigned && mode === 'design' ? 'clone' : mode
   const values = {
     reqId: requestId, mode: itemMode, text: pronounce.apply(text),
-    instruction: itemMode === 'design' ? $('speechInstruction').value.trim() : itemMode === 'direction' ? $('speechTone').value.trim() : '',
+    instruction: itemMode === 'design' ? instruction() : itemMode === 'direction' ? $('speechTone').value.trim() : '',
     cfgScale: Number($('speechCfg').value), seed: seed ?? Number($('speechSeed').value),
     temperature: Number($('speechTemperature').value), topK: Number($('speechTopK').value)
   }
   if (itemMode !== 'design') {
-    values.voiceId = assigned || selectedVoice
+    values.voiceId = assigned || voiceId()
     if (!values.voiceId) { values.refAudioId = reference?.audioId; values.refText = $('speechRefText').value.trim() }
   }
   if (itemMode === 'convert') { values.sourceAudioId = source?.audioId; values.keepAcoustic = Number($('speechAcoustic').value) }
@@ -287,8 +310,8 @@ function payload({ text, speaker, seed }) {
 }
 
 function voiceLabel() {
-  if (currentMode() === 'design') return PRESETS.find((preset) => preset[presetLang] === $('speechInstruction').value.trim())?.name || ''
-  return selectedVoice || reference?.name || ''
+  if (currentMode() === 'design') return preset()?.name || ''
+  return voiceId() || reference?.name || ''
 }
 
 /** 讀檔、錄音、保存聲音時：稿子與聲音欄位先鎖住；分頁與版本清單不受影響。 */
@@ -351,8 +374,14 @@ async function enqueue(task) {
   }
 }
 
-async function finishTake(parts, { placement, title, mode, voice }, failure, total) {
+async function finishTake(parts, { placement, title, mode, voice, preview }, failure, total) {
   try {
+    if (preview) {
+      // 試聽只是聽聽看，不留成版本
+      $('speechProgress').textContent = ''
+      if (failure && !stopped) showError(failure)
+      return
+    }
     const usable = parts.length && (!failure || parts.some((p) => p.resultId || p.pcm))
     if (usable) {
       const take = await call('saveTake', { parts, placement, title, mode, voice })
@@ -370,7 +399,7 @@ async function finishTake(parts, { placement, title, mode, voice }, failure, tot
  * 依序生成每一句，最後合成一個新版本。items 裡帶 reuse 的句子直接沿用舊版本。
  * 中途停止或出錯時，已完成的句子仍存成版本，不白做。
  */
-async function runJob({ items, placement, title, convert, stream, modeName, voice }) {
+async function runJob({ items, placement, title, convert, stream, modeName, voice, preview }) {
   const fresh = items.filter((item) => !item.reuse).length
   const parts = []
   let done = 0
@@ -407,7 +436,7 @@ async function runJob({ items, placement, title, convert, stream, modeName, voic
     if (streaming) live.end()
     streaming = false
   }
-  await finishTake(parts, { placement, title, mode: modeName, voice }, failure, items.length)
+  await finishTake(parts, { placement, title, mode: modeName, voice, preview }, failure, items.length)
   paintJob()
 }
 
@@ -432,12 +461,13 @@ function currentItems() {
   const now = view()
   if (now === 'convert') {
     if (!source) throw new Error('請先選擇要變聲的錄音。')
-    if (!selectedVoice && !reference) throw new Error('請在右邊選一個目標聲音，或錄一段新的。')
+    if (!voiceId() && !reference) throw new Error('請在右邊選一個目標聲音，或錄一段新的。')
     return [{ text: $('speechText').value.trim(), gap: 0 }]
   }
-  if (!cloud() && kind() === 'mine' && !selectedVoice && !reference && !(now === 'subtitle' && speakerVoices.size)) {
-    throw new Error('請在右邊選一個保存的聲音，或錄一段新的。')
+  if (!cloud() && chosen() === 'record' && !reference && !(now === 'subtitle' && speakerVoices.size)) {
+    throw new Error('請先在右邊選一個檔案或錄一段聲音。')
   }
+  if (!cloud() && currentMode() === 'design' && !instruction()) throw new Error('請先在右邊描述想要的聲音，或選一個範本。')
   if (now === 'subtitle') {
     if (!subtitle) throw new Error('請先匯入字幕檔。')
     return subtitle.cues.map((cue) => ({ text: cue.text, speaker: cue.speaker, at: cue.start, gap: 0 }))
@@ -451,6 +481,7 @@ function currentItems() {
 async function generate(event) {
   event?.preventDefault()
   if ((job && stopped) || $('speechGenerate').disabled) return
+  if (needsModel()) { switchPage('hfmodels', 'recommend'); return }
   let task
   try {
     const items = currentItems()
@@ -472,49 +503,17 @@ async function redo(take, index, text) {
   await enqueue(snapshot(items, { placement: take.placement, title: take.title, redoSeed: Math.floor(Math.random() * 2147483647) }))
 }
 
-// ── 聲音範本 ──
-
-function paintPresets() {
-  const value = $('speechInstruction').value.trim()
-  document.querySelectorAll('.speech-preset-use').forEach((button) => {
-    button.setAttribute('aria-pressed', String(PRESETS[Number(button.dataset.index)][presetLang] === value))
-  })
-}
-
-function usePreset(preset) {
-  $('speechInstruction').value = preset[presetLang]
-  paintPresets()
-  saveDraft()
-}
-
-/** 試聽＝套用範本後用一句固定台詞生成（跟正式生成同一套參數，聽到的就是會得到的聲音）。 */
-async function previewPreset(preset) {
-  usePreset(preset)
-  if (cloud() || $('speechGenerate').disabled || (job && stopped)) return
-  if (job) $('speechProgress').textContent = `已加入排隊，前面還有 ${queue.length + 1} 個。`
-  await enqueue(snapshot([{ text: PRESET_SAMPLE[presetLang], gap: 0 }], { placement: 'sequence', title: `試聽 · ${preset.name}` }))
-}
-
-function renderPresets() {
-  $('speechPresetList').replaceChildren(...PRESETS.map((preset, index) => {
-    const row = document.createElement('li')
-    const use = document.createElement('button')
-    use.type = 'button'
-    use.className = 'speech-preset-use'
-    use.dataset.index = String(index)
-    use.textContent = preset.name
-    use.title = preset[presetLang]
-    use.addEventListener('click', () => usePreset(preset))
-    const listen = document.createElement('button')
-    listen.type = 'button'
-    listen.className = 'btn-icon speech-preset-listen'
-    listen.title = listen.ariaLabel = `試聽${preset.name}`
-    listen.innerHTML = svgIcon('play')
-    listen.addEventListener('click', () => void previewPreset(preset))
-    row.append(use, listen)
-    return row
-  }))
-  paintPresets()
+/** 試聽＝用那個聲音念一句固定台詞，跟正式生成同一套參數；邊生成邊播，不留成版本。 */
+async function previewVoice(id) {
+  if (cloud() || !installed || job || serviceBusy) return
+  const mine = id.startsWith('voice:')
+  const language = scriptLanguage(scriptText())
+  const request = { ...payload({ text: PRESET_SAMPLE[language] }), text: PRESET_SAMPLE[language], mode: mine ? 'clone' : 'design',
+    instruction: mine ? '' : PRESETS[Number(id.slice(7))][language] }
+  for (const key of ['voiceId', 'refAudioId', 'refText', 'sourceAudioId', 'keepAcoustic']) delete request[key]
+  if (mine) request.voiceId = id.slice(6)
+  await enqueue({ placement: 'sequence', title: '試聽', convert: false, stream: true, modeName: '試聽', voice: '', preview: true,
+    items: [{ text: PRESET_SAMPLE[language], gap: 0, request }] })
 }
 
 async function cancel() {
@@ -559,7 +558,7 @@ function renderSpeakers() {
     const select = document.createElement('select')
     select.className = 'input'
     select.setAttribute('aria-label', `${speaker}的聲音`)
-    select.add(new Option('跟著下方設定', ''))
+    select.add(new Option('跟下面選的一樣', ''))
     for (const voice of savedVoices.filter((v) => !v.invalid)) select.add(new Option(voice.id, voice.id))
     select.value = speakerVoices.get(speaker) || ''
     select.addEventListener('change', () => {
@@ -572,27 +571,40 @@ function renderSpeakers() {
   syncCustomSelects()
 }
 
-async function importSubtitle() {
-  const input = $('speechSubtitleFile')
-  const file = input.files?.[0]
-  input.value = ''
+/** 字幕檔換到「字幕配音」；文字檔接在稿子後面，不蓋掉已經寫的。 @param {File | undefined} file */
+async function importFile(file) {
   if (!file) return
   try {
-    if (file.size > MAX_SUBTITLE_BYTES) throw new Error('字幕檔超過 2 MB。')
-    const parsed = parseSubtitles(file.name, await file.text())
-    subtitle = { ...parsed, name: file.name }
-    speakerVoices.clear()
-    $('speechSpeakerList').dataset.signature = ''
+    if (file.size > MAX_IMPORT_BYTES) throw new Error('檔案超過 2 MB。')
+    const extension = file.name.split('.').pop()?.toLowerCase() || ''
+    if (['srt', 'vtt', 'ass', 'ssa'].includes(extension)) {
+      if (cloud()) throw new Error('字幕配音只支援本機生成，請先切到本機。')
+      subtitle = { ...parseSubtitles(file.name, decodeText(await file.arrayBuffer())), name: file.name }
+      speakerVoices.clear()
+      $('speechSpeakerList').dataset.signature = ''
+      setScript('subtitle')
+      renderCues()
+    } else if (['txt', 'md', 'markdown'].includes(extension)) {
+      const raw = decodeText(await file.arrayBuffer())
+      const area = $('speechText')
+      const next = [area.value.trim(), extension === 'txt' ? raw.trim() : plainMarkdown(raw)].filter(Boolean).join('\n\n')
+      if (next.length > area.maxLength) throw new Error(`文字太長，最多 ${area.maxLength} 字。`)
+      if (view() === 'subtitle') setScript('whole')
+      area.value = next
+      updateCount()
+      saveDraft()
+      area.focus()
+    } else throw new Error('只能匯入文字檔（TXT、MD）或字幕（SRT、VTT、ASS）。')
     $('speechError').hidden = true
-    renderCues()
   } catch (error) { showError(error) }
 }
 
 // ── 草稿：稿子與聲音設定自動保存，重開 App 接著寫 ──
 
 function draft() {
-  return { text: $('speechText').value, instruction: $('speechInstruction').value, tone: $('speechTone').value,
-    engine, script, voiceKind, voice: selectedVoice, presetLang, stream: $('speechStream').checked,
+  return { text: script === 'convert' ? parkedText : $('speechText').value, instruction: $('speechInstruction').value, tone: $('speechTone').value,
+    engine, script, voiceKind: isMine(choice) ? 'mine' : 'describe', voice: choice.startsWith('voice:') ? choice.slice(6) : '',
+    preset: choice.startsWith('preset:') ? Number(choice.slice(7)) : -1, stream: $('speechStream').checked,
     cloudModel: cloudModelKey(), cloudVoice: $('cloudSpeechVoice').value, cloudSpeed: Number($('cloudSpeechSpeed').value),
     params: Object.fromEntries(PARAMS.map((id) => [id, Number($(id).value)])) }
 }
@@ -607,15 +619,17 @@ function saveDraft(now = false) {
 async function loadDraft() {
   let value = null
   try { value = await electronAPI.store.get('speechDraft', null) } catch (error) { console.error('[speech] 草稿讀取失敗:', error) }
-  if (!value || typeof value !== 'object') { $('speechInstruction').value = PRESETS[0].zh; return '' }
-  $('speechText').value = value.text || ''
-  $('speechInstruction').value = value.instruction ?? PRESETS[0].zh
+  if (!value || typeof value !== 'object') return ''
+  if (value.script === 'convert') parkedText = value.text || ''
+  else $('speechText').value = value.text || ''
+  // 舊草稿沒有 preset 欄：描述跟哪個範本一模一樣就當成選了它
+  const old = PRESETS.findIndex((item) => [item.zh, item.en].includes(value.instruction))
+  const index = PRESETS[value.preset] ? value.preset : old
+  $('speechInstruction').value = old < 0 ? value.instruction || '' : ''
+  choice = value.voiceKind === 'mine' ? (value.voice ? `voice:${value.voice}` : 'record') : index >= 0 ? `preset:${index}` : value.instruction ? 'describe' : 'preset:0'
   $('speechTone').value = value.tone || ''
   engine = value.engine === 'cloud' ? 'cloud' : 'local'
   script = ['whole', 'sentences', 'subtitle', 'convert'].includes(value.script) ? value.script : 'whole'
-  voiceKind = value.voiceKind === 'mine' ? 'mine' : 'describe'
-  selectedVoice = value.voice || ''
-  presetLang = value.presetLang === 'en' ? 'en' : 'zh'
   $('speechStream').checked = value.stream !== false
   if (value.cloudVoice) $('cloudSpeechVoice').value = value.cloudVoice
   if (Number.isFinite(value.cloudSpeed)) $('cloudSpeechSpeed').value = String(value.cloudSpeed)
@@ -646,6 +660,15 @@ function radioKeys(container, selector, onPick) {
   })
 }
 
+/** @param {boolean} takes 右側面板切到「版本」 */
+function showTab(takes) {
+  for (const [tab, panel, on] of [['speechTabVoice', 'speechVoicePanel', !takes], ['speechTabTakes', 'speechTakePanel', takes]]) {
+    $(tab).setAttribute('aria-selected', String(on))
+    $(tab).tabIndex = on ? 0 : -1
+    $(panel).hidden = !on
+  }
+}
+
 function initInputs() {
   const busy = (on, message) => {
     setBusy(on)
@@ -655,7 +678,7 @@ function initInputs() {
     onBusy: busy, onChange(audio) {
       reference = audio
       if (!audio) return
-      selectedVoice = ''
+      choice = 'record'
       renderVoices()
       $('speechRefText').value = audio.transcript || ''
       $('speechProgress').textContent = audio.transcript ? '已自動填入逐字稿，檢查一下再生成。' : '沒辨識出逐字稿，請手動填寫錄音內容。'
@@ -675,33 +698,38 @@ function initControls() {
     else if (event.target.matches('input')) event.preventDefault()
   })
   // 直接綁在稿子上：程式插入文字送的 input 事件不一定會冒泡
-  $('speechText').addEventListener('input', () => { updateCount(); saveDraft() })
+  $('speechText').addEventListener('input', () => { updateCount(); if (preset()) $('speechPresetDesc').textContent = instruction(); saveDraft() })
   form.addEventListener('input', (event) => {
     if (event.target.id === 'speechTone') { form.dataset.mode = currentMode(); paintGenerate() }
-    if (event.target.id === 'speechInstruction') paintPresets()
     saveDraft()
   })
   form.addEventListener('change', () => saveDraft())
   for (const [container, selector, onPick] of [
-    [document.querySelector('.speech-script-modes'), '.speech-script-mode', (b) => setScript(b.dataset.script)],
+    [document.querySelector('.speech-script-modes'), '.speech-script-mode', (b) => setScript(b.dataset.script === 'text' ? ($('speechBySentence').checked ? 'sentences' : 'whole') : b.dataset.script)],
     [$('speechBackend'), 'button', (b) => setEngine(b.dataset.backend)],
-    [$('speechVoiceKind'), 'button', (b) => setVoiceKind(b.dataset.kind)],
-    [$('speechVoiceList'), '.speech-voice-pick', (b) => { selectedVoice = b.dataset.voice; paintVoices(); saveDraft() }]
+    [document.querySelector('.speech-tabs'), 'button', (b) => showTab(b.id === 'speechTabTakes')],
+    [$('speechVoiceList'), '.speech-voice-pick', (b) => choose(b.dataset.voice)]
   ]) {
     container.addEventListener('click', (event) => { const button = event.target.closest(selector); if (button && !button.disabled) onPick(button) })
     radioKeys(container, selector, onPick)
   }
   $('speechVoiceList').addEventListener('click', (event) => {
+    const listen = event.target.closest('.voice-listen')
+    if (listen) void previewVoice(listen.dataset.listen).catch(showError)
     const remove = event.target.closest('.voice-delete')
     if (remove?.dataset.remove && pressTwice(remove, '再按一次刪除')) action(remove, () => deleteVoice(remove.dataset.remove))
   })
-  $('speechModelsBtn').addEventListener('click', () => switchPage('hfmodels', 'recommend'))
-  document.querySelectorAll('.speech-preset-lang button').forEach((button) => button.addEventListener('click', () => {
-    presetLang = button.dataset.lang
-    document.querySelectorAll('.speech-preset-lang button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)))
-    renderPresets()
+  $('speechBySentence').addEventListener('change', () => setScript($('speechBySentence').checked ? 'sentences' : 'whole'))
+  $('speechPresetEdit').addEventListener('click', () => {
+    $('speechInstruction').value = instruction()
+    choose('describe')
+    $('speechInstruction').focus()
+  })
+  $('speechParamsReset').addEventListener('click', () => {
+    for (const id of PARAMS) $(id).value = $(id).defaultValue
+    if (script === 'convert') { $('speechTemperature').value = '0.3'; $('speechTopK').value = '1' }
     saveDraft()
-  }))
+  })
   // 標記選單：點外面或按 Esc 收起
   document.addEventListener('pointerdown', (event) => { if (!$('speechEvents').contains(event.target)) $('speechEvents').open = false })
   $('speechEvents').addEventListener('keydown', (event) => {
@@ -715,8 +743,12 @@ function initControls() {
     text.focus()
   }))
   $('speechPlayer').addEventListener('play', stopStream)
-  $('speechImportSubtitle').addEventListener('click', () => $('speechSubtitleFile').click())
-  $('speechSubtitleFile').addEventListener('change', importSubtitle)
+  $('speechImport').addEventListener('click', () => $('speechImportFile').click())
+  $('speechImportFile').addEventListener('change', () => {
+    const [file] = $('speechImportFile').files
+    void importFile(file).finally(() => { $('speechImportFile').value = '' })
+  })
+  bindDrop($('page-speech'), $('speechEditor'), () => view() !== 'convert', (file) => void importFile(file))
   $('speechSaveVoice').addEventListener('click', () => action($('speechSaveVoice'), saveVoice))
   $('speechCancel').addEventListener('click', () => action($('speechCancel'), cancel))
 }
@@ -740,8 +772,6 @@ async function init() {
     live.close(); dock.dispose(); referenceInput.dispose(); sourceInput.dispose()
   })
   const cloudModel = await loadDraft()
-  renderPresets()
-  document.querySelectorAll('.speech-preset-lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === presetLang)))
   renderVoices()
   paint()
   await Promise.all([pronounce.load(), refreshCloudSpeech(cloudModel)])

@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="./styles/themes.css" />
     <link rel="stylesheet" href="./styles/chat-workspace.css" data-page-style="chat browser axon" />
     <link rel="stylesheet" href="./styles/main.css" />
+    <link rel="stylesheet" href="./styles/dictation.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/studio.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/hands.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/theme-deepseek.css" />
@@ -140,55 +141,24 @@
                 </section>
 
                 <section class="sidebar-panel" id="chatPanel" role="tabpanel">
-                  <!-- 這排都是「新增一則對話」：Local＝本機／API，其餘＝網頁版 AI（ai-web-page.js），都列在下面清單。
-                       Notebook／Flow／Flow Music 跟 Gemini 共用 Google 登入。
-                       資料夾與「選要顯示哪些」是整理側欄的動作，放搜尋框旁（chat-launchers.js）；
-                       Arena、Telegram 不是對話、也不多開（只有一個），釘在清單最上面 -->
-                  <div class="chat-panel-actions" role="group" aria-label="新增對話">
-                    <button type="button" id="chatNewBtn" class="btn btn-secondary btn-sm chat-new-btn" title="新增 Local 對話（本機／API 模型）" aria-label="Local">
-                      <span class="nav-icon" data-icon="local"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="chatgpt" title="新增 ChatGPT 網頁版對話" aria-label="ChatGPT">
-                      <span class="nav-icon" data-icon="openai"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="gemini" title="新增 Gemini 網頁版對話" aria-label="Gemini">
-                      <span class="nav-icon" data-icon="gemini"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="claude" title="新增 Claude 網頁版對話" aria-label="Claude">
-                      <span class="nav-icon" data-icon="claude"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="grok" title="新增 Grok 網頁版對話" aria-label="Grok">
-                      <span class="nav-icon" data-icon="grok"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="deepseek" title="新增 DeepSeek 網頁版對話" aria-label="DeepSeek">
-                      <span class="nav-icon" data-icon="deepseek"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="meta" title="新增 Meta AI 網頁版對話" aria-label="Meta AI">
-                      <span class="nav-icon" data-icon="meta"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="notebook" title="新增 Gemini Notebook（跟 Gemini 共用登入）" aria-label="Notebook">
-                      <span class="nav-icon" data-icon="notebook"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="flow" title="新增 Google Flow（跟 Gemini 共用登入）" aria-label="Flow">
-                      <span class="nav-icon" data-icon="flow"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="flowmusic" title="新增 Flow Music（跟 Gemini 共用登入）" aria-label="Flow Music">
-                      <span class="nav-icon" data-icon="flowmusic"></span>
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-sm ai-web-btn" data-ai-web="antigravity" title="新增 Antigravity 遠端（跟 Gemini 共用登入）" aria-label="Antigravity">
-                      <span class="nav-icon" data-icon="agy"></span>
-                    </button>
-                  </div>
-                  <div class="chat-pinned">
-                    <button type="button" id="chatArenaBtn" class="chat-arena-entry" title="LLM Arena（只開一個，切走也保留畫面；右鍵開獨立視窗）">
-                      <span class="nav-icon" data-icon="arena"></span>
-                      <span class="chat-arena-name">Arena</span>
-                      <span class="chat-arena-meta">模型競技場</span>
-                    </button>
-                    <button type="button" id="chatTelegramBtn" class="chat-arena-entry" title="Telegram（只開一個，切走也保留畫面；右鍵開獨立視窗）">
-                      <span class="nav-icon" data-icon="telegram"></span>
-                      <span class="chat-arena-name">Telegram</span>
-                    </button>
+                  <!-- 一顆一個服務：前面的按一次新增一則對話（Local＝本機／API，其餘＝網頁版 AI，ai-web-page.js），
+                       Arena、Telegram 只開一個、不進對話清單。Notebook／Flow／Flow Music 跟 Gemini 共用 Google 登入。
+                       「全部」是總表：開啟、要不要放側欄、換順序（chat-launchers.js，順序也由它排） -->
+                  <div id="chatLaunchers" class="chat-launchers" role="group" aria-label="開新對話">
+                    <button type="button" id="chatNewBtn" class="chat-launcher" data-launcher="local" title="新增 Local 對話（本機／API 模型）"><span class="nav-icon" data-icon="local"></span><span class="chat-launcher-name">Local</span></button>
+                    <button type="button" data-ai-web="chatgpt" class="chat-launcher ai-web-btn" data-launcher="chatgpt" title="新增 ChatGPT 網頁版對話"><span class="nav-icon" data-icon="openai"></span><span class="chat-launcher-name">ChatGPT</span></button>
+                    <button type="button" data-ai-web="gemini" class="chat-launcher ai-web-btn" data-launcher="gemini" title="新增 Gemini 網頁版對話"><span class="nav-icon" data-icon="gemini"></span><span class="chat-launcher-name">Gemini</span></button>
+                    <button type="button" data-ai-web="claude" class="chat-launcher ai-web-btn" data-launcher="claude" title="新增 Claude 網頁版對話"><span class="nav-icon" data-icon="claude"></span><span class="chat-launcher-name">Claude</span></button>
+                    <button type="button" data-ai-web="grok" class="chat-launcher ai-web-btn" data-launcher="grok" title="新增 Grok 網頁版對話"><span class="nav-icon" data-icon="grok"></span><span class="chat-launcher-name">Grok</span></button>
+                    <button type="button" data-ai-web="deepseek" class="chat-launcher ai-web-btn" data-launcher="deepseek" title="新增 DeepSeek 網頁版對話"><span class="nav-icon" data-icon="deepseek"></span><span class="chat-launcher-name">DeepSeek</span></button>
+                    <button type="button" data-ai-web="meta" class="chat-launcher ai-web-btn" data-launcher="meta" title="新增 Meta AI 網頁版對話"><span class="nav-icon" data-icon="meta"></span><span class="chat-launcher-name">Meta AI</span></button>
+                    <button type="button" data-ai-web="notebook" class="chat-launcher ai-web-btn" data-launcher="notebook" title="新增 Gemini Notebook（跟 Gemini 共用登入）"><span class="nav-icon" data-icon="notebook"></span><span class="chat-launcher-name">Notebook</span></button>
+                    <button type="button" data-ai-web="flow" class="chat-launcher ai-web-btn" data-launcher="flow" title="新增 Google Flow（跟 Gemini 共用登入）"><span class="nav-icon" data-icon="flow"></span><span class="chat-launcher-name">Flow</span></button>
+                    <button type="button" data-ai-web="flowmusic" class="chat-launcher ai-web-btn" data-launcher="flowmusic" title="新增 Flow Music（跟 Gemini 共用登入）"><span class="nav-icon" data-icon="flowmusic"></span><span class="chat-launcher-name">Flow Music</span></button>
+                    <button type="button" data-ai-web="antigravity" class="chat-launcher ai-web-btn" data-launcher="antigravity" title="新增 Antigravity 遠端（跟 Gemini 共用登入）"><span class="nav-icon" data-icon="agy"></span><span class="chat-launcher-name">Antigravity</span></button>
+                    <button type="button" id="chatArenaBtn" class="chat-launcher" data-launcher="arena" title="LLM Arena（只開一個，切走也保留畫面；右鍵開獨立視窗）"><span class="nav-icon" data-icon="arena"></span><span class="chat-launcher-name">Arena</span></button>
+                    <button type="button" id="chatTelegramBtn" class="chat-launcher" data-launcher="telegram" title="Telegram（只開一個，切走也保留畫面；右鍵開獨立視窗）"><span class="nav-icon" data-icon="telegram"></span><span class="chat-launcher-name">Telegram</span></button>
+                    <button type="button" id="chatLauncherEditBtn" class="chat-launcher is-more" title="全部服務：開啟、選要放側欄的、換順序" aria-haspopup="dialog" aria-expanded="false"><span class="nav-icon" data-icon="grid"></span><span class="chat-launcher-name">全部</span></button>
                   </div>
                   <div class="chat-search-row">
                     <input
@@ -203,16 +173,6 @@
                         <path d="M4 7.5h5l1.6 2H20v8.5H4Z" />
                         <path d="M12 12v4" />
                         <path d="M10 14h4" />
-                      </svg>
-                    </button>
-                    <button type="button" id="chatLauncherEditBtn" class="btn btn-secondary btn-sm chat-new-folder-btn" title="選擇要顯示哪些按鈕" aria-label="選擇要顯示哪些按鈕" aria-haspopup="menu" aria-expanded="false">
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 8h9" />
-                        <path d="M18 8h2" />
-                        <circle cx="15.5" cy="8" r="2.2" />
-                        <path d="M4 16h2" />
-                        <path d="M11 16h9" />
-                        <circle cx="8.5" cy="16" r="2.2" />
                       </svg>
                     </button>
                   </div>
@@ -2346,107 +2306,23 @@
                 <div id="sttReaderBody" class="stt-reader-body" tabindex="-1" autofocus></div>
               </dialog>
             </div>
-            <div class="stt-dict" id="stt-dictation">
-              <div class="dict-hero">
-                <div class="dict-hero-top">
-                  <div class="dict-hero-main">
-                    <label class="dict-switch">
-                      <input type="checkbox" id="dictationEnabledInput" role="switch" />
-                      <span class="dict-switch-track" aria-hidden="true"></span>
-                      <span class="dict-switch-label">啟用語音輸入</span>
-                    </label>
-                    <ul class="dict-keys" aria-label="用法">
-                      <li>按住 <kbd class="keycap">右 Alt</kbd> 說話，放開貼上</li>
-                      <li>點一下 <kbd class="keycap">右 Alt</kbd> 開始／結束</li>
-                      <li><kbd class="keycap">Esc</kbd> 取消</li>
-                    </ul>
-                    <p id="dictationHotkeyTipLinux" class="setting-hint dict-hotkey-note" hidden>
-                      <strong>X11：</strong>前景程式也會收到右 Alt<strong>Wayland：</strong>只在 XWayland 視窗位於前景時有效。
-                    </p>
-                    <p id="dictationHotkeyNote" class="setting-hint dict-hotkey-note" hidden></p>
-                  </div>
-                  <div class="dict-state">
-                    <div id="dictationStatus" class="dict-status" role="status" aria-live="polite">
-                      <span class="status-dot"></span>
-                      <span class="dict-status-text">未啟用</span>
-                    </div>
-                    <div class="level-meter" title="麥克風音量">
-                      <div id="dictationLevel" class="level-fill"></div>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="dict-options">
-                  <div class="option-group">
-                    <label for="dictationAsrModel">辨識模型</label>
-                    <select id="dictationAsrModel" class="select" aria-label="語音輸入的語音辨識模型"></select>
-                  </div>
-                  <div class="option-group">
-                    <label for="dictationLlmSelect">整理模型</label>
-                    <select id="dictationLlmSelect" class="select" aria-label="語音輸入的整理模型"></select>
-                  </div>
-                  <label class="dict-raw-mic" title="關掉瀏覽器的回音消除與降噪；用耳機或外接麥克風時，英文子音會更清楚">
-                    <input type="checkbox" id="dictationRawMicInput" />
-                    <span>原音收音</span>
-                  </label>
-                  <p id="dictationHint" class="setting-hint hidden" role="status"></p>
-                </div>
-              </div>
-
-              <div class="dict-columns">
-                <section class="dict-panel">
-                  <div class="dict-panel-head">
-                    <h3>語音輸入紀錄</h3>
-                    <button type="button" id="dictationClearBtn" class="btn btn-secondary btn-sm">清空</button>
-                  </div>
-                  <div id="dictationRecords" class="dict-records"></div>
-                </section>
-
-                <section class="dict-panel dict-dict-panel">
-                  <div class="dict-vocab-section">
-                    <div class="dict-panel-head">
-                      <h3>常用詞・熱詞</h3>
-                      <span class="dict-panel-note" title="辨識與整理都會優先認出這些專有名詞，個人字典已啟用的詞也會自動帶入">逗號可一次加多個</span>
-                    </div>
-                    <form class="dict-term-form" id="dictationVocabForm">
-                      <input type="text" id="dictationVocabInput" class="input" placeholder="AxonDeck, Supabase, useEffect..." maxlength="200" />
-                      <button type="submit" class="btn btn-secondary btn-sm">加入</button>
-                    </form>
-                    <div id="dictationVocabList" class="dict-vocab-chips"></div>
-                  </div>
-                  <div class="dict-panel-head">
-                    <h3>個人字典</h3>
-                    <span class="dict-panel-note" title="手動加的一律照改。自動收進的只有大小寫、空格這類寫法差異會直接改，其他只給整理模型參考">出現 2 次自動收進</span>
-                  </div>
-                  <form class="dict-term-form" id="dictationTermForm">
-                    <input type="text" id="dictationTermFrom" class="input" placeholder="聽成" maxlength="16" />
-                    <span class="dict-term-arrow" aria-hidden="true">→</span>
-                    <input type="text" id="dictationTermTo" class="input" placeholder="正確詞" maxlength="16" />
-                    <button type="submit" class="btn btn-secondary btn-sm">新增</button>
-                  </form>
-                  <div id="dictationTerms" class="dict-terms"></div>
-                </section>
-              </div>
-            </div>
             </div>
           </section>
 
           <!-- 翻譯 -->
           <section id="page-speech" class="page" aria-label="文字轉語音">
             <div class="speech-workbench">
-              <div id="speechInstallNotice" class="speech-notice" hidden><span>先下載語音模型，或在右邊改用雲端</span><button id="speechModelsBtn" type="button" class="btn btn-secondary btn-sm">下載模型</button></div>
               <form id="speechForm" class="speech-studio" data-mode="design" data-script="whole" data-engine="local">
                 <!-- 左：稿子。上排選生成方式與工具，底部是字數與生成鈕 -->
                 <div id="speechEditor" class="speech-doc">
                   <div class="speech-doc-bar">
-                    <div class="speech-switch speech-script-modes" role="radiogroup" aria-label="怎麼生成">
-                      <button type="button" class="speech-script-mode active" data-script="whole" role="radio" aria-checked="true" title="整段一次生成">整段</button>
-                      <button type="button" class="speech-script-mode" data-script="sentences" role="radio" aria-checked="false" tabindex="-1" title="一句一句生成，可以只重做念不好的那句">逐句</button>
+                    <div class="speech-switch speech-script-modes" role="radiogroup" aria-label="要做什麼">
+                      <button type="button" class="speech-script-mode active" data-script="text" role="radio" aria-checked="true" title="把文字念出來">文字</button>
                       <button type="button" class="speech-script-mode" data-script="subtitle" role="radio" aria-checked="false" tabindex="-1" title="匯入字幕，每個角色配不同聲音，依字幕時間排好">字幕配音</button>
                       <button type="button" class="speech-script-mode" data-script="convert" role="radio" aria-checked="false" tabindex="-1" title="上傳一段錄音，把它換成另一個聲音（實驗性）">變聲</button>
                     </div>
                     <div class="speech-doc-tools">
-                      <button id="speechImportSubtitle" type="button" class="btn btn-secondary btn-sm" hidden><svg class="speech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></svg>匯入字幕</button><input id="speechSubtitleFile" type="file" accept=".srt,.vtt,.ass,.ssa" hidden />
+                      <button id="speechImport" type="button" class="btn btn-secondary btn-sm" data-ic="file-plus" title="匯入文字檔或字幕；也可以直接把檔案拖進來">匯入</button><input id="speechImportFile" type="file" accept=".txt,.md,.markdown,.srt,.vtt,.ass,.ssa" hidden />
                       <details id="speechEvents" class="speech-events-menu"><summary class="btn btn-secondary btn-sm" title="笑聲、嘆氣等表情，插入游標位置"><svg class="speech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3"/><path d="M12 18v3"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="m5.6 5.6 2.1 2.1"/><path d="m16.3 16.3 2.1 2.1"/><path d="m5.6 18.4 2.1-2.1"/><path d="m16.3 7.7 2.1-2.1"/></svg>標記</summary>
                         <div class="speech-events" role="group" aria-label="插入語音標記">
                           <div class="speech-event-group" role="group" aria-label="笑聲"><button type="button" data-event="[笑]">笑</button><button type="button" data-event="(laugh)">laugh</button></div>
@@ -2471,14 +2347,15 @@
                   <div id="speechSource" class="speech-source" hidden><label>要變聲的錄音</label><div id="speechSourceInput"></div></div>
                   <div class="speech-compose">
                     <label for="speechText" id="speechTextLabel" class="visually-hidden">想說的話</label>
-                    <textarea id="speechText" maxlength="100000" placeholder="寫下想讓聲音說的話…" aria-describedby="speechTextHint"></textarea>
+                    <textarea id="speechText" maxlength="100000" placeholder="寫下想讓聲音說的話，或把文字檔拖進來…" aria-describedby="speechTextHint"></textarea>
                     <div id="speechCues" class="speech-cues" hidden>
-                      <p id="speechCuesEmpty" class="speech-cues-empty">匯入 SRT、VTT、ASS；「名字：台詞」可分角色</p>
+                      <p id="speechCuesEmpty" class="speech-cues-empty">把字幕檔拖進來，或按上面的「匯入」（SRT、VTT、ASS）；「名字：台詞」可分角色</p>
                       <p id="speechCuesInfo" class="speech-hint" hidden></p>
                       <ol id="speechCueList" class="speech-cue-list"></ol>
                     </div>
                     <div class="speech-doc-foot">
-                      <span id="speechCount" class="speech-count">0 / 100000</span>
+                      <span id="speechCount" class="speech-count">0 字</span>
+                      <label id="speechBySentenceLabel" class="speech-stream" title="念完可以只重做不滿意的那一句"><input id="speechBySentence" type="checkbox" />一句一句生成</label>
                       <label id="speechStreamLabel" class="speech-stream"><input id="speechStream" type="checkbox" checked />邊生成邊播放</label>
                       <div class="speech-run">
                         <kbd class="keycap speech-kbd" aria-hidden="true">Ctrl+Enter</kbd>
@@ -2489,46 +2366,43 @@
                   </div>
                   <p id="speechTextHint" class="speech-hint" hidden></p>
                 </div>
-                <!-- 右：用誰的聲音 -->
-                <aside class="speech-side" aria-label="聲音">
-                  <div id="speechVoicePanel" class="speech-side-body">
+                <!-- 右：用誰的聲音／生成過的版本 -->
+                <aside class="speech-side" aria-label="聲音與版本">
+                  <div class="speech-tabs" role="tablist">
+                    <button type="button" id="speechTabVoice" role="tab" aria-selected="true" aria-controls="speechVoicePanel">聲音</button>
+                    <button type="button" id="speechTabTakes" role="tab" aria-selected="false" aria-controls="speechTakePanel" tabindex="-1">版本<span id="speechTakeCount" class="speech-badge" hidden></span></button>
+                  </div>
+                  <div id="speechVoicePanel" class="speech-side-body" role="tabpanel" aria-labelledby="speechTabVoice">
                     <div class="speech-engine">
                       <div id="speechBackend" class="speech-switch speech-backend" role="radiogroup" aria-label="在哪裡生成"><button type="button" data-backend="local" role="radio" aria-checked="true">本機</button><button type="button" data-backend="cloud" role="radio" aria-checked="false" tabindex="-1">雲端</button></div>
                       <span id="speechModelStatus" class="speech-engine-status" role="status">正在確認模型…</span>
                     </div>
                     <div id="speechLocalVoice" class="speech-voice-section">
-                      <div id="speechVoiceKind" class="speech-switch speech-kind" role="radiogroup" aria-label="聲音從哪裡來">
-                        <button type="button" data-kind="describe" role="radio" aria-checked="true">用文字描述</button>
-                        <button type="button" data-kind="mine" role="radio" aria-checked="false" tabindex="-1">用錄音的聲音</button>
-                      </div>
                       <div id="speechSpeakers" class="speech-speakers" hidden>
                         <h3>角色聲音</h3>
-                        <p class="speech-hint">沒指定的角色用下方的聲音</p>
+                        <p class="speech-hint">沒指定的角色用下面選的聲音</p>
                         <ul id="speechSpeakerList"></ul>
                       </div>
-                      <div id="speechDescribe" class="speech-field">
-                        <label for="speechInstruction" id="speechInstructionLabel">描述你想要的聲音</label>
-                        <div id="speechPresets" class="speech-presets"><div class="speech-preset-head"><span>範本</span><div class="speech-preset-lang" role="group" aria-label="範本語言"><button type="button" data-lang="zh" aria-pressed="true">中文</button><button type="button" data-lang="en" aria-pressed="false">English</button></div></div><ul id="speechPresetList"></ul></div>
-                        <textarea id="speechInstruction" class="input" rows="4" maxlength="4000" placeholder="溫暖清晰的年輕女性聲音，像在和朋友聊天。"></textarea>
-                      </div>
-                      <div id="speechReference" class="speech-field" hidden>
-                        <label id="speechVoiceLabel">選一個聲音</label>
-                        <ul id="speechVoiceList" class="speech-voice-list" role="radiogroup" aria-labelledby="speechVoiceLabel"></ul>
-                        <div id="speechNewReference" class="speech-new-voice"><div id="speechReferenceInput"></div><label for="speechRefText">錄音裡說了什麼（自動辨識）</label><textarea id="speechRefText" class="input" rows="3" maxlength="10000" placeholder="選檔或錄音後自動辨識，可再手動修改；要和錄音裡說的一字不差。"></textarea><div class="speech-voice-row"><input id="speechVoiceName" class="input" maxlength="64" placeholder="取個名字（英數、-、_）" aria-label="聲音名稱" /><button id="speechSaveVoice" type="button" class="btn btn-secondary btn-sm">保存聲音</button></div><p class="speech-hint">5～20 秒、少雜音最好</p></div>
-                        <div id="speechToneGroup" class="speech-field"><label for="speechTone">語氣（可不填）</label><textarea id="speechTone" class="input" rows="2" maxlength="4000" placeholder="例如：慢慢說，語氣平靜而認真，最後一句帶一點笑意。"></textarea><p class="speech-hint">不填就照原聲</p></div>
+                      <ul id="speechVoiceList" class="speech-voice-list" role="radiogroup" aria-label="聲音"></ul>
+                      <!-- 選到的那一項才展開，speech-page.js 會把這幾塊移到那一列下面 -->
+                      <div id="speechVoiceDetail" class="speech-voice-detail">
+                        <div id="speechPresetText" class="speech-field"><p id="speechPresetDesc" class="speech-hint"></p><button type="button" id="speechPresetEdit" class="btn btn-secondary btn-sm">改成我要的樣子</button></div>
+                        <div id="speechDescribe" class="speech-field"><label for="speechInstruction">描述你想要的聲音</label><textarea id="speechInstruction" class="input" rows="4" maxlength="4000" placeholder="溫暖清晰的年輕女性聲音，像在和朋友聊天。"></textarea></div>
+                        <div id="speechNewReference" class="speech-field"><div id="speechReferenceInput"></div><p class="speech-hint">5～20 秒、少雜音最好</p><label for="speechRefText">錄音裡說了什麼</label><textarea id="speechRefText" class="input" rows="3" maxlength="10000" placeholder="選檔或錄音後自動辨識；要和錄音裡說的一字不差。"></textarea><div class="speech-voice-row"><input id="speechVoiceName" class="input" maxlength="64" placeholder="名字（英數、-、_）" aria-label="聲音名稱" /><button id="speechSaveVoice" type="button" class="btn btn-secondary btn-sm">存起來</button></div></div>
+                        <div id="speechToneGroup" class="speech-field"><label for="speechTone">語氣</label><textarea id="speechTone" class="input" rows="2" maxlength="4000" placeholder="不填就照原聲。例如：慢慢說，最後一句帶一點笑意。"></textarea></div>
                       </div>
                       <details class="speech-advanced"><summary>進階設定</summary><div class="speech-params">
-                        <label>指令強度（CFG）<input id="speechCfg" class="input" type="number" min="0" max="10" step="0.1" value="1" /></label>
-                        <label>隨機種子<input id="speechSeed" class="input" type="number" min="-2147483648" max="2147483647" value="42" /></label>
-                        <label>Temperature<input id="speechTemperature" class="input" type="number" min="0" max="2" step="0.05" value="0.9" /></label>
-                        <label>Top K<input id="speechTopK" class="input" type="number" min="0" max="1024" value="50" /></label>
-                        <label>Top P<input id="speechTopP" class="input" type="number" min="0" max="1" step="0.01" value="1" /></label>
-                        <label>重複懲罰<input id="speechRepetition" class="input" type="number" min="0" max="3" step="0.01" value="1.1" /></label>
-                        <label>每段字數<input id="speechSplit" class="input" type="number" min="0" max="10000" value="600" /></label>
-                        <label>生成上限<input id="speechMaxTokens" class="input" type="number" min="0" max="30000" value="750" /></label>
-                        <label id="speechAcousticGroup" hidden>保留旋律<input id="speechAcoustic" class="input" type="number" min="0" max="15" value="0" /></label>
-                      </div><p class="speech-hint">CFG 建議：表情 2～3，變聲 2 以下。保留旋律適合歌聲。</p></details>
-                      <p class="speech-license">Breeze 限研究與非商業用途；克隆前請取得聲音使用權。<a href="https://huggingface.co/BreezeBlue/Breeze-TTS-2" target="_blank" rel="noreferrer">模型授權</a></p>
+                        <label title="CFG">照描述的程度<input id="speechCfg" class="input" type="number" min="0" max="10" step="0.1" value="1" /></label>
+                        <label title="Temperature">變化程度<input id="speechTemperature" class="input" type="number" min="0" max="2" step="0.05" value="0.9" /></label>
+                        <label title="隨機種子：同一個數字會得到同樣的結果">結果編號<input id="speechSeed" class="input" type="number" min="-2147483648" max="2147483647" value="42" /></label>
+                        <label title="Repetition penalty">避免重複<input id="speechRepetition" class="input" type="number" min="0" max="3" step="0.01" value="1.1" /></label>
+                        <label title="Top K">候選數量<input id="speechTopK" class="input" type="number" min="0" max="1024" value="50" /></label>
+                        <label title="Top P">候選範圍<input id="speechTopP" class="input" type="number" min="0" max="1" step="0.01" value="1" /></label>
+                        <label title="長稿會切成這麼長一段來念">每段字數<input id="speechSplit" class="input" type="number" min="0" max="10000" value="600" /></label>
+                        <label title="Max tokens">每段最長<input id="speechMaxTokens" class="input" type="number" min="0" max="30000" value="750" /></label>
+                        <label id="speechAcousticGroup" title="適合歌聲" hidden>保留旋律<input id="speechAcoustic" class="input" type="number" min="0" max="15" value="0" /></label>
+                      </div><p class="speech-hint">要更有表情，把「照描述的程度」調到 2～3；變聲用 2 以下</p><button type="button" id="speechParamsReset" class="btn btn-secondary btn-sm">還原預設</button></details>
+                      <p class="speech-license">Breeze 限研究與非商業用途；用別人的聲音前請先取得同意。<a href="https://huggingface.co/BreezeBlue/Breeze-TTS-2" target="_blank" rel="noreferrer">模型授權</a></p>
                     </div>
                     <div id="speechCloudVoice" class="speech-voice-section" hidden>
                       <div id="cloudSpeechEmpty" class="speech-notice"><span>先新增一個「文字轉語音」用途的模型</span><button id="cloudSpeechSettings" type="button" class="btn btn-secondary btn-sm">前往設定</button></div>
@@ -2538,12 +2412,15 @@
                       <p class="speech-license">台詞會送到選取的供應商，每次最多 4096 字</p>
                     </div>
                   </div>
+                  <div id="speechTakePanel" class="speech-side-body" role="tabpanel" aria-labelledby="speechTabTakes" hidden>
+                    <p id="speechTakesEmpty" class="speech-hint">生成過的聲音會留在這裡，可以來回比較</p>
+                    <ol id="speechTakes" class="speech-take-list" aria-label="版本"></ol>
+                  </div>
                 </aside>
               </form>
-              <!-- 底：生成結果。播放、波形，上方抽屜切換「版本」或「分句」 -->
+              <!-- 底：目前這一版。播放、波形，上方抽屜是分句 -->
               <section class="speech-dock" aria-labelledby="speechResultTitle" data-empty>
                 <div id="speechBar" class="speech-bar" hidden><span></span></div>
-                <div id="speechTakeBox" class="speech-seg-box" hidden><ol id="speechTakes" class="speech-take-list" aria-label="版本"></ol></div>
                 <div id="speechSegBox" class="speech-seg-box" hidden><ol id="speechSegments" class="speech-segments" aria-label="分句"></ol></div>
                 <div class="speech-dock-bar">
                   <button id="speechPlay" class="speech-play" type="button" aria-label="播放" disabled></button>
@@ -2553,7 +2430,6 @@
                   </div>
                   <canvas id="speechWave" class="speech-wave-canvas speech-dock-wave" tabindex="0" aria-label="語音波形：點一下跳到該位置，空白鍵播放，左右鍵快轉 5 秒"></canvas>
                   <div class="speech-dock-tools">
-                    <button id="speechTakesToggle" class="btn btn-secondary btn-sm speech-drawer-btn" type="button" aria-expanded="false" aria-controls="speechTakeBox" title="所有生成過的版本，可以來回比較" hidden>版本<span id="speechTakeCount" class="speech-badge"></span></button>
                     <button id="speechSegToggle" class="btn btn-secondary btn-sm speech-drawer-btn" type="button" aria-expanded="true" aria-controls="speechSegBox" hidden>分句<span id="speechSegCount" class="speech-badge"></span></button>
                     <button id="speechExport" class="btn btn-secondary btn-sm" type="button" disabled><svg class="speech-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>匯出 WAV</button>
                   </div>
@@ -2783,6 +2659,9 @@
                   <span class="nav-icon" data-icon="terminal"></span>CLI 版本
                 </button>
                 <p class="settings-nav-group">裝置</p>
+                <button type="button" class="settings-nav-item" data-section="dictation">
+                  <span class="nav-icon" data-icon="mic"></span>語音輸入
+                </button>
                 <button type="button" class="settings-nav-item" data-section="studio">
                   <span class="nav-icon" data-icon="webcam"></span>收音與鏡頭
                 </button>
@@ -3314,6 +3193,86 @@
                     </div>
                   </section>
 
+                  <!-- 語音輸入：按右 Alt 說話，字貼到游標那裡（dictation-page.js） -->
+                  <section class="settings-section" id="set-dictation" data-section="dictation">
+                    <header class="settings-section-head">
+                      <h2 class="settings-section-title">語音輸入</h2>
+                      <p class="settings-section-desc">在任何程式裡說話，字會打在游標那裡</p>
+                    </header>
+                    <div class="settings-card settings-basic-card">
+                      <section class="settings-group" aria-label="開關與用法">
+                        <div class="settings-rows">
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">啟用語音輸入</span>
+                              <span id="dictationStatus" class="setting-row-desc dict-status" role="status" aria-live="polite">未啟用</span>
+                            </span>
+                            <span class="level-meter dict-level" title="麥克風音量"><span id="dictationLevel" class="level-fill"></span></span>
+                            <input type="checkbox" class="switch" id="dictationEnabledInput" role="switch" />
+                          </label>
+                          <p id="dictationHotkeyTipLinux" class="dict-note" hidden><strong>X11：</strong>前景程式也會收到右 Alt。<strong>Wayland：</strong>只在 XWayland 視窗位於前景時有效。</p>
+                          <p id="dictationHotkeyNote" class="dict-note" hidden></p>
+                          <ul class="dict-keys" aria-label="用法">
+                            <li><span>按住 <kbd class="keycap">右 Alt</kbd></span>說完放開就貼上</li>
+                            <li><span>點一下 <kbd class="keycap">右 Alt</kbd></span>開始，再點一下結束</li>
+                            <li><span><kbd class="keycap">Esc</kbd></span>這次不要了</li>
+                          </ul>
+                        </div>
+                      </section>
+                      <section class="settings-group" aria-labelledby="dictModelTitle">
+                        <h3 id="dictModelTitle" class="settings-group-title">模型與收音</h3>
+                        <div class="settings-rows">
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="dictationAsrModel"><span class="setting-row-title">辨識模型</span><span class="setting-row-desc">把聲音變成字</span></label>
+                            <span class="setting-row-control is-select dict-select"><select id="dictationAsrModel" class="select select-full"></select></span>
+                          </div>
+                          <div class="setting-row">
+                            <label class="setting-row-text" for="dictationLlmSelect"><span class="setting-row-title">整理模型</span><span class="setting-row-desc">補標點、去掉口頭禪；不整理最快</span></label>
+                            <span class="setting-row-control is-select dict-select"><select id="dictationLlmSelect" class="select select-full"></select></span>
+                          </div>
+                          <p id="dictationHint" class="notice dict-hint hidden" role="status"></p>
+                          <label class="setting-row">
+                            <span class="setting-row-text">
+                              <span class="setting-row-title">原音收音</span>
+                              <span class="setting-row-desc">不做回音消除與降噪；戴耳機或用外接麥克風時更清楚</span>
+                            </span>
+                            <input type="checkbox" class="switch" id="dictationRawMicInput" />
+                          </label>
+                        </div>
+                      </section>
+                      <section class="settings-group" aria-labelledby="dictWordsTitle">
+                        <h3 id="dictWordsTitle" class="settings-group-title">字典</h3>
+                        <p class="setting-row-desc">人名、產品名、專有名詞先教它，就不會聽錯</p>
+                        <form class="dict-form" id="dictationWordForm">
+                          <label>正確寫法<input type="text" id="dictationWord" class="input" placeholder="AxonDeck（逗號可一次加多個）" maxlength="200" /></label>
+                          <label>常被聽成（可不填）<input type="text" id="dictationHeard" class="input" placeholder="艾克森 Deck" maxlength="16" /></label>
+                          <button type="submit" class="btn btn-secondary btn-sm">加入</button>
+                        </form>
+                        <p id="dictationMineTitle" class="dict-sub" hidden>你加的 <span id="dictationMineCount"></span> 個</p>
+                        <ul id="dictationWords" class="dict-chips" aria-label="你加的詞"></ul>
+                        <div id="dictationAutoBox" hidden>
+                          <p class="dict-sub">自動學到的 <span id="dictationAutoCount"></span> 個</p>
+                          <p class="setting-row-desc dict-auto-note">聽到 2 次就會收進來。只差大小寫或空格的會直接改，其他的只給整理模型參考；你自己加的一定照改</p>
+                          <ul id="dictationAuto" class="dict-chips" aria-label="自動學到的詞"></ul>
+                        </div>
+                        <details id="dictationPendingBox" class="dict-pending" hidden>
+                          <summary>還在觀察 <span id="dictationPendingCount"></span> 個</summary>
+                          <p class="setting-row-desc">只聽到一次，再出現就會自動收進字典；按 ✓ 現在就收</p>
+                          <ul id="dictationPending" class="dict-chips" aria-label="還在觀察的詞"></ul>
+                        </details>
+                      </section>
+                      <section class="settings-group" aria-labelledby="dictLogTitle">
+                        <header class="dict-log-head">
+                          <h3 id="dictLogTitle" class="settings-group-title">紀錄</h3>
+                          <input type="search" id="dictationSearch" class="input input-sm" placeholder="搜尋說過的話" aria-label="搜尋語音輸入紀錄" />
+                          <button type="button" id="dictationClearBtn" class="btn btn-secondary btn-sm">全部清空</button>
+                        </header>
+                        <div id="dictationRecords" class="dict-log"></div>
+                        <button type="button" id="dictationMoreBtn" class="btn btn-secondary btn-sm dict-more" hidden>顯示更多</button>
+                      </section>
+                    </div>
+                  </section>
+
                   <!-- 收音與鏡頭（studio-page.js）；macOS 沒有這一區，app.js 會整塊拿掉 -->
                   <section class="settings-section" id="set-studio" data-section="studio">
                     <header class="settings-section-head">
@@ -3375,8 +3334,8 @@
                             <button type="button" class="btn btn-secondary btn-sm" id="studioSampleBtn" disabled>錄 5 秒試聽</button>
                           </div>
                           <div id="studioSampleResult" class="studio-sample-result" hidden>
-                            <label><span>處理前</span><audio id="studioBefore" controls></audio></label>
-                            <label><span>處理後</span><audio id="studioAfter" controls></audio></label>
+                            <div><span>處理前</span><audio id="studioBefore"></audio></div>
+                            <div><span>處理後</span><audio id="studioAfter"></audio></div>
                           </div>
                         </div>
                         <p id="studioMicUse" class="setting-hint" hidden></p>

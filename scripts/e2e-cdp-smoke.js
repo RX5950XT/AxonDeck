@@ -308,7 +308,7 @@ async function main() {
       JSON.stringify(md)
     )
 
-    // 語音轉文字是同一頁：轉錄、錄音、字幕、語音輸入，沒有子分頁
+    // 語音轉文字是同一頁：轉錄、錄音、字幕，沒有子分頁；語音輸入在設定頁
     await cdp.eval(`document.querySelector('[data-page="stt"]')?.click()`)
     await sleep(500)
     const sttPage = await cdp.eval(`(() => {
@@ -321,16 +321,15 @@ async function main() {
         hasAsrSelect: !!document.getElementById('fileAsrModel'),
         hasLlmSelect: !!document.getElementById('fileLlmModel'),
         hasLive: visible('startLiveBtn'),
-        hasDictation: visible('dictationEnabledInput'),
-        perTabAsr: ['fileAsrModel', 'dictationAsrModel'].every((id) => !!document.getElementById(id)),
+        noDictation: !page?.querySelector('#dictationEnabledInput'),
         noOldPages: !document.getElementById('page-transcribe') && !document.getElementById('page-live')
       }
     })()`)
     ok(
-      'stt page merges transcribe, recorder, captions and dictation',
+      'stt page merges transcribe, recorder and captions',
       sttPage?.active && sttPage.noSubtabs && sttPage.noHeader &&
         sttPage.hasAsrSelect && sttPage.hasLlmSelect &&
-        sttPage.hasLive && sttPage.hasDictation && sttPage.perTabAsr &&
+        sttPage.hasLive && sttPage.noDictation &&
         sttPage.noOldPages,
       JSON.stringify(sttPage)
     )
@@ -398,7 +397,7 @@ async function main() {
         settingsUi?.noTtsInSettings &&
         settingsUi?.translateNav === '翻譯' &&
         JSON.stringify(settingsUi?.navSections) ===
-          JSON.stringify(['basic', 'appearance', 'phone', 'cloud', 'agy', 'cli', 'install']) &&
+          JSON.stringify(['basic', 'appearance', 'phone', 'transfer', 'cloud', 'agy', 'cli', 'dictation', 'studio', 'hands', 'install']) &&
         settingsUi?.activeSections === 1 &&
         settingsUi?.noFooterSave,
       JSON.stringify(settingsUi)

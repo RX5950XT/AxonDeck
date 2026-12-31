@@ -30,10 +30,6 @@
   min-height: 0;
 }
 
-.chat-new-btn {
-  width: 100%;
-}
-
 /* 側欄與主區之間的拖曳把手。寬度寫在 :root 的 --chat-sidebar-w，
    終端機靠 term-host 上的 ResizeObserver 自己跟著 fit，不必另外通知。 */
 .sidebar-resizer {
@@ -331,43 +327,67 @@
   color: var(--danger);
 }
 
-/* ── 側欄：「新增對話」鈕（Local＋各家網頁版，放不下自動換行、每格等寬）、搜尋列帶資料夾與顯示選擇鈕、Arena／Telegram 釘選列 ── */
-.chat-panel-actions {
+/* ── 側欄入口：一顆一個服務，圖示下面有名字；一列放幾顆看側欄多寬 ── */
+.chat-launchers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(54px, 1fr));
+  gap: 2px;
   flex-shrink: 0;
 }
 
-.chat-panel-actions[hidden],
-.chat-panel-actions .btn[hidden],
-.chat-pinned[hidden],
-.chat-arena-entry[hidden] {
-  display: none;
-}
-
-.chat-panel-actions .btn {
-  flex: 1;
-  justify-content: center;
+.chat-launcher {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
   min-width: 0;
-  height: 32px;
-  padding: 0;
+  padding: 7px 0 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control, var(--radius-sm));
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease-out;
 }
 
-.chat-panel-actions .chat-new-btn {
-  width: auto;
-}
+.chat-launcher[hidden] { display: none; }
+.chat-launcher:hover { background: var(--surface-hover, var(--bg-tertiary)); }
+.chat-launcher:active { background: var(--accent-soft); }
+.chat-launcher:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.chat-launcher .nav-icon { display: flex; }
+.chat-launcher .ws-tool-icon { width: 18px; height: 18px; color: inherit; }
+.chat-launcher-name { color: var(--text-secondary); font-size: 10.5px; line-height: 1.3; letter-spacing: -0.01em; white-space: nowrap; }
+.chat-launcher:hover .chat-launcher-name { color: var(--text-primary); }
+.chat-launcher.is-more { color: var(--text-secondary); }
 
-.chat-panel-actions .nav-icon,
-.chat-arena-entry .nav-icon {
+/* 「全部」面板（掛在 body 上）：把手、開啟、獨立視窗、放側欄的開關 */
+.launcher-panel {
+  position: fixed;
+  z-index: 1000;
   display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: 6px;
+  border: 1px solid var(--glass-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
 }
 
-.chat-panel-actions .ws-tool-icon {
-  width: 17px;
-  height: 17px;
-  color: inherit;
-}
+.launcher-head { display: flex; justify-content: space-between; margin: 0; padding: 4px 8px 6px 34px; color: var(--text-secondary); font-size: 11.5px; }
+.launcher-panel ul { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.launcher-row { display: flex; align-items: center; gap: 4px; padding-right: 8px; border-radius: var(--radius-md); }
+.launcher-row:hover { background: var(--surface-hover); }
+.launcher-row.is-dragging { background: var(--accent-soft); }
+.launcher-grip { flex: none; width: 24px; height: 40px; border: 0; border-radius: var(--radius-sm); background: radial-gradient(circle, var(--text-tertiary) 1.2px, transparent 1.4px) center / 6px 6px content-box; padding: 11px 6px; cursor: grab; touch-action: none; }
+.launcher-row.is-dragging .launcher-grip { cursor: grabbing; }
+.launcher-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 42px; padding: 0 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
+.launcher-open .ws-tool-icon { flex: none; width: 18px; height: 18px; color: inherit; }
+.launcher-text { display: grid; min-width: 0; font-size: 13px; line-height: 1.35; }
+.launcher-text small { color: var(--text-secondary); font-size: 11px; }
+.launcher-pop { flex: none; width: 30px; height: 30px; }
+.launcher-panel :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
 
 .chat-search-row {
   display: flex;
@@ -396,60 +416,6 @@
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* Arena、Telegram 不是對話：像清單列但固定在最上面，底下一條細線跟對話隔開；兩個都顯示時各佔一半 */
-.chat-pinned {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.chat-pinned.is-split .chat-arena-meta {
-  display: none;
-}
-
-.chat-arena-entry {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  padding: 8px 11px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control, var(--radius-sm));
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  transition: var(--transition);
-}
-
-.chat-arena-entry:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-}
-
-.chat-arena-entry .ws-tool-icon {
-  width: 16px;
-  height: 16px;
-  color: inherit;
-}
-
-.chat-arena-name {
-  overflow: hidden;
-  color: var(--text-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-arena-meta {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-tertiary);
-  white-space: nowrap;
 }
 
 .chat-search-row + .chat-list {
@@ -1553,7 +1519,7 @@
 }
 
 /* 圖片與影音置中；放大超出時用 safe，左上角才捲得到 */
-.ws-editor-preview:not([hidden]):has(> .ws-editor-img, > .ws-editor-video, > .ws-editor-audio) {
+.ws-editor-preview:not([hidden]):has(> .ws-editor-img, > .mc-root) {
   display: flex;
   flex-direction: column;
   align-items: safe center;
@@ -1628,16 +1594,8 @@
   display: none;
 }
 
-.ws-editor-audio {
-  width: 100%;
-  max-width: 480px;
-}
-
-.ws-editor-video {
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: var(--radius-sm);
-  background: #000;
+.ws-editor-preview > .mc-root:not(.is-video) {
+  max-width: 560px;
 }
 
 .ws-editor-note {

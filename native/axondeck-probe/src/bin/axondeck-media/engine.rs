@@ -47,7 +47,8 @@ impl Engine {
             "--input-vo-keyboard=yes", "--input-cursor=yes", "--idle=yes", "--keep-open=yes",
             "--force-window=yes", "--hwdec=auto-safe", "--vo=gpu-next", "--gpu-api=d3d11",
             "--audio-display=embedded-first", "--image-display-duration=inf", "--terminal=no",
-            "--sub-auto=fuzzy", "--demuxer-lavf-o=protocol_whitelist=[file,pipe,data]",
+            "--sub-auto=fuzzy", "--osd-font=Microsoft JhengHei UI", "--osd-font-size=20", "--osd-border-style=background-box", "--osd-back-color=#CC16191C", "--osd-color=#FFF4F1E8",
+            "--osd-align-x=center", "--osd-align-y=top", "--osd-margin-y=20", "--osd-border-size=0", "--osd-shadow-offset=10", "--demuxer-lavf-o=protocol_whitelist=[file,pipe,data]",
             "--ytdl=no", "--access-references=no", "--demuxer-max-bytes=32MiB", "--demuxer-max-back-bytes=16MiB" ]).arg(format!("--input-ipc-server={pipe}")).arg(format!("--wid={wid}"))
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x08000000);
         if let Some(log) = std::env::var_os("AXONDECK_MEDIA_TRACE") { command.arg(format!("--log-file={}", log.to_string_lossy())).arg("--msg-level=all=debug"); }
@@ -104,6 +105,8 @@ impl Engine {
         self.command(json!(["set_property", "loop-file", "no"]));
         self.command(json!(["set_property", "loop-playlist", if image { "inf" } else { "no" }]));
         self.command(json!(["set_property", "keep-open", if image { "no" } else { "yes" }]));
+        // 圖片與封面的留白跟著主題；影片維持黑底（跟電影黑邊接得上）。
+        self.command(json!(["set_property", "background-color", if crate::engine::kind(file).as_deref() == Some("video") { "#000000".to_owned() } else { format!("#{:06X}", crate::ui::palette().background) }]));
         self.command(json!(["set_property", "video-zoom", 0]));
         self.command(json!(["set_property", "video-pan-x", 0]));
         self.command(json!(["set_property", "video-pan-y", 0]));

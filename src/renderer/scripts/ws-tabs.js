@@ -8,6 +8,7 @@ import { inputOfEvent, matchBrowserShortcut } from '../../shared/browser-keys.mj
 import { isInternalBrowserUrl } from '../../shared/browser-url.mjs'
 import { renderMarkdown, resolveLinkPath, previewSlice, PREVIEW_MAX_CHARS } from './markdown.js'
 import { showMenu } from './ws-menu.js'
+import { mediaControls } from './media-controls.js'
 import { cancelInlineForm, openInlineForm } from './inline-form.js'
 import { gitStatusShared, invalidateGitStatus } from './ws-git-status.js'
 import { updateGutter, updateIdeStatus, handleEditorKeydown, initFindWidget, getLanguageName } from './ws-ide.js'
@@ -1890,8 +1891,6 @@ function paintPreview(tab) {
   }
   if (tab.audio || tab.video) {
     const player = document.createElement(tab.audio ? 'audio' : 'video')
-    player.className = tab.audio ? 'ws-editor-audio' : 'ws-editor-video'
-    player.controls = true
     player.src = tab.audio || tab.video
     // 容器認得、編碼解不了（例如 HEVC 的 .mkv／.mov）：改給原生播放器，不留一個黑框
     player.addEventListener('error', () => {
@@ -1902,7 +1901,7 @@ function paintPreview(tab) {
       box.replaceChildren(hint)
       void openWithSystem(tab.projectId, tab.relPath)
     }, { once: true })
-    box.replaceChildren(player)
+    box.replaceChildren(mediaControls(player))
     return
   }
   if (tab.image) {

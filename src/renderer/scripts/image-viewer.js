@@ -12,6 +12,8 @@
  * DOM 一律 createElement + textContent（零 innerHTML），檔名是外部輸入。
  */
 
+import { showMenu } from './ws-menu.js'
+import { setIcon } from './ws-tool-icons.js'
 import { nextZoom, ZOOM_MIN, ZOOM_MAX } from './ws-zoom.js'
 
 /** 縮放按鈕一下跳多少（滾輪那條走 `nextZoom`） */
@@ -30,12 +32,34 @@ let panY = 0
 let resolveUrl = null
 let loadSeq = 0
 
-function icon(label) {
+/** @param {string} glyph @param {string} title */
+function icon(glyph, title) {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.className = 'btn-icon iv-btn'
-  btn.textContent = label
+  btn.title = title
+  btn.setAttribute('aria-label', title)
+  setIcon(btn, glyph)
   return btn
+}
+
+function menuItems() {
+  const path = items[index]?.path || ''
+  return [
+    ...(items.length > 1 ? [
+      { label: '上一張', glyph: 'chevron-left', hint: '←', onSelect: () => step(-1) },
+      { label: '下一張', glyph: 'chevron-right', hint: '→', onSelect: () => step(1) },
+      { sep: true }
+    ] : []),
+    { label: '放大', glyph: 'zoom-in', hint: '+', onSelect: () => setZoom(effectiveZoom() * BUTTON_STEP) },
+    { label: '縮小', glyph: 'zoom-out', hint: '-', onSelect: () => setZoom(effectiveZoom() / BUTTON_STEP) },
+    { label: '符合視窗', glyph: 'fullscreen', hint: '0', onSelect: fit },
+    { label: '原始大小', glyph: 'actual', hint: '1', onSelect: () => setZoom(1) },
+    { sep: true },
+    // 對話裡的圖是網址（data:／vi-media:），那種路徑複製了也沒用
+    ...(/^([a-z]:[\\/]|[\\/])/i.test(path) ? [{ label: '複製檔案路徑', glyph: 'copy', onSelect: () => navigator.clipboard.writeText(path) }] : []),
+    { label: '關閉', glyph: 'close', hint: 'Esc', onSelect: close }
+  ]
 }
 
 function build() {
@@ -49,17 +73,14 @@ function build() {
   caption.className = 'iv-caption'
   const zoomLabel = document.createElement('span')
   zoomLabel.className = 'iv-zoom'
-  const zoomOut = icon('－')
-  zoomOut.title = '縮小（-）'
-  const zoomIn = icon('＋')
-  zoomIn.title = '放大（+）'
-  const fitBtn = icon('⤢')
-  fitBtn.title = '符合視窗（0）'
-  const closeBtn = icon('✕')
-  closeBtn.title = '關閉（Esc）'
+  const zoomOut = icon('zoom-out', '縮小（-）')
+  const zoomIn = icon('zoom-in', '放大（+）')
+  const fitBtn = icon('fullscreen', '符合視窗（0）')
+  const actualBtn = icon('actual', '原始大小（1）')
+  const closeBtn = icon('close', '關閉（Esc）')
   const tools = document.createElement('div')
   tools.className = 'iv-tools'
-  tools.append(zoomLabel, zoomOut, zoomIn, fitBtn, closeBtn)
+  tools.append(zoomOut, zoomLabel, zoomIn, fitBtn, actualBtn, closeBtn)
   bar.append(caption, tools)
 
   const stage = document.createElement('div')
@@ -71,26 +92,27 @@ function build() {
   img.addEventListener('load', applyTransform)
   stage.appendChild(img)
 
-  const prev = icon('‹')
+  const prev = icon('chevron-left', '上一張（←）')
   prev.className = 'btn-icon iv-nav iv-prev'
-  prev.title = '上一張（←）'
-  const next = icon('›')
+  const next = icon('chevron-right', '下一張（→）')
   next.className = 'btn-icon iv-nav iv-next'
-  next.title = '下一張（→）'
 
+  prev.hidden = next.hidden = items.length < 2
   root.append(bar, stage, prev, next)
   document.body.appendChild(root)
 
   zoomOut.addEventListener('click', () => setZoom(effectiveZoom() / BUTTON_STEP))
   zoomIn.addEventListener('click', () => setZoom(effectiveZoom() * BUTTON_STEP))
   fitBtn.addEventListener('click', fit)
+  actualBtn.addEventListener('click', () => setZoom(1))
+  root.addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu({ x: e.clientX, y: e.clientY }, menuItems()) })
   closeBtn.addEventListener('click', close)
   prev.addEventListener('click', () => step(-1))
   next.addEventListener('click', () => step(1))
 
   // 點黑底關掉；點圖片本身不關（不然拖曳放開會誤關）
   stage.addEventListener('pointerdown', (e) => {
-    if (e.target === stage) close()
+    if (e.button === 0 && e.target === stage) close()
   })
   // 滾輪縮放。Ctrl 按不按都算——使用者的手是從檔案總管的 Ctrl+滾輪延續過來的。
   stage.addEventListener('wheel', (e) => {
@@ -216,7 +238,8 @@ async function show() {
 
 /** @param {KeyboardEvent} e */
 function onKey(e) {
-  if (!ui) return
+  // 右鍵選單開著時，按鍵歸選單
+  if (!ui || document.querySelector('.ws-menu')) return
   if (e.key === 'Escape') {
     e.preventDefault()
     e.stopPropagation()
@@ -237,6 +260,11 @@ function onKey(e) {
   if (e.key === '-' || e.key === '_') {
     e.preventDefault()
     setZoom(effectiveZoom() / BUTTON_STEP)
+    return
+  }
+  if (e.key === '1') {
+    e.preventDefault()
+    setZoom(1)
     return
   }
   if (e.key === '0' || e.key === ' ') {

@@ -204,6 +204,7 @@ impl State {
             TOP => self.pin(),
             MUTE => self.command(json!(["cycle", "mute"])),
             SPEED => self.speed_menu(),
+            SUBS => { let items = self.subtitle_entries(); self.button_menu(SUBS,items); },
             SPEED_DOWN | SPEED_UP | SPEED_RESET => self.command(json!(["set_property", "speed", if id == SPEED_RESET { 1. } else { (self.speed + if id == SPEED_UP { 0.25 } else { -0.25 }).clamp(0.25,4.) }])),
             SEEK_BACK | SEEK_FORWARD | SEEK_FAR_BACK | SEEK_FAR_FORWARD if self.category != "image" => {
                 self.resume_allowed=false;
@@ -217,8 +218,8 @@ impl State {
             HOME | END if self.category == "image" && !self.files.is_empty() => { self.index = if id == HOME { 0 } else { self.files.len()-1 }; self.load(); },
             HOME => self.command(json!(["seek",0,"absolute+exact"])),
             END => self.command(json!(["seek", self.duration,"absolute+exact"])),
-            REPEAT => { self.repeat = !self.repeat; self.command(json!(["set_property","loop-file", if self.repeat && self.files.len() == 1 && self.category != "image" { "inf" } else { "no" }])); self.notice(if self.repeat { "循環播放：開啟" } else { "循環播放：關閉" }); },
-            SHUFFLE => { self.shuffle = !self.shuffle; self.notice(if self.shuffle { "隨機播放：開啟" } else { "隨機播放：關閉" }); },
+            REPEAT => { self.repeat = !self.repeat; self.command(json!(["set_property","loop-file", if self.repeat && self.files.len() == 1 && self.category != "image" { "inf" } else { "no" }])); unsafe { let _ = InvalidateRect(Some(self.get(REPEAT)),None,false); } self.notice(if self.repeat { "循環播放：開啟" } else { "循環播放：關閉" }); },
+            SHUFFLE => { self.shuffle = !self.shuffle; unsafe { let _ = InvalidateRect(Some(self.get(SHUFFLE)),None,false); } self.notice(if self.shuffle { "隨機播放：開啟" } else { "隨機播放：關閉" }); },
             SUB_OPEN => if let Some(file) = open_dialog(self.hwnd, true) { self.command(json!(["sub-add", file.to_string_lossy(), "select"])); },
             SUB_OFF => self.command(json!(["set_property","sid","no"])),
             SUB_TOGGLE => self.command(json!(["cycle","sub-visibility"])),
@@ -265,29 +266,32 @@ impl State {
         self.wake();
         if unsafe { IsWindow(Some(self.menu_window)) }.as_bool() { unsafe { let _ = PostMessageW(Some(self.menu_window),WM_CLOSE,WPARAM(0),LPARAM(0)); } return; }
         use menu::Entry as E;
-        let mut items = vec![E::action(OPEN as usize,"開啟檔案…\tCtrl+O",false),E::separator()];
-        let add = |items: &mut Vec<E>, id, label: &str, checked| items.push(E::action(id,label,checked));
+        // 工具列上看得到的就不重複列；視窗窄到藏起來時才補回選單
+        let hidden = |id: u16| unsafe { GetWindowLongPtrW(self.get(id),GWL_STYLE) as u32 & WS_VISIBLE.0 == 0 };
+        let mut items = vec![E::item(OPEN as usize,'\u{e8e5}',"開啟檔案…\tCtrl+O")];
         if self.category == "image" {
-            for (id,text) in [(FIT,"適合視窗\t0"),(ACTUAL,"原始大小\t1"),(ZOOM_IN,"放大\t+"),(ZOOM_OUT,"縮小\t−"),(ROTATE,"向右旋轉\tR")] { add(&mut items,id as usize,text,match id { FIT => !self.actual && self.zoom == 0., ACTUAL => self.actual, _ => false }); }
-            items.push(E::separator()); add(&mut items,PLAY as usize,"自動輪播\tSpace",self.slideshow);
-            add(&mut items,ANIM_PAUSE as usize,"暫停 / 播放動畫\tP",self.pause);
-            items.push(E::branch("輪播間隔",[1,3,5,10].iter().enumerate().map(|(i,seconds)| E::action(400+i,&format!("{seconds} 秒"),self.slide_interval == *seconds)).collect()));
-        } else {
-            add(&mut items,PLAY as usize,if self.pause { "播放\tSpace" } else { "暫停\tSpace" },false);
-            add(&mut items,MUTE as usize,"靜音\tM",self.mute);
-            if self.category == "video" { add(&mut items,FRAME_FORWARD as usize,"下一格\t.",false); add(&mut items,FRAME_BACK as usize,"上一格\t,",false); }
-            add(&mut items,REPEAT as usize,"循環播放\tR",self.repeat); add(&mut items,SHUFFLE as usize,"隨機播放\tL",self.shuffle);
-            add(&mut items,SPEED as usize,&format!("播放速度 · {}×",self.speed),false);
-            let mut sub = vec![E::action(SUB_OPEN as usize,"載入字幕…",false),E::action(SUB_TOGGLE as usize,"顯示 / 隱藏\tV",false),E::action(SUB_OFF as usize,"關閉字幕",false),E::action(SUB_EARLIER as usize,"提前 0.1 秒\tJ",false),E::action(SUB_LATER as usize,"延後 0.1 秒\tK",false)];
-            let tracks = |kind: &str| self.tracks.iter().enumerate().take(64).filter(|(_,t)| t["type"] == kind).map(|(i,t)| E::action(300+i,t["title"].as_str().or(t["lang"].as_str()).unwrap_or(kind),t["selected"].as_bool().unwrap_or(false))).collect::<Vec<_>>();
-            sub.extend(tracks("sub")); items.push(E::branch("字幕",sub));
-            let audio = tracks("audio"); if !audio.is_empty() { items.push(E::branch("音軌",audio)); }
+            items.extend([E::item(FIT as usize,'\u{e9a6}',"適合視窗\t0").on(!self.actual && self.zoom == 0.),E::item(ACTUAL as usize,'\u{e7b8}',"原始大小\t1").on(self.actual)]);
+            if hidden(ROTATE) { items.push(E::item(ROTATE as usize,'\u{e7ad}',"向右旋轉\tR")); }
+            items.push(E::separator());
+            items.push(E::branch('\u{e916}',&format!("輪播速度\t{} 秒",self.slide_interval),[1,3,5,10].iter().enumerate().map(|(i,seconds)| E::action(400+i,&format!("每 {seconds} 秒一張"),self.slide_interval == *seconds)).collect()));
+            items.push(E::item(ANIM_PAUSE as usize,if self.pause { '\u{e768}' } else { '\u{e769}' },if self.pause { "播放動畫\tP" } else { "暫停動畫\tP" }));
+        } else if !self.files.is_empty() {
+            items.push(E::separator());
+            items.push(E::item(SPEED as usize,'\u{ec4a}',&format!("播放速度\t{}×",self.speed)));
+            if self.category == "video" { items.push(self.subtitle_entry()); }
+            let audio = self.track_entries("audio"); if audio.len() > 1 { items.push(E::branch('\u{e8d6}',"音軌",audio)); }
             if let Some(chapters) = self.chapter_menu() { items.push(chapters); }
+            if hidden(REPEAT) { items.extend([E::item(REPEAT as usize,'\u{e8ee}',"循環播放\tR").on(self.repeat),E::item(SHUFFLE as usize,'\u{e8b1}',"隨機播放\tL").on(self.shuffle)]); }
         }
         items.push(E::separator());
-        for (id,text,checked) in [(SHOT,"儲存畫面…\tS",false),(TOP,"視窗置頂\tCtrl+T",self.topmost),(LIST,"播放清單\tCtrl+L",self.show_queue),(HELP,"快捷鍵說明\tF1",self.show_help),(CLEAN_VIEW,"純畫面\tCtrl+H",self.clean_view)] { add(&mut items,id as usize,text,checked); }
+        if self.loaded { items.push(E::item(SHOT as usize,'\u{e74e}',"儲存畫面…\tS")); }
+        items.extend([E::item(TOP as usize,'\u{e718}',"視窗置頂\tCtrl+T").on(self.topmost),E::item(CLEAN_VIEW as usize,'\u{e737}',"只留畫面\tCtrl+H").on(self.clean_view)]);
         items.push(E::separator());
-        for (id,text) in [(214,"在 AxonDeck 檔案頁顯示"),(215,"重新開啟解碼器"),(213,"設為預設開啟程式…")] { add(&mut items,id,text,false); }
+        if self.current().is_some() { items.push(E::item(214,'\u{e8a7}',"在 AxonDeck 檔案頁顯示")); }
+        let mut more = vec![E::item(HELP as usize,'\u{e765}',"快捷鍵\tF1")];
+        if self.category == "video" { more.extend([E::item(FRAME_BACK as usize,'\u{e892}',"上一格\t,"),E::item(FRAME_FORWARD as usize,'\u{e893}',"下一格\t.")]); }
+        more.extend([E::item(213,'\u{e8fb}',"設為預設開啟程式"),E::item(215,'\u{e72c}',"重新啟動播放器")]);
+        items.push(E::branch('\u{e713}',"其他",more));
         let mut anchor = RECT::default(); unsafe { let _ = GetWindowRect(self.get(MORE),&mut anchor); }
         if !self.offscreen && !self.hidden { unsafe {
             let mut point = POINT::default(); let _ = GetCursorPos(&mut point);
@@ -297,6 +301,27 @@ impl State {
         match menu::open(self.hwnd,anchor,items,self.paint.scale,self.offscreen || self.hidden) {
             Ok(hwnd) => self.menu_window = hwnd, Err(_) => self.fail("無法開啟操作選單")
         }
+    }
+    fn track_entries(&self, kind: &str) -> Vec<menu::Entry> {
+        self.tracks.iter().enumerate().take(64).filter(|(_,t)| t["type"] == kind).map(|(i,t)| {
+            let name = t["title"].as_str().or(t["lang"].as_str()).map(str::to_owned).unwrap_or_else(|| format!("第 {} 軌",t["id"]));
+            menu::Entry::action(300+i,&name,t["selected"].as_bool().unwrap_or(false))
+        }).collect()
+    }
+    fn subtitle_entries(&self) -> Vec<menu::Entry> {
+        use menu::Entry as E;
+        let mut items = self.track_entries("sub"); let on = items.iter().any(|t| t.checked);
+        if !items.is_empty() { items.insert(0,E::action(SUB_OFF as usize,"不顯示字幕",!on)); items.push(E::separator()); }
+        items.push(E::item(SUB_OPEN as usize,'\u{e8e5}',"載入字幕檔…"));
+        if on { items.extend([E::separator(),E::item(SUB_EARLIER as usize,'\u{e892}',"字幕提早 0.1 秒\tJ"),E::item(SUB_LATER as usize,'\u{e893}',"字幕延後 0.1 秒\tK")]); }
+        items
+    }
+    fn subtitle_entry(&self) -> menu::Entry { menu::Entry::branch('\u{ed1e}',"字幕",self.subtitle_entries()) }
+    /// 從工具列某顆按鈕往上開一個選單；再按一次就收起來。
+    fn button_menu(&mut self, id: u16, items: Vec<menu::Entry>) {
+        if unsafe { IsWindow(Some(self.menu_window)) }.as_bool() { unsafe { let _ = DestroyWindow(self.menu_window); } }
+        let mut anchor = RECT::default(); unsafe { let _ = GetWindowRect(self.get(id),&mut anchor); }
+        match menu::open(self.hwnd,anchor,items,self.paint.scale,self.offscreen || self.hidden) { Ok(hwnd) => self.menu_window = hwnd, Err(_) => self.fail("無法開啟操作選單") }
     }
     fn speed_menu(&mut self) {
         if self.category=="image" { return; }
@@ -415,6 +440,7 @@ impl State {
             },
             "metadata" => { self.metadata = data.clone(); self.redraw(); },
             "track-list" => {
+                unsafe { let _ = InvalidateRect(Some(self.get(SUBS)),None,false); }
                 self.tracks = data.as_array().cloned().unwrap_or_default();
                 if !self.tracks.is_empty() && matches!(self.category.as_str(), "audio" | "video") {
                     self.category = if self.tracks.iter().any(|t| t["type"] == "video" && t["albumart"] != true) { "video" } else { "audio" }.into();
@@ -630,12 +656,12 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                     let label = file.file_stem().unwrap_or_default().to_string_lossy();
                     let active = index == s.index;
                     let format = file.extension().unwrap_or_default().to_string_lossy().to_uppercase();
-                    let detail = if active { format!("{format} · {}",if s.category == "image" { "正在顯示" } else if s.pause { "已暫停" } else { "正在播放" }) } else { format!("{format} 檔案") };
+                    let detail = if active { format!("{}",if s.category == "image" { "正在顯示" } else if s.pause { "已暫停" } else { "正在播放" }) } else { format.clone() };
                     s.paint.queue(item,&label,&detail,active);
                 }
             } else {
-                let active = match item.CtlID as u16 { LIST => s.show_queue, MUTE => s.mute, FIT => !s.actual && s.zoom == 0., ACTUAL => s.actual, _ => false };
-                s.paint.button(item,active);
+                let active = match item.CtlID as u16 { LIST => s.show_queue, MUTE => s.mute, PLAY => s.slideshow, REPEAT => s.repeat, SHUFFLE => s.shuffle, SUBS => s.tracks.iter().any(|t| t["type"] == "sub" && t["selected"] == true), _ => false };
+                s.paint.button(item,active,s.category == "image");
                 if s.probe.is_some() && item.CtlID==PLAY as u32 { unsafe {
                     let _=SetPropW(item.hwndItem,w!("AxonDeckPaintedPause"),Some(HANDLE((s.pause as usize+1) as _)));
                 } }
@@ -705,7 +731,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
         WM_DPICHANGED => {
             s.paint = Paint::new((w.0 & 0xffff) as f32 / 96.);
             for &(_, control) in &s.controls { unsafe { SendMessageW(control, WM_SETFONT, Some(WPARAM(s.paint.normal.0 as usize)), Some(LPARAM(1))); } }
-            unsafe { SendMessageW(s.get(QUEUE),LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(s.paint.px(62) as isize))); }
+            unsafe { SendMessageW(s.get(QUEUE),LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(s.paint.px(52) as isize))); }
             let area = unsafe { &*(l.0 as *const RECT) };
             unsafe { let _ = SetWindowPos(hwnd, None, area.left, area.top, area.right-area.left, area.bottom-area.top, SWP_NOZORDER | SWP_NOACTIVATE); }
             s.layout(); s.redraw(); LRESULT(0)
@@ -783,6 +809,8 @@ fn run() -> windows::core::Result<()> {
         let _ = DwmSetWindowAttribute(s.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark_value as *const _ as _, 4);
         let caption = palette().background();
         let _ = DwmSetWindowAttribute(s.hwnd,DWMWA_CAPTION_COLOR,&caption as *const _ as _,4);
+        let ink = palette().text(); let _ = DwmSetWindowAttribute(s.hwnd,DWMWA_TEXT_COLOR,&ink as *const _ as _,4);
+        let edge = palette().line(); let _ = DwmSetWindowAttribute(s.hwnd,DWMWA_BORDER_COLOR,&edge as *const _ as _,4);
         let backdrop: i32 = 2; let _ = DwmSetWindowAttribute(s.hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop as *const _ as _, 4);
         if let Ok(icon) = LoadImageW(None, PCWSTR(wide(&engine::runtime().join("icon.ico").to_string_lossy()).as_ptr()), IMAGE_ICON, 32, 32, LR_LOADFROMFILE) {
             SendMessageW(s.hwnd, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(icon.0 as isize)));
@@ -791,7 +819,7 @@ fn run() -> windows::core::Result<()> {
         s.surface = control(s.hwnd, w!("STATIC"), "媒體畫面", 120, WS_CLIPCHILDREN)?;
         let hwnd = s.hwnd;
         for (id, label) in [(QUEUE_CLOSE,"收起播放清單"),(QUEUE_ADD,"加入檔案"),(QUEUE_REMOVE,"從清單移除"),(OPEN,"開啟檔案"),(LIST,"播放清單"),(MORE,"更多"),(PREV,"上一個"),(PLAY,"暫停"),(NEXT,"下一個"),(FIT,"適合視窗"),(FULL,"全螢幕"),
-            (MUTE,"靜音"),(SPEED,"播放速度 1×"),(ROTATE,"向右旋轉"),(ACTUAL,"原始大小"),(ZOOM_OUT,"縮小"),(ZOOM_IN,"放大"),(HELP,"快捷鍵說明")] {
+            (MUTE,"靜音"),(SPEED,"播放速度 1×"),(ROTATE,"向右旋轉"),(ACTUAL,"原始大小"),(ZOOM_OUT,"縮小"),(ZOOM_IN,"放大"),(HELP,"快捷鍵說明"),(SUBS,"字幕"),(REPEAT,"循環播放"),(SHUFFLE,"隨機播放")] {
             s.controls.push((id, button(hwnd, label, id)?));
         }
         s.controls.push((SEEK, slider(hwnd, "播放進度", SEEK, 10000)?));
@@ -800,14 +828,14 @@ fn run() -> windows::core::Result<()> {
         s.controls.push((QUEUE_SEARCH,control(hwnd,w!("EDIT"),"",QUEUE_SEARCH,WS_TABSTOP|WINDOW_STYLE(ES_AUTOHSCROLL as u32))?));
         style_search(s.get(QUEUE_SEARCH));
         SendMessageW(s.get(QUEUE_SEARCH),EM_SETLIMITTEXT,Some(WPARAM(255)),None);
-        SendMessageW(s.get(QUEUE_SEARCH),EM_SETCUEBANNER,Some(WPARAM(1)),Some(LPARAM(wide("搜尋檔名 · Ctrl+F").as_ptr() as isize)));
+        SendMessageW(s.get(QUEUE_SEARCH),EM_SETCUEBANNER,Some(WPARAM(1)),Some(LPARAM(wide("搜尋檔名").as_ptr() as isize)));
         s.controls.push((QUEUE, control(hwnd, w!("LISTBOX"), "播放清單", QUEUE, WS_TABSTOP | WINDOW_STYLE((LBS_NOTIFY|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOINTEGRALHEIGHT) as u32))?));
         style_queue(s.get(QUEUE));
-        SendMessageW(s.get(QUEUE),LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(s.paint.px(62) as isize)));
+        SendMessageW(s.get(QUEUE),LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(s.paint.px(52) as isize)));
         let tooltip = CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,None,WS_POPUP|WINDOW_STYLE(TTS_ALWAYSTIP|TTS_NOPREFIX),CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,Some(hwnd),None,None,None)?;
         SendMessageW(tooltip,TTM_SETMAXTIPWIDTH,None,Some(LPARAM(s.paint.px(300) as isize)));
-        for (id,label) in [(QUEUE_ADD,"加入檔案；也可拖入多個檔案"),(QUEUE_REMOVE,"只從清單移除，不刪除檔案 · Delete"),(QUEUE_CLOSE,"收起播放清單"),(OPEN,"開啟檔案 · Ctrl+O"),(LIST,"播放清單 · Ctrl+L"),(MORE,"更多操作"),(PREV,"上一個 · PageUp"),(PLAY,"播放 / 暫停 · Space"),(NEXT,"下一個 · PageDown"),
-            (FIT,"適合視窗 · 0"),(FULL,"全螢幕 · F / Enter"),(MUTE,"靜音 · M"),(SPEED,"播放速度滑桿 · [ / ]；Backspace 恢復 1×"),(ROTATE,"向右旋轉 · R"),(ACTUAL,"原始大小 · 1"),(ZOOM_OUT,"縮小 · −"),(ZOOM_IN,"放大 · +"),(HELP,"快捷鍵說明 · F1")] {
+        for (id,label) in [(QUEUE_ADD,"加入檔案；也可拖入多個檔案"),(QUEUE_REMOVE,"只從清單移除，不刪除檔案 · Delete"),(QUEUE_CLOSE,"收起播放清單"),(OPEN,"開啟檔案 · Ctrl+O"),(LIST,"播放清單 · Ctrl+L"),(MORE,"更多操作"),(PREV,"上一個 · PageUp"),(PLAY,if image { "自動輪播 · Space" } else { "播放 / 暫停 · Space" }),(NEXT,"下一個 · PageDown"),
+            (FIT,"適合視窗 · 0"),(FULL,"全螢幕 · F / Enter"),(MUTE,"靜音 · M"),(SPEED,"播放速度滑桿 · [ / ]；Backspace 恢復 1×"),(ROTATE,"向右旋轉 · R"),(ACTUAL,"原始大小 · 1"),(ZOOM_OUT,"縮小 · −"),(ZOOM_IN,"放大 · +"),(HELP,"快捷鍵說明 · F1"),(SUBS,"字幕 · V 開關、C 換一個"),(REPEAT,"循環播放 · R"),(SHUFFLE,"隨機播放 · L")] {
             s.tips.push(wide(label));
             let tool = TTTOOLINFOW { cbSize: size_of::<TTTOOLINFOW>() as u32, uFlags: TTF_IDISHWND|TTF_SUBCLASS, hwnd, uId: s.get(id).0 as usize,
                 lpszText: windows::core::PWSTR(s.tips.last_mut().unwrap().as_mut_ptr()), ..Default::default() };

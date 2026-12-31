@@ -1,17 +1,26 @@
 //! 自繪選單浮窗；BUTTON 只提供鍵盤／讀屏名稱，外觀全部由 GDI 繪製。
 use crate::ui::*;
-use crate::actions::{SPEED_SLIDER,SPEED_RESET};
+use crate::actions::SPEED_SLIDER;
 use std::cell::RefCell;
 use windows::core::w;
 use windows::Win32::{Foundation::*, Graphics::{Dwm::*, Gdi::*}, System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, Input::KeyboardAndMouse::*, Shell::{SetWindowSubclass, DefSubclassProc}, WindowsAndMessaging::*}};
 
 #[derive(Clone)]
-pub struct Entry { pub id: u16, pub label: String, pub checked: bool, pub children: Vec<Entry> }
+pub struct Entry { pub id: u16, pub icon: Option<char>, pub label: String, pub checked: bool, pub children: Vec<Entry> }
 const HOVER: u32 = WM_APP+2;
+const BACK: u32 = 900;
+const ROW: i32 = 36;
+const EDGE: i32 = 6;
+const GAP: i32 = 11;
+/// 速度面板的常用倍速，控制項編號從 SPEED_CHIP 起
+const CHIPS: [i32; 5] = [50,100,125,150,200];
+const SPEED_CHIP: u16 = 910;
 impl Entry {
-    pub fn action(id: usize, label: &str, checked: bool) -> Self { Self { id: id as u16, label: label.into(), checked, children: vec![] } }
-    pub fn branch(label: &str, children: Vec<Entry>) -> Self { Self { id: 0, label: label.into(), checked: false, children } }
+    pub fn action(id: usize, label: &str, checked: bool) -> Self { Self { id: id as u16, icon: None, label: label.into(), checked, children: vec![] } }
+    pub fn item(id: usize, icon: char, label: &str) -> Self { Self { icon: Some(icon), ..Self::action(id,label,false) } }
+    pub fn on(mut self, checked: bool) -> Self { self.checked = checked; self }
+    pub fn branch(icon: char, label: &str, children: Vec<Entry>) -> Self { Self { icon: Some(icon), children, ..Self::action(0,label,false) } }
     pub fn separator() -> Self { Self::action(0, "", false) }
 }
 struct Popup {
@@ -24,7 +33,7 @@ impl Popup {
     fn close(&self) { unsafe { let _ = PostMessageW(Some(self.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
     fn rebuild(&mut self) -> windows::core::Result<()> {
         unsafe { for (_, button) in self.buttons.drain(..) { let _ = DestroyWindow(button); } }
-        let p = |n| self.paint.px(n); let width = p(312); let row = p(34);
+        let p = |n| self.paint.px(n); let width = p(if self.speed.is_some() { 300 } else { 272 }); let row = p(ROW);
         if let Some(value)=self.speed {
             // 滾輪也會 rebuild：不先拆掉舊的 slider 就會疊一顆新的、舊的控制代碼漏掉
             if !self.speed_slider.is_invalid() { unsafe { let _ = DestroyWindow(self.speed_slider); } }
@@ -34,43 +43,44 @@ impl Popup {
                 SendMessageW(self.speed_slider,TBM_SETLINESIZE,None,Some(LPARAM(5)));
                 SendMessageW(self.speed_slider,TBM_SETPAGESIZE,None,Some(LPARAM(25)));
             }
-            move_control(self.speed_slider,rect(p(18),p(84),p(276),p(30)),true); position(self.speed_slider,value);
-            let reset=button(self.hwnd,"恢復 1×",SPEED_RESET)?;
-            move_control(reset,rect(p(104),p(141),p(104),p(32)),true); self.buttons.push((usize::MAX,reset));
-            unsafe {
-                let _=SetWindowPos(self.hwnd,None,0,0,width,p(208),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+            move_control(self.speed_slider,rect(p(12),p(50),width-p(24),p(30)),true); position(self.speed_slider,value);
+            let size = (width-p(32)-p(6)*4)/5;
+            for (i,speed) in CHIPS.iter().enumerate() {
+                let chip=button(self.hwnd,&format!("{}×",*speed as f64/100.),SPEED_CHIP+i as u16)?;
+                move_control(chip,rect(p(16)+(size+p(6))*i as i32,p(90),size,p(34)),true); self.buttons.push((usize::MAX,chip));
             }
+            unsafe { let _=SetWindowPos(self.hwnd,None,0,0,width,p(140),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE); }
             return Ok(());
         }
-        self.visible = ((self.max_height-p(80))/row).max(1) as usize;
+        let sub = self.pages.len() > 1;
+        self.visible = ((self.max_height-p(EDGE*2+if sub { ROW } else { 0 }))/row).max(1) as usize;
         let end = (self.top+self.visible).min(self.rows().len());
-        let mut y = p(48);
-        if self.pages.len() > 1 {
-            let back = button(self.hwnd, "返回上一層", 900)?;
-            move_control(back, rect(p(8),p(8),p(32),p(32)),true);
+        let mut y = p(EDGE);
+        if sub {
+            let title = self.pages.last().unwrap().0.split('\t').next().unwrap_or("").to_owned();
+            let back = button(self.hwnd,&format!("返回，{title}"),BACK as u16)?;
+            move_control(back, rect(p(EDGE),y,width-p(EDGE*2),row),true); y += row+p(GAP);
             self.buttons.push((usize::MAX,back));
         }
         for i in self.top..end {
             let entry = &self.rows()[i];
-            if entry.label.is_empty() { y += p(10); continue; }
+            if entry.label.is_empty() { y += p(GAP); continue; }
             let label = format!("{}{}", entry.label.replace('\t', "　"), if entry.checked { "，已選取" } else if !entry.children.is_empty() { "，子選單" } else { "" });
             let control = button(self.hwnd,&label,1000+i as u16)?;
             unsafe { let _ = SetWindowSubclass(control,Some(row_proc),2,0); }
-            move_control(control,rect(p(8),y,width-p(16),row),true);
+            move_control(control,rect(p(EDGE),y,width-p(EDGE*2),row),true);
             self.buttons.push((i,control)); y += row;
         }
         unsafe {
-            let _ = SetWindowPos(self.hwnd,None,0,0,width,y+p(30),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.hwnd,None,0,0,width,y+p(EDGE),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
             if !self.quiet {
                 let mut info = MONITORINFO { cbSize:size_of::<MONITORINFO>() as u32,..Default::default() };
                 let _ = GetMonitorInfoW(MonitorFromWindow(self.hwnd,MONITOR_DEFAULTTONEAREST),&mut info);
                 let mut area = RECT::default(); let _ = GetWindowRect(self.hwnd,&mut area);
                 let x = area.left.clamp(info.rcWork.left+8,(info.rcWork.right-width-8).max(info.rcWork.left+8));
-                let top = area.top.clamp(info.rcWork.top+8,(info.rcWork.bottom-y-p(30)-8).max(info.rcWork.top+8));
+                let top = area.top.clamp(info.rcWork.top+8,(info.rcWork.bottom-y-p(EDGE)-8).max(info.rcWork.top+8));
                 let _ = SetWindowPos(self.hwnd,None,x,top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
             }
-            let region = CreateRoundRectRgn(0,0,width+1,y+p(30)+1,p(20),p(20));
-            if SetWindowRgn(self.hwnd,Some(region),true) == 0 { let _ = DeleteObject(region.into()); }
             let _ = InvalidateRect(Some(self.hwnd),None,false);
         }
         self.highlight(); Ok(())
@@ -127,53 +137,55 @@ impl Popup {
         }
     }
     fn row(&self, item: &DRAWITEMSTRUCT) {
-        if self.speed.is_some() {
-            self.paint.fill(item.hDC,item.rcItem,self.paint.surface());
-            self.paint.round(item.hDC,item.rcItem,if item.itemState.0 & (ODS_SELECTED.0|ODS_FOCUS.0)!=0 { self.paint.line() } else { self.paint.selection() },8);
-            self.paint.text(item.hDC,"恢復 1×",rect(self.paint.px(18),0,item.rcItem.right-self.paint.px(18),item.rcItem.bottom),self.paint.normal,self.paint.text_color());
+        let p = |n| self.paint.px(n); let r = item.rcItem; let dc = item.hDC;
+        let focused = item.itemState.0 & (ODS_SELECTED.0|ODS_FOCUS.0) != 0;
+        self.paint.fill(dc,r,self.paint.surface());
+        if let Some(value) = self.speed {
+            let speed = CHIPS[(item.CtlID as usize).saturating_sub(SPEED_CHIP as usize).min(CHIPS.len()-1)]; let on = value+25 == speed;
+            self.paint.round(dc,r,if on { rgb(palette().primary) } else if focused { self.paint.selection() } else { palette().hover() },9);
+            self.paint.center(dc,&format!("{}×",speed as f64/100.),r,self.paint.normal,if on { rgb(palette().on_primary) } else { self.paint.text_color() });
             return;
         }
-        let p = |n| self.paint.px(n); let r = item.rcItem;
-        let back = item.CtlID == 900;
-        let index = item.CtlID.saturating_sub(1000) as usize;
-        self.paint.fill(item.hDC,r,self.paint.surface());
-        let selected = !back && self.selected == index;
-        if selected || item.itemState.0 & (ODS_SELECTED.0|ODS_FOCUS.0) != 0 {
-            self.paint.round(item.hDC,rect(0,p(1),r.right,r.bottom-p(2)),self.paint.selection(),8);
+        let back = item.CtlID == BACK; let index = (item.CtlID as usize).saturating_sub(1000);
+        if focused || (!back && self.selected == index) { self.paint.round(dc,r,self.paint.selection(),7); }
+        let icon = rect(p(6),0,p(28),r.bottom);
+        if back {
+            self.paint.center(dc,"\u{e76b}",icon,self.paint.glyphs,self.paint.muted());
+            self.paint.text(dc,self.pages.last().unwrap().0.split('\t').next().unwrap_or(""),rect(p(42),0,r.right-p(52),r.bottom),self.paint.normal,self.paint.muted());
+            return;
         }
-        if back { self.paint.text(item.hDC,"‹",r,self.paint.heading,self.paint.muted()); return; }
         let Some(entry) = self.rows().get(index) else { return; };
-        let (label, shortcut) = entry.label.split_once('\t').unwrap_or((&entry.label,""));
-        if entry.checked { self.paint.text(item.hDC,"✓",rect(p(10),0,p(22),r.bottom),self.paint.normal,self.paint.accent()); }
-        let reserved = if !shortcut.is_empty() { p(82) } else if !entry.children.is_empty() { p(24) } else { 0 };
-        self.paint.text(item.hDC,label,rect(p(36),0,r.right-p(48)-reserved,r.bottom),self.paint.normal,self.paint.text_color());
-        self.paint.text(item.hDC,shortcut,rect(r.right-p(84),0,p(76),r.bottom),self.paint.small,self.paint.muted());
-        if !entry.children.is_empty() { self.paint.text(item.hDC,"›",rect(r.right-p(22),0,p(20),r.bottom),self.paint.heading,self.paint.muted()); }
+        let (label, hint) = entry.label.split_once('\t').unwrap_or((&entry.label,""));
+        // 勾起來的換成打勾；沒有圖示的「選其中一個」也用同一格
+        if entry.checked { self.paint.center(dc,"\u{e73e}",icon,self.paint.glyphs,self.paint.accent()); }
+        else if let Some(glyph) = entry.icon { self.paint.center(dc,&glyph.to_string(),icon,self.paint.glyphs,self.paint.muted()); }
+        let right = r.right-p(if entry.children.is_empty() { 12 } else { 30 });
+        let reserved = if hint.is_empty() { 0 } else { self.paint.width(dc,hint,self.paint.small)+p(12) };
+        self.paint.text(dc,label,rect(p(42),0,right-reserved-p(42),r.bottom),self.paint.normal,self.paint.text_color());
+        self.paint.write(dc,hint,rect(right-reserved,0,reserved,r.bottom),self.paint.small,self.paint.muted(),DT_RIGHT);
+        if !entry.children.is_empty() { self.paint.center(dc,"\u{e76c}",rect(r.right-p(28),0,p(20),r.bottom),self.paint.small_glyphs,self.paint.muted()); }
     }
     fn render(&self, dc: HDC) {
         let p = |n| self.paint.px(n); let mut r = RECT::default(); unsafe { let _ = GetClientRect(self.hwnd,&mut r); }
         self.paint.fill(dc,r,self.paint.surface());
-        self.paint.text(dc,if self.speed.is_some() { "播放速度" } else { &self.pages.last().unwrap().0 },rect(p(if self.pages.len()>1 { 44 } else { 18 }),p(8),r.right-p(62),p(30)),self.paint.normal,self.paint.muted());
-        self.paint.fill(dc,rect(p(12),p(43),r.right-p(24),p(1)),self.paint.line());
         if let Some(value)=self.speed {
-            self.paint.text(dc,&format!("{:.2}×",(value+25) as f64/100.),rect(p(126),p(50),p(88),p(30)),self.paint.heading,self.paint.accent());
-            for (label,x) in [("0.25×",18),("4×",272)] { self.paint.text(dc,label,rect(p(x),p(115),p(44),p(22)),self.paint.small,self.paint.muted()); }
-            self.paint.text(dc,"← → 微調 · Backspace 恢復 · Esc 關閉",rect(p(18),p(180),p(280),p(22)),self.paint.small,self.paint.muted());
+            self.paint.text(dc,"播放速度",rect(p(18),p(12),p(120),p(32)),self.paint.normal,self.paint.text_color());
+            self.paint.write(dc,&format!("{:.2}×",(value+25) as f64/100.),rect(r.right-p(118),p(12),p(100),p(32)),self.paint.heading,self.paint.accent(),DT_RIGHT);
             return;
         }
-        let mut y = p(48);
+        let line = |y: i32| self.paint.fill(dc,rect(p(16),y+p(GAP)/2,r.right-p(32),p(1)),self.paint.line());
+        let mut y = p(EDGE);
+        if self.pages.len() > 1 { y += p(ROW); line(y); y += p(GAP); }
         for entry in self.rows().iter().skip(self.top).take(self.visible) {
-            if entry.label.is_empty() { self.paint.fill(dc,rect(p(20),y+p(5),r.right-p(40),p(1)),self.paint.line()); y += p(10); } else { y += p(34); }
+            if entry.label.is_empty() { line(y); y += p(GAP); } else { y += p(ROW); }
         }
-        let hint = if self.rows().len()>self.visible { "↑ ↓ 選擇 · 滾輪捲動 · Esc 返回" } else { "↑ ↓ 選擇 · Enter 確認 · Esc 返回" };
-        self.paint.text(dc,hint,rect(p(18),r.bottom-p(28),r.right-p(36),p(24)),self.paint.small,self.paint.muted());
     }
     fn print(&self, dc: HDC) {
         let saved = unsafe { SaveDC(dc) };
         unsafe { let _ = SelectClipRgn(dc,None); }
         self.render(dc);
         if self.speed.is_some() { unsafe {
-            let saved=SaveDC(dc); let _=SetViewportOrgEx(dc,self.paint.px(18),self.paint.px(84),None);
+            let saved=SaveDC(dc); let _=SetViewportOrgEx(dc,self.paint.px(12),self.paint.px(50),None);
             SendMessageW(self.speed_slider,WM_PRINTCLIENT,Some(WPARAM(dc.0 as usize)),Some(LPARAM(PRF_CLIENT as isize))); let _=RestoreDC(dc,saved);
         } }
         for &(_,button) in &self.buttons { unsafe {
@@ -191,8 +203,8 @@ impl Popup {
         let value=value.clamp(0,375); let changed=self.speed!=Some(value); self.speed=Some(value);
         position(self.speed_slider,value);
         if changed { unsafe {
-            let area=rect(self.paint.px(126),self.paint.px(50),self.paint.px(88),self.paint.px(30));
-            let _=InvalidateRect(Some(self.hwnd),Some(&area),false);
+            let _=InvalidateRect(Some(self.hwnd),None,false);
+            for (_,chip) in &self.buttons { let _=InvalidateRect(Some(*chip),None,false); }
             if send { self.pending_speed=Some(value); let _=PostMessageW(Some(self.owner),WM_APP+8,WPARAM((value+25) as usize),LPARAM(0)); }
         } }
     }
@@ -219,7 +231,7 @@ unsafe extern "system" fn proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM) -> LRESU
             WM_PRINTCLIENT => s.print(HDC(w.0 as _)),
             WM_PRINT => s.print(HDC(w.0 as _)),
             WM_DRAWITEM => { s.row(&*(l.0 as *const DRAWITEMSTRUCT)); return LRESULT(1); },
-            WM_COMMAND => if s.speed.is_some() { if w.0 & 0xffff==SPEED_RESET as usize { s.set_speed(75,true); } } else if w.0 & 0xffff == 900 { s.back(); } else { s.activate((w.0 & 0xffff).saturating_sub(1000)); },
+            WM_COMMAND => if s.speed.is_some() { if let Some(speed)=CHIPS.get((w.0 & 0xffff).wrapping_sub(SPEED_CHIP as usize)) { s.set_speed(speed-25,true); } } else if w.0 & 0xffff == BACK as usize { s.back(); } else { s.activate((w.0 & 0xffff).saturating_sub(1000)); },
             WM_HSCROLL if s.speed.is_some() && HWND(l.0 as _)==s.speed_slider => { let value=slider_pos(s.speed_slider); s.set_speed(value,true); },
             msg if msg==WM_APP+9 && s.speed.is_some() => {
                 let value=w.0 as i32-25;
@@ -256,12 +268,13 @@ pub fn open_speed(owner: HWND,anchor:RECT,scale:f32,quiet:bool,speed:f64) -> win
 fn create(owner: HWND, anchor: RECT, entries: Vec<Entry>, scale: f32, quiet: bool,speed:Option<i32>) -> windows::core::Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
-        RegisterClassW(&WNDCLASSW { hInstance: instance.into(),lpszClassName:w!("AxonDeckMediaMenu"),lpfnWndProc:Some(proc),hCursor:LoadCursorW(None,IDC_ARROW)?,..Default::default() });
+        RegisterClassW(&WNDCLASSW { hInstance: instance.into(),lpszClassName:w!("AxonDeckMediaMenu"),lpfnWndProc:Some(proc),style:CS_DROPSHADOW,hCursor:LoadCursorW(None,IDC_ARROW)?,..Default::default() });
         let mut info = MONITORINFO { cbSize:size_of::<MONITORINFO>() as u32,..Default::default() };
         let _ = GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&mut info);
-        let state = Box::new(RefCell::new(Popup { owner,hwnd:HWND::default(),paint:Paint::new(scale),pages:vec![("更多操作".into(),entries,0)],buttons:vec![],selected:0,top:0,visible:0,max_height:(info.rcWork.bottom-info.rcWork.top-24).min((760.*scale) as i32),quiet,speed,speed_slider:HWND::default(),pending_speed:None }));
+        let state = Box::new(RefCell::new(Popup { owner,hwnd:HWND::default(),paint:Paint::new(scale),pages:vec![(String::new(),entries,0)],buttons:vec![],selected:0,top:0,visible:0,max_height:(info.rcWork.bottom-info.rcWork.top-24).min((760.*scale) as i32),quiet,speed,speed_slider:HWND::default(),pending_speed:None }));
         let raw = Box::into_raw(state);
-        let result = CreateWindowExW(WS_EX_TOOLWINDOW,w!("AxonDeckMediaMenu"),w!("更多操作"),WS_POPUP|WS_CLIPCHILDREN,anchor.left,anchor.top,1,1,Some(owner),None,Some(instance.into()),Some(raw.cast()));
+        // 每一列都是獨立視窗；COMPOSITED 讓系統整窗畫完才顯示，不會先露出黑塊
+        let result = CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_COMPOSITED,w!("AxonDeckMediaMenu"),w!("更多操作"),WS_POPUP|WS_CLIPCHILDREN,anchor.left,anchor.top,1,1,Some(owner),None,Some(instance.into()),Some(raw.cast()));
         // WM_NCDESTROY owns the allocation after WM_NCCREATE, including failed creation.
         let hwnd = result?;
         let mut s = (&*raw).borrow_mut(); s.hwnd = hwnd;
@@ -274,6 +287,7 @@ fn create(owner: HWND, anchor: RECT, entries: Vec<Entry>, scale: f32, quiet: boo
         let x = if quiet { left } else { left.clamp(info.rcWork.left+8,(info.rcWork.right-width-8).max(info.rcWork.left+8)) };
         let y = if quiet { top } else { top.clamp(info.rcWork.top+8,(info.rcWork.bottom-height-8).max(info.rcWork.top+8)) };
         let _ = SetWindowPos(hwnd,None,x,y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        let edge = palette().line(); let _ = DwmSetWindowAttribute(hwnd,DWMWA_BORDER_COLOR,&edge as *const _ as _,4);
         let corner: i32 = 2; let _ = DwmSetWindowAttribute(hwnd,DWMWA_WINDOW_CORNER_PREFERENCE,&corner as *const _ as _,4);
         drop(s);
         let _ = ShowWindow(hwnd,if quiet { SW_SHOWNOACTIVATE } else { SW_SHOW });
@@ -292,10 +306,10 @@ pub fn dispatch(message: &MSG) -> bool {
             if matches!(message.wParam.0,0x21..=0x28) { SendMessageW(slider,WM_KEYDOWN,Some(message.wParam),Some(message.lParam)); return true; }
             if message.wParam.0==0x09 {
                 let ptr=GetWindowLongPtrW(root,GWLP_USERDATA) as *const RefCell<Popup>;
-                if !ptr.is_null() && !(&*ptr).borrow().quiet { if GetFocus()==slider { let _=SetFocus(GetDlgItem(Some(root),SPEED_RESET as i32).ok()); } else { let _=SetFocus(Some(slider)); } }
+                if !ptr.is_null() && !(&*ptr).borrow().quiet { let _=SetFocus(GetNextDlgTabItem(root,Some(GetFocus()),GetKeyState(VK_SHIFT.0 as i32)<0).ok()); }
                 return true;
             }
-            if matches!(message.wParam.0,0x0d|0x20) && GetDlgCtrlID(message.hwnd)==SPEED_RESET as i32 { SendMessageW(root,WM_COMMAND,Some(WPARAM(SPEED_RESET as usize)),None); return true; }
+            if matches!(message.wParam.0,0x0d|0x20) && message.hwnd!=slider { SendMessageW(root,WM_COMMAND,Some(WPARAM(GetDlgCtrlID(message.hwnd) as usize)),None); return true; }
         }
         SendMessageW(root,WM_KEYDOWN,Some(message.wParam),Some(message.lParam)); true
     }

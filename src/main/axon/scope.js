@@ -11,7 +11,7 @@ const { isDarwin, isLinux, isWindows } = require('../platform')
 const HIDDEN_PAGES = isDarwin ? ['studio'] : []
 
 /** 住在設定頁裡、但可以直接切過去的區 */
-const SETTINGS_SECTIONS = Object.freeze(['studio', 'hands'])
+const SETTINGS_SECTIONS = Object.freeze(['dictation', 'studio', 'hands'])
 
 const NAV_PAGES = Object.freeze([
   'chat', 'axon', 'browser', 'explorer', 'stt', 'translate',

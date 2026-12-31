@@ -1,5 +1,5 @@
 /**
- * 生成結果：底部播放列（波形），上方抽屜切換「版本」或「分句」清單。
+ * 生成結果：底部播放列（波形）與分句抽屜，右側「版本」分頁列出生成過的每一版。
  * 版本存在 main（userData/breeze-tts/takes），這裡只拿目前選的那一版來播。
  */
 import { drawWave, svgIcon } from './speech-wave.js'
@@ -29,7 +29,7 @@ export function createTakeDock({ call, onRedo, onError }) {
   let stopAt = Infinity
   let busy = false
   let editing = -1
-  let drawer = 'segments' // 播放列上方的抽屜：'segments' | 'takes' | ''（收起）
+  let drawer = true // 分句抽屜開著
   let followed = -1
   let live = null // 邊生成邊播放中：播放鍵改成暫停／繼續那段串流
 
@@ -81,22 +81,14 @@ export function createTakeDock({ call, onRedo, onError }) {
 
   function paintDrawer() {
     const count = current?.segments.length || 0
-    const showSegments = drawer === 'segments' && count > 1
-    const showTakes = drawer === 'takes' && takes.length > 0
+    const showSegments = drawer && count > 1
     $('speechSegToggle').hidden = count < 2
     $('speechSegCount').textContent = String(count)
     $('speechSegToggle').setAttribute('aria-expanded', String(showSegments))
     $('speechSegBox').hidden = !showSegments
-    $('speechTakesToggle').hidden = !takes.length
     $('speechTakeCount').textContent = String(takes.length)
-    $('speechTakesToggle').setAttribute('aria-expanded', String(showTakes))
-    $('speechTakeBox').hidden = !showTakes
-  }
-
-  function toggleDrawer(name) {
-    drawer = drawer === name ? '' : name
-    paintDrawer()
-    if (drawer === 'takes') takeList.querySelector('.current .take-pick')?.scrollIntoView({ block: 'nearest' })
+    $('speechTakeCount').hidden = !takes.length
+    $('speechTakesEmpty').hidden = takes.length > 0
   }
 
   function renderTakes() {
@@ -222,6 +214,7 @@ export function createTakeDock({ call, onRedo, onError }) {
     player.src = url
     current = data.take
     peaks = data.peaks
+    if ('empty' in dockEl.dataset) $('speechProgress').textContent = ''
     delete dockEl.dataset.empty
     $('speechResultTitle').textContent = current.title || '語音版本'
     $('speechResultTitle').title = current.title || ''
@@ -269,8 +262,7 @@ export function createTakeDock({ call, onRedo, onError }) {
     next.querySelector('.take-pick').focus()
     pick(next.dataset.id, false).catch(onError)
   })
-  $('speechSegToggle').addEventListener('click', () => toggleDrawer('segments'))
-  $('speechTakesToggle').addEventListener('click', () => toggleDrawer('takes'))
+  $('speechSegToggle').addEventListener('click', () => { drawer = !drawer; paintDrawer() })
   $('speechPlay').addEventListener('click', () => {
     if (live) { live.toggle().then(paintButtons, onError); return }
     if (player.paused) { stopAt = Infinity; play() } else player.pause()

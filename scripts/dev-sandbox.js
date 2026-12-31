@@ -13,8 +13,8 @@
  * | 種類 | 做法 | 為什麼 |
  * |---|---|---|
  * | 大而唯讀（`models`、`hf-models`） | junction 接回真的那份 | 30GB 不可能複製；App 只會讀它 |
- * | 小而想沿用（`config.json`、`workspaces.json`） | **複製**一份 | 沙箱怎麼寫都不會弄髒你的 |
- * | 會累積的紀錄（`usage.json`、`code-usage.json`、`agy-logs.db`、`dictations.json`、`terminals.json`） | 不接 | 沙箱的測試資料混進去就分不出來了；`terminals.json` 指的是**另一份程序**的 pty，接過來只會是死的；沙箱自己上次留下的也每次清掉 |
+ * | 小而想沿用（`config.json`、`workspaces.json`、`dictations.json`） | **複製**一份 | 沙箱怎麼寫都不會弄髒你的 |
+ * | 會累積的紀錄（`usage.json`、`code-usage.json`、`agy-logs.db`、`terminals.json`） | 不接 | 沙箱的測試資料混進去就分不出來了；`terminals.json` 指的是**另一份程序**的 pty，接過來只會是死的；沙箱自己上次留下的也每次清掉 |
  *
  * 另外這幾個一定要在沙箱裡關掉——它們的影響會**跑出 userData 之外**：
  * `agyEnabled`（會去搶同一個埠）、`dictationEnabled`（原生 hook 在全機器層級吞掉右 Alt）、
@@ -149,6 +149,8 @@ function seed() {
     done.push('複製 terminal-bg/')
   }
   if (copyFile('workspaces.json')) done.push('複製專案清單')
+  // 語音輸入的字典與紀錄：不帶的話設定頁那一區是空的，會以為東西不見了。每次開都重抄一份，不寫回去
+  if (copyFile('dictations.json')) done.push('複製語音輸入字典與紀錄')
   if (has('--with-chats')) {
     if (copyFile('chats.json')) done.push('複製對話')
     // 訊息只存檔名，圖片實體在這個資料夾——不接的話對話裡的圖全裂開

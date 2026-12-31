@@ -1077,6 +1077,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     previewHtml: (content) => ipcRenderer.invoke('editorFile:previewHtml', content),
     reveal: () => ipcRenderer.invoke('editorFile:reveal'),
     copyPath: () => ipcRenderer.invoke('editorFile:copyPath'),
+    clipboardText: () => ipcRenderer.invoke('editorFile:clipboardText'),
     stat: () => ipcRenderer.invoke('editorFile:stat'),
     openLink: (link) => ipcRenderer.invoke('editorFile:openLink', link),
     bigOpen: () => ipcRenderer.invoke('editorFile:bigOpen'),

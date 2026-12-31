@@ -750,6 +750,7 @@ module.exports = {
   listDir,
   readFile,
   writeFile,
+  replaceFile,
   renameRetry,
   checkName,
   createEntry,

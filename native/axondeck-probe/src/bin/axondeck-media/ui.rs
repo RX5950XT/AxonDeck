@@ -6,6 +6,7 @@ use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::{SetWindowSubclass, DefSubclassProc};
+use windows::Win32::Graphics::GdiPlus::{self, FillModeAlternate, GdipAddPathArcI, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipFillPath, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput, GpGraphics, PixelOffsetModeHalf, SmoothingModeAntiAlias};
 use crate::actions::*;
 use std::sync::OnceLock;
 
@@ -36,13 +37,44 @@ impl Palette {
     pub fn muted(&self) -> COLORREF { mix(self.surface, self.text, 78) }
     pub fn disabled(&self) -> COLORREF { mix(self.surface, self.text, 45) }
     pub fn line(&self) -> COLORREF { mix(self.surface, self.text, if self.dark { 11 } else { 22 }) }
-    pub fn hover(&self) -> COLORREF { mix(self.surface, self.text, 6) }
+    pub fn hover(&self) -> COLORREF { mix(self.surface, self.text, 7) }
+    pub fn bar_hover(&self) -> COLORREF { mix(self.background, self.text, 9) }
+    pub fn bar_active(&self) -> COLORREF { mix(self.background, self.accent, if self.dark { 24 } else { 16 }) }
+    pub fn track(&self) -> COLORREF { mix(self.background, self.text, if self.dark { 18 } else { 16 }) }
     pub fn selection(&self) -> COLORREF { mix(self.surface, self.primary, if self.dark { 18 } else { 14 }) }
 }
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 pub fn set_text(hwnd: HWND, s: &str) { unsafe { let _ = SetWindowTextW(hwnd, PCWSTR(wide(s).as_ptr())); } }
 pub fn rect(x: i32, y: i32, w: i32, h: i32) -> RECT { RECT { left: x, top: y, right: x + w, bottom: y + h } }
+/// GDI 的圓角有鋸齒；形狀一律交給 GDI+ 平滑填色，文字照舊用 GDI（ClearType）。
+fn smooth(dc: HDC, draw: impl FnOnce(*mut GpGraphics)) { unsafe {
+    static STARTED: OnceLock<bool> = OnceLock::new();
+    let ready = *STARTED.get_or_init(|| {
+        let mut token = 0usize;
+        let input = GdiplusStartupInput { GdiplusVersion: 1, ..Default::default() };
+        GdiplusStartup(&mut token, &input, std::ptr::null_mut()) == GdiPlus::Ok
+    });
+    let mut graphics = std::ptr::null_mut();
+    if !ready || GdipCreateFromHDC(dc, &mut graphics) != GdiPlus::Ok { return; }
+    GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias); GdipSetPixelOffsetMode(graphics, PixelOffsetModeHalf);
+    draw(graphics); GdipDeleteGraphics(graphics);
+} }
+/// 圓角矩形；半徑超過一半就是膠囊／圓形。全部用實際像素。
+pub fn fill_round(dc: HDC, area: RECT, color: COLORREF, radius: i32) {
+    let (w, h) = (area.right-area.left, area.bottom-area.top); if w <= 0 || h <= 0 { return; }
+    let d = (radius*2).min(w).min(h).max(1); let c = color.0;
+    let argb = 0xff000000 | ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255);
+    smooth(dc, |graphics| unsafe {
+        let mut path = std::ptr::null_mut(); let mut brush = std::ptr::null_mut();
+        GdipCreatePath(FillModeAlternate, &mut path); GdipCreateSolidFill(argb, &mut brush);
+        for (x,y,start) in [(area.left,area.top,180.),(area.right-d,area.top,270.),(area.right-d,area.bottom-d,0.),(area.left,area.bottom-d,90.)] {
+            GdipAddPathArcI(path, x, y, d, d, start, 90.);
+        }
+        GdipClosePathFigure(path); GdipFillPath(graphics, brush.cast(), path);
+        GdipDeleteBrush(brush.cast()); GdipDeletePath(path);
+    });
+}
 pub fn rgb(hex: u32) -> COLORREF { COLORREF(((hex & 255) << 16) | (hex & 0xff00) | (hex >> 16)) }
 
 pub struct Paint {
@@ -51,6 +83,8 @@ pub struct Paint {
     pub heading: HFONT,
     pub small: HFONT,
     pub icons: HFONT,
+    pub glyphs: HFONT,
+    pub small_glyphs: HFONT,
     pub background: HBRUSH,
     pub panel: HBRUSH,
 }
@@ -58,9 +92,11 @@ impl Paint {
     pub fn new(scale: f32) -> Self {
         let font = |size: f32, weight| unsafe { CreateFontW(-(size * scale) as i32, 0, 0, 0, weight,
             0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Microsoft JhengHei UI")) };
-        Self { scale, normal: font(14., 400), heading: font(20., 600), small: font(12., 400),
-            icons: unsafe { CreateFontW(-(19. * scale) as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe MDL2 Assets")) },
+        // Windows 11 的線條圖示；Windows 10 沒有這套字型，退回同一組編碼的舊款
+        let fluent = std::env::var_os("WINDIR").is_some_and(|dir| std::path::Path::new(&dir).join("Fonts/SegoeIcons.ttf").is_file());
+        let icon = |size: f32| unsafe { CreateFontW(-(size * scale) as i32, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, if fluent { w!("Segoe Fluent Icons") } else { w!("Segoe MDL2 Assets") }) };
+        Self { scale, normal: font(14., 400), heading: font(20., 600), small: font(12., 400), icons: icon(18.), glyphs: icon(16.), small_glyphs: icon(11.),
             background: unsafe { CreateSolidBrush(palette().background()) },
             panel: unsafe { CreateSolidBrush(palette().surface()) } }
     }
@@ -71,84 +107,82 @@ impl Paint {
     pub fn surface(&self) -> COLORREF { palette().surface() }
     pub fn line(&self) -> COLORREF { palette().line() }
     pub fn selection(&self) -> COLORREF { palette().selection() }
-    pub fn round(&self, dc: HDC, area: RECT, color: COLORREF, radius: i32) { unsafe {
-        let brush = CreateSolidBrush(color); let pen = CreatePen(PS_SOLID,1,color);
-        let old_b = SelectObject(dc,brush.into()); let old_p = SelectObject(dc,pen.into());
-        let _ = RoundRect(dc,area.left,area.top,area.right,area.bottom,self.px(radius*2),self.px(radius*2));
-        SelectObject(dc,old_b); SelectObject(dc,old_p); let _ = DeleteObject(brush.into()); let _ = DeleteObject(pen.into());
-    } }
+    pub fn round(&self, dc: HDC, area: RECT, color: COLORREF, radius: i32) { fill_round(dc,area,color,self.px(radius)); }
     pub fn fill(&self, dc: HDC, area: RECT, color: COLORREF) { unsafe {
         let brush = CreateSolidBrush(color); FillRect(dc, &area, brush); let _ = DeleteObject(brush.into());
     } }
-    pub fn text(&self, dc: HDC, value: &str, mut area: RECT, font: HFONT, color: COLORREF) {
+    pub fn text(&self, dc: HDC, value: &str, area: RECT, font: HFONT, color: COLORREF) { self.write(dc, value, area, font, color, DT_LEFT); }
+    pub fn center(&self, dc: HDC, value: &str, area: RECT, font: HFONT, color: COLORREF) { self.write(dc, value, area, font, color, DT_CENTER); }
+    pub fn write(&self, dc: HDC, value: &str, mut area: RECT, font: HFONT, color: COLORREF, align: DRAW_TEXT_FORMAT) {
         // DrawTextW 的省略號路徑會讀取空 slice 的無效指標；沒有文字就不呼叫 Win32。
         if value.is_empty() || area.right <= area.left || area.bottom <= area.top { return; }
         unsafe {
             let old = SelectObject(dc, font.into()); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, color);
             let mut text: Vec<u16> = value.encode_utf16().collect();
-            DrawTextW(dc, &mut text, &mut area, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            DrawTextW(dc, &mut text, &mut area, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             SelectObject(dc, old);
         }
     }
-    pub fn button(&self, item: &DRAWITEMSTRUCT, active: bool) {
+    pub fn width(&self, dc: HDC, value: &str, font: HFONT) -> i32 { unsafe {
+        if value.is_empty() { return 0; }
+        let old = SelectObject(dc, font.into()); let mut size = windows::Win32::Foundation::SIZE::default();
+        let _ = GetTextExtentPoint32W(dc, &value.encode_utf16().collect::<Vec<u16>>(), &mut size); SelectObject(dc, old); size.cx
+    } }
+    pub fn button(&self, item: &DRAWITEMSTRUCT, active: bool, image: bool) {
         unsafe {
-            let queue_close = matches!(item.CtlID as u16,QUEUE_CLOSE|QUEUE_ADD|QUEUE_REMOVE);
-            FillRect(item.hDC, &item.rcItem, if queue_close { self.panel } else { self.background });
-            let pressed = item.itemState.0 & ODS_SELECTED.0 != 0;
-            let focused = item.itemState.0 & ODS_FOCUS.0 != 0;
-            let disabled = item.itemState.0 & ODS_DISABLED.0 != 0;
+            let id = item.CtlID as u16; let area = item.rcItem;
+            let panel = matches!(id,QUEUE_CLOSE|QUEUE_ADD|QUEUE_REMOVE);
+            let state = |flag: ODS_FLAGS| item.itemState.0 & flag.0 != 0;
+            let (pressed, focused, disabled) = (state(ODS_SELECTED), state(ODS_FOCUS), state(ODS_DISABLED));
             let mut point = windows::Win32::Foundation::POINT::default(); let _ = GetCursorPos(&mut point);
             let _ = ScreenToClient(item.hwndItem, &mut point);
-            let hover = point.x >= 0 && point.y >= 0 && point.x < item.rcItem.right && point.y < item.rcItem.bottom;
-            let primary = item.CtlID == PLAY as u32;
-            let bg = if primary { rgb(palette().primary) } else if pressed || hover || active { self.selection() } else if queue_close { self.surface() } else { palette().background() };
-            let fill = CreateSolidBrush(bg);
-            let pen = CreatePen(PS_SOLID, self.px(1), if focused { self.accent() } else { bg });
-            let old_brush = SelectObject(item.hDC, fill.into()); let old_pen = SelectObject(item.hDC, pen.into());
-            let _ = RoundRect(item.hDC, item.rcItem.left + 1, item.rcItem.top + 1, item.rcItem.right - 1,
-                item.rcItem.bottom - 1, self.px(if primary { 40 } else { 8 }), self.px(if primary { 40 } else { 8 }));
+            let hover = !disabled && PtInRect(&area,point).as_bool();
+            // 圖片的主角是圖，輪播鈕跟其他按鈕同一級；影音才把播放鈕放大上色
+            let primary = id == OPEN || (id == PLAY && !image);
+            let base = if panel { self.surface() } else { palette().background() };
             let mut text = [0u16; 80]; let count = GetWindowTextW(item.hwndItem, &mut text);
             let label = String::from_utf16_lossy(&text[..count as usize]);
-            let glyph = match item.CtlID as u16 {
-                OPEN => Some('\u{e8e5}'), LIST => Some('\u{e8f1}'), MORE => Some('\u{e712}'), QUEUE_CLOSE => Some('\u{e711}'),
+            // 先在記憶體畫完再貼上，滑過時不會閃一下底色
+            let dc = CreateCompatibleDC(Some(item.hDC)); let bitmap = CreateCompatibleBitmap(item.hDC,area.right.max(1),area.bottom.max(1));
+            let old = SelectObject(dc,bitmap.into());
+            self.fill(dc,area,base);
+            let radius = if primary { area.bottom } else { self.px(9) };
+            if focused { fill_round(dc,area,self.accent(),radius); let i = self.px(2); fill_round(dc,rect(i,i,area.right-i*2,area.bottom-i*2),base,radius-i); }
+            let inset = if focused { self.px(3) } else { 0 };
+            let body = rect(inset,inset,area.right-inset*2,area.bottom-inset*2);
+            let fill = if primary { Some(if disabled { palette().track() } else if hover || pressed { mix(palette().primary,palette().text,14) } else { rgb(palette().primary) }) }
+                else if active { Some(palette().bar_active()) } else if hover || pressed { Some(palette().bar_hover()) } else { None };
+            if let Some(color) = fill { fill_round(dc,body,color,radius-inset); }
+            let glyph = match id {
+                LIST => Some('\u{e8fd}'), MORE => Some('\u{e712}'), QUEUE_CLOSE => Some('\u{e711}'),
                 QUEUE_ADD => Some('\u{e710}'), QUEUE_REMOVE => Some('\u{e74d}'),
-                PREV => Some('\u{e892}'), NEXT => Some('\u{e893}'),
-                PLAY => Some(if label.starts_with("暫停") { '\u{e769}' } else { '\u{e768}' }),
+                PREV if image => Some('\u{e76b}'), NEXT if image => Some('\u{e76c}'),
+                PREV => Some('\u{f8ac}'), NEXT => Some('\u{f8ad}'),
+                PLAY if image => Some(if label.starts_with("暫停") { '\u{e769}' } else { '\u{e786}' }),
+                PLAY => Some(if label.starts_with("暫停") { '\u{f8ae}' } else { '\u{f5b0}' }),
                 FULL => Some('\u{e740}'), FIT => Some('\u{e9a6}'), ROTATE => Some('\u{e7ad}'),
-                ZOOM_IN => Some('\u{e8a3}'), ZOOM_OUT => Some('\u{e71f}'), HELP => Some('\u{e897}'),
+                ZOOM_IN => Some('\u{e8a3}'), ZOOM_OUT => Some('\u{e71f}'), SUBS => Some('\u{ed1e}'),
+                REPEAT => Some('\u{e8ee}'), SHUFFLE => Some('\u{e8b1}'),
                 MUTE => Some(if label.starts_with("取消") { '\u{e74f}' } else { '\u{e767}' }),
                 _ => None
             };
-            let display = if item.CtlID == ACTUAL as u32 { "1:1".to_owned() } else if item.CtlID == SPEED as u32 { label.trim_start_matches("播放速度 ").to_owned() } else { glyph.map(|g| g.to_string()).unwrap_or(label) };
-            let mut display: Vec<u16> = display.encode_utf16().collect();
-            let old_font = SelectObject(item.hDC, if glyph.is_some() { self.icons } else { self.normal }.into());
-            SetBkMode(item.hDC, TRANSPARENT);
-            SetTextColor(item.hDC, if disabled { palette().disabled() } else if primary { rgb(palette().on_primary) } else if active { self.accent() } else { self.text_color() });
-            let mut area = item.rcItem;
-            DrawTextW(item.hDC, &mut display, &mut area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(item.hDC, old_font); SelectObject(item.hDC, old_pen); SelectObject(item.hDC, old_brush);
-            let _ = DeleteObject(fill.into()); let _ = DeleteObject(pen.into());
+            let display = if id == ACTUAL { "1:1".to_owned() } else if id == SPEED { label.trim_start_matches("播放速度 ").to_owned() } else { glyph.map(|g| g.to_string()).unwrap_or(label) };
+            let ink = if disabled { palette().disabled() } else if primary { rgb(palette().on_primary) } else if active { self.accent() } else { self.text_color() };
+            self.center(dc,&display,area,if glyph.is_some() { self.icons } else { self.normal },ink);
+            let _ = BitBlt(item.hDC,area.left,area.top,area.right-area.left,area.bottom-area.top,Some(dc),0,0,SRCCOPY);
+            SelectObject(dc,old); let _ = DeleteObject(bitmap.into()); let _ = DeleteDC(dc);
         }
     }
     pub fn base(&self, dc: HDC, area: &RECT) {
         unsafe { FillRect(dc, area, self.background); }
     }
-    pub fn album(&self, dc: HDC, area: RECT) {
+    /// 沒有封面時的替代圖，以及空白畫面的圖示牌
+    pub fn album(&self, dc: HDC, area: RECT, glyph: &str) {
         unsafe {
-            let size = (area.bottom-area.top).min(area.right-area.left).min(self.px(230));
-            let x = (area.left+area.right-size)/2; let y = (area.top+area.bottom-size)/2;
-            let brush = CreateSolidBrush(self.selection());
-            let pen = CreatePen(PS_SOLID, self.px(2), self.accent());
-            let old_b = SelectObject(dc, brush.into()); let old_p = SelectObject(dc, pen.into());
-            let _ = RoundRect(dc, x, y, x+size, y+size, self.px(24), self.px(24));
-            let old_font = SelectObject(dc,self.icons.into()); SetBkMode(dc,TRANSPARENT); SetTextColor(dc,self.accent());
-            let mut note = ['\u{e8d6}' as u16]; let mut middle = rect(x,y,size,size);
-            // 系統圖示字體有抗鋸齒；不額外載入圖片或讓空封面持續動畫。
-            let big = CreateFontW(-size/3,0,0,0,400,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,0,w!("Segoe MDL2 Assets"));
-            SelectObject(dc,big.into()); DrawTextW(dc,&mut note,&mut middle,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-            SelectObject(dc,old_font); let _ = DeleteObject(big.into());
-            SelectObject(dc, old_b); SelectObject(dc, old_p);
-            let _ = DeleteObject(brush.into()); let _ = DeleteObject(pen.into());
+            let size = area.bottom-area.top;
+            fill_round(dc,area,palette().bar_active(),(size/9).max(self.px(12)));
+            let big = CreateFontW(-size*2/5,0,0,0,400,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,0,w!("Segoe MDL2 Assets"));
+            self.center(dc,glyph,area,big,self.accent()); let _ = DeleteObject(big.into());
         }
     }
     pub fn queue(&self, item: &DRAWITEMSTRUCT, label: &str, detail: &str, active: bool) {
@@ -158,19 +192,19 @@ impl Paint {
         let hover = unsafe { GetPropW(item.hwndItem,w!("AxonDeckQueueHover")) }.0 as usize == item.itemID as usize+1;
         let ink = self.text_color(); let muted = self.muted();
         self.fill(item.hDC,r,self.surface());
-        let inset = rect(r.left+p(6),r.top+p(3),r.right-r.left-p(20),r.bottom-r.top-p(6));
-        if selected || active || hover { self.round(item.hDC,inset,if selected || active { self.selection() } else { palette().hover() },8); }
-        let icon = rect(r.left+p(14),r.top+p(14),p(32),p(32));
-        self.round(item.hDC,icon,if active { rgb(palette().primary) } else { self.line() },8);
-        let marker = if active { if detail.contains("暫停") { "\u{e769}".into() } else if detail.contains("顯示") { "\u{eb9f}".into() } else { "\u{e768}".into() } } else { format!("{:02}",item.itemID+1) };
-        self.text(item.hDC,&marker,rect(icon.left+p(8),icon.top,p(24),p(32)),if active { self.icons } else { self.small },if active { rgb(palette().on_primary) } else { muted });
-        self.text(item.hDC,label,rect(r.left+p(56),r.top+p(8),r.right-r.left-p(78),p(24)),self.normal,ink);
-        self.text(item.hDC,detail,rect(r.left+p(56),r.top+p(33),r.right-r.left-p(78),p(18)),self.small,if active { self.accent() } else { muted });
+        let inset = rect(r.left+p(4),r.top+p(2),r.right-r.left-p(18),r.bottom-r.top-p(4));
+        if active { self.round(item.hDC,inset,self.selection(),9); } else if selected || hover { self.round(item.hDC,inset,palette().hover(),9); }
+        let marker = rect(r.left+p(8),r.top,p(30),r.bottom-r.top);
+        if active { self.center(item.hDC,if detail.contains("暫停") { "\u{e769}" } else if detail.contains("顯示") { "\u{e8b9}" } else { "\u{e768}" },marker,self.glyphs,self.accent()); }
+        else { self.center(item.hDC,&(item.itemID+1).to_string(),marker,self.small,muted); }
+        let width = r.right-r.left-p(66);
+        self.text(item.hDC,label,rect(r.left+p(44),r.top+p(6),width,p(22)),self.normal,ink);
+        self.text(item.hDC,detail,rect(r.left+p(44),r.top+p(27),width,p(18)),self.small,if active { self.accent() } else { muted });
     }
 }
 impl Drop for Paint {
     fn drop(&mut self) { unsafe {
-        for font in [self.normal, self.heading, self.small, self.icons] { let _ = DeleteObject(font.into()); }
+        for font in [self.normal, self.heading, self.small, self.icons, self.glyphs, self.small_glyphs] { let _ = DeleteObject(font.into()); }
         let _ = DeleteObject(self.background.into());
         let _ = DeleteObject(self.panel.into());
     } }
@@ -286,9 +320,8 @@ fn draw_slider(hwnd:HWND,dc:HDC) { unsafe {
     let max=SendMessageW(hwnd,TBM_GETRANGEMAX,None,None).0.max(1);
     let x=channel.left+((channel.right-channel.left) as i64*slider_pos(hwnd) as i64/max as i64) as i32; let y=area.bottom/2;
     let accent=palette().accent();
-    for (right,color) in [(channel.right,palette().line()),(x,accent)] {
-        SetDCBrushColor(memory,color); FillRect(memory,&rect(channel.left,y-p(2),(right-channel.left).max(0),p(4)),brush);
-    }
+    let thick=p(4);
+    for (right,color) in [(channel.right,palette().track()),(x,accent)] { fill_round(memory,rect(channel.left,y-thick/2,(right-channel.left).max(0),thick),color,thick); }
     if GetDlgCtrlID(hwnd)==SEEK as i32 {
         // 章節像 YouTube 一樣在軌道上切出小缺口。
         SetDCBrushColor(memory,palette().background());
@@ -297,9 +330,7 @@ fn draw_slider(hwnd:HWND,dc:HDC) { unsafe {
             FillRect(memory,&rect(mx-p(1),y-p(3),p(2).max(1),p(6)),brush);
         });
     }
-    let old_b=SelectObject(memory,GetStockObject(DC_BRUSH)); let old_p=SelectObject(memory,GetStockObject(DC_PEN));
-    SetDCBrushColor(memory,accent); SetDCPenColor(memory,accent); let r=p(if GetFocus()==hwnd { 8 } else { 6 }); let _=Ellipse(memory,x-r,y-r,x+r,y+r);
-    SelectObject(memory,old_b); SelectObject(memory,old_p);
+    let r=p(if GetFocus()==hwnd { 8 } else { 6 }); fill_round(memory,rect(x-r,y-r,r*2,r*2),accent,r);
     let _=BitBlt(dc,0,0,area.right,area.bottom,Some(memory),0,0,SRCCOPY);
     SelectObject(memory,old); let _=DeleteObject(bitmap.into()); let _=DeleteDC(memory);
 } }
@@ -336,7 +367,7 @@ pub fn queue_background(msg:u32,w:WPARAM,l:LPARAM) -> Option<windows::Win32::Fou
     if !matches!(msg,WM_CTLCOLORLISTBOX|WM_CTLCOLOREDIT|WM_CTLCOLORSTATIC) { return None; }
     unsafe {
         if msg!=WM_CTLCOLORLISTBOX && GetDlgCtrlID(HWND(l.0 as _))!=QUEUE_SEARCH as i32 { return None; }
-        let dc=HDC(w.0 as _); SetTextColor(dc,palette().text()); SetBkColor(dc,palette().surface()); SetDCBrushColor(dc,palette().surface());
+        let dc=HDC(w.0 as _); SetTextColor(dc,palette().text()); let field=if msg==WM_CTLCOLORLISTBOX { palette().surface() } else { palette().hover() }; SetBkColor(dc,field); SetDCBrushColor(dc,field);
         Some(windows::Win32::Foundation::LRESULT(GetStockObject(DC_BRUSH).0 as isize))
     }
 }
@@ -355,10 +386,10 @@ unsafe extern "system" fn search_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_:
         if matches!(msg,WM_PAINT|WM_PRINTCLIENT) && GetWindowTextLengthW(hwnd)==0 {
             let dc=if msg==WM_PAINT { GetDC(Some(hwnd)) } else { HDC(w.0 as _) };
             let mut area=RECT::default(); let _=GetClientRect(hwnd,&mut area);
-            let brush=CreateSolidBrush(palette().surface()); FillRect(dc,&area,brush); let _=DeleteObject(brush.into());
+            let brush=CreateSolidBrush(palette().hover()); FillRect(dc,&area,brush); let _=DeleteObject(brush.into());
             let font=SendMessageW(hwnd,WM_GETFONT,None,None); let old=SelectObject(dc,HGDIOBJ(font.0 as _));
             SetBkMode(dc,TRANSPARENT); SetTextColor(dc,palette().muted());
-            DrawTextW(dc,&mut wide("搜尋檔名 · Ctrl+F"),&mut area,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+            DrawTextW(dc,&mut wide("搜尋檔名"),&mut area,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
             SelectObject(dc,old); if msg==WM_PAINT { ReleaseDC(Some(hwnd),dc); }
         }
         result
@@ -434,8 +465,7 @@ unsafe extern "system" fn queue_proc(hwnd: HWND,msg: u32,w: WPARAM,l: LPARAM,_: 
                 let thumb = ((area.bottom as isize*page/count.max(1)) as i32).max((24.*scale) as i32).min(area.bottom);
                 let top = SendMessageW(hwnd,LB_GETTOPINDEX,None,None).0;
                 let y = ((area.bottom-thumb) as isize*top/max) as i32;
-                let brush = CreateSolidBrush(palette().disabled());
-                FillRect(dc,&rect(area.right-(7.*scale) as i32,y,(3.*scale).max(2.) as i32,thumb),brush); let _ = DeleteObject(brush.into());
+                fill_round(dc,rect(area.right-(8.*scale) as i32,y,(4.*scale).max(2.) as i32,thumb),mix(palette().surface,palette().text,28),(2.*scale) as i32);
             }
         }
         result

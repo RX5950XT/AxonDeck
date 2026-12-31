@@ -11,6 +11,7 @@ import { syncCustomSelects } from './custom-select.js'
 import { openRecordingAudio } from './recording-audio.js'
 import { markSttRecording } from './live-history.js'
 import { registerRetireGuard } from './page-windows.js'
+import { mediaControls } from './media-controls.js'
 import { formatBytes } from './disk-treemap.js'
 
 /** 64kbps opus：200MB 上限約 7 小時，語音清楚 */
@@ -298,15 +299,15 @@ async function onListClick(e) {
  * @param {typeof items[number]} rec
  */
 async function play(row, rec) {
-  document.querySelectorAll('#recList audio').forEach((a) => a.remove())
+  document.querySelectorAll('#recList .mc-root').forEach((a) => a.remove())
   if (playingUrl) URL.revokeObjectURL(playingUrl)
   const bytes = await call(electronAPI.sttArchive.readRecording(rec.name))
   playingUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/webm' }))
   const audio = document.createElement('audio')
-  audio.controls = true
-  audio.className = 'rec-audio'
   audio.src = playingUrl
-  row.append(audio)
+  const player = mediaControls(audio)
+  player.classList.add('rec-audio')
+  row.append(player)
   await audio.play().catch(() => {})
 }
 

@@ -40,7 +40,7 @@ const MAX_BYTES = 256 * 1024 * 1024
 const WRITABLE = new Set(['utf8', 'utf8bom', 'utf16le'])
 
 /** 標題列高度，要跟 editor.css 的 .ed-bar 一致 */
-const BAR_HEIGHT = 38
+const BAR_HEIGHT = 44
 
 /** @type {Map<number, { win: Electron.BrowserWindow, file: string, dirty: boolean, closing: boolean, encoding: string, siteId: string, big?: any }>} */
 const entries = new Map()
@@ -106,7 +106,7 @@ function createWindow(file) {
     title: `${path.basename(file)} — AxonDeck`,
     icon: options.icon || undefined,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
-    ...(isMac ? { trafficLightPosition: { x: 12, y: 11 } } : { titleBarOverlay: appTheme.overlay(BAR_HEIGHT) }),
+    ...(isMac ? { trafficLightPosition: { x: 14, y: 14 } } : { titleBarOverlay: appTheme.overlay(BAR_HEIGHT) }),
     show: false,
     autoHideMenuBar: !isMac,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false, preload: options.preload }
@@ -177,7 +177,8 @@ async function load(entry, encoding) {
 async function writeAtomic(file, bytes) {
   try {
     await replaceFile(file, bytes)
-  } catch {
+  } catch (error) {
+    console.error('[editor] 存檔失敗', error?.code || error)
     throw fail('WRITE_FAILED', '存檔失敗（檔案可能是唯讀或被別的程式鎖住）')
   }
 }
@@ -308,6 +309,7 @@ function registerIpc() {
   handle('editorFile:previewHtml', (entry, content) => previewHtml(entry, content))
   handle('editorFile:reveal', (entry) => { options.reveal(entry.file) })
   handle('editorFile:copyPath', (entry) => { clipboard.writeText(entry.file) })
+  handle('editorFile:clipboardText', () => clipboard.readText())
   handle('editorFile:stat', async (entry) => {
     const stat = await fsp.stat(entry.file).catch(() => null)
     return { exists: Boolean(stat?.isFile()), mtimeMs: stat?.mtimeMs || 0 }

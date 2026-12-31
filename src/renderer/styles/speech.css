@@ -1,4 +1,4 @@
-/* ── 文字轉語音：整頁是一張工作桌。左稿子、右聲音、底部生成結果（播放＋版本／分句），各自捲動 ── */
+/* ── 文字轉語音：整頁是一張工作桌。左邊稿子、下面是播放列與分句，右邊整高是聲音／版本，各自捲動 ── */
 .content:has(#page-speech.active) { padding: 0; overflow: hidden; }
 #page-speech.active { display: flex; height: 100%; min-height: 0; }
 #page-speech {
@@ -14,12 +14,16 @@
 #page-speech [hidden] { display: none !important; }
 #page-speech :focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
 
-.speech-workbench { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1520px; margin: 0 auto; padding: var(--page-pad); color: var(--text-primary); }
-.speech-studio { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--speech-side); gap: var(--page-gap); }
+.speech-workbench { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) var(--speech-side); gap: 12px var(--page-gap); width: 100%; max-width: 1520px; margin: 0 auto; padding: var(--page-pad); color: var(--text-primary); }
+.speech-studio { display: contents; }
 .speech-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; padding: 10px 14px; background: var(--accent-soft); border-radius: var(--radius-md); font-size: 13px; line-height: 1.6; }
 .speech-icon { width: 16px; height: 16px; flex-shrink: 0; }
 #page-speech .btn .speech-icon { margin-right: 6px; vertical-align: -3px; }
 .speech-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--text-primary); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.speech-tabs { display: flex; gap: 4px; padding: 8px 12px 0; border-bottom: 1px solid var(--border-color); }
+.speech-tabs button { display: inline-flex; align-items: center; padding: 8px 12px 10px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13.5px; cursor: pointer; }
+.speech-tabs button:hover { color: var(--text-primary); }
+.speech-tabs button[aria-selected="true"] { border-bottom-color: var(--accent-primary); color: var(--text-primary); font-weight: 600; }
 .speech-hint, .speech-license { color: var(--text-secondary); font-size: 12.5px; line-height: 1.6; margin: 0; }
 .speech-license a { color: var(--accent-primary); }
 
@@ -83,44 +87,34 @@
 .seg-text { margin: 0; line-height: 1.6; overflow-wrap: anywhere; grid-column: -2; }
 
 /* ── 右：聲音 ── */
-.speech-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-subtle); }
+.speech-side { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--surface-subtle); }
 .speech-side-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 16px 18px; display: flex; flex-direction: column; gap: 16px; }
 .speech-engine { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .speech-engine-status { color: var(--text-secondary); font-size: 12px; line-height: 1.4; }
 .speech-voice-section { display: flex; flex-direction: column; gap: 16px; }
-.speech-kind { display: flex; }
-.speech-kind button { flex: 1; }
 .speech-field { display: flex; flex-direction: column; gap: 8px; }
-.speech-field > label, .speech-new-voice > label, .speech-speakers h3 { display: block; font-size: var(--title-sm); font-weight: 700; margin: 0; }
+.speech-field > label, .speech-speakers h3 { display: block; font-size: var(--title-sm); font-weight: 700; margin: 0; }
 .speech-side textarea { resize: vertical; width: 100%; line-height: 1.65; }
 .speech-side .custom-select { width: 100%; min-width: 0; }
 .speech-side .custom-select-trigger { height: auto; min-height: 40px; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 
-/* 範本 */
-.speech-preset-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary); }
-.speech-preset-lang { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-color); border-radius: var(--radius-pill); }
-.speech-preset-lang button { border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; padding: 2px 10px; cursor: pointer; }
-.speech-preset-lang button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text-primary); }
-.speech-presets ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
-.speech-presets li { display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--surface-subtle); transition: border-color 160ms ease-out; }
-.speech-presets li:hover, .speech-presets li:has([aria-pressed="true"]) { border-color: var(--accent-primary); }
-.speech-presets li:has([aria-pressed="true"]) { background: var(--accent-soft); }
-.speech-preset-use { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.speech-preset-use[aria-pressed="true"] { font-weight: 600; }
-.speech-presets button:disabled { opacity: .55; cursor: default; }
-
 /* 保存的聲音 */
-.speech-voice-list { display: flex; flex-direction: column; gap: 6px; }
-.speech-voice-list li { display: flex; align-items: center; gap: 4px; border: 1px solid var(--border-color); border-radius: var(--radius-md); transition: border-color 160ms ease-out, background 160ms ease-out; }
-.speech-voice-list li:hover { border-color: color-mix(in srgb, var(--accent-primary) 50%, var(--border-color)); }
-.speech-voice-list li:has([aria-checked="true"]) { border-color: var(--accent-primary); background: var(--accent-soft); }
-.speech-voice-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; border: 0; background: transparent; color: var(--text-primary); padding: 8px 12px; font: inherit; text-align: left; cursor: pointer; }
+.speech-voice-list { display: flex; flex-direction: column; gap: 2px; }
+.speech-voice-list li { display: flex; flex-wrap: wrap; align-items: center; border-radius: var(--radius-md); transition: background 160ms ease-out; }
+.speech-voice-list li:not(.speech-voice-group):hover { background: var(--surface-hover); }
+.speech-voice-list li:has(> [aria-checked="true"]) { background: var(--accent-soft); }
+.speech-voice-list .speech-voice-group { padding: 12px 12px 4px; color: var(--text-secondary); font-size: 12px; }
+.speech-voice-list .speech-voice-group:first-child { padding-top: 0; }
+.speech-voice-pick { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); padding: 9px 12px; font: inherit; text-align: left; cursor: pointer; }
 .speech-voice-pick:disabled { opacity: .5; cursor: default; }
 .voice-name { font-size: 13.5px; overflow-wrap: anywhere; }
 .speech-voice-pick[aria-checked="true"] .voice-name { font-weight: 600; }
-.voice-meta { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.voice-delete { width: 32px; height: 32px; margin-right: 4px; display: grid; place-items: center; }
-.speech-new-voice { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed var(--border-color); border-radius: var(--radius-md); }
+.voice-meta { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.voice-listen, .voice-delete { width: 32px; height: 32px; display: grid; place-items: center; margin-right: 4px; }
+.voice-listen .speech-icon { width: 14px; height: 14px; }
+.speech-voice-detail { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 2px 12px 14px; }
+#speechPresetText .btn { align-self: flex-start; }
+.speech-doc.is-drop .speech-compose { border-color: var(--accent-primary); background: var(--accent-soft); }
 .speech-voice-row { display: flex; align-items: center; gap: 8px; }
 .speech-voice-row .input { flex: 1; min-width: 0; }
 .speech-voice-row button { flex-shrink: 0; }
@@ -130,7 +124,7 @@
 .speech-speakers .speech-hint { margin-top: 6px; }
 .speech-advanced { border-top: 1px solid var(--border-color); padding-top: 14px; }
 .speech-advanced summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
-.speech-advanced > .speech-hint { margin-top: 12px; }
+.speech-advanced > .speech-hint { margin: 12px 0; }
 .speech-params { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
 .speech-params label { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
 .speech-params .input { width: 100%; margin-top: 6px; }
@@ -149,8 +143,8 @@
 .speech-side .speech-trim-range { flex-basis: 100%; }
 .speech-file-name { margin: 8px 0 0; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
 
-/* 版本清單（播放列上方的抽屜，寬的時候排成多欄） */
-.speech-take-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 8px; max-height: min(260px, 30vh); overflow-y: auto; padding: 0 0 8px; }
+/* 版本清單（右側「版本」分頁） */
+.speech-take-list { display: grid; gap: 2px; }
 .speech-take { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-md); transition: background 160ms ease-out; }
 .speech-take:hover { background: var(--surface-hover); }
 .speech-take.current { background: var(--accent-soft); }
@@ -159,13 +153,13 @@
 .take-pick { min-width: 0; display: flex; flex-direction: column; gap: 2px; border: 0; background: transparent; color: var(--text-primary); padding: 6px 4px; font: inherit; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
 .take-title { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .speech-take.current .take-title { font-weight: 600; }
-.take-meta { color: var(--text-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.take-meta { color: var(--text-secondary); font-size: 11.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .speech-take .take-delete { opacity: .55; }
 .speech-take:hover .take-delete, .speech-take .take-delete:focus-visible, .speech-take .take-delete.is-armed { opacity: 1; }
 
 /* ── 底：播放列 ── */
-.speech-dock { position: relative; flex-shrink: 0; padding: 10px 14px; background: var(--surface-solid); border: 1px solid var(--border-color); border-radius: var(--radius-lg); }
-.speech-dock-bar { display: grid; grid-template-columns: auto minmax(120px, 260px) minmax(0, 1fr) auto; align-items: center; gap: 14px; }
+.speech-dock { position: relative; grid-column: 1; min-width: 0; padding: 10px 14px; background: var(--surface-solid); border: 1px solid var(--border-color); border-radius: var(--radius-lg); }
+.speech-dock-bar { display: grid; grid-template-columns: auto minmax(120px, 220px) minmax(0, 1fr) auto; align-items: center; gap: 14px; }
 .speech-dock[data-empty] .speech-dock-bar { grid-template-columns: minmax(0, 1fr); }
 .speech-dock[data-empty] :is(.speech-play, #speechWave, .speech-dock-tools, #speechTime) { display: none; }
 .speech-dock-info { min-width: 0; }
@@ -212,13 +206,13 @@
 @media (max-width: 900px), (max-height: 640px) {
   .content:has(#page-speech.active) { overflow-y: auto; }
   #page-speech.active { display: block; height: auto; }
-  .speech-studio { flex: none; }
   .speech-compose { min-height: 360px; }
   .speech-side-body { overflow: visible; }
   .speech-dock { position: sticky; bottom: 12px; z-index: 10; box-shadow: 0 -10px 28px rgba(0, 0, 0, .22); }
 }
 @media (max-width: 900px) {
-  .speech-studio { grid-template-columns: minmax(0, 1fr); }
+  .speech-workbench { grid-template: auto auto auto / minmax(0, 1fr); }
+  .speech-side { grid-column: 1; grid-row: auto; }
   .speech-dock-bar { grid-template-columns: auto minmax(0, 1fr) auto; }
   .speech-dock-wave { grid-column: 1 / -1; grid-row: 2; }
   .speech-kbd { display: none; }

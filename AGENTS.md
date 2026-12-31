@@ -6,7 +6,7 @@
 ## 專案
 
 跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
-導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定（「裝置」裡有收音與鏡頭 `set-studio`：Windows 全功能、Linux 只有麥克風、macOS 沒有；手勢滑鼠 `set-hands`：Linux 限 X11）。各頁內容與入口位置見 tasks/todo.md。
+導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定（「裝置」裡有語音輸入 `set-dictation`、收音與鏡頭 `set-studio`：Windows 全功能、Linux 只有麥克風、macOS 沒有；手勢滑鼠 `set-hands`：Linux 限 X11）。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
 
@@ -297,7 +297,8 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 顏色只用 `themes.css` 的代幣（`pages/*.html` 直接 `<link>` 它，CSP 的 `style-src` 要有 `'self'`），不寫死色碼、不自己分深淺。主要按鈕用 `--select-option-selected`＋`--select-option-selected-text`；實色 danger／accent 上的字用 `--surface-solid`。
 - `data-theme` 由 `theme-preload.js` 自動給（含即時換），不用自己傳主題；`data-platform` 也是它給的，Mac 的字體在 `themes.css` 靠這個換，小視窗的字體一律用 `var(--font-sans)`。不透明的 `BrowserWindow` 建好後呼叫 `appTheme.follow(win)`（底色＋標題列）；透明懸浮視窗不要呼叫，底會變實心。
 - 不用 `dialog.showMessageBox`（Windows 上永遠是系統白底），改 `themed-prompt.js` 的 `showMessage`／`openPrompt`。右鍵選單、檔案對話框由 `nativeTheme.themeSource` 跟深淺，只能改 `app-theme.js` 那一處；視窗 `closed` 當下改它 Electron 會崩潰，要晚一拍。
-- 刻意不跟主題的只有：看圖燈箱、框選的螢幕畫面、影片黑底、品牌色、Windows 關閉鈕的紅。
+- App 內的選單一律用 `ws-menu.js` 的 `showMenu`（`glyph` 給圖示、`hint` 給快捷鍵；全螢幕時會掛在全螢幕那一塊裡），Monaco 右鍵走 `ws-monaco-menu.js`（建編輯器要 `contextmenu: false`；Monaco 自己的貼上在獨立版沒作用，貼上由 main 讀剪貼簿）。影音不用原生 `controls`，用 `media-controls.js` 的 `mediaControls()`。
+- 刻意不跟主題的只有：框選的螢幕畫面、影片黑底、品牌色、Windows 關閉鈕的紅。
 
 **新增主題（少一處就有視窗退回深色，而且不報錯）**
 1. `src/shared/app-themes.mjs`：`FRAMES`；淺底再加 `LIGHT_THEMES`。

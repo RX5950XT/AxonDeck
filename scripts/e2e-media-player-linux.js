@@ -72,11 +72,11 @@ async function main() {
   // 1. H.264 mp4：內建播放、字幕、播放清單
   assert.equal(await ctl.open(s.mp4), true)
   await until((d) => d.backend === 'html5' && d.ready === '0' && Number(d.time) > 0.5, 'mp4 用內建播放並開始走')
-  const v = await js(`(() => { const v = document.getElementById('mpVideo'); return { w: v.videoWidth, h: v.videoHeight, tracks: [...v.textTracks].map(t => t.label + ':' + t.mode), subs: [...document.getElementById('mpSubs').options].map(o => o.textContent + (o.disabled ? '(停用)' : '')), queue: [...document.querySelectorAll('#mpQueueList li')].map(li => li.textContent), backend: document.getElementById('mpBackend').textContent } })()`)
+  const v = await js(`(() => { const v = document.getElementById('mpVideo'); return { w: v.videoWidth, h: v.videoHeight, tracks: [...v.textTracks].map(t => t.label + ':' + t.mode), subs: (document.getElementById('mpSubs').click(), [...document.querySelectorAll('.ws-menu-item')].map(o => o.textContent + (o.disabled ? '(停用)' : ''))), queue: [...document.querySelectorAll('#mpQueueList li')].map(li => li.textContent), backend: document.getElementById('mpBackend').textContent } })()`)
   assert.equal(v.w, 320)
   assert.equal(v.h, 240)
   assert.deepEqual(v.tracks, ['01 h264.srt:showing', 'zh-TW（vtt）:disabled'])
-  assert.deepEqual(v.subs, ['字幕：關', '01 h264.srt', '01 h264.ass（需 mpv）(停用)', 'zh-TW（vtt）'])
+  assert.deepEqual(v.subs, ['不顯示字幕', '01 h264.srt', '01 h264.ass（需 mpv）(停用)', 'zh-TW（vtt）'])
   assert.deepEqual(v.queue, ['01 h264.mp4', '02 vp9.webm', '03 hevc.mp4', '10 mpeg4.avimpv'], '同資料夾影片、自然排序、非 HTML5 容器標 mpv')
   const cue = await until(async () => true, 'x').then(() => js(`(() => { const t = document.getElementById('mpVideo').textTracks[0]; return t.activeCues && t.activeCues[0] ? t.activeCues[0].text : '' })()`))
   assert.match(cue, /中文字幕/, 'SRT 轉成 VTT 後真的顯示')

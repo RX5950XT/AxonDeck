@@ -13,6 +13,31 @@ export const PRESETS = [
 ]
 export const PRESET_SAMPLE = { zh: '你好，很高興認識你。今天天氣真好，要不要一起出去走走？', en: 'Hi there, it is so nice to meet you. The weather is lovely today, shall we go for a walk?' }
 
+/** 範本描述與試聽台詞用哪一種語言：看稿子有沒有中日文字 */
+export function scriptLanguage(text) {
+  return /[a-z]{2}/i.test(text) && !/[\u3040-\u30ff\u3400-\u9fff]/.test(text) ? 'en' : 'zh'
+}
+
+/** 大約念多久（秒）：中文一秒約 4.5 字，英文一秒約 2.6 個單字 */
+export function estimateSeconds(text) {
+  const words = String(text).match(/[A-Za-z0-9']+/g)?.length || 0
+  const chars = String(text).match(/[\u3040-\u30ff\u3400-\u9fff]/g)?.length || 0
+  return words / 2.6 + chars / 4.5
+}
+
+/** Markdown → 念得出來的純文字（標題井號、粗體星號、連結網址、程式碼區塊都不該念） */
+export function plainMarkdown(source) {
+  return String(source).replace(/\r\n?/g, '\n')
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+    .replace(/^```[\s\S]*?^```\s*$/gm, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/(\*\*|__|~~|`)(.+?)\1/g, '$2')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 const SENTENCE_GAP = 0.3
 const PARAGRAPH_GAP = 0.7
 const MAX_SENTENCE = 80

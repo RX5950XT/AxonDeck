@@ -8,6 +8,9 @@
     />
     <title>AxonDeck 播放器</title>
     <link rel="stylesheet" href="../styles/themes.css" />
+    <link rel="stylesheet" href="../styles/main.css" />
+    <link rel="stylesheet" href="../styles/theme-deepseek.css" />
+    <link rel="stylesheet" href="../styles/theme-nailong.css" />
     <link rel="stylesheet" href="../styles/media-player-linux.css" />
   </head>
   <body>
@@ -16,7 +19,7 @@
         <div class="mp-stage" id="mpStage">
           <video id="mpVideo" preload="metadata" playsinline></video>
           <div class="mp-audio-art" id="mpAudioArt" hidden>
-            <div class="mp-audio-icon" aria-hidden="true">♪</div>
+            <div class="mp-audio-icon" data-ic="music" aria-hidden="true"></div>
             <div class="mp-audio-name" id="mpAudioName"></div>
           </div>
           <div class="mp-panel" id="mpPanel" hidden>
@@ -48,30 +51,31 @@
           </div>
         </div>
         <div class="mp-controls">
-          <input type="range" id="mpSeek" class="mp-seek" min="0" max="1000" value="0" step="1" aria-label="播放進度" />
+          <div class="mp-line">
+            <span class="mp-time" id="mpTime">0:00</span>
+            <input type="range" id="mpSeek" class="mc-range" min="0" max="1000" value="0" step="1" aria-label="播放進度" />
+            <span class="mp-time" id="mpDuration">0:00</span>
+          </div>
           <div class="mp-row">
-            <button id="mpPrev" title="上一個（PgUp）" aria-label="上一個">⏮</button>
-            <button id="mpPlay" title="播放／暫停（空白鍵）" aria-label="播放">▶</button>
-            <button id="mpNext" title="下一個（PgDn）" aria-label="下一個">⏭</button>
-            <span class="mp-time" id="mpTime">0:00 / 0:00</span>
-            <span class="mp-backend" id="mpBackend"></span>
-            <span class="mp-spacer"></span>
-            <button id="mpMute" title="靜音（M）" aria-label="靜音">🔊</button>
-            <input type="range" id="mpVolume" class="mp-volume" min="0" max="100" value="100" step="1" aria-label="音量" />
-            <select id="mpSpeed" title="播放速度（[ ]）" aria-label="播放速度">
-              <option value="0.5">0.5×</option>
-              <option value="0.75">0.75×</option>
-              <option value="1" selected>1×</option>
-              <option value="1.25">1.25×</option>
-              <option value="1.5">1.5×</option>
-              <option value="2">2×</option>
-            </select>
-            <select id="mpSubs" title="字幕（V／C）" aria-label="字幕"></select>
-            <button id="mpRepeat" title="重複（R）" aria-label="重複">🔁</button>
-            <button id="mpShuffle" title="隨機（L）" aria-label="隨機">🔀</button>
-            <button id="mpList" title="播放清單（Ctrl+L）" aria-label="播放清單">☰</button>
-            <button id="mpFull" title="全螢幕（Enter／F）" aria-label="全螢幕">⛶</button>
-            <button id="mpHelpBtn" title="快捷鍵（F1）" aria-label="快捷鍵">?</button>
+            <div class="mp-side">
+              <button class="btn-icon" id="mpMute" data-ic="volume" title="靜音（M）" aria-label="靜音"></button>
+              <input type="range" id="mpVolume" class="mc-range mp-volume" min="0" max="100" value="100" step="1" aria-label="音量" />
+              <span class="mp-backend" id="mpBackend"></span>
+            </div>
+            <div class="mp-center">
+              <button class="btn-icon mp-wide" id="mpShuffle" data-ic="shuffle" title="隨機（L）" aria-label="隨機"></button>
+              <button class="btn-icon" id="mpPrev" data-ic="previous" title="上一個（PgUp）" aria-label="上一個"></button>
+              <button class="btn-icon mp-play" id="mpPlay" data-ic="play" title="播放／暫停（空白鍵）" aria-label="播放"></button>
+              <button class="btn-icon" id="mpNext" data-ic="next" title="下一個（PgDn）" aria-label="下一個"></button>
+              <button class="btn-icon mp-wide" id="mpRepeat" data-ic="repeat" title="重複（R）" aria-label="重複"></button>
+            </div>
+            <div class="mp-side is-end">
+              <button class="btn-icon mp-speed" id="mpSpeed" title="播放速度（[ ]）" aria-label="播放速度" aria-haspopup="menu">1×</button>
+              <button class="btn-icon" id="mpSubs" data-ic="captions" title="字幕（V／C）" aria-label="字幕" aria-haspopup="menu"></button>
+              <button class="btn-icon" id="mpList" data-ic="list" title="播放清單（Ctrl+L）" aria-label="播放清單"></button>
+              <button class="btn-icon" id="mpFull" data-ic="fullscreen" title="全螢幕（Enter／F）" aria-label="全螢幕"></button>
+              <button class="btn-icon" id="mpMore" data-ic="more" title="更多操作" aria-label="更多操作" aria-haspopup="menu"></button>
+            </div>
           </div>
         </div>
       </main>

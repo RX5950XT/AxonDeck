@@ -402,8 +402,13 @@ export async function closeTelegramPanes() {
   panes.forEach((pane) => pane.remove())
 }
 
-/** 獨立視窗那份：格子改放進 #page-telegram（AI 頁主區在這個視窗看不到） */
+/** 獨立視窗那份：這個視窗沒有 AI 頁，格子自己在 #page-telegram 建一份 */
 export function mountTelegramPopup() {
-  document.getElementById('page-telegram')?.append(frame())
+  if (!frame()) {
+    const pane = document.createElement('div')
+    pane.id = 'telegramFrame'
+    pane.className = 'telegram-frame'
+    document.getElementById('page-telegram')?.append(pane)
+  }
   return refreshTelegramPage()
 }

@@ -30,7 +30,6 @@ const INSPECT = PORT + 1
 const VITE_PORT = 5207
 const USER_DATA = tempDir('editor-formats-')
 const DOCS = path.join(USER_DATA, 'docs')
-const EDITOR_JS = JSON.stringify(path.join(ROOT, 'src/main/editor-window.js'))
 const SHOT_DIR = process.env.AXONDECK_SHOT_DIR || ''
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const file = (name) => path.join(DOCS, name)
@@ -123,8 +122,9 @@ function killTree(child) {
 }
 
 /** 開檔並等 Monaco 掛好；回傳那扇窗的 CDP */
-async function openEditor(inspector, name, opts = {}) {
-  await inspector.eval(`process.mainModule.require(${EDITOR_JS}).open(${JSON.stringify(file(name))}, ${JSON.stringify(opts)}).then(String)`)
+async function openEditor(inspector, name) {
+  // 走檔案總管點兩下的那條路：編輯器模組用到才載，直接 require 會拿到沒設定過的
+  await inspector.eval(`void process.mainModule.require('electron').app.emit('second-instance', {}, ['axondeck', ${JSON.stringify(`--open-file=${file(name)}`)}])`)
   const page = await target(PORT, /pages\/editor\.html/, name)
   await waitFor(() => page.eval(`!!window.monaco?.editor.getEditors()[0]?.getModel() && !!document.getElementById('edLang').textContent`), `${name} Monaco 掛好`)
   return page
@@ -169,7 +169,7 @@ async function checkMarkdownSync(inspector) {
 }
 
 async function checkCsv(inspector) {
-  const csv = await openEditor(inspector, 'people.csv', { openWith: true })
+  const csv = await openEditor(inspector, 'people.csv')
   await waitFor(() => csv.eval(`!!document.querySelector('.ed-csv-table')`), 'CSV 表格')
   const table = await csv.eval(`({ mode: document.getElementById('edMain').dataset.mode, info: document.querySelector('.ed-csv-info').textContent,
     rows: [...document.querySelectorAll('.ed-csv-table tbody tr')].map((tr) => [...tr.children].slice(1).map((td) => td.textContent)) })`)
@@ -182,7 +182,7 @@ async function checkCsv(inspector) {
 }
 
 async function checkHtml(inspector) {
-  const html = await openEditor(inspector, 'page.html', { openWith: true })
+  const html = await openEditor(inspector, 'page.html')
   // 先等 iframe 出現、掛好收訊息，再重載一次：第一次載入可能在掛上之前就回報完了
   await waitFor(() => html.eval(`!!document.querySelector('iframe.ed-html')?.src`), 'HTML 預覽 iframe')
   await html.eval(`window.__probe = []; addEventListener('message', (e) => { if (e.data?.probe) window.__probe.push(e.data) })
@@ -269,15 +269,14 @@ async function main() {
   const vite = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), '--strictPort', '--port', String(VITE_PORT)], { cwd: ROOT, windowsHide: true, stdio: 'ignore' })
   await waitFor(() => fetch(`http://localhost:${VITE_PORT}/`).then(() => true), 'vite 啟動', 60000)
   const child = spawn(require('electron'), [ROOT, '--hidden', `--remote-debugging-port=${PORT}`, `--inspect=${INSPECT}`, `--user-data-dir=${USER_DATA}`,
-    '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { detached: true, windowsHide: true, stdio: 'ignore' })
+    '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'], { detached: true, windowsHide: true, stdio: 'ignore', env: { ...process.env, AXONDECK_DEV_URL: `http://localhost:${VITE_PORT}` } })
   let inspector
   try {
     inspector = await target(INSPECT)
     await waitFor(() => inspector.eval(`!!process.mainModule.require('electron').app.isReady()`), 'app ready', 60000)
     await sleep(1500)
     await inspector.eval(`(() => { const { app } = process.mainModule.require('electron')
-      app.on('browser-window-created', (_e, w) => { w.setPosition(-3000, -3000); w.show = () => w.showInactive(); w.focus = () => {}
-        w.webContents.session.webRequest.onBeforeRequest({ urls: ['http://localhost:5173/*'] }, (d, cb) => cb({ redirectURL: d.url.replace(':5173', ':${VITE_PORT}') })) }); return true })()`)
+      app.on('browser-window-created', (_e, w) => { w.setPosition(-3000, -3000); w.show = () => w.showInactive(); w.focus = () => {} }); return true })()`)
     const ignore = await openEditor(inspector, '.gitignore')
     console.log(`[A] .gitignore 打得開，語言 ${await ignore.eval(`document.getElementById('edLang').textContent`)}`)
     ignore.close()

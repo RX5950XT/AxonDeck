@@ -1,0 +1,57 @@
+/* ── 設定頁「語音輸入」：列的排版用 main.css 的 .setting-row，這裡只留這一區獨有的 ── */
+#set-dictation [hidden] { display: none !important; }
+#set-dictation .setting-row-control.dict-select { width: min(340px, 100%); }
+
+.dict-status::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--text-tertiary); }
+.dict-status[data-state="idle"]::before, .dict-status[data-state="result"]::before { background: var(--success); }
+.dict-status[data-state="recording"]::before, .dict-status[data-state="processing"]::before { background: var(--accent-primary); animation: pulse 1.5s infinite; }
+.dict-status[data-state="error"] { color: var(--danger); }
+.dict-status[data-state="error"]::before { background: var(--danger); }
+.setting-row > .dict-level { flex: 0 0 120px; margin-left: auto; visibility: hidden; }
+.setting-row:has(.dict-status[data-state="recording"]) > .dict-level { visibility: visible; }
+.dict-level .level-fill { display: block; }
+
+.dict-note { margin: 0; padding: 8px 0; color: var(--warning); font-size: 12px; line-height: 1.6; }
+.dict-hint { margin: 4px 0 12px; }
+
+/* 三種按法：按鍵在上、會發生什麼在下 */
+.dict-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 4px 0 8px; padding: 0; list-style: none; }
+.dict-keys li { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--text-secondary); font-size: 12px; }
+.dict-keys li > span { color: var(--text-primary); font-size: 13px; }
+
+/* 字典 */
+.dict-form { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; align-items: end; gap: 10px; margin: 12px 0; }
+.dict-form label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.dict-form .btn { height: 34px; }
+.dict-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.dict-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-pill); font-size: 13px; overflow-wrap: anywhere; }
+.dict-chip-from, .dict-chip-arrow, .dict-chip-count { color: var(--text-secondary); }
+.dict-chip-count { font-size: 12px; font-variant-numeric: tabular-nums; }
+.dict-auto-note { margin: 0 0 8px; }
+.dict-chip .btn-icon { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 12px; }
+.dict-chip .btn-icon + .btn-icon { margin-left: -4px; }
+.dict-sub { margin: 14px 0 6px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
+.dict-pending { margin-top: 14px; }
+.dict-pending summary { color: var(--text-secondary); font-size: 13px; cursor: pointer; }
+.dict-pending .setting-row-desc { margin: 6px 0 8px; }
+
+/* 紀錄 */
+.dict-log-head { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 4px; }
+.dict-log-head .settings-group-title { margin: 0 auto 0 0; }
+.dict-log-head .input { width: min(240px, 100%); }
+.dict-entry { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border-color); }
+.dict-sub + .dict-entry { border-top: 0; }
+.dict-entry-body { flex: 1; min-width: 0; }
+.dict-entry-text { margin: 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dict-entry-meta { margin: 3px 0 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dict-entry-raw { margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
+.dict-entry-raw summary { cursor: pointer; }
+.dict-entry-raw p { margin: 4px 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dict-more { margin-top: 10px; }
+
+@media (max-width: 760px) {
+  .dict-keys, .dict-form { grid-template-columns: minmax(0, 1fr); }
+  .dict-form .btn { justify-self: start; }
+  .dict-log-head { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) { .dict-status::before { animation: none !important; } }

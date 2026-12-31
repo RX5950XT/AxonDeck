@@ -3,7 +3,8 @@
   if (!window.electronAPI?.pages) return
   const params = new URLSearchParams(location.search)
   const owner = params.get('host') === '1' ? 'host' : params.get('page')
-  const names = [...document.querySelectorAll('.nav-tab[data-page]')].map(el => el.dataset.page)
+  // 用頁面清單、不用導覽鈕：Telegram、Arena 的獨立視窗沒有導覽鈕，打包版一樣會裁
+  const names = [...document.querySelectorAll('.page')].map(el => el.id.replace(/^page-/, ''))
   if (owner !== 'host' && !names.includes(owner)) return
   for (const page of document.querySelectorAll('.page')) {
     if (page.id !== `page-${owner}`) page.remove()

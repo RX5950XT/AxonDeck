@@ -16,6 +16,7 @@
  */
 
 import { isLightTheme } from '../../shared/app-themes.mjs'
+import { attachEditorMenu } from './ws-monaco-menu.js'
 
 /** monaco 的 AMD 根目錄。dev 走 vite 的 http、打包版走 file://，兩邊都是相對這支檔案 */
 const VS = new URL('../../../node_modules/monaco-editor/min/vs', import.meta.url).href
@@ -67,8 +68,17 @@ export function loadMonaco() {
         reject(new Error('MONACO_AMD'))
         return
       }
-      amd.config({ paths: { vs: VS } })
-      amd(['vs/editor/editor.main'], () => resolve(globals.monaco), reject)
+      const start = (/** @type {object} */ nls) => {
+        amd.config({ paths: { vs: VS }, ...nls })
+        amd(['vs/editor/editor.main'], () => resolve(globals.monaco), reject)
+      }
+      // 中文字串：模組名自己就帶 .js，AMD 會把它當網址、找不到，所以先用 <script> 載進來登記好。
+      // 載不到就用英文，不影響編輯。
+      const words = document.createElement('script')
+      words.src = `${VS}/nls.messages.zh-tw.js.js`
+      words.onload = () => start({ 'vs/nls': { availableLanguages: { '*': 'zh-tw.js' } } })
+      words.onerror = () => start({})
+      document.head.appendChild(words)
     }
     document.head.appendChild(script)
   }).then((monaco) => {
@@ -230,6 +240,10 @@ const OPTIONS = {
   mouseWheelZoom: true,
   fontLigatures: false,
   fixedOverflowWidgets: true,
+  // 右鍵選單用 App 自己的（ws-monaco-menu.js）
+  contextmenu: false,
+  // 全形標點（：，）會被當成「長得像英文的可疑字元」一個個框起來
+  unicodeHighlight: { ambiguousCharacters: false },
   tabSize: 2
 }
 
@@ -246,6 +260,7 @@ const OPTIONS = {
 export function ensureEditor(monaco, host, onChange, onCursor) {
   if (editor) return editor
   editor = monaco.editor.create(host, { ...OPTIONS, value: '', language: 'plaintext' })
+  attachEditorMenu(monaco, editor)
   changeListener = onChange
   editor.onDidChangeModelContent(() => {
     const model = editor.getModel()
@@ -478,6 +493,7 @@ export function showDiff(monaco, host, data) {
       renderSideBySide: true,
       ignoreTrimWhitespace: false
     })
+    for (const side of [diffEditor.getOriginalEditor(), diffEditor.getModifiedEditor()]) attachEditorMenu(monaco, side)
   }
   const language = languageFor(monaco, data.relPath)
   const original = data.original || ''

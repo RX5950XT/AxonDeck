@@ -7,6 +7,7 @@
  */
 
 import { platformWords } from './key-hint.js'
+import { setIcon } from './ws-tool-icons.js'
 
 /** @type {HTMLElement | null} */
 let open = null
@@ -114,7 +115,7 @@ function clearSubs(host) {
  * @param {object[]} items
  */
 function paintItems(host, items) {
-  const linedUp = (items || []).some((item) => item && (item.icon || item.checked !== undefined))
+  const linedUp = (items || []).some((item) => item && (item.icon || item.glyph || item.checked !== undefined))
   for (const item of items) {
     if (item.sep) {
       const hr = document.createElement('div')
@@ -139,7 +140,8 @@ function paintItems(host, items) {
       const slot = document.createElement('span')
       slot.className = 'ws-menu-icon-slot'
       // 勾選項（編碼、換行字元這類「選其中一個」）：打勾放在圖示那一格
-      if (item.checked) slot.textContent = '✓'
+      if (item.glyph || item.checked) setIcon(slot, item.checked ? 'check' : item.glyph)
+      if (item.checked) slot.classList.add('is-checked')
       btn.appendChild(slot)
     }
     if (item.checked !== undefined) btn.setAttribute('role', 'menuitemcheckbox')
@@ -192,7 +194,8 @@ function openSub(host, btn, children) {
 }
 
 /**
- * @typedef {{ label: string, danger?: boolean, disabled?: boolean, icon?: string, children?: object[], onSelect?: () => void, sep?: boolean, checked?: boolean, hint?: string }} MenuItem
+ * @typedef {{ label: string, danger?: boolean, disabled?: boolean, icon?: string, glyph?: string, children?: object[], onSelect?: () => void, sep?: boolean, checked?: boolean, hint?: string }} MenuItem
+ * icon＝圖片網址（殼層項目）；glyph＝ws-tool-icons 的圖示名
  */
 
 /**
@@ -214,7 +217,8 @@ export function showMenu(at, items, opts = {}) {
   menu.setAttribute('role', 'menu')
   menu.tabIndex = -1
   paintItems(menu, items)
-  document.body.appendChild(menu)
+  // 全螢幕時只有那個元素裡面的東西看得到
+  ;(document.fullscreenElement || document.body).appendChild(menu)
   open = menu
   returnTo = /** @type {HTMLElement | null} */ (document.activeElement)
 

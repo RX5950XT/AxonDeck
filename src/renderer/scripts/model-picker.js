@@ -3,7 +3,7 @@
  *
  * 設定頁只管「裝了什麼、怎麼推論」；「這件事要用哪一顆」在做事的頁面上直接選。
  *
- * 「語音轉文字」底下三個子分頁**各自獨立**（scope＝`file`／`live`／`dictation`），
+ * 檔案轉錄、即時字幕、語音輸入**各自獨立**（scope＝`file`／`live`／`dictation`），
  * 每一頁各存一份選擇，選單就放在那一頁的內容裡：
  *   ASR → `<scope>Asr`：`local:<模型 key>` ／ `cloud:<雲端設定 id>:<模型 id>`
  *   LLM → `<scope>Llm`：`local:<模型 key>` ／ `cloud:<供應商 id>:<模型 id>` ／ ''（不使用）

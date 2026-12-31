@@ -117,6 +117,7 @@ function bindVisibilityListeners() {
 /** 主區切進／切離網頁版 AI 模式時由 app.js 同步 */
 export function setAiWebPaneVisible(visible) {
   paneVisible = Boolean(visible)
+  bindVisibilityListeners() // 視窗還沒顯現時先不建，要靠它在顯現後補建
   syncVisibility()
 }
 
@@ -167,7 +168,6 @@ function build({ id, site, url }) {
   view.setAttribute('src', url || HOMES[site])
   pane.appendChild(view)
   host().appendChild(pane)
-  bindVisibilityListeners()
   if (!sweeper) {
     sweeper = window.setInterval(() => void sleepIdleAiWeb(Date.now()), SWEEP_MS)
     window.setInterval(() => void pollAiWebStatus(), STATUS_EVERY_MS)
@@ -309,7 +309,12 @@ export function releaseArena() {
 
 /** 獨立視窗那份：Arena 改放進 #page-arena（AI 頁主區在這個視窗看不到） */
 export function mountArenaPopup() {
-  document.getElementById('page-arena')?.append(host())
+  if (!host()) {
+    const pane = document.createElement('div')
+    pane.id = 'aiWebMain'
+    pane.className = 'ai-web-main'
+    document.getElementById('page-arena')?.append(pane)
+  }
   openArena()
 }
 

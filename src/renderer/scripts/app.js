@@ -233,8 +233,8 @@ async function loadHfPage() {
 }
 
 /**
- * 進「語音轉文字」頁。轉錄、錄音、即時字幕、語音輸入都在這一頁，
- * 所以進來就預熱字幕，並把語音輸入的選單填好。離開這一頁才卸載。
+ * 進「語音轉文字」頁。轉錄、錄音、即時字幕都在這一頁，
+ * 所以進來就預熱字幕，離開這一頁才卸載。
  */
 async function activateSttSubtab() {
   await loadTranscribePage()
@@ -242,8 +242,6 @@ async function activateSttSubtab() {
   const live = await loadLiveCaption()
   live.prewarmEngine()
   import('./live-history.js').then((m) => { m.refreshLiveHistory(); m.refreshFileHistory() })
-  const dict = await import('./dictation-page.js')
-  await dict.refreshDictationPage()
 }
 
 /** 預設 TTS 語音（與 main tts-voices.js 對齊） */
@@ -1016,6 +1014,18 @@ function initNavigation() {
   })
 }
 
+/** Telegram、Arena 沒有導覽鈕，獨立視窗的標題列要自己放頁名（別頁靠自己那顆導覽鈕） @param {'telegram'|'arena'} page */
+function showPopupName(page) {
+  const nav = document.querySelector('.header-nav')
+  if (!nav || nav.querySelector('.popup-name')) return
+  const name = document.createElement('span')
+  name.className = 'popup-name'
+  const icon = toolIcon(page)
+  if (icon) name.append(icon)
+  name.append(page === 'telegram' ? 'Telegram' : 'Arena')
+  nav.append(name)
+}
+
 /**
  * 聊天與工作區共用同一頁：主區要顯示哪一個由最後點選的側欄項目決定。
  * 'chat'＝對話主區、'workspace'＝工作區主區（分頁列＋終端機／編輯器／瀏覽器）、
@@ -1219,6 +1229,7 @@ export function switchPage(pageName, subtab = '') {
     setChatPaneMode(chatPaneMode)
   }
   // 只有 Telegram、Arena 的獨立視窗會切到這兩頁（別的頁在上面就轉給 main 了）
+  if (pageName === 'telegram' || pageName === 'arena') showPopupName(pageName)
   if (pageName === 'telegram') import('./telegram-page.js').then((m) => m.mountTelegramPopup())
   if (pageName === 'arena') import('./ai-web-page.js').then((m) => m.mountArenaPopup())
   if (pageName === 'browser') import('./browser-page.js').then((m) => m.showBrowserPage())
@@ -1271,7 +1282,7 @@ function cooldownPage(pageName = '') {
 
 /**
  * 供聊天／翻譯頁的「前往設定」呼叫。
- * @param {'cloud'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'studio'|'hands'|'install'} [section]
+ * @param {'cloud'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'dictation'|'studio'|'hands'|'install'} [section]
  */
 export function openSettingsPage(section = 'cloud') {
   if (pageOwner && pageOwner !== 'settings') return navigateToPage({ page: 'settings', subtab: section })
@@ -1329,6 +1340,7 @@ function spySettingsSection(scroll, sections) {
 
 /** 只在看得到時才輪詢或開預覽的區；cooldown 不載入還沒用過的模組 */
 const LIVE_SECTIONS = {
+  dictation: { refresh: () => import('./dictation-page.js').then((mod) => mod.refreshDictationPage()), cooldown: () => {} },
   agy: { refresh: () => loadAgyPage().then((mod) => mod.refreshAgyPage()), cooldown: () => agyPage?.cooldownAgyPage() },
   studio: { refresh: () => loadStudioPage().then((mod) => mod.refreshStudioPage()), cooldown: () => studioPage?.cooldownStudioPage() },
   hands: { refresh: () => loadHandsPage().then((mod) => mod.refreshHandsPage()), cooldown: () => handsPage?.cooldownHandsPage() }

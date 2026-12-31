@@ -3,6 +3,7 @@
  * 影音都在 main 底下的引擎處理，這裡只有設定、預覽與試聽；捲走或離開設定頁就放開鏡頭和麥克風的預覽。
  */
 import { electronAPI, showToast } from './app.js'
+import { mediaControls } from './media-controls.js'
 import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { registerRetireGuard } from './page-windows.js'
@@ -322,6 +323,8 @@ function bind() {
   $('studioPickImage').addEventListener('click', () => attempt(api.pickImage()))
   $('studioPreviewBtn').addEventListener('click', () => setPreview(!previewing))
   $('studioSampleBtn').addEventListener('click', recordSample)
+  mediaControls($('studioBefore'))
+  mediaControls($('studioAfter'))
   $('studioMicOn').addEventListener('change', (event) => togglePower('mic', event.target))
   $('studioCameraOn').addEventListener('change', (event) => togglePower('camera', event.target))
   api.onEvent(receive)

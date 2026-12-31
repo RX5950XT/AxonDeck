@@ -25,7 +25,7 @@ function sanitizeSpeechDraft(value) {
     script: pick(value.script, ['whole', 'sentences', 'subtitle', 'convert'], 'whole'),
     voiceKind: pick(value.voiceKind, ['describe', 'mine'], 'describe'),
     voice: /^[A-Za-z0-9_-]{1,64}$/.test(value.voice) ? value.voice : '',
-    presetLang: pick(value.presetLang, ['zh', 'en'], 'zh'),
+    preset: Number.isInteger(value.preset) && value.preset >= 0 && value.preset < 100 ? value.preset : -1,
     stream: value.stream !== false,
     cloudModel: str(value.cloudModel, 600),
     cloudVoice: str(value.cloudVoice, 120).replace(/[\r\n\x00]/g, ''),

@@ -14,8 +14,7 @@
 .studio-meter { height: 8px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-hover); }
 .studio-meter i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent-primary); transform: scaleX(0); transform-origin: left; transition: transform 100ms linear; }
 .studio-sample-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 10px 20px; padding: 4px 0 12px; }
-.studio-sample-result label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12px; }
-.studio-sample-result audio { width: 100%; height: 36px; }
+.studio-sample-result > div { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; color: var(--text-secondary); font-size: 12px; }
 
 .studio-stage { display: grid; place-items: center; width: 100%; height: clamp(200px, 38vh, 360px); margin-bottom: 14px; overflow: hidden; border-radius: var(--radius-md); background: var(--app-bg-deep); }
 .studio-stage img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }

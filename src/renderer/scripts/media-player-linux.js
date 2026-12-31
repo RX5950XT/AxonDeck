@@ -5,6 +5,9 @@
  * HTML5 播不動（編碼不支援）就把這一首標成失敗，改走下一個後端。
  */
 
+import { showMenu } from './ws-menu.js'
+import { paintIcons, setIcon } from './ws-tool-icons.js'
+
 const api = window.axdPlayer
 const $ = (id) => document.getElementById(id)
 const video = /** @type {HTMLVideoElement} */ ($('mpVideo'))
@@ -14,16 +17,18 @@ const ui = {
   prev: $('mpPrev'),
   next: $('mpNext'),
   time: $('mpTime'),
+  duration: $('mpDuration'),
   backend: $('mpBackend'),
   mute: $('mpMute'),
   volume: /** @type {HTMLInputElement} */ ($('mpVolume')),
-  speed: /** @type {HTMLSelectElement} */ ($('mpSpeed')),
-  subs: /** @type {HTMLSelectElement} */ ($('mpSubs')),
+  speed: $('mpSpeed'),
+  subs: $('mpSubs'),
   repeat: $('mpRepeat'),
   shuffle: $('mpShuffle'),
   list: $('mpList'),
   full: $('mpFull'),
-  helpBtn: $('mpHelpBtn'),
+  more: $('mpMore'),
+  root: /** @type {HTMLElement} */ (document.querySelector('.mp-root')),
   help: $('mpHelp'),
   queue: $('mpQueue'),
   queueList: $('mpQueueList'),
@@ -52,6 +57,8 @@ const st = {
   speed: 1,
   mpv: { time: 0, duration: 0, pause: false },
   subUrls: /** @type {string[]} */ ([]),
+  /** 選單上的字幕；track＝第幾條 <track>，-1＝要用 mpv 才能看 @type {{ label: string, track: number }[]} */
+  subList: [],
   subIndex: -1,
   seeking: false,
   token: 0
@@ -89,11 +96,21 @@ function times() {
   return { time: 0, duration: 0, paused: true }
 }
 
+/** 滑桿左邊那段的顏色 @param {HTMLInputElement} input */
+function fill(input) {
+  input.style.setProperty('--fill', `${(Number(input.value) / Number(input.max)) * 100}%`)
+}
+
 function paintTime() {
   const { time, duration, paused } = times()
-  ui.time.textContent = `${fmt(time)} / ${fmt(duration)}`
-  if (!st.seeking) ui.seek.value = duration > 0 ? String(Math.round((time / duration) * 1000)) : '0'
-  ui.play.textContent = paused ? '▶' : '⏸'
+  if (!st.seeking) {
+    ui.time.textContent = fmt(time)
+    ui.seek.value = duration > 0 ? String(Math.round((time / duration) * 1000)) : '0'
+  }
+  ui.duration.textContent = fmt(duration)
+  fill(ui.seek)
+  const glyph = paused ? 'play' : 'pause'
+  if (ui.play.dataset.ic !== glyph) setIcon(ui.play, glyph)
   ui.play.setAttribute('aria-label', paused ? '播放' : '暫停')
   document.body.dataset.time = String(Math.round(time * 10) / 10)
   document.body.dataset.duration = String(Math.round((duration || 0) * 10) / 10)
@@ -102,19 +119,13 @@ function paintTime() {
 
 function paintToggles() {
   ui.repeat.classList.toggle('is-on', st.repeat !== 'off')
-  ui.repeat.textContent = st.repeat === 'one' ? '🔂' : '🔁'
+  setIcon(ui.repeat, st.repeat === 'one' ? 'repeat-one' : 'repeat')
   ui.repeat.title = { off: '重複：關（R）', all: '重複：整個清單（R）', one: '重複：這一首（R）' }[st.repeat]
   ui.shuffle.classList.toggle('is-on', st.shuffle)
-  ui.mute.textContent = st.muted || st.volume === 0 ? '🔇' : '🔊'
+  setIcon(ui.mute, st.muted || st.volume === 0 ? 'volume-off' : 'volume')
   ui.volume.value = String(st.volume)
-  ui.speed.value = String(st.speed)
-  if (ui.speed.value !== String(st.speed)) {
-    const opt = document.createElement('option')
-    opt.value = String(st.speed)
-    opt.textContent = `${st.speed}×`
-    ui.speed.appendChild(opt)
-    ui.speed.value = String(st.speed)
-  }
+  ui.speed.textContent = `${st.speed}×`
+  fill(ui.volume)
 }
 
 function paintQueue() {
@@ -144,6 +155,7 @@ function showPanel(title, text, actions) {
   ui.panelText.textContent = text
   ui.panelActions.replaceChildren(...actions.map(([label, fn]) => {
     const b = document.createElement('button')
+    b.className = 'btn btn-secondary'
     b.textContent = label
     b.addEventListener('click', fn)
     return b
@@ -154,7 +166,9 @@ function clearSubs() {
   for (const t of [...video.querySelectorAll('track')]) t.remove()
   for (const u of st.subUrls) URL.revokeObjectURL(u)
   st.subUrls = []
-  ui.subs.replaceChildren()
+  st.subList = []
+  st.subIndex = -1
+  applySubs()
 }
 
 function stopHtml5() {
@@ -167,23 +181,14 @@ function stopHtml5() {
 async function loadSubs(index, token) {
   clearSubs()
   const item = st.snap.items[index]
-  const off = new Option('字幕：關', '-1')
-  if (st.backend === 'mpv') {
-    ui.subs.append(new Option('字幕：mpv 自動', 'mpv'), new Option('下一個字幕（C）', 'mpv-next'), new Option('字幕開關（V）', 'mpv-toggle'))
-    ui.subs.hidden = item.kind !== 'video'
-    return
-  }
   ui.subs.hidden = item.kind !== 'video'
-  if (item.kind !== 'video') return
+  if (item.kind !== 'video' || st.backend === 'mpv') return
   const list = await api.subtitles(index).catch(() => [])
   if (token !== st.token) return
-  ui.subs.append(off)
-  list.forEach((sub, i) => {
+  for (const sub of list) {
     if (!sub.vtt) {
-      const opt = new Option(`${sub.label}（需 mpv）`, '')
-      opt.disabled = true
-      ui.subs.append(opt)
-      return
+      st.subList.push({ label: `${sub.label}（需 mpv）`, track: -1 })
+      continue
     }
     const url = URL.createObjectURL(new Blob([sub.vtt], { type: 'text/vtt' }))
     st.subUrls.push(url)
@@ -193,32 +198,19 @@ async function loadSubs(index, token) {
     if (sub.lang) track.srclang = sub.lang.split(/[-_]/)[0]
     track.src = url
     video.appendChild(track)
-    ui.subs.append(new Option(sub.label, String(i)))
-  })
+    st.subList.push({ label: sub.label, track: video.textTracks.length - 1 })
+  }
   const first = video.querySelector('track')
   if (first) first.default = true
   st.subIndex = video.textTracks.length ? 0 : -1
   applySubs()
-  ui.subs.value = st.subIndex >= 0 ? '0' : '-1'
   document.body.dataset.subs = String(video.textTracks.length)
 }
 
 /** Chromium 載入時會依系統語言自動挑字幕（可能同時開兩條），所以每次載入後再套一次自己選的那條 */
 function applySubs() {
   ;[...video.textTracks].forEach((t, i) => { t.mode = i === st.subIndex ? 'showing' : 'disabled' })
-}
-
-function selectSub(value) {
-  if (st.backend === 'mpv') {
-    if (value === 'mpv-next') void mpv('subCycle')
-    if (value === 'mpv-toggle') void mpv('subToggle')
-    ui.subs.value = 'mpv'
-    return
-  }
-  // 選單裡停用的（.ass，需 mpv）沒有對應的 <track>，所以用「可選項目的第幾個」對回 textTracks
-  const enabledOptions = [...ui.subs.options].filter((o) => o.value !== '' && o.value !== '-1')
-  st.subIndex = enabledOptions.findIndex((o) => o.value === value)
-  applySubs()
+  ui.subs.classList.toggle('is-on', st.subIndex >= 0)
 }
 
 function cycleSub(step) {
@@ -231,8 +223,6 @@ function cycleSub(step) {
   else next = on + 1 >= tracks.length ? -1 : on + 1
   st.subIndex = next
   applySubs()
-  const enabledOptions = [...ui.subs.options].filter((o) => o.value !== '' && o.value !== '-1')
-  ui.subs.value = next >= 0 ? enabledOptions[next].value : '-1'
   toast(next >= 0 ? `字幕：${tracks[next].label}` : '字幕：關')
 }
 
@@ -386,7 +376,73 @@ function stepSpeed(dir) {
 function toggleFull() {
   if (st.backend === 'mpv') { void mpv('fullscreen'); return }
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-  else void $('mpStage').requestFullscreen().catch(() => {})
+  else void ui.root.requestFullscreen().catch(() => {})
+}
+
+const REPEAT_LABEL = { off: '不重複', all: '整個清單', one: '這一首' }
+
+function setRepeat(mode) {
+  st.repeat = mode
+  paintToggles()
+  toast(ui.repeat.title.replace('（R）', ''))
+}
+
+function setShuffle(on) {
+  st.shuffle = on
+  paintToggles()
+  toast(on ? '隨機：開' : '隨機：關')
+}
+
+const speedItems = () => SPEEDS.map((s) => ({ label: `${s}×`, checked: s === st.speed, onSelect: () => setSpeed(s) }))
+
+function subItems() {
+  if (st.backend === 'mpv') {
+    return [
+      { label: '開／關字幕', glyph: 'captions', hint: 'V', onSelect: () => cycleSub(0) },
+      { label: '換下一個字幕', glyph: 'next', hint: 'C', onSelect: () => cycleSub(1) },
+      { sep: true },
+      { label: '提早 0.1 秒', hint: 'J', onSelect: () => void mpv('subDelay', -0.1) },
+      { label: '延後 0.1 秒', hint: 'K', onSelect: () => void mpv('subDelay', 0.1) }
+    ]
+  }
+  const pick = (i) => () => { st.subIndex = i; applySubs() }
+  if (!st.subList.length) return [{ label: '旁邊沒有字幕檔', disabled: true }]
+  return [
+    { label: '不顯示字幕', checked: st.subIndex < 0, onSelect: pick(-1) },
+    ...st.subList.map(({ label, track }) => ({ label, disabled: track < 0, checked: track >= 0 && track === st.subIndex, onSelect: pick(track) }))
+  ]
+}
+
+/** 右鍵與「更多操作」同一份 */
+function moreItems() {
+  const { paused } = times()
+  const live = st.backend === 'html5' || st.backend === 'mpv'
+  const many = (st.snap?.items?.length || 0) > 1
+  return [
+    { label: paused ? '播放' : '暫停', glyph: paused ? 'play' : 'pause', hint: '空白鍵', disabled: !live, onSelect: togglePlay },
+    ...(many ? [
+      { label: '上一個', glyph: 'previous', hint: 'PgUp', onSelect: () => next(-1) },
+      { label: '下一個', glyph: 'next', hint: 'PgDn', onSelect: () => next(1) }
+    ] : []),
+    { sep: true },
+    { label: '播放速度', glyph: 'speed', disabled: !live, children: speedItems() },
+    ...(current()?.kind === 'video' && live ? [{ label: '字幕', glyph: 'captions', children: subItems() }] : []),
+    { label: '重複', glyph: 'repeat', children: Object.entries(REPEAT_LABEL).map(([mode, label]) => ({ label, checked: st.repeat === mode, onSelect: () => setRepeat(mode) })) },
+    { label: '隨機播放', glyph: 'shuffle', hint: 'L', checked: st.shuffle || undefined, onSelect: () => setShuffle(!st.shuffle) },
+    { sep: true },
+    ...(st.backend === 'mpv' ? [{ label: '儲存畫面', glyph: 'save', hint: 'S', onSelect: () => void mpv('screenshot') }] : []),
+    { label: '全螢幕', glyph: 'fullscreen', hint: 'F', onSelect: toggleFull },
+    { label: '用系統預設程式開啟', glyph: 'open', onSelect: () => void external(st.index, 'system') },
+    { label: '快捷鍵', glyph: 'keyboard', hint: 'F1', onSelect: () => { ui.help.hidden = !ui.help.hidden } }
+  ]
+}
+
+/** 從按鈕往上開選單 */
+function menuFrom(button, items) {
+  const r = button.getBoundingClientRect()
+  showMenu({ x: r.left, y: r.top }, items)
+  const menu = /** @type {HTMLElement | null} */ (document.querySelector('.ws-menu'))
+  if (menu) menu.style.top = `${Math.max(4, r.top - menu.offsetHeight - 6)}px`
 }
 
 function frameStep(dir) {
@@ -460,7 +516,8 @@ ui.next.addEventListener('click', () => next(1))
 ui.seek.addEventListener('input', () => {
   st.seeking = true
   const { duration } = times()
-  ui.time.textContent = `${fmt((Number(ui.seek.value) / 1000) * duration)} / ${fmt(duration)}`
+  ui.time.textContent = fmt((Number(ui.seek.value) / 1000) * duration)
+  fill(ui.seek)
 })
 ui.seek.addEventListener('change', () => {
   st.seeking = false
@@ -469,17 +526,21 @@ ui.seek.addEventListener('change', () => {
 })
 ui.volume.addEventListener('input', () => setVolume(Number(ui.volume.value)))
 ui.mute.addEventListener('click', () => setMuted(!st.muted))
-ui.speed.addEventListener('change', () => setSpeed(Number(ui.speed.value)))
-ui.subs.addEventListener('change', () => selectSub(ui.subs.value))
-ui.repeat.addEventListener('click', () => {
-  st.repeat = { off: 'all', all: 'one', one: 'off' }[st.repeat]
-  paintToggles()
-  toast(ui.repeat.title.replace('（R）', ''))
-})
-ui.shuffle.addEventListener('click', () => { st.shuffle = !st.shuffle; paintToggles(); toast(st.shuffle ? '隨機：開' : '隨機：關') })
-ui.list.addEventListener('click', () => { ui.queue.hidden = !ui.queue.hidden })
+ui.speed.addEventListener('click', () => menuFrom(ui.speed, speedItems()))
+ui.subs.addEventListener('click', () => menuFrom(ui.subs, subItems()))
+ui.more.addEventListener('click', () => menuFrom(ui.more, moreItems()))
+$('mpStage').addEventListener('contextmenu', (e) => { e.preventDefault(); showMenu({ x: e.clientX, y: e.clientY }, moreItems()) })
+ui.repeat.addEventListener('click', () => setRepeat({ off: 'all', all: 'one', one: 'off' }[st.repeat]))
+ui.shuffle.addEventListener('click', () => setShuffle(!st.shuffle))
+ui.list.addEventListener('click', toggleQueue)
 ui.full.addEventListener('click', toggleFull)
-ui.helpBtn.addEventListener('click', () => { ui.help.hidden = !ui.help.hidden })
+
+let idleTimer = 0
+ui.root.addEventListener('pointermove', () => {
+  ui.root.classList.remove('is-idle')
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => ui.root.classList.add('is-idle'), 2200)
+})
 video.addEventListener('click', togglePlay)
 video.addEventListener('dblclick', toggleFull)
 $('mpStage').addEventListener('wheel', (e) => { e.preventDefault(); setVolume(st.volume + (e.deltaY < 0 ? 5 : -5)) }, { passive: false })
@@ -487,10 +548,10 @@ $('mpStage').addEventListener('wheel', (e) => { e.preventDefault(); setVolume(st
 // ---------- 快捷鍵（比照 Windows 原生播放器 actions.rs） ----------
 document.addEventListener('keydown', (e) => {
   const tag = /** @type {HTMLElement} */ (e.target).tagName
-  if (tag === 'SELECT' || (tag === 'INPUT' && e.key !== ' ' && !e.key.startsWith('Arrow'))) return
+  if ((tag === 'INPUT' && e.key !== ' ' && !e.key.startsWith('Arrow'))) return
   const k = e.key
   if (e.ctrlKey) {
-    if (k === 'l' || k === 'L') { ui.queue.hidden = !ui.queue.hidden; e.preventDefault() }
+    if (k === 'l' || k === 'L') { toggleQueue(); e.preventDefault() }
     return
   }
   const handled = (() => {
@@ -531,10 +592,17 @@ document.addEventListener('keydown', (e) => {
 })
 
 // ---------- 載入 ----------
+/** @param {unknown} [show] 不給就切換 */
+function toggleQueue(show) {
+  ui.queue.hidden = typeof show === 'boolean' ? !show : !ui.queue.hidden
+  ui.list.classList.toggle('is-on', !ui.queue.hidden)
+}
+
+paintIcons()
 async function load(snap) {
   st.snap = snap
   st.failed.clear()
-  ui.queue.hidden = snap.items.length < 2
+  toggleQueue(snap.items.length > 1)
   paintToggles()
   await play(snap.index)
 }

@@ -176,7 +176,7 @@ impl State {
     pub fn search_menu(&mut self) {
         if unsafe { IsWindow(Some(self.menu_window)) }.as_bool() { unsafe { let _=PostMessageW(Some(self.menu_window),WM_CLOSE,WPARAM(0),LPARAM(0)); } return; }
         let items=[(490,"復原\tCtrl+Z"),(491,"剪下\tCtrl+X"),(492,"複製\tCtrl+C"),(493,"貼上\tCtrl+V"),(494,"全選\tCtrl+A")]
-            .into_iter().map(|(id,label)| menu::Entry::action(id,label,false)).collect();
+            .into_iter().zip(['\u{e7a7}','\u{e8c6}','\u{e8c8}','\u{e77f}','\u{e8b3}']).map(|((id,label),icon)| menu::Entry::item(id,icon,label)).collect();
         let mut anchor=RECT::default(); unsafe { let _=GetWindowRect(self.get(QUEUE_SEARCH),&mut anchor); }
         match menu::open(self.hwnd,anchor,items,self.paint.scale,self.offscreen||self.hidden) {
             Ok(hwnd)=>self.menu_window=hwnd,Err(_)=>self.notice("無法開啟搜尋選單")

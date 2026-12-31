@@ -59,7 +59,7 @@ impl State {
     pub fn chapter_menu(&self) -> Option<menu::Entry> {
         if self.chapters.is_empty() { return None; }
         let current = self.chapters.iter().rposition(|(start, _)| *start <= self.time + 0.05);
-        Some(menu::Entry::branch("章節", self.chapters.iter().take(64).enumerate().map(|(i, (start, name))| {
+        Some(menu::Entry::branch('\u{e8a4}', "章節", self.chapters.iter().take(64).enumerate().map(|(i, (start, name))| {
             let label = if name.is_empty() { format!("第 {} 章", i + 1) } else { name.clone() };
             menu::Entry::action(CHAPTER_MENU + i, &format!("{label}\t{}", clock(*start)), current == Some(i))
         }).collect()))
@@ -69,7 +69,7 @@ impl State {
         if self.toolbar_height() == 0 || self.category == "image" || self.duration <= 0. { return None; }
         let mut area = RECT::default(); unsafe { let _ = GetClientRect(self.hwnd, &mut area); }
         let content = area.right - self.queue_width(area.right);
-        Some(rect(content - self.paint.px(58), area.bottom - self.paint.px(78), self.paint.px(54), self.paint.px(24)))
+        Some(rect(content - self.paint.px(64), area.bottom - self.paint.px(88), self.paint.px(58), self.paint.px(26)))
     }
     pub fn duration_label(&self) -> String {
         if self.remaining { format!("-{}", clock(self.duration - self.scrub_time.unwrap_or(self.time))) } else { clock(self.duration) }

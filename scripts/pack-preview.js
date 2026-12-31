@@ -130,6 +130,8 @@ function main() {
     assertPreviewClosed()
     run('npm', ['run', 'lint'])
     run('npx', ['vite', 'build'])
+    // resources/media 不進版控，播放器視窗的圖示每次跟著 assets 走，換 logo 才不會漏
+    fs.copyFileSync(path.join(ROOT, 'assets', 'icon.ico'), path.join(ROOT, 'resources', 'media', 'icon.ico'))
     run('npx', ['electron-builder', '--win', release ? 'nsis' : 'dir', '--publish', 'never', `--config.directories.output=${OUT}`, ...extra])
     const built = path.join(OUT, 'win-unpacked')
     const checked = verifyAsar(path.join(built, 'resources', 'app.asar'))

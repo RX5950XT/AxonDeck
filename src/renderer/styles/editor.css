@@ -11,18 +11,17 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 38px;
+  height: 44px;
   flex: none;
   /* 150px：Windows 原生視窗按鈕（titleBarOverlay）的寬度再留一點空 */
-  padding: 0 150px 0 14px;
-  border-bottom: 1px solid var(--glass-border);
+  padding: 0 150px 0 18px;
   -webkit-app-region: drag;
   user-select: none;
 }
 
 /* macOS：原生交通燈在左側，右側不留 Windows 窗控空位 */
 html[data-platform="darwin"] .ed-bar {
-  padding: 0 14px 0 78px;
+  padding: 0 12px 0 84px;
 }
 
 .ed-file {
@@ -64,7 +63,7 @@ html[data-platform="darwin"] .ed-bar {
 .ed-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex: none;
   -webkit-app-region: no-drag;
 }
@@ -75,23 +74,41 @@ html[data-platform="darwin"] .ed-bar {
 
 .ed-modes {
   display: flex;
-  padding: 2px;
-  border-radius: 7px;
+  padding: 3px;
+  margin-right: 4px;
+  border-radius: var(--radius-control);
   background: var(--surface-subtle);
 }
 
-.ed-modes button,
-.ed-tool {
+.ed-modes button {
   height: 26px;
-  padding: 0 10px;
+  padding: 0 14px;
   border: none;
-  border-radius: 5px;
+  border-radius: calc(var(--radius-control) - 3px);
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
   transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.ed-tool {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.ed-tool[hidden] {
+  display: none;
 }
 
 .ed-modes button:hover,
@@ -100,9 +117,13 @@ html[data-platform="darwin"] .ed-bar {
   background: var(--surface-hover);
 }
 
-.ed-modes button[aria-pressed="true"],
+.ed-modes button[aria-pressed="true"] {
+  color: var(--select-option-selected-text);
+  background: var(--select-option-selected);
+}
+
 .ed-tool[aria-pressed="true"] {
-  color: var(--text-primary);
+  color: var(--accent-primary);
   background: var(--accent-soft);
 }
 
@@ -113,7 +134,16 @@ html[data-platform="darwin"] .ed-bar {
 }
 
 .ed-save {
-  min-width: 56px;
+  min-width: 60px;
+  margin-left: 6px;
+}
+
+/* 沒有東西要存時退成素色，有改動才亮起來 */
+.ed-save:disabled {
+  background: var(--surface-subtle);
+  color: var(--text-tertiary);
+  box-shadow: none;
+  opacity: 1;
 }
 
 .ed-notice {
@@ -121,19 +151,25 @@ html[data-platform="darwin"] .ed-bar {
   flex: none;
   align-items: center;
   gap: 12px;
-  padding: 7px 14px;
-  border-bottom: 1px solid var(--glass-border);
+  margin: 0 8px 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-control);
   background: var(--accent-soft);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .ed-notice[hidden] {
   display: none;
 }
 
-/* 主區：編輯／分割／預覽三種排法 */
+/* 主區：編輯／分割／預覽三種排法。底色用實色，主題的花紋只留在外圈，字才好讀 */
 .ed-main {
   display: grid;
+  margin: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
   grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
@@ -210,10 +246,9 @@ html[data-platform="darwin"] .ed-bar {
   flex: none;
   align-items: center;
   gap: 18px;
-  height: 26px;
-  padding: 0 14px;
-  border-top: 1px solid var(--glass-border);
-  color: var(--text-tertiary);
+  height: 32px;
+  padding: 0 18px;
+  color: var(--text-secondary);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -230,27 +265,13 @@ html[data-platform="darwin"] .ed-bar {
   color: var(--danger, #e06c6c);
 }
 
-/* 「⋯」更多 */
-.ed-more {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  padding: 0;
-}
-
-.ed-more svg {
-  width: 16px;
-  height: 16px;
-  fill: currentColor;
-}
-
 /* 狀態列每一格都點得開（VS Code 式）：平常像文字，滑過才看得出是按鈕 */
 .ed-stat {
   height: 22px;
   padding: 0 6px;
   margin: 0 -6px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -288,8 +309,8 @@ html[data-platform="darwin"] .ed-bar {
   flex-direction: column;
   width: min(340px, calc(100vw - 16px));
   max-height: min(420px, calc(100vh - 80px));
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border-strong);
+  border-radius: var(--radius-lg);
   background: var(--surface-solid);
   box-shadow: var(--shadow-sm);
 }
@@ -320,10 +341,10 @@ html[data-platform="darwin"] .ed-bar {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 5px 8px;
+  padding: 7px 10px;
   border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--text-primary);
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -400,4 +421,23 @@ html[data-platform="darwin"] .ed-bar {
 .ed-preview[data-kind="csv"] > * {
   max-width: none;
   margin-inline: 0;
+}
+
+/* 窄視窗：先留檔名；尋找與自動換行在「更多」裡也有 */
+@media (max-width: 640px) {
+  .ed-path,
+  #edFind,
+  #edWrap {
+    display: none;
+  }
+
+  .ed-bar {
+    gap: 8px;
+  }
+
+  .ed-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
 }

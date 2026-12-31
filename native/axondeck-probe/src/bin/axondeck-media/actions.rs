@@ -54,6 +54,7 @@ pub const SPEED_SLIDER: u16 = 243;
 pub const PLAY_ONLY: u16 = 244;
 pub const PAUSE_ONLY: u16 = 245;
 pub const STOP: u16 = 246;
+pub const SUBS: u16 = 247;
 /// 250..=259：數字鍵 0–9 跳到 0%～90%。
 pub const SEEK_PERCENT: u16 = 250;
 

@@ -12,8 +12,11 @@ import { showMenu } from './ws-menu.js'
 import { initPreview, paintPreview as paintPreviewKind, previewDelay, syncPreviewTo } from './editor-preview.js'
 import { ENCODING_LABELS, mountStatus, paintEncoding, paintEol } from './editor-status.js'
 import { applyKeyHints, keyHint } from './key-hint.js'
+import { attachEditorMenu } from './ws-monaco-menu.js'
+import { paintIcons } from './ws-tool-icons.js'
 
 applyKeyHints()
+paintIcons()
 
 const api = /** @type {any} */ (window).electronAPI.editorFile
 if (/** @type {any} */ (window).electronAPI?.platform) {
@@ -28,8 +31,8 @@ const WHITESPACE_KEY = 'axondeck.editor.whitespace'
 const DEFAULT_MODES = { markdown: 'preview', csv: 'preview', html: 'split', mermaid: 'split' }
 const HEAVY_CHARS = 20 * 1024 * 1024
 const HEAVY_LINES = 300000
-/** 縮圖地圖與捲軸標記吃不到透明底，給主題的實色 */
-const SURFACE = { 'minimap.background': '--app-bg', 'editorOverviewRuler.background': '--app-bg' }
+/** 縮圖地圖、捲軸標記、黏在上面的標題列吃不到透明底，給內容區的實色 */
+const SURFACE = { 'minimap.background': '--surface-solid', 'editorOverviewRuler.background': '--surface-solid', 'editorStickyScroll.background': '--surface-solid' }
 
 const state = {
   /** @type {any} */ monaco: null,
@@ -285,10 +288,11 @@ async function compareWithSaved() {
   $('edDiff').hidden = false
   $('edMain').dataset.diff = 'on'
   const diff = monaco.editor.createDiffEditor($('edDiffHost'), {
-    automaticLayout: true, originalEditable: false, readOnly: state.file.readonly, renderSideBySide: true,
+    automaticLayout: true, contextmenu: false, originalEditable: false, readOnly: state.file.readonly, renderSideBySide: true,
     ignoreTrimWhitespace: false, minimap: { enabled: false }, fontSize: 14, lineHeight: 22, scrollBeyondLastLine: false
   })
   diff.setModel({ original, modified: model })
+  for (const side of [diff.getOriginalEditor(), diff.getModifiedEditor()]) attachEditorMenu(monaco, side)
   state.diff = { diff, original }
   if (!result.data.exists) flash('磁碟上已經沒有這個檔案，左邊是空的')
   else if (!state.dirty) flash('沒有未儲存的變更')
@@ -320,24 +324,62 @@ function toggleOption(key, on, apply) {
   state.editor.updateOptions(apply(on))
 }
 
+async function copyPath() {
+  await api.copyPath()
+  flash('已複製路徑')
+}
+
+/** 剪貼簿：複製預覽裡的字、連結網址 @param {string} text */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    flash('已複製')
+  } catch { flash('複製失敗', 'error') }
+}
+
+/** 預覽區的右鍵選單（編輯區那份在 ws-monaco-menu.js） @param {MouseEvent} event */
+function previewMenu(event) {
+  event.preventDefault()
+  const picked = String(window.getSelection() || '')
+  const link = /** @type {HTMLAnchorElement | null} */ (/** @type {HTMLElement} */ (event.target).closest('a[href]'))
+  showMenu({ x: event.clientX, y: event.clientY }, [
+    { label: '複製', glyph: 'copy', hint: keyHint('Ctrl+C'), disabled: !picked, onSelect: () => void copyText(picked) },
+    ...(link ? [{ label: '複製連結網址', glyph: 'link', onSelect: () => void copyText(link.getAttribute('href') || '') }] : []),
+    { label: '全選', glyph: 'select-all', onSelect: () => window.getSelection()?.selectAllChildren($('edPreview')) },
+    { sep: true },
+    { label: '編輯原始碼', glyph: 'pencil', onSelect: () => setMode('edit') },
+    { label: '左右對照', glyph: 'split', checked: currentMode() === 'split', onSelect: () => setMode('split') },
+    { sep: true },
+    { label: '在 AxonDeck 檔案頁顯示', glyph: 'open', onSelect: () => void api.reveal() },
+    { label: '複製完整路徑', glyph: 'copy', onSelect: () => void copyPath() }
+  ])
+}
+
+/** 尋找：只看預覽時編輯區是藏起來的，先切回看得到的那一種 */
+function find() {
+  if (currentMode() === 'preview') setMode('split')
+  runAction('actions.find')
+}
+
 function moreMenu() {
   const rect = $('edMore').getBoundingClientRect()
   const ready = Boolean(state.editor)
   const minimap = readPref(MINIMAP_KEY, 'on') === 'on'
   const whitespace = readPref(WHITESPACE_KEY, 'off') === 'on'
   showMenu({ x: rect.right - 240, y: rect.bottom + 4 }, [
-    { label: '開啟檔案…', hint: keyHint('Ctrl+O'), onSelect: () => void openPicked() },
-    { label: '另存新檔…', hint: keyHint('Ctrl+Shift+S'), disabled: !ready, onSelect: () => void saveAs() },
+    { label: '開啟檔案…', glyph: 'folder', hint: keyHint('Ctrl+O'), onSelect: () => void openPicked() },
+    { label: '另存新檔…', glyph: 'save', hint: keyHint('Ctrl+Shift+S'), disabled: !ready, onSelect: () => void saveAs() },
     { sep: true },
-    { label: state.diff ? '關閉比較' : '比較未儲存的變更', disabled: !ready, onSelect: () => void compareWithSaved() },
-    { label: '尋找與取代', hint: keyHint('Ctrl+H'), disabled: !ready, onSelect: () => runAction('editor.action.startFindReplaceAction') },
-    { label: '指令選擇區', hint: 'F1', disabled: !ready, onSelect: () => runAction('editor.action.quickCommand') },
+    { label: state.diff ? '關閉比較' : '比較未儲存的變更', glyph: 'compare', disabled: !ready, onSelect: () => void compareWithSaved() },
+    { label: '尋找與取代', glyph: 'search', hint: keyHint('Ctrl+H'), disabled: !ready, onSelect: () => runAction('editor.action.startFindReplaceAction') },
+    { label: '所有指令', glyph: 'command', hint: 'F1', disabled: !ready, onSelect: () => runAction('editor.action.quickCommand') },
     { sep: true },
-    { label: '縮圖地圖', checked: minimap, disabled: !ready, onSelect: () => toggleOption(MINIMAP_KEY, !minimap, (on) => ({ minimap: { enabled: on } })) },
-    { label: '顯示空白字元', checked: whitespace, disabled: !ready, onSelect: () => toggleOption(WHITESPACE_KEY, !whitespace, (on) => ({ renderWhitespace: on ? 'all' : 'selection' })) },
+    { label: '自動換行', glyph: 'wrap', hint: keyHint('Alt+Z'), checked: $('edWrap').getAttribute('aria-pressed') === 'true', disabled: !ready, onSelect: () => $('edWrap').click() },
+    { label: '縮圖地圖', glyph: 'map', checked: minimap, disabled: !ready, onSelect: () => toggleOption(MINIMAP_KEY, !minimap, (on) => ({ minimap: { enabled: on } })) },
+    { label: '顯示空白字元', glyph: 'space', checked: whitespace, disabled: !ready, onSelect: () => toggleOption(WHITESPACE_KEY, !whitespace, (on) => ({ renderWhitespace: on ? 'all' : 'selection' })) },
     { sep: true },
-    { label: '在 AxonDeck 檔案頁顯示', onSelect: () => void api.reveal() },
-    { label: '複製完整路徑', onSelect: async () => { await api.copyPath(); flash('已複製路徑') } }
+    { label: '在 AxonDeck 檔案頁顯示', glyph: 'open', onSelect: () => void api.reveal() },
+    { label: '複製完整路徑', glyph: 'copy', onSelect: () => void copyPath() }
   ])
 }
 
@@ -366,6 +408,8 @@ function bindUi() {
   $('edSave').addEventListener('click', () => void save())
   $('edWrap').addEventListener('click', () => setWrap($('edWrap').getAttribute('aria-pressed') !== 'true'))
   $('edDiffClose').addEventListener('click', closeDiff)
+  $('edFind').addEventListener('click', find)
+  $('edPreview').addEventListener('contextmenu', previewMenu)
   $('edModes').addEventListener('click', (event) => {
     const button = /** @type {HTMLElement} */ (event.target).closest('button[data-mode]')
     if (button) setMode(/** @type {HTMLElement} */ (button).dataset.mode || 'edit')
@@ -385,7 +429,8 @@ function bindUi() {
 function paintHeader(file) {
   document.title = `${file.name} — AxonDeck`
   $('edName').textContent = file.name
-  $('edPath').textContent = file.path
+  // 檔名左邊已經有了，這裡只放資料夾
+  $('edPath').textContent = file.path.slice(0, -file.name.length).replace(/[\\/]$/, '')
   $('edPath').title = file.path
 }
 
@@ -398,7 +443,7 @@ async function unwrap(pending) {
 
 /** 超過 Monaco 上限的檔：唯讀分段檢視（main 只讀畫面要的那幾列） */
 async function bootBig() {
-  for (const id of ['edWrap', 'edSave', 'edIndent', 'edEol', 'edLang']) $(id).hidden = true
+  for (const id of ['edFind', 'edWrap', 'edSave', 'edIndent', 'edEol', 'edLang']) $(id).hidden = true
   for (const id of ['edCursor', 'edEncoding']) /** @type {HTMLButtonElement} */ ($(id)).disabled = true
   notice('檔案超過 256MB，用唯讀分段檢視開啟：可以捲動、跳行、搜尋，不能編輯。')
   const loading = document.createElement('p')
@@ -449,7 +494,10 @@ function createEditor(monaco, file) {
     smoothScrolling: true,
     mouseWheelZoom: true,
     fixedOverflowWidgets: true,
-    padding: { top: 10 },
+    contextmenu: false,
+    // 全形標點（：，）會被當成「長得像英文的可疑字元」一個個框起來
+    unicodeHighlight: { ambiguousCharacters: false },
+    padding: { top: 12, bottom: 12 },
     tabSize: 2
   })
 }
@@ -490,6 +538,7 @@ async function boot() {
   state.editor.onDidScrollChange(onEditorScroll)
   initPreview({ box: $('edPreview'), api, openLink })
   mountStatus({ monaco, editor: state.editor, file: () => state.file, reopen: (enc) => void reopen(enc), saveAs: (enc) => void save(false, enc) })
+  attachEditorMenu(monaco, state.editor)
   bindKeys(monaco)
   bindUi()
   setWrap(readPref(wrapKey(), file.preview === 'markdown' ? 'on' : 'off') === 'on')

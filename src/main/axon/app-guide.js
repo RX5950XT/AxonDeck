@@ -79,12 +79,12 @@ const SCOPE_NOTES = Object.freeze({
 /** 問法常用的字 → 哪一頁；設定頁的分區也可以直接問 */
 const TOPICS = Object.freeze({
   chat: 'AI 對話、專案、終端機、AI 設定、額度與用量都在這頁',
-  axon: '你自己：對話、頻道、排程、語音、喚醒詞', browser: '內建瀏覽器', explorer: '檔案總管', stt: '檔案轉錄、錄音機、即時字幕、語音輸入',
+  axon: '你自己：對話、頻道、排程、語音、喚醒詞', browser: '內建瀏覽器', explorer: '檔案總管', stt: '檔案轉錄、錄音機、即時字幕', dictation: '語音輸入：在任何程式裡說話打字（在設定頁）',
   translate: '文字、螢幕、PDF 翻譯', speech: '文字轉語音', imagegen: '本機生圖生影片', studio: '麥克風降噪與虛擬背景（在設定頁）', hands: '手勢滑鼠（在設定頁）',
   sysmon: '硬體、溫度、使用時長、磁碟空間', hfmodels: 'Local SI 本機模型', settings: '全部設定、更新、匯出匯入、CLI 版本', phone: '手機版與配對'
 })
 const README_WORDS = {
-  chat: ['Super Intelligence', 'AI 對話', '專案工作區', '額度條'], axon: ['Axon'], browser: ['瀏覽器'], explorer: ['檔案', '原生媒體播放器'], stt: ['語音轉文字', '語音輸入熱鍵'],
+  chat: ['Super Intelligence', 'AI 對話', '專案工作區', '額度條'], axon: ['Axon'], browser: ['瀏覽器'], explorer: ['檔案', '原生媒體播放器'], stt: ['語音轉文字'], dictation: ['語音輸入'],
   translate: ['翻譯'], speech: ['文字轉語音'], imagegen: ['生成圖片影像'], studio: ['收音與鏡頭', '麥克風降噪', '虛擬背景'], hands: ['手勢滑鼠'],
   sysmon: ['系統監控', '風扇', '效能調整'], hfmodels: ['Local SI', '本機模型'], settings: ['設定', '換電腦', '反向代理', '軟體安裝']
 }

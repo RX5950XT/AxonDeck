@@ -27,6 +27,7 @@ pub struct TickState {
     pub net_buf: Vec<u64>,
     pub smart_drives: Vec<u32>,
     pub proc_paths: HashMap<u32, (i64, String)>,
+    pub versions: crate::proc_info::VersionCache,
 }
 
 pub fn emit(con: Option<&WMIConnection>, st: &mut TickState) -> String {
@@ -65,8 +66,8 @@ pub fn emit(con: Option<&WMIConnection>, st: &mut TickState) -> String {
     }
     proc_rows(&mut st.proc_buf, &mut st.proc_paths, &mut s);
     // 有應用程式視窗的 pid：清單據此分成「應用程式」與「背景處理程序」
-    for pid in crate::apps::app_pids() {
-        let _ = writeln!(s, "W|{pid}");
+    for (pid, hung) in crate::apps::app_pids() {
+        let _ = writeln!(s, "W|{pid}|{}", hung as u8);
     }
     s
 }

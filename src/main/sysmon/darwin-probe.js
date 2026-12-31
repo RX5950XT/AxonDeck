@@ -553,6 +553,12 @@ function createDarwinSampler(deps = {}) {
     },
     isRunning: () => running,
     getStatic: () => staticInfo,
+    async about(pids) {
+      const raw = await execFn('/bin/ps', ['-ww', '-p', pids.join(','), '-o', 'pid=,args='])
+      return raw.split(/\r?\n/).map((line) => line.trim().match(/^(\d+)\s+(.+)$/)).filter(Boolean).map((m) => ({
+        pid: Number(m[1]), startedAt: 0, company: '', description: '', services: '', command: m[2].slice(0, 2000)
+      }))
+    },
     async detail(pid) {
       const n = Math.trunc(Number(pid))
       if (!Number.isInteger(n) || n <= 0) return null

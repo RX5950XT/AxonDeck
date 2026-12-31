@@ -282,8 +282,9 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 取樣器開機常駐、沒人看走 `idle()`；nvidia-smi 看門狗從 spawn 就武裝。讀不到值不可用 0 佔位；有 `LIMIT` 的清單不拿來算總數。
 - 感測器 sidecar：只有它提權、AboveNormal＋Highest、斷線指數退避一直重拉；看門狗不算 `_inCommand`、只交還不結束；寫管道 `lock (writer)`；管道 `PipeOptions.Asynchronous`。硬碟溫度排除 `Warning|Critical` 門檻值。
 - 風扇手動 PWM 會留在晶片：`minPwm` ≥20、5 秒看門狗、目標值每秒重送。效能調整卡住要還原、≥95°C 立刻還原、開機不自動套用、CDP 不准按套用。
-- 畫面分檔：總覽 `sysmon-page.js`＋`sysmon-overview.css`、使用時長 `sysmon-screentime.js`＋`screentime-charts.js`（查詢在 main `screentime/insight.js`，日曆共用 `range-calendar.js`）、風扇 `sysmon-fans.js`＋`fan-case.js`（機殼圖，單位是真實 mm）＋`fan-curve.js`、效能 `sysmon-oc.js`＋`oc-dash.js`、磁碟 `sysmon-disk.js`。圖表類別色一律用 `--cu-m0..5`（容器要掛 `.cu-root`），只跟最大值比的速率條不可以變警告色。
+- 畫面分檔：總覽 `sysmon-page.js`＋`sysmon-overview.css`、使用時長 `sysmon-screentime.js`＋`screentime-charts.js`（查詢在 main `screentime/insight.js`，日曆共用 `range-calendar.js`）、風扇 `sysmon-fans.js`＋`fan-case.js`（機殼圖，單位是真實 mm）＋`fan-curve.js`、效能 `sysmon-oc.js`＋`oc-dash.js`、磁碟 `sysmon-disk.js`、處理程序 `sysmon-processes.js`（控制）＋`sysmon-procs.js`（虛擬清單）＋`proc-panel.js`＋`proc-info.js`（指令列→白話）。圖表類別色一律用 `--cu-m0..5`（容器要掛 `.cu-root`），只跟最大值比的速率條不可以變警告色。
 - 磁碟掃描 `disktree.rs`＋`dirlist.rs`：固定工作執行緒、一次讀一整批目錄項目；某個資料夾卡住由看門狗略過，不拖住整次掃描。
+- 處理程序：同名合併、展開用 `members`；指令列走 probe `about`，每個 pid 只問一次，**不進取樣資料**（可能夾帶金鑰，Axon 會讀那份）。結束預設不帶 `/T`（從檔案總管開的程式全是它的子程序）；系統核心與 AxonDeck 自己由 `process-rules.js` 在 main 擋，畫面只是把按鈕關掉。滑鼠停在清單上時不重排。
 
 ### UI／CSS
 - `themes.css` 沒有 `--surface`／`--accent`／`--border`（是 `--surface-glass`／`--accent-primary`／`--border-color`）；打錯不報錯，回歸量 computed 顏色。

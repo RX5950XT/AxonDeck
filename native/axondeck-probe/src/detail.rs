@@ -63,7 +63,7 @@ fn owner(pid: u32) -> String {
 }
 
 /// .NET `FileVersionInfo`：取第一組語系／字碼頁的 StringFileInfo
-fn version_info(path: &str) -> Option<[String; 3]> {
+pub fn version_info(path: &str) -> Option<[String; 3]> {
     let wp = wide(path);
     let size = unsafe { GetFileVersionInfoSizeW(PCWSTR(wp.as_ptr()), None) };
     if size == 0 {

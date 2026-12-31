@@ -685,8 +685,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     inventory: () => ipcRenderer.invoke('sysmon:inventory'),
     /** 選到某一列才查路徑／擁有者；每輪都查會多 284ms */
     detail: (pid) => ipcRenderer.invoke('sysmon:detail', pid),
-    /** @param {number | number[]} pid @param {boolean} force true = taskkill /F /T，權限不足會跳 UAC */
-    kill: (pid, force) => ipcRenderer.invoke('sysmon:kill', pid, force === true),
+    /** 一批 pid 的指令列、說明、發行者與服務（開起來就不會變，每個 pid 問一次就好） */
+    processInfo: (pids) => ipcRenderer.invoke('sysmon:processInfo', pids),
+    /** @param {number | number[]} pid @param {{ force?: boolean, tree?: boolean }} opts 不強制＝請程式自己關；tree＝連子程序 */
+    kill: (pid, opts) => ipcRenderer.invoke('sysmon:kill', pid, { force: opts?.force === true, tree: opts?.tree === true }),
     enableSensors: () => ipcRenderer.invoke('sysmon:enableSensors'),
     /** 代裝 PawnIO 核心驅動：下載網址與安裝參數都在 main，這裡送不出任何字串 */
     installPawnIo: () => ipcRenderer.invoke('sysmon:installPawnIo'),

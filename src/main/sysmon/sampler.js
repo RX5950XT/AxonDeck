@@ -165,11 +165,11 @@ function createSampler(deps = {}) {
       requestTick()
       return
     }
-    if (frame.kind === 'detail') {
+    if (frame.kind === 'detail' || frame.kind === 'about') {
       const waiter = detailWaiters.get(frame.seq)
       if (waiter) {
         detailWaiters.delete(frame.seq)
-        waiter(parseDetail(frame.rows))
+        waiter(frame.kind === 'about' ? metrics.parseAbout(frame.rows) : parseDetail(frame.rows))
       }
       return
     }
@@ -353,25 +353,29 @@ function createSampler(deps = {}) {
      * @param {number} pid
      * @returns {Promise<any|null>}
      */
-    detail(pid) {
-      if (!child || !running) return Promise.resolve(null)
-      const id = ++seq
-      return new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          detailWaiters.delete(id)
-          resolve(null)
-        }, 5000)
-        detailWaiters.set(id, (value) => {
-          clearTimeout(timer)
-          resolve(value)
-        })
-        if (!send(`detail ${id} ${Math.trunc(pid)}`)) {
-          clearTimeout(timer)
-          detailWaiters.delete(id)
-          resolve(null)
-        }
+    detail: (pid) => ask('detail', String(Math.trunc(pid))),
+    /** 一批 pid 的指令列、說明與服務。@param {number[]} pids @returns {Promise<any[]|null>} */
+    about: (pids) => ask('about', pids.join(','))
+  }
+
+  function ask(command, arg) {
+    if (!child || !running) return Promise.resolve(null)
+    const id = ++seq
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        detailWaiters.delete(id)
+        resolve(null)
+      }, 5000)
+      detailWaiters.set(id, (value) => {
+        clearTimeout(timer)
+        resolve(value)
       })
-    }
+      if (!send(`${command} ${id} ${arg}`)) {
+        clearTimeout(timer)
+        detailWaiters.delete(id)
+        resolve(null)
+      }
+    })
   }
 }
 

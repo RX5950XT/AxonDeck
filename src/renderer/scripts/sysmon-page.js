@@ -17,7 +17,7 @@ import { showFanPanel, hideFanPanel } from './sysmon-fans.js'
 import { showOcPanel, hideOcPanel, onOcSample } from './sysmon-oc.js'
 import { showScreentimePanel, hideScreentimePanel } from './sysmon-screentime.js'
 import { showDiskPanel, hideDiskPanel } from './sysmon-disk.js'
-import { createProcessTable, sortProcessRows, splitProcessRows, isProcessSortKey } from './sysmon-procs.js'
+import { hideProcesses, initProcesses, onProcessSample, showProcesses } from './sysmon-processes.js'
 import { createSectionToc } from './sysmon-toc.js'
 import { registerRetireGuard } from './page-windows.js'
 import { IS_MAC } from './key-hint.js'
@@ -32,16 +32,6 @@ const state = {
   sample: null,
   /** @type {any} */
   inventory: null,
-  sortKey: 'cpu',
-  sortDir: 'desc',
-  filter: '',
-  /** @type {number|null} */
-  selectedPid: null,
-  /** @type {any[]} */
-  rows: [],
-  /** @type {any[]} 實際畫出來的列：rows 依「應用程式／背景處理程序」切兩段、各帶一列段落標題 */
-  viewRows: [],
-  scrollTop: 0,
   benching: false,
   inventoryPolling: false,
   /** 進頁自動啟用完整感測器。預設開——使用者要的是「進來就看得到溫度」 */
@@ -53,7 +43,6 @@ const history = new Map()
 /** @type {(() => void) | null} */
 let unsubscribe = null
 let refreshGeneration = 0
-let processTable = null
 
 const $ = (id) => document.getElementById(id)
 
@@ -1770,143 +1759,6 @@ function renderBlocks() {
   }
 }
 
-// ===== 進程表 =====
-
-function getProcessTable() {
-  if (!processTable) processTable = createProcessTable({
-    state, $, fmtBytes, fmtRate, fmtPct, onSelect: selectPid,
-    onSort(key) {
-      state.sortDir = state.sortKey === key
-        ? (state.sortDir === 'desc' ? 'asc' : 'desc')
-        : (key === 'name' || key === 'pid' ? 'asc' : 'desc')
-      state.sortKey = key
-      electronAPI.store.set('sysmonSort', `${key}:${state.sortDir}`)
-      updateHeadSort()
-      rebuildRows()
-    }
-  })
-  return processTable
-}
-
-function renderHead() {
-  if ($('sysmonHead')) getProcessTable().renderHead()
-}
-
-function updateHeadSort() {
-  processTable?.updateHead()
-}
-
-function rebuildRows() {
-  const s = state.sample
-  if (!s) return
-  const needle = state.filter.trim().toLowerCase()
-  let list = s.processes
-  if (needle) {
-    list = list.filter((p) => p.name.toLowerCase().includes(needle)
-      || String(p.pid).includes(needle)
-      || (Array.isArray(p.pids) && p.pids.some((id) => String(id).includes(needle))))
-  }
-  state.rows = sortProcessRows(list, state.sortKey, state.sortDir)
-  state.viewRows = splitProcessRows(state.rows)
-  updateHeadSort()
-  const count = $('sysmonProcCount')
-  if (count) {
-    const raw = s.processes.reduce((n, p) => n + (p.count || 1), 0)
-    count.textContent = needle
-      ? `${state.rows.length} 組 / ${raw} 個處理程序`
-      : `${state.rows.length} 組（${raw} 個處理程序）`
-  }
-  // 選中的那個已經結束：「強制結束」不能還亮著（按下去只會得到找不到程序）
-  if (state.selectedPid != null && !s.processes.some((p) => p.pid === state.selectedPid)) {
-    state.selectedPid = null
-    updateKillButtons()
-    const box = $('sysmonDetail')
-    if (box) { box.textContent = '程序已結束。'; box.title = '' }
-  }
-  renderVisibleRows()
-}
-
-function renderVisibleRows() {
-  if ($('sysmonBody')) getProcessTable().renderRows()
-}
-
-function selectPid(pid) {
-  if (!Number.isFinite(pid)) return
-  state.selectedPid = pid
-  renderVisibleRows()
-  updateKillButtons()
-  const box = $('sysmonDetail')
-  if (box) { box.textContent = '讀取中…'; box.title = '' }
-  electronAPI.sysmon.detail(pid).then((res) => {
-    if (state.selectedPid !== pid || !box) return
-    const d = res?.ok ? res.data : null
-    if (!d) {
-      box.textContent = '程序已結束，或需要更高權限。'
-      return
-    }
-    const group = state.rows.find((p) => p.pid === pid)
-    const many = (group?.count || 1) > 1
-    const bits = [
-      `PID ${d.pid}`,
-      many ? `同名 ${group.count} 個` : '',
-      d.description || d.name,
-      d.company ? `發行者：${d.company}` : '',
-      d.owner ? `使用者：${d.owner}` : '',
-      d.path || ''
-    ].filter(Boolean)
-    // 工具列只有一行：同名的整串 PID 放滑鼠提示，不擠掉後面的發行者與路徑
-    box.textContent = bits.join(' · ')
-    box.title = [...bits, many ? `PID：${group.pids.join('、')}` : ''].filter(Boolean).join('\n')
-  })
-}
-
-function updateKillButtons() {
-  const kill = $('sysmonKillBtn')
-  if (kill) kill.disabled = state.selectedPid == null
-}
-
-/** 只留強制結束：溫和的「結束工作」對沒有視窗訊息迴圈的程序本來就沒作用 */
-function askKill(force) {
-  const pid = state.selectedPid
-  if (pid == null) return
-  const proc = state.rows.find((p) => p.pid === pid)
-  const dialog = $('sysmonKillDialog')
-  const desc = $('sysmonKillDesc')
-  const confirm = $('sysmonKillConfirm')
-  if (!dialog || !desc || !confirm) return
-  const n = proc?.count || 1
-  desc.textContent = force
-    ? (n > 1
-      ? `強制結束「${proc.name}」全部 ${n} 個處理程序（PID ${proc.pids.join('、')}），未存檔資料會遺失；權限不足會跳出系統管理員授權。`
-      : `強制結束「${proc?.name || pid}」（PID ${pid}）與子程序，未存檔資料會遺失；權限不足會跳出系統管理員授權。`)
-    : `請「${proc?.name || pid}」（PID ${pid}）關閉，程式可存檔；不回應再用強制結束。`
-  confirm.textContent = force ? '強制結束' : '結束'
-  confirm.dataset.force = force ? '1' : ''
-  dialog.showModal()
-}
-
-async function doKill() {
-  const dialog = $('sysmonKillDialog')
-  const confirm = $('sysmonKillConfirm')
-  const pid = state.selectedPid
-  dialog?.close()
-  if (pid == null) return
-  const proc = state.rows.find((p) => p.pid === pid)
-  const pids = proc?.pids?.length ? proc.pids : [pid]
-  const force = confirm?.dataset.force === '1'
-  // 合併的那組（chrome ×30）整組一次送：一般權限砍不掉要跳 UAC 時只跳一次
-  const res = await electronAPI.sysmon.kill(pids, force)
-  if (res?.ok) {
-    state.selectedPid = null
-    updateKillButtons()
-    const box = $('sysmonDetail')
-    if (box) { box.textContent = ''; box.title = '' }
-    showError('')
-  } else {
-    showError(res?.error?.message || '結束處理程序失敗')
-  }
-}
-
 // ===== GPU 壓力測試 =====
 
 /**
@@ -2560,10 +2412,8 @@ function switchSubtab(name) {
   for (const panel of document.querySelectorAll('#page-sysmon .sysmon-panel')) {
     panel.classList.toggle('active', panel.id === `sysmon-${name}`)
   }
-  if (name === 'processes') {
-    renderHead()
-    rebuildRows()
-  }
+  if (name === 'processes') showProcesses(state.sample)
+  else hideProcesses()
   if (name === 'overview') {
     renderBlocks()
     loadInventory()
@@ -2613,7 +2463,6 @@ function loadInventory() {
 
 function paintSample(sample) {
   if (state.subtab === 'overview') renderBlocks()
-  else if (state.subtab === 'processes') rebuildRows()
   else if (state.subtab === 'oc') {
     onOcSample(sample)
     renderStressGauges()
@@ -2625,6 +2474,7 @@ function onSample(sample) {
   state.sample = sample
   if (!state.inventory) loadInventory()
   if (!state.active || document.hidden) return
+  onProcessSample(sample)
   // 感測器狀態變了才動提示（每輪重寫會把使用者正在讀的字閃掉）
   if (sample.sensors && sample.sensors.available !== wasAvailable) showSensorNote(sample.sensors)
   paintSample(sample)
@@ -2642,23 +2492,7 @@ export function initSysmonPage() {
     if (btn) switchSubtab(btn.dataset.subtab)
   })
 
-  const body = $('sysmonBody')
-  body?.addEventListener('scroll', () => {
-    state.scrollTop = body.scrollTop
-    renderVisibleRows()
-  }, { passive: true })
-
-  $('sysmonSearch')?.addEventListener('input', (e) => {
-    state.filter = e.target.value
-    state.scrollTop = 0
-    if (body) body.scrollTop = 0
-    rebuildRows()
-  })
-
-
-  $('sysmonKillBtn')?.addEventListener('click', () => askKill(true))
-  $('sysmonKillConfirm')?.addEventListener('click', doKill)
-  $('sysmonKillCancel')?.addEventListener('click', () => $('sysmonKillDialog')?.close())
+  initProcesses({ fmtBytes, fmtRate, fmtPct, onError: showError })
 
   $('sysmonSensorsBtn')?.addEventListener('click', () => enableSensors())
 
@@ -2728,7 +2562,6 @@ export function initSysmonPage() {
     paintSample(state.sample)
   })
 
-  renderHead()
   initCustomSelects(document.getElementById('page-sysmon'))
 
   // 執行緒滑桿的上限是這台機器的邏輯核心數（main 也會夾一次，這裡只是別讓使用者拉到沒意義的數字）
@@ -2741,17 +2574,8 @@ export function initSysmonPage() {
     if (out) out.textContent = String(cores)
   }
 
-  Promise.all([
-    electronAPI.store.get('sysmonSort', 'cpu:desc'),
-    electronAPI.store.get('sysmonSensors', true)
-  ]).then(([sort, sensorsAuto]) => {
+  electronAPI.store.get('sysmonSensors', true).then((sensorsAuto) => {
     state.sensorsAuto = sensorsAuto !== false
-    const [key, dir] = String(sort || '').split(':')
-    if (isProcessSortKey(key)) {
-      state.sortKey = key
-      state.sortDir = dir === 'asc' ? 'asc' : 'desc'
-      updateHeadSort()
-    }
     if (state.active) {
       electronAPI.sysmon.start(state.intervalKey)
     }

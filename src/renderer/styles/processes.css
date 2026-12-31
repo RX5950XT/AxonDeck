@@ -1,0 +1,172 @@
+/* ===== 系統監控 ▸ 處理程序 =====
+   左邊清單、右邊選中那個的詳細資料；沒選東西時清單佔滿。 */
+
+.sysmon-proc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.sysmon-search { width: min(340px, 100%); }
+.sysmon-proc-count { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.proc-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.proc-layout.has-panel { grid-template-columns: minmax(0, 1fr) 320px; }
+
+.sysmon-danger-btn { border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); }
+.sysmon-danger-btn:hover:not(:disabled) { border-color: var(--danger); background-color: color-mix(in srgb, var(--danger) 16%, transparent); }
+
+/* ── 清單 ── */
+
+.sysmon-table { position: relative; overflow: auto hidden; }
+
+/* 欄寬固定：每輪都重算欄寬會讓數字跳動，而且幾百列時很貴 */
+.sysmon-thead,
+.sysmon-row {
+  display: grid;
+  grid-template-columns: var(--sysmon-proc-columns, minmax(240px, 1fr) 70px 72px 90px 96px 96px 66px 88px 72px);
+  align-items: center;
+  min-width: 890px;
+}
+
+.sysmon-thead { border-bottom: 1px solid var(--border-light); background: var(--surface-subtle); }
+
+.sysmon-th {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sysmon-th:hover { background: var(--surface-hover); color: var(--text-primary); }
+.sysmon-th.is-sorted { color: var(--accent-primary); }
+.sysmon-th-left { align-items: flex-start; }
+.sysmon-column-total { color: var(--text-primary); font-size: 16px; font-variant-numeric: tabular-nums; }
+.sysmon-column-label { display: flex; align-items: center; gap: 4px; }
+.sysmon-th[draggable="true"] { cursor: grab; }
+.sysmon-th.is-dragging { opacity: 0.5; }
+.sysmon-th.is-drop-target { background: var(--accent-soft); }
+.sysmon-th:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+
+.sysmon-sort-arrow { width: 0; height: 0; border-top: 4px solid currentColor; border-right: 3.5px solid transparent; border-left: 3.5px solid transparent; opacity: 0; }
+.sysmon-th.is-sorted .sysmon-sort-arrow { opacity: 1; }
+.sysmon-th.is-sorted.is-asc .sysmon-sort-arrow { transform: rotate(180deg); }
+
+/* 虛擬捲動：外層固定高度並捲動，spacer 撐出總高，rows 用 transform 定位 */
+.sysmon-tbody { position: relative; min-width: 890px; height: max(320px, calc(100vh - 262px)); overflow: hidden auto; }
+.sysmon-tbody:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+.sysmon-spacer { width: 1px; }
+.sysmon-rows { position: absolute; top: 0; left: 0; width: 100%; will-change: transform; }
+
+/* 列高跟 sysmon-procs.js 的 ROW 一致 */
+.sysmon-row { height: 32px; cursor: default; }
+.sysmon-row:hover { background: var(--surface-hover); }
+.sysmon-row.is-selected { background: var(--accent-soft); }
+.sysmon-row.is-ending { opacity: 0.45; }
+
+.sysmon-row.is-group { border-top: 1px solid var(--border-light); cursor: pointer; }
+.sysmon-row.is-group .proc-title { color: var(--text-primary); font-weight: 600; }
+.sysmon-row.is-group .sysmon-td-right { color: var(--text-secondary); }
+
+.sysmon-td {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sysmon-td-left { justify-content: flex-start; gap: 8px; padding-left: 6px; }
+.sysmon-td[data-key="pid"],
+.sysmon-td[data-key="threads"] { color: var(--text-secondary); }
+
+/* 用量深淺：愈吃資源底色愈重，字一律維持文字色 */
+.sysmon-td[data-heat="1"] { background: color-mix(in srgb, var(--accent-primary) 9%, transparent); }
+.sysmon-td[data-heat="2"] { background: color-mix(in srgb, var(--accent-primary) 18%, transparent); }
+.sysmon-td[data-heat="3"] { background: color-mix(in srgb, var(--accent-primary) 30%, transparent); font-weight: 600; }
+.sysmon-td[data-heat="4"] { background: color-mix(in srgb, var(--accent-primary) 44%, transparent); font-weight: 600; }
+
+.proc-toggle { position: relative; flex: 0 0 24px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); cursor: pointer; }
+.proc-toggle::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translate(-65%, -50%) rotate(-45deg);
+}
+.proc-toggle.is-open::before { transform: translate(-50%, -70%) rotate(45deg); }
+.proc-toggle:hover { background: var(--surface-hover); color: var(--text-primary); }
+.proc-toggle.is-none { visibility: hidden; }
+
+.sysmon-row.is-member .sysmon-td-left { padding-left: 30px; }
+.sysmon-proc-icon { flex: 0 0 16px; object-fit: contain; }
+.sysmon-proc-icon[hidden] { display: none; }
+.proc-title { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.proc-count { flex: none; min-width: 20px; padding: 1px 6px; border-radius: 9px; background: var(--surface-hover); color: var(--text-secondary); font-size: 11px; text-align: center; }
+.proc-count:empty { display: none; }
+.proc-hung { flex: none; color: var(--warning); font-size: 12px; font-weight: 600; }
+.proc-hung[hidden] { display: none; }
+.proc-note { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--text-tertiary); font-size: 12px; }
+
+.proc-empty { position: absolute; inset: 120px 0 auto; margin: 0; color: var(--text-secondary); font-size: 14px; text-align: center; }
+.proc-empty[hidden] { display: none; }
+
+/* ── 詳細資料 ── */
+
+.proc-panel {
+  align-self: start;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  max-height: max(376px, calc(100vh - 205px));
+  padding: 14px;
+  overflow: hidden auto;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-card);
+  background: var(--surface-glass);
+}
+
+.proc-panel[hidden] { display: none; }
+.proc-panel p { margin: 0; }
+.proc-panel [hidden] { display: none; }
+.proc-panel-head { display: flex; align-items: flex-start; gap: 10px; }
+.proc-panel-icon { flex: 0 0 24px; width: 24px; height: 24px; object-fit: contain; }
+.proc-panel-names { flex: 1; min-width: 0; }
+.proc-panel-names h2 { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.proc-panel-sub { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.proc-panel-close { flex: none; width: 28px; min-width: 0; padding: 0; font-size: 18px; line-height: 1; }
+.proc-panel-hung { color: var(--warning); font-size: 13px; font-weight: 600; }
+.proc-panel-lock { color: var(--text-secondary); font-size: 13px; }
+.proc-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.proc-sparks { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.proc-spark-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.proc-spark-head strong { color: var(--text-primary); font-size: 14px; font-variant-numeric: tabular-nums; }
+.proc-spark svg { display: block; width: 100%; height: 40px; margin-top: 4px; border-bottom: 1px solid var(--border-light); }
+.proc-spark-area { fill: color-mix(in srgb, var(--accent-primary) 18%, transparent); }
+.proc-spark-line { fill: none; stroke: var(--accent-primary); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+.proc-facts { display: grid; gap: 10px; margin: 0; font-size: 13px; }
+.proc-facts dt { color: var(--text-secondary); font-size: 12px; }
+.proc-facts dd { margin: -8px 0 0; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+
+@media (max-width: 1100px) {
+  .proc-layout.has-panel { grid-template-columns: minmax(0, 1fr); }
+  .proc-layout.has-panel .sysmon-tbody { height: max(240px, calc(100vh - 560px)); }
+  .proc-panel { max-height: none; }
+}

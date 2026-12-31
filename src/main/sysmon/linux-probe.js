@@ -777,6 +777,17 @@ function collectDetailRows(pid) {
   return rows
 }
 
+/** @param {string} arg `pid,pid,…` */
+function collectAboutRows(arg) {
+  return arg.split(',').map(Number).filter((pid) => pid > 0).flatMap((pid) => {
+    const st = parseProcStat(readText(`/proc/${pid}/stat`))
+    if (!st) return []
+    const command = readText(`/proc/${pid}/cmdline`).replace(/\0+/g, ' ').trim().slice(0, 2000)
+    const startedAt = Math.floor(bootTimeMs() + (st.starttime / CLK_TCK) * 1000)
+    return [`I|${pid}|${startedAt}||||${esc(command)}`]
+  })
+}
+
 function frame(kind, seq, rows) {
   const body = rows.length ? `${rows.join('\n')}\n` : ''
   return `#B ${kind} ${seq}\n${body}#E ${kind} ${seq}\n`
@@ -799,6 +810,7 @@ function handleCommand(line, gpuProcs = null) {
     if (cmd === 'tick') return frame('tick', seq, collectTickRows(gpuProcs))
     if (cmd === 'static') return frame('static', seq, collectStaticRows())
     if (cmd === 'detail') return frame('detail', seq, collectDetailRows(Number(arg) || 0))
+    if (cmd === 'about') return frame('about', seq, collectAboutRows(arg))
     if (cmd === 'bye') return ''
     return frame(cmd, seq, [])
   } catch (err) {

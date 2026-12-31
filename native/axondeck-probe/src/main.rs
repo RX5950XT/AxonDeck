@@ -1,6 +1,6 @@
 //! AxonDeck 的原生小程式（取代原本兩支 70～190MB 的 PowerShell 與幾個 JS 熱點）：
 //!
-//! - `axondeck-probe sysmon`：系統監控取樣（`sysmon/sampler.js`）。stdin 收 `static|tick|detail|bye <seq> [arg]`，
+//! - `axondeck-probe sysmon`：系統監控取樣（`sysmon/sampler.js`）。stdin 收 `static|tick|detail|about|bye <seq> [arg]`，
 //!   stdout 吐 `#B <cmd> <seq>` … `#E <cmd> <seq>` 框住的資料塊；每一列的格式是 `metrics.js` 逐格解析的契約。
 //! - `axondeck-probe observer`：使用時長的前景視窗觀測（`screentime/observer.js`），每秒一列 JSON。
 //! - `axondeck-probe usage-scan <claude|codex|grok>` ＝ 用量統計的 JSONL 逐行解析（`codeusage/scan.js`）。
@@ -65,6 +65,8 @@ mod procs_json;
 #[cfg(target_os = "macos")]
 mod proc_io;
 #[cfg(windows)]
+mod proc_info;
+#[cfg(windows)]
 mod raise;
 mod search;
 #[cfg(windows)]
@@ -114,7 +116,7 @@ fn lines_to_body(rows: Vec<String>) -> String {
 fn sysmon() {
     // WMI 連不上就只剩原生那幾段（程序／網路／SMART），不要整支掛掉
     let con = WMIConnection::new().ok();
-    let mut st = tick::TickState { proc_buf: Vec::new(), net_buf: Vec::new(), smart_drives: Vec::new(), proc_paths: Default::default() };
+    let mut st = tick::TickState { proc_buf: Vec::new(), net_buf: Vec::new(), smart_drives: Vec::new(), proc_paths: Default::default(), versions: Default::default() };
     let stdout = std::io::stdout();
     let write = |s: &str| -> bool {
         let mut out = stdout.lock();
@@ -142,6 +144,7 @@ fn sysmon() {
             }
             "tick" => tick::emit(con.as_ref(), &mut st),
             "detail" => detail::emit(arg.parse().unwrap_or(0), &mut st.proc_buf),
+            "about" => proc_info::emit(arg, &mut st.proc_buf, &mut st.versions),
             _ => String::new(),
         }));
         let out = match result {

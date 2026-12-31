@@ -3139,6 +3139,7 @@ registerSysmonIpc({
     idle: (...args) => loadSysmon().idle(...args),
     inventory: (...args) => loadSysmon().inventory(...args),
     detail: (...args) => loadSysmon().detail(...args),
+    processInfo: (...args) => loadSysmon().processInfo(...args),
     killProcess: (...args) => loadSysmon().killProcess(...args),
     enableSensors: (...args) => loadSysmon().enableSensors(...args),
     installPawnIo: (...args) => loadSysmon().installPawnIo(...args),

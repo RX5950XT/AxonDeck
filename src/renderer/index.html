@@ -1911,19 +1911,19 @@
               <div id="sysmon-processes" class="sysmon-panel" role="tabpanel">
                 <div class="sysmon-proc-bar">
                   <input id="sysmonSearch" class="input sysmon-search" type="search"
-                    placeholder="搜尋名稱或 PID" aria-label="搜尋處理程序" autocomplete="off" />
-                  <span id="sysmonProcCount" class="sysmon-proc-count" role="status" aria-live="polite"></span>
-                  <span id="sysmonDetail" class="sysmon-detail" role="status" aria-live="polite"></span>
-                  <button type="button" id="sysmonKillBtn" class="btn btn-secondary btn-sm sysmon-danger-btn" disabled>
-                    強制結束工作
-                  </button>
+                    placeholder="搜尋名稱、PID、指令或服務" aria-label="搜尋處理程序" autocomplete="off" spellcheck="false" />
+                  <span id="sysmonProcCount" class="sysmon-proc-count" role="status"></span>
                 </div>
-                <div class="sysmon-table" role="table" aria-label="處理程序清單">
-                  <div class="sysmon-thead" id="sysmonHead" role="row"></div>
-                  <div class="sysmon-tbody" id="sysmonBody" tabindex="0" role="rowgroup">
-                    <div class="sysmon-spacer" id="sysmonSpacer"></div>
-                    <div class="sysmon-rows" id="sysmonRows"></div>
+                <div id="sysmonProcLayout" class="proc-layout">
+                  <div class="sysmon-table" role="table" aria-label="處理程序清單">
+                    <div class="sysmon-thead" id="sysmonHead" role="row"></div>
+                    <div class="sysmon-tbody" id="sysmonBody" tabindex="0" role="rowgroup">
+                      <div class="sysmon-spacer" id="sysmonSpacer"></div>
+                      <div class="sysmon-rows" id="sysmonRows"></div>
+                    </div>
+                    <p id="sysmonProcEmpty" class="proc-empty" hidden>找不到符合的處理程序</p>
                   </div>
+                  <aside id="sysmonProcPanel" class="proc-panel" aria-label="處理程序詳細資料" hidden></aside>
                 </div>
               </div>
 
@@ -2170,16 +2170,6 @@
               </div>
             </div>
 
-            <dialog id="sysmonKillDialog" class="app-dialog sysmon-dialog" aria-labelledby="sysmonKillTitle">
-              <header class="dialog-head">
-                <h2 id="sysmonKillTitle" class="dialog-title">結束處理程序</h2>
-                <p class="dialog-desc" id="sysmonKillDesc"></p>
-              </header>
-              <footer class="dialog-actions">
-                <button type="button" id="sysmonKillCancel" class="btn btn-secondary">取消</button>
-                <button type="button" id="sysmonKillConfirm" class="btn btn-primary sysmon-danger-btn">結束</button>
-              </footer>
-            </dialog>
           </section>
 
           <!-- 語音轉文字：轉錄、錄音、即時字幕、語音輸入同一頁。語音輸入的模型獨立 -->

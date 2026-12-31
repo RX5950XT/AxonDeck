@@ -274,7 +274,7 @@ function createAppBridge(deps) {
       const top = [...procs]
         .sort((a, b) => (Number(b.cpu || 0) - Number(a.cpu || 0)) || (Number(b.memory || 0) - Number(a.memory || 0)))
         .slice(0, 20)
-        .map(({ icon: _icon, ...row }) => row)
+        .map(({ icon: _icon, members: _members, ...row }) => row)
       return fmtJson({ count: procs.length, top })
     }
     return fmtJson({

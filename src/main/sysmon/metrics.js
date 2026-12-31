@@ -455,7 +455,9 @@ function parseTick(rows) {
     gpuMemory: [],
     procs: [],
     /** 有應用程式視窗的 pid（W 行）：前台應用程式 vs 背景處理程序 */
-    appPids: []
+    appPids: [],
+    /** 視窗卡住的程式（沒有回應） */
+    hungPids: []
   }
   for (const row of rows) {
     const f = row.split('|')
@@ -498,6 +500,7 @@ function parseTick(rows) {
       case 'W': {
         const pid = num(f[1])
         if (pid > 0) s.appPids.push(pid)
+        if (pid > 0 && f[2] === '1') s.hungPids.push(pid)
         break
       }
       case 'P':
@@ -590,6 +593,7 @@ function diffSamples(prev, curr, logicalCores) {
   const prevProcs = new Map()
   if (prev) for (const p of prev.procs) prevProcs.set(procKey(p), p)
   const appPids = new Set(curr.appPids || [])
+  const hungPids = new Set(curr.hungPids || [])
 
   const processes = curr.procs.map((p) => {
     const before = prevProcs.get(procKey(p))
@@ -625,7 +629,8 @@ function diffSamples(prev, curr, logicalCores) {
       network: null,
       gpu: gpuByPid.get(p.pid) || 0,
       gpuMemory: vram ? vram.dedicated : 0,
-      app: appPids.has(p.pid)
+      app: appPids.has(p.pid),
+      hung: hungPids.has(p.pid)
     }
   })
 
@@ -685,11 +690,16 @@ function diffSamples(prev, curr, logicalCores) {
 }
 
 /**
- * 同名處理程序收成一列（工作管理員的「依應用程式分組」）。
+ * 同名處理程序收成一列（工作管理員的「依應用程式分組」），展開用的個別資料放 `members`。
  * GPU% 是每進程最忙引擎，加總後夾 100，避免十個 chrome 看起來像 400%。
  * @param {any[]} list
  */
 function mergeProcesses(list) {
+  const member = (p) => ({
+    pid: p.pid, parentPid: p.parentPid, startedAt: p.startedAt, cpu: p.cpu, memory: p.memory, threads: p.threads,
+    diskRead: p.diskRead, diskWrite: p.diskWrite, network: p.network, gpu: p.gpu, gpuMemory: p.gpuMemory,
+    app: p.app, hung: p.hung, locked: p.locked
+  })
   const rows = Array.isArray(list) ? list : []
   const map = new Map()
   for (const p of rows) {
@@ -700,11 +710,13 @@ function mergeProcesses(list) {
         ...p,
         pid: p.pid,
         pids: [p.pid],
+        members: [member(p)],
         count: 1
       })
       continue
     }
     cur.pids.push(p.pid)
+    cur.members.push(member(p))
     cur.count += 1
     cur.cpu += p.cpu || 0
     cur.memory += p.memory || 0
@@ -715,6 +727,9 @@ function mergeProcesses(list) {
     cur.diskWrite += p.diskWrite || 0
     cur.network = cur.network == null || p.network == null ? null : cur.network + p.network
     if (p.app) cur.app = true
+    if (p.hung) cur.hung = true
+    if (!p.system) cur.system = false
+    if (p.locked) cur.locked = p.locked
     if (!cur.exePath && p.exePath) cur.exePath = p.exePath
     cur.gpu = Math.min(100, (cur.gpu || 0) + (p.gpu || 0))
     cur.gpuMemory += p.gpuMemory || 0
@@ -780,6 +795,16 @@ function parseNvidiaSmiRow(line) {
 }
 
 /**
+ * `about` 框：每個 pid 的指令列、說明、發行者與代管的服務。
+ * @param {string[]} rows
+ */
+function parseAbout(rows) {
+  return rows.map((row) => row.split('|')).filter((f) => f[0] === 'I' && num(f[1]) > 0).map((f) => ({
+    pid: num(f[1]), startedAt: num(f[2]), company: f[3] || '', description: f[4] || '', services: f[5] || '', command: f[6] || ''
+  }))
+}
+
+/**
  * 結束工作的 pid 驗證。IPC 的信任邊界——renderer 傳什麼都要當成不可信。
  * @param {unknown} pid
  * @returns {{ ok: true, pid: number } | { ok: false, reason: string }}
@@ -805,5 +830,6 @@ module.exports = {
   cpuUsage,
   parseNvidiaSmiRow,
   mergeProcesses,
-  validateKillPid
+  validateKillPid,
+  parseAbout
 }

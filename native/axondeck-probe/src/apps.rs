@@ -2,14 +2,14 @@
 //! 有一個工作列上看得到的頂層視窗——看得見、沒有擁有者、不是工具視窗、有標題、沒被 DWM 藏起來。
 //! UWP 的視窗外框屬於 ApplicationFrameHost，真正的程式是框裡那個不同 pid 的子視窗。
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetWindow, GetWindowLongPtrW,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     WS_EX_TOPMOST,
 };
 use windows::core::BOOL;
@@ -97,23 +97,24 @@ pub fn all_windows() -> Vec<isize> {
     list.into_iter().map(|(_, hwnd)| hwnd).collect()
 }
 
-pub fn app_pids() -> HashSet<u32> {
+/// 有應用程式視窗的 pid → 有沒有視窗卡住（工作管理員的「沒有回應」）
+pub fn app_pids() -> HashMap<u32, bool> {
     unsafe extern "system" fn each(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let set = unsafe { &mut *(lparam.0 as *mut HashSet<u32>) };
+        let map = unsafe { &mut *(lparam.0 as *mut HashMap<u32, bool>) };
         // 頂層的 CoreWindow 是開始選單、搜尋、輸入法這類系統介面（真正的 UWP 視窗是外框裡的子視窗）
         if is_app_window(hwnd) && !class_is(hwnd, "Windows.UI.Core.CoreWindow") {
             let pid = if class_is(hwnd, "ApplicationFrameWindow") { uwp_pid(hwnd) } else { Some(pid_of(hwnd)) };
             if let Some(pid) = pid.filter(|p| *p != 0) {
-                set.insert(pid);
+                *map.entry(pid).or_default() |= unsafe { IsHungAppWindow(hwnd) }.as_bool();
             }
         }
         BOOL(1)
     }
-    let mut set = HashSet::new();
+    let mut map = HashMap::new();
     unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&mut set as *mut _ as isize));
+        let _ = EnumWindows(Some(each), LPARAM(&mut map as *mut _ as isize));
     }
-    set
+    map
 }
 
 #[cfg(test)]

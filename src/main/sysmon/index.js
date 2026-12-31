@@ -26,6 +26,7 @@ const pawnio = require('./pawnio')
 const metrics = require('./metrics')
 const { createProcessIcons } = require('./process-icons')
 const { processNetworkRate } = require('./process-network')
+const { annotate, blockReason, withDescendants } = require('./process-rules')
 const { createDiskTree } = require('./disktree')
 const { resolveProbeExe } = require('../native-probe')
 const { fail: killError } = require('../user-error')
@@ -36,6 +37,8 @@ const KILL_TIMEOUT_MS = 10_000
 const ELEVATED_KILL_TIMEOUT_MS = 120_000
 const UAC_CANCELLED = 1223
 const MAX_KILL_PIDS = 256
+/** 一次最多問幾個 pid 的來歷 */
+const MAX_INFO_PIDS = 600
 /** 離開系統監控頁且未開風扇／超頻時，多久後自動收掉 .NET 感測器 sidecar */
 const SENSOR_IDLE_STOP_MS = 2 * 60 * 1000
 
@@ -211,9 +214,9 @@ function createSysmonService(deps = {}) {
 
   sampler.setSampleHandler((sample) => {
     const network = sensors.read().processNetwork
-    const processes = (sample.processes || []).map((p) => ({
+    const processes = annotate((sample.processes || []).map((p) => ({
       ...p, network: processNetworkRate(network, p)
-    }))
+    })), { selfPid: process.pid })
     lastRaw = { at: Date.now(), list: processes }
     const data = {
       ...sample,
@@ -327,7 +330,12 @@ function createSysmonService(deps = {}) {
           && Date.now() - lastFeed.processNetwork.t < 5000
         lastFeed = {
           ...lastFeed,
-          processes: lastFeed.processes.map((p) => ({ ...p, network: networkFresh ? p.network : null, icon: icons.read(p.exePath) })),
+          processes: lastFeed.processes.map((p) => ({
+            ...p,
+            network: networkFresh ? p.network : null,
+            members: networkFresh ? p.members : p.members.map((m) => ({ ...m, network: null })),
+            icon: icons.read(p.exePath)
+          })),
           processNetwork: { ...lastFeed.processNetwork, available: networkFresh },
           gpu: gpuNow.available ? gpuNow : lastFeed.gpu,
           sensors: { ...sensorStatus(), groups: sensors.read().groups }
@@ -402,17 +410,29 @@ function createSysmonService(deps = {}) {
       return sampler.detail(check.pid)
     },
 
+    /** 一批 pid 的指令列、說明與服務。指令列可能夾帶金鑰：只給主視窗，不進取樣資料（Axon 會讀那份）。 */
+    async processInfo(pids) {
+      const valid = (Array.isArray(pids) ? pids : []).filter((pid) => Number.isInteger(pid) && pid > 0).slice(0, MAX_INFO_PIDS)
+      return valid.length ? (await sampler.about(valid)) || [] : []
+    },
+
     /**
-     * 結束工作。`taskkill` 不帶 /F 是送關閉訊息（工作管理員的「結束工作」），
-     * 帶 /F /T 才是強制連子程序一起砍（「強制結束工作」）。
+     * 結束工作。不強制＝請程式自己關（送關閉訊息，能存檔）；強制＝直接終止。
+     * `tree` 才連子程序：從檔案總管開的程式全是它的子程序，預設就連坐會整桌一起關掉。
      * 強制結束時一般權限砍不掉的（系統管理員身分跑的程式），跳一次 UAC 用系統管理員再砍；
      * 合併的那組（chrome ×30）一次送進來，才不會一個 pid 跳一次 UAC。
      * @param {unknown} pidOrPids 一個 pid 或 pid 陣列
      * @param {unknown} force
+     * @param {unknown} [tree]
      */
-    async killProcess(pidOrPids, force) {
-      const pids = validateKillPids(pidOrPids)
+    async killProcess(pidOrPids, force, tree) {
+      const asked = validateKillPids(pidOrPids)
       const forced = force === true
+      const whole = forced && tree === true
+      const blocked = blockReason(lastRaw.list, asked, whole, process.pid)
+      if (blocked) throw killError('SYSMON_PROTECTED', blocked)
+      const pids = whole && process.platform !== 'win32' ? withDescendants(lastRaw.list, asked) : asked
+      const flags = forced ? ['/F', ...(whole ? ['/T'] : [])] : []
       const result = { pid: pids[0], pids, forced, elevated: false }
       if (process.platform !== 'win32') {
         const sig = forced ? 'SIGKILL' : 'SIGTERM'
@@ -424,7 +444,7 @@ function createSysmonService(deps = {}) {
           }
         }
         if (eperm.length === 0) return result
-        if (!forced) throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足，可改用「強制結束工作」以管理員權限終止')
+        if (!forced) throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足，可改用「強制結束」以管理員權限終止')
         if (process.platform === 'darwin') {
           const safeList = eperm.filter((n) => Number.isInteger(n) && n > 0).join(' ')
           const script = `do shell script "/bin/kill -9 ${safeList}" with administrator privileges`
@@ -434,18 +454,18 @@ function createSysmonService(deps = {}) {
         }
         throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足')
       }
-      const args = pids.flatMap((pid) => ['/PID', String(pid)]).concat(forced ? ['/F', '/T'] : [])
+      const args = pids.flatMap((pid) => ['/PID', String(pid)]).concat(flags)
       const code = await runKill(spawnFn, 'taskkill.exe', args, KILL_TIMEOUT_MS)
       if (code === 0) return result
       if (!forced) {
-        throw killError('SYSMON_KILL_DENIED', '結束失敗：程式沒有回應關閉要求，可以改用「強制結束工作」')
+        throw killError('SYSMON_KILL_DENIED', '結束失敗：程式沒有回應關閉要求，可以改用「強制結束」')
       }
       // /T 帶走的子程序、早就結束的 pid 都會讓 exit code 不是 0：看還活著的才需要提升權限
       // （TerminateProcess 是非同步的，剛砍的要等一下才會真的不在）
       await new Promise((r) => setTimeout(r, 300))
       const alive = pids.filter(isPidAlive)
       if (alive.length === 0) return result
-      const elevatedArgs = alive.flatMap((pid) => ['/PID', String(pid)]).concat(['/F', '/T'])
+      const elevatedArgs = alive.flatMap((pid) => ['/PID', String(pid)]).concat(flags)
       const elevatedCode = await runKill(spawnFn, 'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', elevatedKillScript(elevatedArgs)], ELEVATED_KILL_TIMEOUT_MS)
       if (elevatedCode === UAC_CANCELLED) {

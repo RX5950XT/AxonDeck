@@ -28,8 +28,9 @@ function registerSysmonIpc({ ipcMain, service, isMainSender }) {
   ipcMain.handle('sysmon:idle', (event) => invoke(event, () => service.idle()))
   ipcMain.handle('sysmon:inventory', (event) => invoke(event, () => service.inventory()))
   ipcMain.handle('sysmon:detail', (event, pid) => invoke(event, () => service.detail(pid)))
-  ipcMain.handle('sysmon:kill', (event, pid, force) => (
-    invoke(event, () => service.killProcess(pid, force === true))
+  ipcMain.handle('sysmon:processInfo', (event, pids) => invoke(event, () => service.processInfo(pids)))
+  ipcMain.handle('sysmon:kill', (event, pid, opts) => (
+    invoke(event, () => service.killProcess(pid, opts?.force === true, opts?.tree === true))
   ))
   ipcMain.handle('sysmon:enableSensors', (event) => invoke(event, () => service.enableSensors()))
   // 下載網址與安裝參數都是 main 的固定常數；renderer 只能說「裝」

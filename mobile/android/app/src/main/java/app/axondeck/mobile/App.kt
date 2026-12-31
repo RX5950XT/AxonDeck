@@ -30,6 +30,8 @@ class App : Application() {
 /** 開機、App 更新後自己接回電腦 */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // 更新會把畫面關掉，留一則通知點回來
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Notices.post(context, "update", "axon", "AxonDeck 更新好了", "現在是 ${BuildConfig.VERSION_NAME}，點一下打開")
         if (App.instance.vault.computer() != null && App.instance.vault.setting("keepLink", true)) LinkService.start(context)
     }
 }

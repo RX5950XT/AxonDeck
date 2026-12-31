@@ -67,6 +67,8 @@ pre { font: 12.5px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: a
 .nav-btn .icon, .nav-btn svg { width: 24px; height: 24px; padding: 0; transition: transform 0.2s var(--ease); }
 .nav-btn:active svg { transform: scale(0.88); }
 .nav-btn[aria-current="page"] { color: var(--accent-primary); font-weight: 600; }
+.nav-btn { position: relative; }
+.nav-btn.has-news::after { content: ""; position: absolute; top: 7px; left: calc(50% + 11px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent-primary); }
 .has-keyboard #nav { display: none; }
 
 .link-banner { flex: none; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px 6px var(--gutter); background: var(--surface-solid); font-size: 13.5px; color: var(--text-secondary); }

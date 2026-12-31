@@ -2,6 +2,7 @@
 import { on } from './bridge.js'
 import { computerRows, computers, pasteCode, scanCode } from './computers.js'
 import { button, el, toast } from './ui.js'
+import { newVersion, openUpdate } from './update.js'
 import mark from './mark.svg?raw'
 
 const TEXT = {
@@ -16,11 +17,14 @@ export function createPairing() {
   const title = el('h1')
   const text = el('p')
   const actions = el('div', 'pairing-actions')
+  const update = button({ label: '更新 AxonDeck', className: 'btn btn-quiet btn-wide', run: openUpdate })
+  update.hidden = true
   const others = el('div', 'rows is-card')
-  actions.append(button({ icon: 'qr', label: '掃描配對', className: 'btn btn-primary btn-wide', run: scanCode }), button({ label: '貼上配對碼', className: 'btn btn-quiet btn-wide', run: () => void pasteCode() }))
+  actions.append(button({ icon: 'qr', label: '掃描配對', className: 'btn btn-primary btn-wide', run: scanCode }), button({ label: '貼上配對碼', className: 'btn btn-quiet btn-wide', run: () => void pasteCode() }), update)
   node.append(art, title, text, others, actions)
   node.hidden = true
   document.body.append(node)
+  on('native:update', () => { update.hidden = !newVersion() })
   on('native:pairFailed', (reason) => toast(reason, true))
   return {
     show(state) {

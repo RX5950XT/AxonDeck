@@ -70,6 +70,8 @@ class MainActivity : ComponentActivity() {
         photo = null
     }
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { tellAbilities(); AssistService.refresh() }
+    /** 去系統設定允許安裝，回來就接著更新 */
+    private val askInstall = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (packageManager.canRequestPackageInstalls()) Updater.install(applicationContext) }
     /** 網頁在等麥克風的那一次 */
     private var micWanted: PermissionRequest? = null
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
         if (LinkService.running || vault.computer() == null) LinkService.onScreen(true) else LinkService.start(this)
         lockIfNeeded()
         tellAbilities()
+        Updater.check(asked = false)
         Ui.event("native:visible", true)
     }
 
@@ -259,6 +262,7 @@ class MainActivity : ComponentActivity() {
                 Ui.computers()
                 Ui.state(LinkService.state())
                 tellAbilities()
+                Updater.tell()
                 pendingTarget?.let { Ui.event("native:target", it) }
                 pendingShare?.let { Ui.event("native:shared", it) }
                 pendingTarget = null
@@ -276,6 +280,8 @@ class MainActivity : ComponentActivity() {
             "retry" -> LinkService.start(this, again = true)
             "set" -> { vault.setSetting(args.getString(0), args.getBoolean(1)); applySetting(args.getString(0), args.getBoolean(1)) }
             "permit" -> permit(args.optString(0))
+            "checkUpdate" -> Updater.check(asked = true)
+            "update" -> if (packageManager.canRequestPackageInstalls()) Updater.install(applicationContext) else askInstall.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
             "voice" -> voice(args.optBoolean(0))
             "openLink" -> openOutside(Uri.parse(args.optString(0)))
             "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, args.optString(0)), null))

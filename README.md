@@ -4,8 +4,10 @@
 
 桌面 AI 工作台，支援 **Windows、macOS、Linux**，另有 **Android** 手機版可以遠端操作：AI 對話、Axon 語音與電腦操控助手、專案終端機、本機大型語言模型、語音轉文字、翻譯、文字轉語音、生成圖片影像、麥克風降噪與虛擬鏡頭、手勢滑鼠、系統監控，全部放在同一個 App。語音與翻譯可以完全離線跑本地模型，也能改用雲端 API。
 
-**目前版本 v2.3.1** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
+**目前版本 v2.4.0** — [下載](https://github.com/RX5950XT/AxonDeck/releases)
 
+> **v2.4.0**：Android 手機版可以在 App 裡直接更新。
+>
 > **v2.3.1**：修好手機看 OpenCode 對話是空白、模型選單點不開。
 >
 > **v2.3.0**：Android 手機可以把 Google 助理換成 Axon（角落滑入或說「Hey Axon」，用講的、打字都行，看得懂手機現在的畫面）；排程可以加條件，例如「會下雨才提醒」；Axon 語音重做，接通更快、答案更準；手機一支可配對多台電腦；設定與資料可以整包搬到新電腦。歷次更新見 [Releases](https://github.com/RX5950XT/AxonDeck/releases)。
@@ -17,7 +19,7 @@
 | Windows 10／11 x64 | `AxonDeck-Setup-<版號>.exe` | App 內自動下載安裝 |
 | macOS 13+（Apple Silicon／Intel） | `AxonDeck-<版號>-arm64.dmg`／`-x64.dmg` | 有新版會通知，按鈕直接下載 DMG（目前沒有 Apple 開發者簽章，無法 App 內安裝） |
 | Linux x64／arm64 | AppImage、deb、rpm | AppImage 與有 `pkexec` 的 deb／rpm 自動；其餘通知後手動下載 |
-| Android 13+（要搭配電腦版） | `AxonDeck-<版號>-android.apk` | 手動下載新的 APK 覆蓋安裝，配對會保留 |
+| Android 13+（要搭配電腦版） | `AxonDeck-<版號>-android.apk` | 有新版時 App 會提醒，按「更新」就好（v2.3.1 以前的要先手動裝一次新 APK），配對會保留 |
 
 macOS 版沒有付費簽章：第一次打開會被擋，到「系統設定 › 隱私權與安全性」按「仍要打開」即可。Linux 套件說明見 [docs/linux-release.md](./docs/linux-release.md)。
 

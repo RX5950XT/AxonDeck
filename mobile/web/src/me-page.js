@@ -5,6 +5,7 @@ import { computers, computersPage } from './computers.js'
 import { aiPage } from './me-ai.js'
 import { phonePage } from './me-phone.js'
 import { paintQuota, quotaSettings } from './me-quota.js'
+import { updateRow } from './update.js'
 import { usageStats, weekCost } from './usage-stats.js'
 import { attempt, button, card, el, listRow, onBack, skeleton } from './ui.js'
 
@@ -94,7 +95,9 @@ export function createMePage(page, { topbar, applyTheme }) {
   }
   function paintRest() {
     const theme = THEMES.find(([key]) => key === document.documentElement.dataset.theme)?.[1] || ''
+    const update = updateRow()
     rest.replaceChildren(
+      ...(update ? [card(update)] : []),
       card(
         listRow({ label: '用量統計', icon: 'activity', value: cost && `7 天 ${cost}`, more: true, run: () => enter('用量統計', usageStats) }),
         listRow({ label: '額度顯示', icon: 'gauge', more: true, run: () => { if (state) enter('額度顯示', (box) => quotaSettings(box, state, apply)) } }),
@@ -109,6 +112,7 @@ export function createMePage(page, { topbar, applyTheme }) {
   }
 
   on('native:abilities', (next) => { abilities = next; if (!layers.length) paintRest() })
+  on('native:update', () => { if (!layers.length) paintRest() })
   on('native:computers', () => { if (!layers.length) paintRest() })
   on('native:state', () => { if (page.hidden) return; if (!layers.length) paintRest(); if (link.state === 'ready') void show() })
   on('remote:theme', (theme) => { applyTheme(theme); if (!layers.length) paintRest() })

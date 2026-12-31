@@ -1,6 +1,7 @@
 /** 第三頁的「這支手機」：連線、通知、鎖、Axon 能用手機的哪些功能。這些只存在手機上。 */
 import { native, on } from './bridge.js'
 import { card, el, listRow, switchRow } from './ui.js'
+import { versionRow } from './update.js'
 
 const ABOUT = {
   basic: '看電量、響鈴找手機、設鬧鐘', clipboard: '電腦跟手機互相貼東西', apps: '在手機上打開 App 或網頁', files: '電腦傳來的檔案存進「下載」',
@@ -14,7 +15,7 @@ const set = (name, on) => native('set', name, on)
 /** @param {HTMLElement} box @param {(title: string, fill: (box: HTMLElement) => any) => void} enter @param {() => any} abilitiesNow 手機說它能做什麼 */
 export function phonePage(box, enter, abilitiesNow) {
   const draw = () => {
-    if (!box.isConnected) { stop(); return }
+    if (!box.isConnected) { stop.forEach((run) => run()); return }
     const abilities = abilitiesNow()
     const { settings: now } = abilities
     const open = abilities.groups.filter((row) => row.on && row.ready).length
@@ -44,10 +45,12 @@ export function phonePage(box, enter, abilitiesNow) {
         abilities.canLock && switchRow({ label: '打開 App 要指紋或臉', on: now.lock, change: (next) => set('lock', next) }),
         switchRow({ label: '不讓截圖與最近畫面看到', on: now.secure, change: (next) => set('secure', next) })
       ),
-      el('p', 'about', `AxonDeck ${abilities.version} · ${abilities.device}`)
+      el('h3', 'section', '版本'),
+      card(versionRow(abilities.version)),
+      el('p', 'about', abilities.device)
     )
   }
-  const stop = on('native:abilities', draw)
+  const stop = [on('native:abilities', draw), on('native:update', draw)]
   draw()
 }
 

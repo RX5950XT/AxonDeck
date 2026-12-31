@@ -5,7 +5,7 @@
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；另有 Android 手機版遠端操作。目前 v2.3.1（2026-12-31）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。Logo「夜航」來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.7.5；另有 Android 手機版遠端操作。目前 v2.4.0（2026-12-31）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。Logo「夜航」來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸。
 - 十三頁 `data-page`（含 `axon`、`hands`、`studio`）：`chat`（SI：Agent／Chat，主區 `setChatPaneMode('chat'|'workspace'|'web'|'telegram')`；對話參數為貼著按鈕的浮動彈窗 `.chat-params-popover`，改了自動存）、`browser`、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底。額度條的抽屜（`quota-bar.js` 的 `DRAWERS`）有四個：AI 設定（按鈕在專案側欄上面，`#quotaAiBtn`）、用量統計（條上只寫範圍／花費／tokens，開機只讀上次掃描的數字）、Port 與資源（⚙ 旁的圖示）、額度顯示設定；只蓋中間那一塊、不碰左右側欄，高度由 `fitDrawer` 量。原 CC Proxy 頁已拆：用量統計是額度條抽屜、模型管理（Claude Code 轉接＋三格、OpenCode 供應商）／MCP／子代理（`cc-agents.js`）／外掛（`cc-plugins.js`）／Skills／規則檔（可一鍵同步到各家，`skills.syncRules`）／Hooks（唯讀，`cc-loaded.js`）是「AI 設定」（抽屜 `#wsCcTools`，分頁一次看一種，外框、篩選與每列長相在 `cc-tools-view.js` 的 `itemRow`）、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、模型設定、反向代理、CLI 版本、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`，AGY 離開畫面就停輪詢）。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。背景頁滿 1 分鐘放掉畫面，外殼被蓋住就不畫。
 
@@ -61,6 +61,7 @@
 ## 待辦
 - [ ] 待 Mac 實機：額度條讀鑰匙圈（Claude、Antigravity 的 `gemini`／`antigravity` 項目）、⌘ 快捷鍵與 ⌥ 拖曳複製（2026-12-28 只在 Windows 模擬過）。
 - [ ] Axon 與手勢滑鼠（設計見 `docs/axon-page.md`，功能都已完成）待實機：Mac 與 Linux 真桌面（Wayland 問不到「誰在最前面、多久沒動」，背景操作不等人）、Mac 真鏡頭與手感、前景操控的真人操作。
+- [ ] 手機 App 內更新（v2.4.0）：Pixel 6a 從 2.3.0 更新到 GitHub 上真的 2.3.1 跑過：24 MB 下載 4 秒、配對還在；斷線會復原（模擬器）。待驗其他廠牌會不會多跳確認。
 - [ ] 手機助理待真機驗：真人喊「Hey Axon」（只用合成語音在 Pixel 6a 驗過 46/48）、鎖著時喊、開著一整天的耗電。
 - [ ] 手機版待真機驗：語音模式（擴音回音、切到別的 App 或關螢幕後聽不聽得懂真人講話；麥克風權限、唸答案、斷線自動接回 2026-12-29 已在 Pixel 6a 驗過）、掃 QR 的鏡頭畫面、拍照（附件與 Axon 的 `photo`）與相簿、鬧鐘、播放鍵、開機自動接回、從檔案安裝時的「受限制的設定」。
 ### 收音與鏡頭頁（`studio`，取代 NVIDIA Broadcast）

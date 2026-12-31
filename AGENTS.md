@@ -237,6 +237,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 電腦與手機各有一通語音（`voice-desk.js` 開兩份），可以同時講、互不打斷；答案只唸給交辦的那一通。手機來的事一樣會亮邊框、有停止鈕，那是提醒電腦前的人。
 - 手機語音：聲音走 `remote:voice*`，同時只有一支能講；手機斷線（`methods.leave`）或還沒接通就掛斷，都要真的收掉電腦那條線，不然會一直計費。Android 要先有麥克風權限，`LinkService` 才掛得上 microphone 前景服務。
 - 手機助理（`AssistService.kt`／`AssistSession.kt`／`assist.html`）：面板是第二個網頁，事件要兩頁都送（`Ui.pages`）、請求編號不能重疊；服務停掉要補送狀態，不然留著的那頁以為還連著。Axon 操作手機時面板要讓開（`stepAside`）。**長按電源鍵不要動**。
+- 手機 App 內更新（`Updater.kt`、`update.js`）：認 GitHub 最新發行版裡檔名剛好是 `AxonDeck-X.Y.Z-android.apk` 的那個，比對 GitHub 給的 SHA-256 才裝；檔名、倉庫或簽章金鑰一改，舊版就更新不了。發行說明 `<!-- axondeck-downloads` 之前的內容會顯示在手機上。
 - 手機喚醒詞（`WakeEar.kt`）：省電的喚醒晶片只給系統 App，我們只能一直開麥克風，所以鎖著時聽預設關、開了也預設只在充電時。喚醒詞引擎與模型由 Gradle 下載並比對 SHA-256，不進版控；`proguard-rules.pro` 的 sherpa-onnx 不能拿掉。
 - 側欄橫滑：`touch-action` 只算到最近的捲動容器，每一層都要 `pan-y`。隱藏中的輸入框量不到高度，用 CSS `field-sizing`。
 

@@ -54,6 +54,7 @@ class PhoneSense(private val context: Context) {
             .put("說明", "以前沒有 App 在記步數的話，手機從打開「步數」那一刻才開始數，更早的會是 0")
     }
 
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun await(answer: CompletableFuture<List<DaySteps>>) = try { answer.get(15, TimeUnit.SECONDS) } catch (error: ExecutionException) {
         val denied = (error.cause as? HealthConnectException)?.errorCode == HealthConnectException.ERROR_SECURITY
         throw Refused(if (denied) "App 收起來時讀不到步數：請使用者打開手機的 AxonDeck，或到系統的「健康資料同步」允許在背景存取" else "手機讀不到步數：${error.cause?.message}")

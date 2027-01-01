@@ -65,6 +65,7 @@ class WakeEar(private val context: Context, private val onHeard: () -> Unit) {
     fun close() {
         listener?.quit()
         listener = null
+        main.removeCallbacksAndMessages(null) // 排好的「等一下再聽」也要取消，不然收掉後麥克風又會打開
         unload()
         context.unregisterReceiver(screen)
         audio.unregisterAudioRecordingCallback(others)

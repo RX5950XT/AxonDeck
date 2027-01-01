@@ -29,7 +29,13 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
     @Volatile private var socket: Socket? = null
     @Volatile private var send: Noise.Box? = null
     @Volatile var state = "connecting"; private set
+    /** 改短時要馬上照新的間隔送：下一次還排在舊的時間的話，會先等不到回應而斷線 */
     @Volatile var pingSeconds = 50L
+        set(next) {
+            val shorter = next < field
+            field = next
+            if (shorter) enqueue { if (state == "ready" || state == "waiting") { write(PING); schedulePing() } }
+        }
     private var pinger: ScheduledFuture<*>? = null
     @Volatile private var retry = RETRY_MS
     private var refusals = 0
@@ -80,7 +86,7 @@ class Link(private val computer: Computer, private val hello: () -> JSONObject, 
     private fun run() {
         while (running) {
             val began = System.currentTimeMillis()
-            try { session() } catch (error: Exception) { android.util.Log.i("AxonDeck", "連線斷了：$error") }
+            try { session() } catch (error: Exception) { android.util.Log.i("AxonDeck", "連線斷了：${error.javaClass.simpleName}") } // 完整訊息裡有中繼站位址，不能印
             socket?.runCatching { close() }
             socket = null
             send = null

@@ -40,8 +40,8 @@
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@highlightjs/cdn-assets": "11.12.0",
     "@silvia-odwyer/photon-node": "0.3.4",
-    "concurrently": "^9.1.2",
-    "electron": "43.7.5",
+    "concurrently": "^9.2.5",
+    "electron": "43.9.2",
     "electron-builder": "^26.0.0",
     "eslint": "9.39.5",
     "eslint-plugin-import": "2.32.0",
@@ -51,7 +51,7 @@
     "katex": "0.19.0",
     "mermaid": "11.17.2",
     "qrcode-generator": "2.0.4",
-    "vite": "^6.2.0",
+    "vite": "^6.4.6",
     "wait-on": "^8.0.3"
   },
   "dependencies": {
@@ -75,7 +75,7 @@
   },
   "overrides": {
     "dompurify": "3.5.1",
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "fast-uri": "3.1.9",
     "electron-updater": {
       "semver": "7.8.6"

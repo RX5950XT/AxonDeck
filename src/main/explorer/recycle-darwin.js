@@ -31,9 +31,11 @@ async function readMeta(dir = trashDir()) {
   try {
     const raw = await fsp.readFile(metaPath(dir), 'utf8')
     const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    const rows = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    // 鍵是檔名：一般物件記不住叫 `__proto__` 的檔案
+    return Object.assign(Object.create(null), rows)
   } catch {
-    return {}
+    return Object.create(null)
   }
 }
 

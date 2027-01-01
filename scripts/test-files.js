@@ -193,6 +193,8 @@ const BINS = {
 function pick({ trash, restore, purge, empty }) { return { trash, restore, purge, empty } }
 
 for (const [system, bin] of Object.entries(BINS)) {
+  // Linux 那支會先叫系統的 gio；Mac 上裝了 gio 的話，檔案會進 Mac 真正的垃圾桶
+  const skip = system === 'Linux' && process.platform !== 'linux' ? '只在 Linux 跑' : posixOnly
   property(`${system} 垃圾桶：丟進去清單看得到，還原後名字位置內容都一樣；原位被占走就改名，不蓋掉`, [TRASH_NAME, TREE, fc.boolean(), fc.boolean()], async (name, tree, asDir, occupied) => {
     const at = stage(tree)
     const full = path.join(at.dst, name)
@@ -209,7 +211,7 @@ for (const [system, bin] of Object.entries(BINS)) {
     if (occupied) assert.equal(fs.readFileSync(full, 'utf8'), '後來的')
     else assert.equal(dest, full)
     assert.ok(!(await bin.list()).some((e) => e.key === row.key))
-  }, { runs: 60, skip: posixOnly })
+  }, { runs: 60, skip })
 
   property(`${system} 垃圾桶：永久刪除只刪選的那個，清空後一個不剩`, fc.uniqueArray(FILE, { minLength: 1 }), async (names) => {
     const at = stage([])
@@ -223,7 +225,7 @@ for (const [system, bin] of Object.entries(BINS)) {
     assert.deepEqual((await bin.list()).map((e) => e.key).sort(), listed.slice(1).map((e) => e.key).sort())
     await bin.empty()
     assert.deepEqual(await bin.list(), [])
-  }, { runs: 15, skip: posixOnly })
+  }, { runs: 15, skip })
 }
 
 property('垃圾桶的鍵被竄改（想跳到外面）：一律擋下，不碰任何檔案', fc.oneof(fc.string(), fc.constantFrom('..', '.', '../x', 'a/../../x', 'x\0')), async (raw) => {

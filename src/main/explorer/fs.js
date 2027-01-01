@@ -44,6 +44,8 @@ const TEXT_EXT = new Set([
 ])
 
 const IMAGE_MIME = {
+  // 副檔名是外面來的：`x.constructor` 不能查到物件內建的東西
+  __proto__: null,
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',

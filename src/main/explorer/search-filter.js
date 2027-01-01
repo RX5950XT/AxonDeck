@@ -8,7 +8,7 @@ const SEARCH_TYPES = new Set([
   'all', 'file', 'folder', 'image', 'video', 'audio',
   'document', 'archive', 'code', 'other'
 ])
-const TYPE_ALIASES = { dir: 'folder', directory: 'folder', files: 'file', folders: 'folder' }
+const TYPE_ALIASES = { __proto__: null, dir: 'folder', directory: 'folder', files: 'file', folders: 'folder' }
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'svg', 'heic', 'tif', 'tiff'])
 const VIDEO_EXT = new Set(['mp4', 'mkv', 'avi', 'mov', 'webm', 'wmv', 'm4v'])
 const AUDIO_EXT = new Set(['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'wma'])

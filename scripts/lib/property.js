@@ -5,7 +5,19 @@
  * 失敗時會印出縮到最小的反例與種子；要重跑同一組：`SEED=<種子> node scripts/test-x.js`。
  */
 
-const fc = require('fast-check')
+const check = require('fast-check')
+
+/** 會撞到物件內建名字的字：隨機幾乎抽不到，但檔名、設定值真的可能是這些，固定多抽一點 */
+const BUILT_IN = ['__proto__', 'constructor', 'toString']
+/** @param {any} [opts] */
+const string = (opts = {}) => {
+  const words = typeof opts.unit === 'object' ? [] : BUILT_IN.filter((word) => word.length >= (opts.minLength || 0) && word.length <= (opts.maxLength ?? Infinity))
+  return words.length ? check.oneof({ weight: 9, arbitrary: check.string(opts) }, { weight: 1, arbitrary: check.constantFrom(...words) }) : check.string(opts)
+}
+/** @param {any} [opts] */
+const anything = (opts = {}) => check.oneof({ weight: 9, arbitrary: check.anything(opts) }, { weight: 1, arbitrary: check.constantFrom(...BUILT_IN) })
+/** @type {typeof check} */
+const fc = { ...check, string, anything }
 
 if (process.env.SEED) fc.configureGlobal({ seed: Number(process.env.SEED) })
 

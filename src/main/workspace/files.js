@@ -41,6 +41,8 @@ const MAX_IMPORT_TOTAL_BYTES = 1024 * 1024 * 1024
 
 /** 看得懂的圖片副檔名 → MIME（預覽走 `vi-media://`，見 `media.js`） */
 const IMAGE_MIME = {
+  // 副檔名是外面來的：`x.constructor` 不能查到物件內建的東西
+  __proto__: null,
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',

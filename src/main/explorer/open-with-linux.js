@@ -47,6 +47,8 @@ function appDirs(env = process.env) {
   return [...new Set([dataHome, ...dataDirs, ...extra].map((d) => path.join(d, 'applications')))]
 }
 
+const ESCAPES = { s: ' ', n: '\n', t: '\t', r: '\r', '\\': '\\' }
+
 /** 解析 .desktop 的 [Desktop Entry] 區段（只取需要的鍵） */
 function parseDesktop(text, locale = 'zh_TW') {
   const entry = {}
@@ -57,7 +59,8 @@ function parseDesktop(text, locale = 'zh_TW') {
     if (line.startsWith('[')) { inMain = line === '[Desktop Entry]'; continue }
     if (!inMain) continue
     const eq = line.indexOf('=')
-    if (eq > 0) entry[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
+    // 規格的字串跳脫：\s \n \t \r \\
+    if (eq > 0) entry[line.slice(0, eq).trim()] = line.slice(eq + 1).trim().replace(/\\([sntr\\])/g, (_, c) => ESCAPES[c])
   }
   const lang = String(locale).split('.')[0]
   const name = entry[`Name[${lang}]`] || entry[`Name[${lang.split('_')[0]}]`] || entry.Name || ''
@@ -180,11 +183,12 @@ function expandExec(exec, files) {
     if (arg === '%F' || arg === '%U') { out.push(...(arg === '%F' ? files : uris)); used = true; continue }
     if (arg === '%f' || arg === '%u') { if (files[0]) out.push(arg === '%f' ? files[0] : uris[0]); used = true; continue }
     if (/^%[ickdDnNvm]$/.test(arg)) continue
-    const replaced = arg.replace(/%([fFuU%])/g, (m, c) => {
+    const replaced = arg.replace(/%([fFuU%ickdDnNvm])/g, (m, c) => {
       if (c === '%') return '%'
+      if (!'fFuU'.includes(c)) return ''
       used = true
       return c === 'f' || c === 'F' ? (files[0] || '') : (uris[0] || '')
-    }).replace(/%[ickdDnNvm]/g, '')
+    })
     if (replaced) out.push(replaced)
   }
   if (!used) out.push(...files)

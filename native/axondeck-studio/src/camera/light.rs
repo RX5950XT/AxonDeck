@@ -65,31 +65,42 @@ fn verdict((mean, burnt): (f32, f32)) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn measures_half_burnt() {
-        let mut image = Image::new(640, 360);
-        for (i, pixel) in image.data.iter_mut().enumerate() {
-            *pixel = [if i % 640 < 320 { 255 } else { 45 }; 4];
-        }
-        assert_eq!(measure(&image), (150.0, 0.5));
-        assert_eq!(verdict(measure(&image)), -1);
-    }
-
-    /// 就算太亮、太暗輪流出現，也會越換越慢
-    #[test]
-    fn never_keeps_flickering() {
-        let (mut meter, start) = (Meter::new(), Instant::now());
-        let (mut side, mut changes) = (-1, 0);
-        for ms in (0..600_000).step_by(33) {
-            if meter.decide(side, start + Duration::from_millis(ms)) != 0 {
-                side = -side;
-                changes += 1;
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+        /// 白掉的佔幾成就量出幾成；拍暗、拍亮不會搞反
+        #[test]
+        fn measures_what_is_there(columns in 0usize..=80, dark in 0u8..BURNT, flat: u8) {
+            let mut image = Image::new(640, 64);
+            for (i, pixel) in image.data.iter_mut().enumerate() {
+                *pixel = [if i % 640 < columns * 8 { 255 } else { dark }; 4];
             }
+            let share = columns as f32 / 80.0;
+            let (mean, burnt) = measure(&image);
+            prop_assert!((burnt - share).abs() < 1e-3 && (mean - (255.0 * share + f32::from(dark) * (1.0 - share))).abs() < 0.1);
+            image.data.fill([flat; 4]);
+            let wanted = if flat >= BURNT { -1 } else { i32::from(f32::from(flat) < TOO_DARK) };
+            prop_assert_eq!(verdict(measure(&image)), wanted);
         }
-        assert!(changes < 11, "{changes}");
-        // 一閃而過的亮度不算
-        let mut meter = Meter::new();
-        assert!((0..100).all(|i| meter.decide(if i % 20 < 10 { -1 } else { 0 }, start + Duration::from_millis(i * 33)) == 0));
+
+        /// 燈光怎麼亂閃，鏡頭都越換越慢，不會一直跟著閃
+        #[test]
+        fn never_keeps_flickering(lights in prop::collection::vec((-1i32..=1, 1u64..20_000), 1..80), chase: bool) {
+            let (mut meter, start) = (Meter::new(), Instant::now());
+            let (mut now, mut side, mut changes) = (0u64, 1, 0u32);
+            for (light, lasts) in lights {
+                for _ in 0..lasts / 33 {
+                    now += 33;
+                    // chase＝每換一次就變成另一個極端
+                    let turn = meter.decide(if chase { side } else { light }, start + Duration::from_millis(now));
+                    if turn != 0 {
+                        side = -side;
+                        changes += 1;
+                    }
+                }
+            }
+            prop_assert!(changes == 0 || FIRST_WAIT.as_millis() as u64 * ((1 << changes) - 1) <= now, "{now} 毫秒換了 {changes} 次");
+        }
     }
 }

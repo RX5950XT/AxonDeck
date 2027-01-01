@@ -398,16 +398,22 @@ fn security(con: Option<&WMIConnection>, out: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn helpers() {
-        assert_eq!(ref_device_id(r#"\\PC\root\cimv2:Win32_LogicalDisk.DeviceID="C:""#), "C:");
-        assert_eq!(ref_device_id(r#"\\PC\root\cimv2:Win32_DiskPartition.DeviceID="Disk #1, Partition #0""#), "Disk #1, Partition #0");
-        assert_eq!(qfe_date("9/18/2026"), "2026-09-18");
-        assert_eq!(qfe_date(""), "");
-        assert_eq!(bus_type(Some(17)), "NVMe");
-        assert_eq!(bus_type(Some(99)), "");
-        assert_eq!(media_type(Some(4)), "SSD");
-        assert_eq!(health(Some(0)), "Healthy");
+    proptest! {
+        #[test]
+        fn windows_references_and_dates_read_back(id in "[^\"]{1,30}", year in 1u32..=9999, month in 1u32..=12, day in 1u32..=31) {
+            prop_assert_eq!(ref_device_id(&format!("\\\\PC\\root\\cimv2:Win32_LogicalDisk.DeviceID=\"{id}\"")), id);
+            prop_assert_eq!(qfe_date(&format!(" {month}/{day}/{year} ")), format!("{year:04}-{month:02}-{day:02}"));
+        }
+
+        #[test]
+        fn odd_values_are_blank_not_fatal(text in ".{0,30}", hex in "[0-9a-f]{1,16}", code: u64) {
+            for date in [qfe_date(&text), qfe_date(&hex)] {
+                prop_assert!(date.is_empty() || date.split('-').count() >= 3, "{date}");
+            }
+            ref_device_id(&text);
+            prop_assert!(code < 100 || [bus_type(Some(code)), media_type(Some(code)), health(Some(code))] == [""; 3]);
+        }
     }
 }

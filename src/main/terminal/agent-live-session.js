@@ -3,6 +3,7 @@ const path = require('node:path')
 const fs = require('../raw-fs').promises
 const { dataPaths } = require('../workspace/agent-formats')
 const { isAgentSessionId } = require('./store')
+const { pathKey } = require('../path-inside')
 
 async function grokSession(process, cwd, home) {
   let rows
@@ -11,7 +12,7 @@ async function grokSession(process, cwd, home) {
   if (!Array.isArray(rows) || !cwd) return ''
   const started = Date.parse(process.StartedAt)
   const matches = rows.filter(row => row?.pid === process.ProcessId && typeof row.cwd === 'string'
-    && path.resolve(row.cwd).toLowerCase() === path.resolve(cwd).toLowerCase()
+    && pathKey(path.resolve(row.cwd)) === pathKey(path.resolve(cwd))
     && isAgentSessionId('grok', row.session_id) && Number.isFinite(Date.parse(row.opened_at))
     && Number.isFinite(started) && Date.parse(row.opened_at) >= started - 1000)
     .sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at))
@@ -54,8 +55,8 @@ async function agyLastConversation(cwd, home) {
   try { map = JSON.parse(await fs.readFile(path.join(home, 'cache', 'last_conversations.json'), 'utf8')) }
   catch (error) { if (error.code === 'ENOENT' || error instanceof SyntaxError) return ''; throw error }
   if (!map || typeof map !== 'object' || Array.isArray(map)) return ''
-  const wanted = path.resolve(cwd).toLowerCase()
-  const ids = Object.entries(map).filter(([dir, id]) => typeof dir === 'string' && path.resolve(dir).toLowerCase() === wanted && isAgentSessionId('agy', id)).map(([, id]) => id)
+  const wanted = pathKey(path.resolve(cwd))
+  const ids = Object.entries(map).filter(([dir, id]) => typeof dir === 'string' && pathKey(path.resolve(dir)) === wanted && isAgentSessionId('agy', id)).map(([, id]) => id)
   return new Set(ids).size === 1 ? ids[0] : ''
 }
 

@@ -80,13 +80,15 @@ pub fn run() -> i32 {
 mod tests {
     use super::*;
 
+    /// 讀到的指令列裡有每一個啟動參數，時間是 JS 讀得懂的格式
     #[test]
-    fn reads_own_command_line_and_start() {
+    fn command_line_has_every_argument() {
         let me = std::process::id();
         let line = command_line(me).expect("自己的指令列一定讀得到");
-        assert!(line.to_lowercase().contains("axondeck_probe"), "{line}");
-        let p = procs::snapshot(&mut Vec::new()).into_iter().find(|p| p.pid == me).unwrap();
-        let at = started_at(p.create_time).unwrap();
-        assert!(at.ends_with('Z') && at.len() == 24, "{at}");
+        assert!(std::env::args().all(|arg| line.contains(&arg)), "{line}");
+        for process in procs::snapshot(&mut Vec::new()).iter().filter(|p| p.create_time > 0) {
+            let at = started_at(process.create_time).unwrap();
+            assert!(chrono::DateTime::parse_from_rfc3339(&at).is_ok(), "{at}");
+        }
     }
 }

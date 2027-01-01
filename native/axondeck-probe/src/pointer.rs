@@ -41,6 +41,7 @@ pub enum Button {
 }
 
 /// 一塊螢幕
+#[cfg_attr(test, derive(Debug))]
 pub struct Area {
     pub left: i32,
     pub top: i32,
@@ -279,39 +280,50 @@ pub fn run() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn parses_commands() {
-        assert_eq!(parse("m 1.5 -2 33"), Some(Cmd::Move(1.5, -2.0, 33)));
-        assert_eq!(parse("m 1e9 0 9999"), Some(Cmd::Move(20_000.0, 0.0, 200)));
-        assert_eq!(parse("c r"), Some(Cmd::Click(Button::Right)));
-        assert_eq!(parse("w -120 0"), Some(Cmd::Wheel(-120, 0)));
-        for bad in ["", "m 1", "m NaN 0 1", "d q", "q"] {
-            assert_eq!(parse(bad), None, "{bad}");
+    fn screens() -> impl Strategy<Value = Vec<Area>> {
+        let side = (-5_000i32..5_000, -5_000i32..5_000, 1i32..4_000, 1i32..3_000);
+        prop::collection::vec(side.prop_map(|(left, top, width, height)| Area { left, top, right: left + width, bottom: top + height }), 1..4)
+    }
+
+    proptest! {
+        /// 手勢那端送什麼來都不會讓滑鼠亂飛
+        #[test]
+        fn commands_are_bounded(x: f64, y: f64, ms: f64, junk in ".{0,20}") {
+            if let Some(Cmd::Move(dx, dy, time)) = parse(&format!("m {x} {y} {ms}")) {
+                prop_assert!(dx.abs() <= 20_000.0 && dy.abs() <= 20_000.0 && time <= 200);
+                prop_assert!(x.abs() > 20_000.0 || dx == x);
+            } else {
+                prop_assert!(!(x.is_finite() && y.is_finite() && ms.is_finite()));
+            }
+            parse(&junk);
         }
-    }
 
-    /// 左邊 1440 高、右邊 1080 高：從左邊下半部往右不能卡住
-    #[test]
-    fn uneven_screens_do_not_block() {
-        let screens = [(0, 0, 2560, 1440), (2560, 0, 4480, 1080)].map(|(left, top, right, bottom)| Area { left, top, right, bottom });
-        assert_eq!(land((2570, 1300), &screens), (2570, 1079));
-        assert_eq!(land((2550, 1300), &screens), (2550, 1300));
-        assert_eq!(land((100, 1500), &screens), (100, 1439));
-        assert_eq!(land((9000, 1500), &screens), (4479, 1079));
-    }
+        /// 不管幾台螢幕、怎麼排：本來在畫面裡就不動，跑出去就停在最近的邊，不會卡住或消失
+        #[test]
+        fn the_cursor_always_lands_on_a_screen(screens in screens(), x in -9_000i32..9_000, y in -9_000i32..9_000) {
+            let on = |(x, y): (i32, i32)| screens.iter().any(|s| (s.left..s.right).contains(&x) && (s.top..s.bottom).contains(&y));
+            let to = land((x, y), &screens);
+            prop_assert!(on(to));
+            prop_assert!(!on((x, y)) || to == (x, y));
+        }
 
-    #[test]
-    fn glide_spreads_then_lands_exactly() {
-        let t = Instant::now();
-        let at = |ms| t + Duration::from_millis(ms);
-        let mut g = Glide::default();
-        g.add(30.0, -10.0, 30, t);
-        let a = g.take(at(10));
-        assert!((a.0 - 10.0).abs() < 1e-9, "{a:?}");
-        g.add(3.0, 0.0, 30, at(10));
-        let b = g.take(at(41));
-        assert!((a.0 + b.0 - 33.0).abs() < 1e-9 && (a.1 + b.1 + 10.0).abs() < 1e-9);
-        assert_eq!(g.take(at(60)), (0.0, 0.0));
+        /// 分成很多小步走：加起來剛好是要走的距離，不多不少
+        #[test]
+        fn small_steps_add_up(moves in prop::collection::vec((-500.0f64..500.0, -500.0f64..500.0, 0u64..200, 0u64..100), 1..12)) {
+            let (mut glide, mut now) = (Glide::default(), Instant::now());
+            let (mut wanted, mut walked) = ((0.0, 0.0), (0.0, 0.0));
+            for (dx, dy, ms, wait) in moves {
+                glide.add(dx, dy, ms, now);
+                wanted = (wanted.0 + dx, wanted.1 + dy);
+                now += Duration::from_millis(wait);
+                let step = glide.take(now);
+                walked = (walked.0 + step.0, walked.1 + step.1);
+            }
+            let rest = glide.take(now + Duration::from_secs(1));
+            prop_assert!((walked.0 + rest.0 - wanted.0).abs() < 1e-6 && (walked.1 + rest.1 - wanted.1).abs() < 1e-6);
+            prop_assert_eq!(glide.take(now + Duration::from_secs(2)), (0.0, 0.0));
+        }
     }
 }

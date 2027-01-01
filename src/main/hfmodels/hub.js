@@ -270,6 +270,8 @@ async function peekFile(repoId, filePath, options = {}) {
     const total = Number(range.split('/')[1])
       || (response.status === 200 ? Number(response.headers?.get?.('content-length')) : 0) || buffer.length
     return { buffer: buffer.subarray(0, bytes), totalBytes: total }
+  } catch (error) {
+    throw error instanceof UsageError ? error : new UsageError('NETWORK_ERROR', '無法連線 Hugging Face')
   } finally {
     clearTimeout(timer)
   }
@@ -396,7 +398,18 @@ function stripFrontMatter(text) {
   return after < 0 ? '' : text.slice(after + 1).replace(/^\s+/, '')
 }
 
+/**
+ * 可以給使用者看的錯誤訊息：只放行我們自己寫的中文句子。連線、檔案系統的原始錯誤是英文，
+ * 還可能帶網址與路徑，一律換成 `fallback`。
+ * @param {any} error @param {string} fallback
+ */
+function publicMessage(error, fallback) {
+  const ours = error instanceof UsageError || (error?.constructor === Error && !error.syscall && !error.errno)
+  return ours && /\p{Script=Han}/u.test(error.message) ? error.message : fallback
+}
+
 module.exports = {
+  publicMessage,
   isRepoId, isRepoPath, searchModels, repoParams, repoIsMoe, listFiles, pageBase, fileUrl, peekFile, modelCard, readme,
   htmlTablesToMarkdown, setToken, hasToken, authHeaders, HOST, PEEK_BYTES
 }

@@ -100,12 +100,18 @@ pub fn emit(arg: &str, proc_buf: &mut Vec<u8>, versions: &mut VersionCache) -> S
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn knows_itself() {
-        let pid = std::process::id();
-        let out = super::emit(&format!("{pid},x,4294967295"), &mut Vec::new(), &mut Default::default());
-        assert_eq!(out.lines().count(), 1, "{out}");
-        assert!(out.starts_with(&format!("I|{pid}|")));
-        assert!(out.contains("axondeck_probe"), "{out}");
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(8))]
+        /// 問的裡面夾雜亂寫的編號：找得到的各回一行，找不到的略過
+        #[test]
+        fn unknown_ids_are_skipped(before in "[a-z,-]{0,8}", after in "[a-z,-]{0,8}") {
+            let pid = std::process::id();
+            let out = super::emit(&format!("{before},{pid},{after},4294967295"), &mut Vec::new(), &mut Default::default());
+            prop_assert_eq!(out.lines().count(), 1, "{}", out);
+            let ours = format!("I|{pid}|");
+            prop_assert!(out.starts_with(&ours) && out.contains("axondeck_probe"), "{}", out);
+        }
     }
 }

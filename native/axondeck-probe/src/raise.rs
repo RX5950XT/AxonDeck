@@ -104,15 +104,25 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn new_process_wins_and_title_change_needs_reuse() {
-        let known = HashMap::from([(1, (10, "a".to_string()))]);
-        let fresh = HashMap::from([(1, (10, "a".to_string())), (2, (20, "n".to_string()))]);
-        assert_eq!(pick(&known, &fresh, &[], &mut None), Some(20));
-        let retitled = HashMap::from([(1, (10, "b".to_string()))]);
-        assert_eq!(pick(&known, &retitled, &[], &mut Some(HashMap::from([(1, "chrome".to_string())]))), None);
-        assert_eq!(pick(&known, &retitled, &["notepad".to_string()], &mut Some(HashMap::from([(1, "notepad".to_string())]))), Some(10));
-        assert_eq!(pick(&known, &known, &["notepad".to_string()], &mut None), None);
+    type Windows = HashMap<u32, (isize, String)>;
+    fn windows() -> impl Strategy<Value = Windows> {
+        prop::collection::hash_map(1u32..6, (1isize..4, "[ab]"), 0..5)
+    }
+
+    proptest! {
+        /// 抬的一定是新開的，或名單裡換了畫面的；別人的視窗不會被抬起來
+        #[test]
+        fn only_new_or_allowed_windows_are_raised(known in windows(), now in windows(), names in prop::collection::hash_map(1u32..6, "[xy]", 0..6), reuse in prop::collection::vec("[xy]", 0..2)) {
+            let fits = |pid: &u32, window: &(isize, String)| match known.get(pid) {
+                None => true,
+                Some(old) => old != window && names.get(pid).is_some_and(|name| reuse.contains(name)),
+            };
+            let allowed: Vec<isize> = now.iter().filter(|(pid, window)| fits(pid, window)).map(|(_, window)| window.0).collect();
+            let picked = pick(&known, &now, &reuse, &mut Some(names.clone()));
+            prop_assert_eq!(picked.is_some(), !allowed.is_empty());
+            prop_assert!(picked.is_none_or(|window| allowed.contains(&window)));
+        }
     }
 }

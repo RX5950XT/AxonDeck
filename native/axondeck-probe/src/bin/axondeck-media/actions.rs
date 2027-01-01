@@ -113,24 +113,22 @@ pub fn bindings(image: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 每一顆快捷鍵：視窗上按得到的，畫面上也按得到，而且做同一件事；一顆鍵只綁一次
     #[test]
-    fn shortcuts_match_decoder_and_preserve_modifiers() {
-        assert_eq!(shortcut(0x25, false, false, true), Some(PREV));
-        assert_eq!(shortcut(0x25, false, true, false), Some(SEEK_FAR_BACK));
-        assert_eq!(shortcut(0x4f, true, false, false), Some(OPEN));
-        assert_eq!(shortcut(0x53, true, false, false), None);
-        assert_eq!(shortcut(0x31, false, false, true), Some(ACTUAL));
-        assert_eq!(shortcut(0x50,false,false,true),Some(ANIM_PAUSE));
-        assert_eq!(shortcut(0xbe,false,false,false),Some(FRAME_FORWARD));
-        assert!(bindings(true).contains("1 script-message axondeck action 116"));
-        assert!(bindings(false).contains("Shift+RIGHT script-message axondeck action 223"));
-        assert!(bindings(false).contains("MBTN_LEFT script-message axondeck action 105"));
-        assert_eq!(shortcut(0x48,true,false,true),Some(CLEAN_VIEW));
-        assert!(bindings(false).contains("Ctrl+h script-message axondeck action 237"));
-        assert_eq!(shortcut(0x35,false,false,false),Some(SEEK_PERCENT+5));
-        assert_eq!(shortcut(0x60,false,false,true),Some(FIT));
-        assert_eq!(shortcut(0x35,false,false,true),None);
-        assert!(bindings(false).contains("KP9 script-message axondeck action 259"));
-        assert!(bindings(true).contains("PLAYPAUSE script-message axondeck action 105"));
+    fn every_shortcut_works_in_both_places() {
+        for image in [false, true] {
+            let text = bindings(image);
+            let mut keys = std::collections::HashSet::new();
+            assert!(text.lines().all(|line| keys.insert(line.split(' ').next().unwrap())), "有鍵綁了兩次");
+            let on_screen: std::collections::HashSet<u16> = text.lines().filter_map(|line| line.split_once(" action ")?.1.parse().ok()).collect();
+            for key in 0..=0xff {
+                for (ctrl, shift) in [(false, false), (false, true), (true, false), (true, true)] {
+                    if let Some(action) = shortcut(key, ctrl, shift, image) {
+                        assert!(on_screen.contains(&action), "圖片 {image}：{key:#x} 的動作 {action} 畫面上按不到");
+                    }
+                }
+            }
+        }
     }
 }

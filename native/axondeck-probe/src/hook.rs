@@ -94,30 +94,28 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+    use windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT_FLAGS;
 
-    #[test]
-    fn keys() {
-        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(parse_key(&a(&[])), VK_RMENU);
-        assert_eq!(parse_key(&a(&["--key", "0x1B"])), 0x1B);
-        assert_eq!(parse_key(&a(&["--key", "165"])), 165);
-        assert_eq!(parse_key(&a(&["--key", "0x100"])), VK_RMENU);
-        assert_eq!(parse_key(&a(&["--key", "abc"])), VK_RMENU);
-    }
+    proptest! {
+        /// 十進位、十六進位都認得；寫什麼怪東西都還是一顆有效的鍵
+        #[test]
+        fn any_setting_gives_a_real_key(key in 1u32..=255, junk in prop::collection::vec(".{0,6}", 0..4)) {
+            let read = |text: String| parse_key(&["--key".to_string(), text]);
+            prop_assert_eq!((read(format!("{key}")), read(format!("0x{key:x}")), read(format!("0X{key:X}"))), (key, key, key));
+            prop_assert!((1..=255).contains(&parse_key(&junk)));
+            prop_assert_eq!(read(format!("{}", key + 255)), VK_RMENU);
+        }
 
-    /// 回呼本身：熱鍵吞掉（回 1）、注入的放行、Esc 放行
-    #[test]
-    fn swallow_rules() {
-        use windows::Win32::UI::WindowsAndMessaging::KBDLLHOOKSTRUCT_FLAGS;
-        let call = |vk: u32, flags: u32, msg: u32| {
-            let data = KBDLLHOOKSTRUCT { vkCode: vk, flags: KBDLLHOOKSTRUCT_FLAGS(flags), ..Default::default() };
-            unsafe { callback(0, WPARAM(msg as usize), LPARAM(&data as *const _ as isize)) }.0
-        };
-        HOTKEY.store(VK_RMENU, Ordering::Relaxed);
-        assert_eq!(call(VK_RMENU, 0, WM_SYSKEYDOWN), 1);
-        assert_eq!(call(VK_RMENU, 0, WM_KEYUP), 1);
-        assert_ne!(call(VK_RMENU, LLKHF_INJECTED.0, WM_KEYDOWN), 1);
-        assert_ne!(call(VK_ESCAPE, 0, WM_KEYDOWN), 1);
-        assert_ne!(call(0x41, 0, WM_KEYDOWN), 1);
+        /// 只吞使用者自己按的那顆熱鍵；別的鍵、程式模擬的按鍵一律放行
+        #[test]
+        fn only_the_hotkey_is_swallowed(key in 1u32..=255, hotkey in 1u32..=255, same: bool, injected: bool, msg in prop::sample::select(vec![WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP])) {
+            HOTKEY.store(hotkey, Ordering::Relaxed);
+            let key = if same { hotkey } else { key };
+            let flags = KBDLLHOOKSTRUCT_FLAGS(if injected { LLKHF_INJECTED.0 } else { 0 });
+            let data = KBDLLHOOKSTRUCT { vkCode: key, flags, ..Default::default() };
+            let swallowed = unsafe { callback(0, WPARAM(msg as usize), LPARAM(&data as *const _ as isize)) }.0 == 1;
+            prop_assert_eq!(swallowed, key == hotkey && !injected);
+        }
     }
 }

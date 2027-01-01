@@ -636,7 +636,7 @@ async function install(repoId, variantId) {
     }).finally(() => { autoTunePending-- })
     return { id: variant.id, bytes: result.bytes }
   } catch (error) {
-    emit({ type: 'install-failed', id: variant.id, message: error?.message || '下載失敗' })
+    emit({ type: 'install-failed', id: variant.id, message: hub.publicMessage(error, '下載失敗，請檢查網路後再試') })
     throw error
   } finally {
     installs.delete(variant.id)

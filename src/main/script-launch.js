@@ -16,6 +16,7 @@ const path = require('path')
 const { spawn } = require('child_process')
 const net = require('net')
 const rawFs = require('./raw-fs').promises
+const { isInside } = require('./path-inside')
 const { powershellExe, psQuote } = require('./powershell')
 
 const START_FLAG = '--axondeck-start'
@@ -182,14 +183,21 @@ async function posixTerminalCommand(file, project, run) {
 async function terminalCommand(file, project, run) {
   if (!/\.(bat|cmd|ps1|sh|zsh|command|desktop)$/i.test(file) || /[\r\n]/.test(file)) throw new Error('不支援的啟動腳本')
   if (process.platform === 'linux') return posixTerminalCommand(file, project, run)
+  if (process.platform === 'darwin' && !/\.(sh|zsh|command)$/i.test(file)) {
+    throw Object.assign(new Error('UNSUPPORTED_SCRIPT'), { userMessage: 'macOS 只能在終端機執行 .sh、.zsh、.command；.bat／.cmd／.ps1 是 Windows 腳本' })
+  }
   const { target, env, exeArgs } = await prepareLaunch(file, project, run)
-  if (process.platform !== 'win32') {
+  if (process.platform === 'darwin') {
+    // .command 比照 Finder 照它自己的 shebang 跑；沒有執行權限才交給 bash
+    const shell = /\.zsh$/i.test(file) ? '/bin/zsh' : '/bin/bash'
+    const direct = /\.command$/i.test(file) ? `[ -x ${shQuote(target)} ] && exec ${shQuote(target)}` : ':'
     const lines = [
       '#!/bin/sh',
       ...Object.entries(env).map(([k, v]) => `export ${k}=${shQuote(v)}`),
       'unset ELECTRON_RUN_AS_NODE',
       `cd ${shQuote(path.dirname(file))} || exit 1`,
-      /\.zsh$/i.test(file) ? `exec /bin/zsh ${shQuote(target)}` : `exec /bin/sh ${shQuote(target)}`
+      direct,
+      `exec ${shell} ${shQuote(target)}`
     ]
     await fs.promises.mkdir(TEMP_DIR, { recursive: true })
     pruneTemp()
@@ -332,17 +340,13 @@ async function launchScript(file) {
 }
 
 /**
- * 路徑屬於哪個專案（最長的根目錄優先，不分大小寫）；不在任何專案裡回空字串
+ * 路徑屬於哪個專案（最長的根目錄優先）；不在任何專案裡回空字串
  * @param {Array<{ id: string, path: string }>} projects
  * @param {string} file
  */
 function projectIdOf(projects, file) {
-  const norm = (p) => path.resolve(p).toLowerCase()
-  // 磁碟根（`d:\`）本身就以分隔符結尾，不能再補一個
-  const prefix = (p) => (norm(p).endsWith(path.sep) ? norm(p) : norm(p) + path.sep)
-  const target = norm(file)
   const hit = projects
-    .filter((p) => p?.path && (target.startsWith(prefix(p.path)) || target === norm(p.path)))
+    .filter((p) => p?.path && isInside(p.path, file))
     .sort((a, b) => b.path.length - a.path.length)[0]
   return hit?.id || ''
 }

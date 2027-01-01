@@ -16,6 +16,7 @@ const fsp = require('../raw-fs').promises
 const path = require('path')
 const { removeTreeSync } = require('../safe-rm')
 const { fail } = require('../user-error')
+const { isInside, pathKey } = require('../path-inside')
 const { deleteError } = require('../delete-reason')
 const { decode, encode, encodingOfBom } = require('../text-encoding')
 
@@ -484,7 +485,7 @@ async function renameEntry(root, relPath, rawName) {
   const next = resolveIn(root, path.join(path.dirname(toRel(root, full)), name))
   if (next === full) return { rel: toRel(root, full) }
   // 大小寫別名可以改；若目錄區分大小寫、確實有另一筆同名項目，仍拒絕覆蓋。
-  if (fs.existsSync(next) && (next.toLowerCase() !== full.toLowerCase()
+  if (fs.existsSync(next) && (pathKey(next) !== pathKey(full)
     || fs.readdirSync(path.dirname(full)).includes(name))) throw fail('EXISTS', '這個名字已經有東西了')
   try {
     await fsp.rename(full, next)
@@ -528,7 +529,7 @@ async function moveEntry(root, fromRel, toRelDir) {
     throw fail('BAD_PATH', '目的地不存在')
   }
   if (!stat.isDirectory()) throw fail('BAD_PATH', '只能放進資料夾裡')
-  if (isIntoSelf(from, dir)) {
+  if (isInside(from, dir)) {
     throw fail('BAD_PATH', '不能把資料夾搬進它自己底下')
   }
   const next = path.join(dir, path.basename(from))
@@ -625,17 +626,6 @@ async function resolveSource(raw) {
 }
 
 /**
- * @param {string} from
- * @param {string} dir
- * @returns {boolean}
- */
-function isIntoSelf(from, dir) {
-  const a = path.resolve(from).toLowerCase()
-  const b = path.resolve(dir).toLowerCase()
-  return Boolean(a) && (b === a || b.startsWith(a + path.sep))
-}
-
-/**
  * 預先量檔數與總量；超過上限整批拒絕，一個都不複製。
  * @param {string} full
  * @param {{ files: number, bytes: number }} acc
@@ -727,7 +717,7 @@ async function importDropped(root, relDir, sourcePaths) {
   }
   const acc = { files: 0, bytes: 0 }
   for (const from of sources) {
-    if (isIntoSelf(from, dir)) throw fail('BAD_PATH', '不能把資料夾複製進它自己底下')
+    if (isInside(from, dir)) throw fail('BAD_PATH', '不能把資料夾複製進它自己底下')
     await measureEntry(from, acc)
   }
   const rels = []

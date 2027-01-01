@@ -459,109 +459,131 @@ impl Eyes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    fn spot(left: f32, score: f32) -> Spot {
-        Spot { area: Area { left, top: 0.0, right: left + 100.0, bottom: 100.0 }, score, sure: false }
+    fn spot(left: f32, size: f32, score: f32) -> Spot {
+        Spot { area: Area { left, top: 0.0, right: left + size, bottom: size }, score, sure: false }
+    }
+    /// 跟了一陣子、但找手的模型很久沒確認過的手
+    fn known(left: f32, size: f32) -> Hand {
+        Hand { missed: Some(0), vouched: Instant::now() - FORGET_AFTER, ..Hand::new(&spot(left, size, 0.5)) }
+    }
+    fn joints(left: f32, size: f32, bend: f32) -> Joints {
+        std::array::from_fn(|i| [left + size * (0.1 * i as f32 + bend * (i % 4) as f32), size * 0.08 * (i % 5) as f32, 0.15])
     }
 
-    fn known(left: f32) -> Hand {
-        Hand { missed: Some(0), vouched: Instant::now() - FORGET_AFTER, ..Hand::new(&spot(left, 0.5)) }
-    }
+    proptest! {
+        /// 看起來不太像的不會變成手；像的各跟各的，同一隻不會跟兩次
+        #[test]
+        fn only_clear_spots_start_a_hand(size in 50.0f32..300.0, scores in prop::collection::vec(0.0f32..1.0, 0..6)) {
+            let spots: Vec<Spot> = scores.iter().enumerate().flat_map(|(i, score)| {
+                let left = i as f32 * size * 3.0;
+                [spot(left, size, *score), spot(left + size * 0.05, size, score * 0.9)]
+            }).collect();
+            let mut hands = Vec::new();
+            meet(&mut hands, spots);
+            prop_assert_eq!(hands.len(), scores.iter().filter(|score| **score >= NEW_HAND).count().min(MAX_TRIES));
+            let lefts: std::collections::HashSet<u32> = hands.iter().map(|hand| (hand.area.left / (size * 3.0)).round() as u32).collect();
+            prop_assert_eq!(lefts.len(), hands.len());
+        }
 
-    fn joints(left: f32, bend: f32) -> Joints {
-        std::array::from_fn(|i| [left + 10.0 * i as f32 + bend * (i % 4) as f32, 8.0 * (i % 5) as f32, 0.15])
-    }
+        /// 跟丟時模糊的線索可以幫忙找，但不能拿來保證那是手；沒跟丟的框不動
+        #[test]
+        fn a_faint_spot_helps_but_does_not_vouch(size in 50.0f32..300.0, off in 0.05f32..0.3, score in 0.0f32..NEW_HAND) {
+            let far = size * 5.0;
+            let mut hands = vec![Hand { missed: Some(1), ..known(0.0, size) }, known(far, size)];
+            let before = hands.clone();
+            meet(&mut hands, vec![spot(size * off, size, score), spot(far + size * off, size, 0.5)]);
+            prop_assert!(hands[0].square != before[0].square);
+            prop_assert_eq!((hands[0].vouched, hands[0].bar()), (before[0].vouched, LIKE_FORGOTTEN));
+            prop_assert!(hands[1].square == before[1].square);
+            prop_assert_eq!(hands[1].bar(), LIKE_SURE_HAND);
+        }
 
-    #[test]
-    fn a_faint_spot_never_starts_a_hand() {
-        let mut hands = Vec::new();
-        meet(&mut hands, vec![spot(0.0, 0.15), spot(300.0, 0.8), spot(310.0, 0.5)]);
-        assert_eq!(hands.iter().map(|h| h.area.left).collect::<Vec<_>>(), [300.0]);
-    }
+        /// 一直沒人看到就放掉；中間看到一次就重新算。看清楚過樣子的先留著
+        #[test]
+        fn a_hand_nobody_sees_is_dropped(size in 50.0f32..300.0, seen in prop::collection::vec(any::<bool>(), 1..12), clear: bool) {
+            let shape = clear.then(|| joints(0.0, size, 0.0));
+            let mut hands = vec![Hand { shape, ..known(0.0, size) }];
+            let mut missed = 0;
+            for seen in seen {
+                meet(&mut hands, if seen { vec![spot(0.0, size, 0.1)] } else { Vec::new() });
+                missed = if seen { 0 } else { missed + 1 };
+                let gone = missed >= EMPTY_CHECKS && !clear;
+                prop_assert_eq!(hands.is_empty(), gone);
+                if gone { break; }
+                prop_assert_eq!(hands[0].doubtful(), missed > 0);
+            }
+        }
 
-    #[test]
-    fn a_faint_spot_helps_a_lost_hand_but_does_not_vouch() {
-        let mut hands = vec![Hand { missed: Some(1), ..known(0.0) }, known(500.0)];
-        let before = hands.clone();
-        meet(&mut hands, vec![spot(20.0, 0.15), spot(520.0, 0.5)]);
-        assert_ne!(hands[0].square, before[0].square);
-        assert_eq!((hands[0].vouched, hands[0].bar()), (before[0].vouched, LIKE_FORGOTTEN));
-        assert_eq!((hands[1].square, hands[1].bar()), (before[1].square, LIKE_SURE_HAND));
-    }
+        /// 手抖一下看的範圍不動，真的移動才跟；認不出來的那幾張，繼續往同一個方向找
+        #[test]
+        fn the_window_follows_real_moves_only(size in 50.0f32..300.0, shake in -0.1f32..0.1, far in 0.3f32..1.5, left: bool) {
+            let at = |x: f32| Area { left: x, top: 0.0, right: x + size, bottom: size };
+            let far = if left { -far } else { far };
+            let mut hand = known(0.0, size);
+            hand.follow(at(0.0));
+            let window = hand.square;
+            hand.follow(at(shake * size));
+            prop_assert!(hand.square == window);
+            hand.follow(at(far * size));
+            let moved = hand.square;
+            prop_assert!((moved.x - window.x) * far > 0.0);
+            prop_assert!(hand.miss());
+            prop_assert!((hand.square.x - moved.x) * far > 0.0);
+        }
 
-    #[test]
-    fn a_hand_nobody_sees_any_more_is_dropped() {
-        let mut hands = vec![known(0.0)];
-        meet(&mut hands, Vec::new());
-        assert!(hands[0].doubtful());
-        meet(&mut hands, vec![spot(0.0, 0.15)]);
-        assert!(!hands[0].doubtful());
-        for left in [1, 1, 0] {
-            meet(&mut hands, Vec::new());
-            assert_eq!(hands.len(), left);
+        /// 找手的模型看不到時，樣子跟剛剛一樣才算同一隻手（移到哪都認得），完全不像的不算
+        #[test]
+        fn a_hand_is_known_by_its_shape(size in 50.0f32..300.0, to in -500.0f32..500.0, bend in 0.4f32..1.0, like in LIKE_SAME_HAND..1.0, unlike in 0.0f32..LIKE_SAME_HAND) {
+            let hand = Hand { shape: Some(joints(0.0, size, 0.0)), empty: EMPTY_CHECKS, ..known(0.0, size) };
+            prop_assert!(hand.owns(like, &joints(to, size, 0.0), false));
+            prop_assert!(!hand.owns(like, &joints(to, size, bend), false));
+            prop_assert!(!hand.owns(unlike, &joints(to, size, 0.0), false));
+        }
+
+        /// 找不到時先看前進的方向，再平均地看一圈
+        #[test]
+        fn looks_ahead_first_then_all_around(size in 50.0f32..300.0, angle in 0.0f32..6.28) {
+            let (ahead_x, ahead_y) = (angle.cos(), angle.sin());
+            let mut hand = Hand { drift: (ahead_x * 30.0, ahead_y * 30.0), ..known(0.0, size) };
+            let home = hand.around();
+            let ring: Vec<(f32, f32)> = (0..8).map(|_| hand.around()).map(|s| (s.x - home.x, s.y - home.y)).collect();
+            let ahead = |(x, y): (f32, f32)| x * ahead_x + y * ahead_y;
+            prop_assert!(ring.iter().all(|step| ahead(*step) <= ahead(ring[0]) + 0.1));
+            prop_assert!(ring.iter().any(|step| ahead(*step) < -0.9 * ahead(ring[0])));
+            prop_assert!(ring.iter().map(|s| s.0).sum::<f32>().abs() < 1.0 && ring.iter().map(|s| s.1).sum::<f32>().abs() < 1.0);
+        }
+
+        /// 大小合理的才像手；一條線、塞滿整個框、跑出畫面的都不是
+        #[test]
+        fn a_line_or_a_dot_is_not_a_hand(wide in 0.1f32..0.9, high in 0.1f32..0.9, thin in 0.0f32..FLAT, full in FULL..1.5) {
+            let frame = Image::new(1280, 720);
+            let window = Crop { x: 460.0, y: 180.0, width: 360.0, height: 360.0 };
+            let shaped = |x: f32, y: f32, w: f32, h: f32| {
+                let (w, h) = (w * window.width / 2.0, h * window.height / 2.0);
+                Area { left: x - w, top: y - h, right: x + w, bottom: y + h }.hand_shaped(window, &frame)
+            };
+            prop_assert!(shaped(640.0, 360.0, wide, high));
+            prop_assert!(!shaped(640.0, 360.0, wide, thin) && !shaped(640.0, 360.0, thin, high));
+            prop_assert!(!shaped(640.0, 360.0, full, high) && !shaped(640.0, 360.0, wide, full));
+            prop_assert!(!shaped(640.0, 730.0, wide, high) && !shaped(-10.0, 360.0, wide, high));
+        }
+
+        /// 只框到半隻也是同一隻；沒碰到的不是
+        #[test]
+        fn half_a_hand_is_the_same_hand(size in 50.0f32..300.0, part in 0.1f32..1.0, gap in 0.0f32..500.0) {
+            let whole = spot(0.0, size, 0.5).area;
+            let half = Area { right: size * part, ..whole };
+            prop_assert!(half.same(&whole) && whole.same(&half));
+            prop_assert!(!whole.same(&spot(size + gap, size, 0.5).area));
         }
     }
 
     #[test]
-    fn the_window_stays_put_until_the_hand_really_moves() {
-        let at = |x: f32| Area { left: x, top: 0.0, right: x + 100.0, bottom: 100.0 };
-        let mut hand = known(0.0);
-        hand.follow(at(0.0));
-        let window = hand.square;
-        hand.follow(at(4.0));
-        assert_eq!(hand.square, window);
-        hand.follow(at(60.0));
-        assert_ne!(hand.square, window);
-        // 認不出來的那幾張，框繼續往同一個方向走
-        let window = hand.square;
-        assert!(hand.miss());
-        assert!(hand.square.x > window.x + 40.0);
-    }
-
-    /// 找手的模型看不到、可信度又低時，樣子跟剛剛一樣才算
-    #[test]
-    fn a_hand_in_front_of_the_face_is_known_by_its_shape() {
-        let hand = Hand { shape: Some(joints(0.0, 0.0)), empty: EMPTY_CHECKS, ..known(0.0) };
-        assert!(hand.owns(0.15, &joints(300.0, 0.0), false));
-        assert!(!hand.owns(0.6, &joints(300.0, 40.0), false));
-        assert!(!hand.owns(0.05, &joints(300.0, 0.0), false));
-        let mut hands = vec![hand];
-        meet(&mut hands, Vec::new());
-        assert_eq!(hands.len(), 1);
-    }
-
-    #[test]
-    fn looks_ahead_first_then_all_around() {
-        let mut hand = Hand { drift: (30.0, 0.0), ..known(0.0) };
-        let spots: Vec<_> = (0..9).map(|_| hand.around()).collect();
-        assert!(spots[1].x > spots[0].x && spots[1].y == spots[0].y);
-        assert!(spots[1..].iter().any(|s| s.x < spots[0].x - 50.0));
-        assert!((spots[1..].iter().map(|s| s.x - spots[0].x).sum::<f32>()).abs() < 1.0);
-    }
-
-    #[test]
-    fn a_line_or_a_dot_is_not_a_hand() {
-        let frame = Image::new(1280, 720);
-        let window = Crop { x: 500.0, y: 300.0, width: 360.0, height: 360.0 };
-        let shaped = |left, top, right, bottom| Area { left, top, right, bottom }.hand_shaped(window, &frame);
-        assert!(shaped(600.0, 350.0, 760.0, 600.0));
-        assert!(!shaped(600.0, 710.0, 760.0, 711.0));
-        assert!(!shaped(600.0, 350.0, 600.0, 350.0));
-        assert!(!shaped(501.0, 301.0, 859.0, 659.0));
-        assert!(!shaped(600.0, 700.0, 760.0, 850.0));
-    }
-
-    #[test]
     fn a_blurry_moment_is_forgiven_only_after_it_was_a_hand() {
-        assert!(!Hand::new(&spot(0.0, 0.5)).miss());
-        let mut hand = known(0.0);
+        assert!(!Hand::new(&spot(0.0, 100.0, 0.5)).miss());
+        let mut hand = known(0.0, 100.0);
         assert_eq!((1..=PATIENCE).find(|_| !hand.miss()), Some(PATIENCE));
-    }
-
-    #[test]
-    fn half_a_hand_is_the_same_hand() {
-        let whole = spot(0.0, 0.5).area;
-        assert!(Area { right: 40.0, ..whole }.same(&whole));
-        assert!(!whole.same(&spot(80.0, 0.5).area));
     }
 }

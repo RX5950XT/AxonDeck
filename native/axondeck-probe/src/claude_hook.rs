@@ -168,70 +168,56 @@ pub fn run() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use std::io::Cursor;
 
-    #[test]
-    fn parse_keeps_only_the_small_fields() {
-        let raw = br#"{
-            "hook_event_name":"Notification",
-            "session_id":"11111111-2222-3333-4444-555555555555",
-            "transcript_path":"C:\\a\\11111111-2222-3333-4444-555555555555.jsonl",
-            "notification_type":"permission_prompt",
-            "tool_name":"Bash",
-            "source":"startup",
-            "reason":"ask",
-            "background_tasks":[{"id":"b1","type":"shell","status":"running","command":"secret cmd"},{"id":""}],
-            "prompt":"secret should not be copied"
-        }"#;
-        let rec = parse_record(raw, "t_ab", 42).unwrap();
-        assert_eq!(rec.v, 1);
-        assert_eq!(rec.terminal_id, "t_ab");
-        assert_eq!(rec.event, "Notification");
-        assert_eq!(rec.session_id, "11111111-2222-3333-4444-555555555555");
-        assert_eq!(rec.notification_type, "permission_prompt");
-        assert_eq!(rec.tool_name, "Bash");
-        assert_eq!(rec.source, "startup");
-        assert_eq!(rec.reason, "ask");
-        assert_eq!(rec.tasks, ["shell:b1"]);
-        assert!(rec.transcript_path.ends_with(".jsonl"));
-        let text = serde_json::to_string(&rec).unwrap();
-        assert!(!text.contains("secret"));
-        assert!(parse_record(b"not-json", "t_ab", 1).is_none());
-        assert!(parse_record(b"{}", "t_ab", 1).is_none());
+    proptest! {
+        /// 使用者打的字、指令內容一個字都不落盤；要留的欄位原樣留下
+        #[test]
+        fn only_the_small_fields_are_kept(event in "[A-Za-z]{1,20}", session in "[a-f0-9-]{0,36}", secret in "秘密[a-z]{6}", at: u64, kinds in prop::collection::vec("[a-z]{1,8}", 0..5)) {
+            let tasks: Vec<_> = kinds.iter().map(|kind| serde_json::json!({ "id": "b1", "type": kind, "command": secret })).collect();
+            let raw = serde_json::json!({ "hook_event_name": event, "session_id": session, "prompt": secret, "tool_input": { "command": secret }, "background_tasks": tasks });
+            let record = parse_record(raw.to_string().as_bytes(), "t_ab", at).unwrap();
+            prop_assert_eq!((&record.event, &record.session_id, record.at), (&event, &session, at));
+            prop_assert_eq!(&record.tasks, &kinds.iter().map(|kind| format!("{kind}:b1")).collect::<Vec<_>>());
+            prop_assert!(!serde_json::to_string(&record).unwrap().contains(&secret));
+        }
+
+        #[test]
+        fn garbage_is_dropped_not_fatal(raw in prop::collection::vec(any::<u8>(), 0..80)) {
+            prop_assert!(parse_record(&raw, "t_ab", 1).is_none_or(|record| !record.event.is_empty()));
+        }
+
+        /// 編號會變成檔名：只有英數、底線、減號能過；背景工作一律不寫
+        #[test]
+        fn ids_cannot_escape_the_folder(good in "[A-Za-z0-9_-]{1,80}", bad in "[^A-Za-z0-9_-]", job in ".{1,8}") {
+            prop_assert!(!should_drop(&good, "") && should_drop(&good, &job));
+            prop_assert!(should_drop(&format!("{good}{bad}"), "") && should_drop("", "") && should_drop(&"t".repeat(81), ""), "編號");
+        }
+
+        /// 超過上限整筆不要，但一定讀完（不然 Claude 會卡住）
+        #[test]
+        fn input_is_always_read_to_the_end(data in prop::collection::vec(any::<u8>(), 0..20_000), max in 0usize..20_000) {
+            let mut input = Cursor::new(data.clone());
+            prop_assert_eq!(read_capped(&mut input, max).ok(), (data.len() <= max).then_some(data.clone()));
+            prop_assert_eq!(input.position() as usize, data.len());
+        }
     }
 
-    #[test]
-    fn guards_drop_bad_id_and_background_jobs() {
-        assert!(should_drop("", ""));
-        assert!(should_drop("../x", ""));
-        assert!(should_drop(&"t".repeat(81), ""));
-        assert!(should_drop("t_ok", "C:\\jobs\\1"));
-        assert!(should_drop("t_ok", " "));
-        assert!(!should_drop("t_ok-1", ""));
-        assert!(valid_terminal_id("t_abc"));
-    }
-
-    #[test]
-    fn capped_read_discards_the_oversize_payload() {
-        let mut small = Cursor::new(b"abc".to_vec());
-        assert_eq!(read_capped(&mut small, 4).unwrap(), b"abc");
-        let mut big = Cursor::new(vec![b'a'; 8]);
-        assert!(read_capped(&mut big, 4).is_err());
-        assert_eq!(big.position(), 8, "超過上限也要把剩下的讀完");
-    }
-
-    #[test]
-    fn write_renames_tmp_away() {
-        let dir = std::env::temp_dir().join(format!("vi-hook-{}-write", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let rec = parse_record(br#"{"hook_event_name":"Stop","session_id":"abc"}"#, "t_ab", 7).unwrap();
-        let path = write_record(&dir, &rec, 1_700_000_000_000, 99).unwrap();
-        assert_eq!(path.file_name().unwrap(), "1700000000000-99.json");
-        assert!(!dir.join("1700000000000-99.json.tmp").exists());
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(text.contains("\"event\":\"Stop\""));
-        assert!(text.contains("\"terminalId\":\"t_ab\""));
-        assert!(text.contains("\"at\":7"));
-        let _ = std::fs::remove_dir_all(&dir);
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+        /// 資料夾裡只看得到寫完的檔
+        #[test]
+        fn records_appear_whole(event in "[A-Za-z]{1,20}", millis: u64, pid: u32) {
+            let dir = std::env::temp_dir().join(format!("vi-hook-{}-write", std::process::id()));
+            let record = parse_record(serde_json::json!({ "hook_event_name": event }).to_string().as_bytes(), "t_ab", 7).unwrap();
+            let path = write_record(&dir, &record, millis, pid).unwrap();
+            let names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.path()).collect();
+            let back: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            std::fs::remove_dir(&dir).unwrap();
+            prop_assert_eq!(names, vec![path]);
+            prop_assert_eq!(back["event"].as_str(), Some(event.as_str()));
+        }
     }
 }

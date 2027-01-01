@@ -163,12 +163,11 @@ async function trashNative(full) {
   const body = encodeTrashInfo(full, Date.now())
   await fsp.writeFile(infoPath, body, 'utf8')
   try {
-    await fsp.rename(full, dest)
+    await paths.moveTree(full, dest)
   } catch (error) {
-    try { await fsp.rm(infoPath, { force: true }) } catch { /* 清半套 */ }
-    // 跨檔案系統：複製再刪
-    await fsp.cp(full, dest, { recursive: true, errorOnExist: true })
-    await paths.removeLinkOrTree(full)
+    // 內容已經在垃圾桶裡（只是原檔刪不乾淨）就留著紀錄，不然清單看不到、也還原不了
+    if (!fs.existsSync(dest)) await fsp.rm(infoPath, { force: true }).catch(() => undefined)
+    throw error
   }
 }
 
@@ -222,17 +221,6 @@ function parseKey(recycleKey) {
   }
 }
 
-/** 垃圾桶在家目錄，原本的位置可能在另一顆磁碟：搬不過去就複製完再刪 */
-async function moveBack(from, dest) {
-  try {
-    await fsp.rename(from, dest)
-  } catch (error) {
-    if (error?.code !== 'EXDEV') throw error
-    await fsp.cp(from, dest, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true, preserveTimestamps: true })
-    await paths.removeLinkOrTree(from)
-  }
-}
-
 async function restore(recycleKey) {
   const loc = parseKey(recycleKey)
   let text
@@ -272,7 +260,7 @@ async function restore(recycleKey) {
   }
   paths.resolveAbs(dest)
   try {
-    await moveBack(loc.rPath, dest)
+    await paths.moveTree(loc.rPath, dest)
     await fsp.rm(loc.iPath, { force: true })
   } catch {
     throw paths.fail('RESTORE_FAILED', '還原失敗')

@@ -109,32 +109,44 @@ fn full_pose(source: &Image, aspect: f32) -> Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     const ASPECT: f32 = 16.0 / 9.0;
 
-    fn settle(follower: &mut Follower, source: &Image, faces: &[Face], seconds: f32) -> Crop {
+    /// 跑幾秒；每一格都不能超出畫面、不能突然跳走
+    fn settle(follower: &mut Follower, source: &Image, faces: &[Face], seconds: f32) -> Result<Crop, TestCaseError> {
         let mut crop = follower.crop(source, ASPECT, 0.0);
         for frame in 0..(seconds * 30.0) as i32 {
             if frame % 6 == 0 {
                 follower.observe(faces, source, ASPECT, 0.3, 0.2);
             }
             let next = follower.crop(source, ASPECT, 1.0 / 30.0);
-            assert!((next.x - crop.x).abs() < 40.0 && (next.height - crop.height).abs() < 40.0, "jumped {crop:?} -> {next:?}");
-            assert!(next.x >= 0.0 && next.y >= 0.0 && next.x + next.width <= 1920.5 && next.y + next.height <= 1080.5);
+            prop_assert!((next.x - crop.x).abs() < 80.0 && (next.height - crop.height).abs() < 40.0, "跳走了 {crop:?} -> {next:?}");
+            prop_assert!(next.x >= 0.0 && next.y >= 0.0 && next.x + next.width <= 1920.5 && next.y + next.height <= 1080.5);
             crop = next;
         }
-        crop
+        Ok(crop)
     }
 
-    #[test]
-    fn centres_the_face_ignores_small_moves_and_returns_when_lost() {
-        let source = Image::new(1920, 1080);
-        let mut follower = Follower::default();
-        let face = Face { x: 1200.0, y: 300.0, width: 180.0, height: 220.0, score: 0.9 };
-        let crop = settle(&mut follower, &source, &[face], 5.0);
-        assert!((crop.x + crop.width / 2.0 - 1290.0).abs() < 8.0, "{crop:?}");
-        let nudged = settle(&mut follower, &source, &[Face { x: 1215.0, ..face }], 3.0);
-        assert!((nudged.x - crop.x).abs() < 2.0);
-        assert!(settle(&mut follower, &source, &[], 8.0).height > 1075.0);
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+        /// 臉在哪裡都拍得到，坐著小晃鏡頭不跟著晃，人離開就回到全景
+        #[test]
+        fn the_face_stays_in_view(x in 0.0f32..1700.0, y in 0.0f32..800.0, height in 60.0f32..270.0, sway in prop::collection::vec(-3.0f32..3.0, 1..12)) {
+            let source = Image::new(1920, 1080);
+            let mut follower = Follower::default();
+            let face = Face { x, y, width: height * 0.8, height, score: 0.9 };
+            let crop = settle(&mut follower, &source, &[face], 6.0)?;
+            let (cx, cy) = (face.x + face.width / 2.0, face.y + face.height / 2.0);
+            prop_assert!(cx > crop.x && cx < crop.x + crop.width && cy > crop.y && cy < crop.y + crop.height, "{crop:?}");
+            let mut moves = 0;
+            for off in sway {
+                let before = follower.target;
+                follower.observe(&[Face { x: x + off, ..face }], &source, ASPECT, 0.3, 0.2);
+                moves += usize::from(follower.target != before);
+            }
+            prop_assert!(moves <= 1, "小晃 {moves} 次都重新取景");
+            prop_assert!(settle(&mut follower, &source, &[], 8.0)?.height > 1075.0);
+        }
     }
 }

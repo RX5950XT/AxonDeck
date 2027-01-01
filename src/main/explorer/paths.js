@@ -15,6 +15,7 @@ const path = require('path')
 const os = require('os')
 const platform = require('../platform')
 const { fail } = require('../user-error')
+const { pathKey } = require('../path-inside')
 
 const DRIVE_ABS = /^[A-Za-z]:\\/
 const POSIX_ABS = /^\//
@@ -151,6 +152,7 @@ function parentOf(full) {
       return `\\\\${parts.slice(0, -1).join('\\')}`
     }
     const trimmed = value.replace(/\\+$/, '')
+    if (/^[A-Za-z]:$/.test(trimmed)) return ''
     const parent = trimmed.replace(/\\[^\\]+$/, '')
     if (/^[A-Za-z]:$/.test(parent)) return `${parent}\\`
     return parent
@@ -302,6 +304,28 @@ async function removeLinkOrTree(full) {
 }
 
 /**
+ * 搬移：不同磁碟就複製完再刪來源。複製失敗會把半成品清掉，來源原封不動。
+ * @param {string} from
+ * @param {string} dest 還不存在的位置
+ */
+async function moveTree(from, dest) {
+  try {
+    await fsp.rename(from, dest)
+    return
+  } catch (error) {
+    if (error?.code !== 'EXDEV') throw error
+  }
+  try {
+    await fsp.cp(from, dest, { recursive: true, force: false, errorOnExist: true, verbatimSymlinks: true, preserveTimestamps: true })
+  } catch (error) {
+    // 目的地本來就有東西的話那不是我們的，不能清
+    if (error?.code !== 'ERR_FS_CP_EEXIST') await removeLinkOrTree(dest).catch(() => undefined)
+    throw error
+  }
+  await removeLinkOrTree(from)
+}
+
+/**
  * 刪／改名／搬移不准動的位置。
  * @param {string} full
  * @returns {boolean}
@@ -338,25 +362,17 @@ function assertMutable(full) {
   if (isProtected(full)) throw fail('PROTECTED', '這個位置不能改')
 }
 
-/**
- * 快取、寫入佇列用的路徑鍵：Windows 檔案系統不分大小寫，Linux／其他平台必須保留原樣，
- * 否則 `Foo` 與 `foo` 會共用同一筆清單快取。
- * @param {string} full
- * @param {NodeJS.Platform} [platformName]
- */
-function cacheKey(full, platformName = process.platform) {
-  return platformName === 'win32' ? String(full).toLowerCase() : String(full)
-}
+/** 快取、寫入佇列用的路徑鍵：Linux 的 `Foo` 與 `foo` 是兩個資料夾，不能共用同一筆清單快取 */
+const cacheKey = pathKey
 
 /**
- * 兩個絕對路徑是否指向同一個位置（Windows 不分大小寫）。
+ * 兩個絕對路徑是否指向同一個位置
  * @param {string} a
  * @param {string} b
  * @param {NodeJS.Platform} [platformName]
  */
 function samePath(a, b, platformName = process.platform) {
-  if (platformName === 'win32') return String(a).toLowerCase() === String(b).toLowerCase()
-  return String(a) === String(b)
+  return pathKey(a, platformName) === pathKey(b, platformName)
 }
 
 module.exports = {
@@ -376,6 +392,7 @@ module.exports = {
   assertMutable,
   assertCreatable,
   removeLinkOrTree,
+  moveTree,
   cacheKey,
   samePath
 }

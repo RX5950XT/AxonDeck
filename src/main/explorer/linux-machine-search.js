@@ -21,6 +21,7 @@ const linuxSearch = require('./linux-search')
 const { sanitizeSearchFilters, matchesSearchFilters } = require('./search-filter')
 const { rankHits } = require('./rank')
 const { fail } = require('./paths')
+const { isInside } = require('../path-inside')
 
 const SEARCH_LIMIT = 200
 const SCAN_LIMIT = 2000
@@ -287,7 +288,7 @@ function createMachineSearch(deps = {}) {
       entries = index.query(match, {
         needle: glob ? '' : pattern,
         limit: SCAN_LIMIT,
-        accept: location ? (e) => e.path === location || e.path.startsWith(`${location}/`) : undefined
+        accept: location ? (e) => isInside(location, e.path) : undefined
       })
     }
     if (isCancelled()) return { hits: [], truncated: false, warming: false, cancelled: true, filters }

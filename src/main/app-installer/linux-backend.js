@@ -69,6 +69,7 @@ function flatpakArgs(action, pkg, user = true) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pkg)) throw Object.assign(new Error('INVALID'), { userMessage: 'Flatpak 識別無效。' })
   const scope = user ? ['--user'] : []
   if (action === 'uninstall') return ['flatpak', ['uninstall', '-y', ...scope, pkg]]
+  if (action === 'upgrade') return ['flatpak', ['update', '-y', ...scope, pkg]]
   return ['flatpak', ['install', '-y', ...scope, 'flathub', pkg]]
 }
 
@@ -93,9 +94,16 @@ function privilegeCommand(exe, args, opts = {}) {
   })
 }
 
+/** 只看 sudo 自己的選項：後面那個指令的不算（`pacman -S`、`zypper --non-interactive` 是正常安裝） */
 function assertNotSilentSudo(exe, args) {
-  const all = [exe, ...args].join(' ')
-  if (/(^|\s)sudo(\s|$)/.test(all) && (args.includes('-n') || args.includes('--non-interactive') || args.includes('-S'))) {
+  const all = [exe, ...args]
+  const at = all.findIndex((arg) => /(^|\/)sudo$/.test(arg))
+  if (at < 0) return
+  const rest = all.slice(at + 1)
+  const command = rest.findIndex((arg) => !arg.startsWith('-'))
+  const own = command < 0 ? rest : rest.slice(0, command)
+  // 短選項可以黏在一起寫（-nE）
+  if (own.some((arg) => arg === '--non-interactive' || arg === '--stdin' || /^-[A-Za-z]*[nS]/.test(arg))) {
     throw Object.assign(new Error('SILENT_SUDO'), { userMessage: '拒絕使用靜默 sudo。' })
   }
 }
@@ -154,6 +162,51 @@ function parseFlatpak(text) {
   }).filter(Boolean)
 }
 
+
+/** 各套件管理員「可更新」那條指令的一行 → [套件, 新版號] */
+const UPDATE_LINES = {
+  // firefox/noble-updates 130.0 amd64 [upgradable from: 129.0]
+  apt: /^([^/\s]+)\/\S+\s+(\S+)\s/,
+  // vlc.x86_64   3.0.21-1.fc40   updates
+  dnf: /^([A-Za-z0-9][\w.+-]*)\.(?:x86_64|noarch|aarch64|i[36]86)\s+(\S+)\s+\S+\s*$/,
+  // v | 套件庫 | vlc | 3.0.20 | 3.0.21 | x86_64
+  zypper: /^\s*v\s*\|[^|]*\|\s*([^|\s]+)\s*\|[^|]*\|\s*([^|\s]+)\s*\|/,
+  // vlc 3.0.20-1 -> 3.0.21-1
+  pacman: /^(\S+)\s+\S+\s+->\s+(\S+)\s*$/,
+  // org.videolan.VLC<TAB>3.0.21（有的程式不寫版號）
+  flatpak: /^([A-Za-z0-9][\w.-]*)(?:\t(.*))?$/
+}
+
+/**
+ * @param {string} text
+ * @param {string} source
+ * @returns {Map<string, string>} 套件 → 新版號
+ */
+function parseUpdates(text, source) {
+  const out = new Map()
+  for (const line of String(text || '').split(/\r?\n/)) {
+    // dnf 後面那段是「被取代的套件」，不是可更新
+    if (source === 'dnf' && /^Obsoleting/i.test(line)) break
+    const m = UPDATE_LINES[source]?.exec(line)
+    if (m) out.set(m[1], (m[2] || '').trim() || '新版')
+  }
+  return out
+}
+
+/** 查哪些有新版。只讀本機已經抓好的套件清單（flatpak 沒有這種東西，要問一次網路）；查不到就當沒有 */
+async function listUpdates(info, runFn) {
+  const ask = async (source, exe, args) => [source, parseUpdates((await runFn(exe, args).catch(() => null))?.stdout, source)]
+  const native = {
+    apt: ['apt', ['list', '--upgradable']],
+    dnf: ['dnf', ['-q', '-C', 'check-update']],
+    zypper: ['zypper', ['--non-interactive', '--no-refresh', 'list-updates']],
+    pacman: ['pacman', ['-Qu']]
+  }[info.native]
+  return Object.fromEntries(await Promise.all([
+    ...(native ? [ask(info.native, ...native)] : []),
+    ...(info.flatpak ? [ask('flatpak', 'flatpak', ['remote-ls', '--updates', '--app', '--columns=application,version'])] : [])
+  ]))
+}
 
 function parseDesktopFile(text, file) {
   const src = String(text || '')
@@ -226,6 +279,8 @@ async function listInstalled(opts = {}) {
     const r = await runFn('flatpak', ['list', '--app', '--columns=application,version,name,installation'])
     rows.push(...parseFlatpak(r.stdout))
   }
+  const updates = await listUpdates(info, runFn)
+  for (const row of rows) Object.assign(row, { available: updates[row.source]?.get(row.id) || '' })
   const desktops = (opts.listDesktopApps || listDesktopApps)(opts)
   const have = new Set(rows.map((row) => String(row.id || '').toLowerCase()))
   const haveName = new Set(rows.map((row) => String(row.name || '').toLowerCase()))
@@ -306,5 +361,5 @@ async function search(query, opts = {}) {
 module.exports = {
   GRAPHICAL_SUDO, detect, hasCommand, nativeArgs, flatpakArgs, privilegeCommand,
   assertNotSilentSudo, run, spawnDetached, listInstalled, search,
-  parseDnfSearch, parseZypperSearch, parseDpkg, parseRpm, parsePacman, parseFlatpak, parseDesktopFile, listDesktopApps, applicationDirs
+  parseDnfSearch, parseZypperSearch, parseDpkg, parseRpm, parsePacman, parseFlatpak, parseUpdates, parseDesktopFile, listDesktopApps, applicationDirs
 }

@@ -9,6 +9,7 @@
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+const { quoteExec } = require('./desktop-exec')
 
 const DESKTOP_ID = 'axondeck.desktop'
 const MARKER = 'X-AxonDeck-Autostart=1'
@@ -52,18 +53,13 @@ function exists(file) {
   }
 }
 
-/** @param {string} value */
-function quote(value) {
-  return `"${String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
-}
-
 /**
  * @param {{ exec: string, args?: string[] }} opts
  * @returns {string}
  */
 function desktopEntry(opts) {
   const args = Array.isArray(opts.args) && opts.args.length ? opts.args : DEFAULT_ARGS
-  const exec = [quote(opts.exec), ...args.map(String)].join(' ')
+  const exec = [quoteExec(opts.exec), ...args.map(String)].join(' ')
   return [
     '[Desktop Entry]',
     'Type=Application',
@@ -128,7 +124,7 @@ function setEnabled(enabled, opts = {}) {
 function refresh(opts = {}) {
   if (!isEnabled(opts)) return false
   const text = fs.readFileSync(desktopPath(opts.env), 'utf8')
-  if (text.includes(`\nExec=${quote(resolveExec(opts.env, opts.execPath))} `)) return false
+  if (text.includes(`\nExec=${quoteExec(resolveExec(opts.env, opts.execPath))} `)) return false
   setEnabled(true, opts)
   return true
 }

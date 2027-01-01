@@ -7,7 +7,6 @@
  */
 
 const { pathToFileURL, fileURLToPath } = require('url')
-const path = require('path')
 
 const GNOME_FILES = 'x-special/gnome-copied-files'
 const URI_LIST = 'text/uri-list'
@@ -69,21 +68,6 @@ function linuxClipSig(cb) {
   return [readClipText(cb, GNOME_FILES), readClipText(cb, URI_LIST)].join('|')
 }
 
-/**
- * 目的地是不是來源自己或它底下（不能把資料夾貼進自己裡面）。
- * Windows 路徑不分大小寫；Linux／macOS 要分。
- * @param {string} source
- * @param {string} destination
- */
-function pathContains(source, destination) {
-  if (process.platform === 'win32') {
-    const a = source.toLowerCase()
-    const b = destination.toLowerCase()
-    return b === a || b.startsWith(a + path.sep)
-  }
-  return destination === source || destination.startsWith(source + path.sep)
-}
-
 module.exports = {
   GNOME_FILES,
   URI_LIST,
@@ -94,6 +78,5 @@ module.exports = {
   linuxHasFiles,
   linuxClipMode,
   linuxClipSig,
-  pathContains,
   pathToFileURL
 }

@@ -195,32 +195,42 @@ pub fn planar(image: &Image, [wide, high]: [usize; 2], order: [usize; 3], (mean,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    fn worker(name: &str, mut nap: impl FnMut() -> u64 + Send + 'static) -> Worker {
-        let mark = name.len() as f32;
-        Worker::start(name.to_owned(), move |_| {
-            std::thread::sleep(Duration::from_millis(nap()));
-            Ok([[mark; 3]; JOINTS])
+    fn worker(mark: usize, nap: u64) -> Worker {
+        Worker::start(format!("worker {mark}"), move |_| {
+            std::thread::sleep(Duration::from_millis(nap));
+            Ok([[mark as f32; 3]; JOINTS])
         })
     }
 
-    /// 顯示卡突然被佔滿：同一張馬上交給下一個，不會整個停住
-    #[test]
-    fn a_stuck_device_hands_the_same_picture_over() {
-        let mut turn = 0;
-        let mut pose = Pose { workers: vec![worker("a", move || { turn += 1; if turn == 2 { 400 } else { 0 } }), worker("bb", || 0)], current: 0 };
-        let crop = Image::new(4, 4);
-        assert_eq!(pose.read(&crop).unwrap()[0][0], 1.0);
-        let began = Instant::now();
-        assert_eq!(pose.read(&crop).unwrap()[0][0], 2.0);
-        assert!(began.elapsed() < Duration::from_millis(200), "{:?}", began.elapsed());
-        assert_eq!((pose.current, pose.workers[0].free()), (1, false));
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(6))]
+        /// 正在用的裝置突然被佔滿：同一張馬上交給別的，不會整個停住
+        #[test]
+        fn a_stuck_device_hands_the_picture_over(count in 2usize..5, stuck in any::<prop::sample::Index>()) {
+            let stuck = stuck.index(count);
+            let mut pose = Pose { workers: (0..count).map(|i| worker(i, if i == stuck { 2_000 } else { 0 })).collect(), current: stuck };
+            let began = Instant::now();
+            let joints = pose.read(&Image::new(4, 4)).unwrap();
+            prop_assert!(began.elapsed() < Duration::from_millis(1_500), "{:?}", began.elapsed());
+            prop_assert!(pose.current != stuck && joints[0][0] == pose.current as f32);
+            prop_assert!(!pose.workers[stuck].free());
+        }
     }
 
-    #[test]
-    fn peak_lands_between_bins() {
-        let mut bins = [0.0; BINS];
-        (bins[100], bins[101]) = (0.5, 0.5);
-        assert_eq!(peak(&bins), (50.25, 0.5));
+    proptest! {
+        /// 最高的那格在哪就答哪（一格半個像素），兩格一樣高就答中間
+        #[test]
+        fn the_peak_is_where_the_score_is(at in 4usize..BINS - 5, score in 0.1f32..1.0, twin: bool, noise in prop::collection::vec(-1.0f32..1.0, 1..BINS)) {
+            let mut bins = [0.0; BINS];
+            bins[at] = score;
+            if twin { bins[at + 1] = score; }
+            let (pixel, top) = peak(&bins);
+            prop_assert!((pixel - (at as f32 + f32::from(u8::from(twin)) / 2.0) / 2.0).abs() < 1e-2);
+            prop_assert_eq!(top, score);
+            let (pixel, top) = peak(&noise);
+            prop_assert!((0.0..=noise.len() as f32 / 2.0).contains(&pixel) && noise.iter().all(|v| *v <= top));
+        }
     }
 }

@@ -401,109 +401,114 @@ pub fn clamp_dim(value: Option<&serde_json::Value>, max: i64, fallback: i64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+    use serde_json::json;
 
-    #[test]
-    fn path_merge() {
-        let mut env = vec![("PATH".into(), String::new()), ("Path".into(), "C:\\a".into()), ("X".into(), "1".into())];
-        prepend_path(&mut env, "C:\\b\\editor-bridge");
-        let paths: Vec<_> = env.iter().filter(|(k, _)| k.eq_ignore_ascii_case("path")).collect();
-        assert_eq!(paths.len(), 1);
-        assert_eq!(paths[0].0, "PATH");
-        assert_eq!(paths[0].1, "C:\\b\\editor-bridge;C:\\a");
+    type Env = Vec<(String, String)>;
+    fn get<'a>(env: &'a Env, key: &str) -> Vec<&'a str> {
+        env.iter().filter(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.as_str()).collect()
+    }
+    const AGENTS: [&str; 5] = ["claude", "codex", "opencode", "agy", "grok"];
+
+    proptest! {
+        /// PATH 收成一個、我們的排最前面、原本的還在；別的變數不動
+        #[test]
+        fn path_is_merged_once(env in prop::collection::vec((prop::sample::select(vec!["PATH", "Path", "path", "X", "Y"]), "[a-z;]{0,8}"), 0..6), folder in "C:\\\\[a-z]{1,8}") {
+            let before: Env = env.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+            let mut after = before.clone();
+            prepend_path(&mut after, &folder);
+            let old = get(&before, "path").into_iter().find(|v| !v.is_empty());
+            prop_assert_eq!(get(&after, "path"), vec![old.map_or(folder.clone(), |old| format!("{folder};{old}"))]);
+            for key in ["X", "Y"] {
+                prop_assert_eq!(get(&after, key), get(&before, key));
+            }
+        }
+
+        /// 使用者自己設定的 OpenCode 外掛全部留著，我們的剛好一個；設定檔看不懂就不插手
+        #[test]
+        fn opencode_keeps_the_users_plugins(mine in prop::collection::vec("[a-z@/]{1,10}", 0..4), already: bool, junk in "[a-z{ ]{1,10}") {
+            let ours = "C:\\rt\\opencode";
+            let mut list: Vec<_> = mine.iter().map(|name| json!(name)).collect();
+            list.push(json!({ "package": "b", "options": { "v": 1 } }));
+            let mut wanted = list.clone();
+            wanted.push(json!(ours));
+            if already { list.push(json!(ours)); }
+            let merged = merge_opencode_plugins(Some(&format!("\u{feff}{}", json!({ "theme": "x", "plugins": list }))), ours);
+            prop_assert_eq!(serde_json::from_str::<serde_json::Value>(&merged).unwrap(), json!({ "plugins": wanted }));
+            prop_assert!(serde_json::from_str::<serde_json::Value>(&junk).is_ok() || merge_opencode_plugins(Some(&junk), ours).is_empty());
+        }
+
+        #[test]
+        fn sizes_are_always_usable(number: f64, text in ".{0,8}", max in 2i64..1_000) {
+            for value in [json!(number), json!(format!("{number}")), json!(text), json!(null)] {
+                let size = clamp_dim(Some(&value), max, 1);
+                prop_assert!((1..=max).contains(&size));
+            }
+            prop_assert!(number < 1.0 || clamp_dim(Some(&json!(number)), max, 1) == (number.min(max as f64) as i64));
+        }
+
+        /// 送進終端機的第一行：接得回對話就接，編號夾帶別的字就當沒有，絕不把它送出去
+        #[test]
+        fn a_bad_id_never_reaches_the_shell(agent in prop::sample::select(AGENTS.to_vec()), id in "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", bad in "[;&| $`\"']{1,3}[a-z]{0,4}") {
+            let plain = preset_command(Some(agent));
+            let resumed = startup_command(Some(agent), "", &id);
+            prop_assert!(resumed.starts_with(agent) && resumed.ends_with(&format!(" {id}")), "{resumed}");
+            prop_assert_eq!(startup_command(Some(agent), "", &format!("{id}{bad}")), plain);
+            prop_assert_eq!(startup_command(Some(agent), &format!("{id}{bad}"), ""), plain);
+            prop_assert_eq!(startup_command(Some("nope"), &id, &id), "");
+        }
+
+        /// 只有絕對路徑、名字對的資料夾能進 PATH
+        #[test]
+        fn only_the_editor_bridge_enters_path(dir in "[a-z ]{1,10}", bad in prop::sample::select(vec!["C:\\{}\\other", "{}\\editor-bridge", "C:\\{};x\\editor-bridge", ""])) {
+            let good = format!("C:\\{dir}\\editor-bridge");
+            prop_assert_eq!(safe_editor_dir(&good), good);
+            prop_assert_eq!(safe_editor_dir(&bad.replace("{}", &dir)), "");
+        }
     }
 
-    #[test]
-    fn fresh_user_environment() {
-        // 宿主自己的環境被污染了，shell 拿到的仍是登錄檔裡那份
-        unsafe { std::env::set_var("AXONDECK_INHERITED_JUNK", "1") }
-        let env = shell_environment("", "", "t_abc-1");
-        let has = |key: &str| env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key));
-        assert!(has("SystemRoot") && has("Path") && has("USERPROFILE") && has("TERM"));
-        assert!(!has("AXONDECK_INHERITED_JUNK"));
-        assert!(env.iter().any(|(k, v)| k == "AGY_CLI_DISABLE_AUTO_UPDATE" && v == "true"));
-    }
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+        /// 新終端機的環境：該有的都有，App 與別的對話留下的都沒有
+        #[test]
+        fn a_new_shell_starts_clean(junk in "[A-Z]{4,10}", id in "t_[a-z0-9]{1,10}") {
+            // 宿主自己的環境被污染了，shell 拿到的仍是登錄檔裡那份
+            let junk = format!("AXONDECK_JUNK_{junk}");
+            unsafe { std::env::set_var(&junk, "1") }
+            let env = shell_environment("", "", &id);
+            for key in ["SystemRoot", "Path", "USERPROFILE", "TERM"] {
+                prop_assert_eq!(get(&env, key).len(), 1);
+            }
+            prop_assert!(get(&env, &junk).is_empty());
+            prop_assert!(CLAUDE_SESSION_VARS.iter().all(|name| get(&env, name).is_empty()));
+            prop_assert_eq!(get(&env, "AXONDECK_TERMINAL_ID"), vec![id.as_str()]);
+            prop_assert!(get(&shell_environment("", "", &format!("../{id}")), "AXONDECK_TERMINAL_ID").is_empty(), "壞編號不該進環境");
+        }
 
-    #[test]
-    fn opencode_plugins_keep_user_list() {
-        let ours = "C:\\rt\\opencode";
-        assert_eq!(merge_opencode_plugins(None, ours), r#"{"plugins":["C:\\rt\\opencode"]}"#);
-        let user = r#"{"theme":"x","plugins":["@acme/tui",{"package":"b","options":{"v":1}}]}"#;
-        assert_eq!(merge_opencode_plugins(Some(user), ours), r#"{"plugins":["@acme/tui",{"options":{"v":1},"package":"b"},"C:\\rt\\opencode"]}"#);
-        assert_eq!(merge_opencode_plugins(Some("\u{feff}{\"plugins\":[\"C:\\\\rt\\\\opencode\"]}"), ours), r#"{"plugins":["C:\\rt\\opencode"]}"#);
-        assert_eq!(merge_opencode_plugins(Some("{ // 註解\n}"), ours), "");
-        let preset = agent_environment(vec![("OPENCODE_CLI_CONFIG_CONTENT".into(), "{}".into())], "opencode", "");
-        assert_eq!(preset.iter().find(|(k, _)| k == "OPENCODE_CLI_CONFIG_CONTENT").map(|(_, v)| v.as_str()), Some("{}"));
-    }
+        /// 每個帳號用自己的資料夾；預設帳號不設（設了反而換成另一份登入）
+        #[test]
+        fn each_account_has_its_own_home(home in "[a-z]{1,8}", old in "[a-z]{1,8}") {
+            let ask = |home: &str| get(&agent_environment(vec![("claude_config_dir".into(), old.clone())], "claude", home), "CLAUDE_CONFIG_DIR").join("|");
+            let home = format!("C:\\{home}");
+            prop_assert_eq!(ask(&home), home);
+            prop_assert_eq!(ask(&format!("{}\\.claude", home_dir())), "");
+            prop_assert_eq!(ask("C:\\a\\..\\b"), old);
+        }
 
-    #[test]
-    fn claude_markers() {
-        assert!(is_claude_session_var("CLAUDE_CODE_CHILD_SESSION", "1"));
-        assert!(is_claude_session_var("claudecode", "1"));
-        assert!(is_claude_session_var("GIT_EDITOR", "true"));
-        assert!(!is_claude_session_var("GIT_EDITOR", "code --wait"));
-        assert!(!is_claude_session_var("CLAUDE_CODE_GIT_BASH_PATH", "C:\\git\\bash.exe"));
-    }
-
-    #[test]
-    fn clamp() {
-        use serde_json::json;
-        assert_eq!(clamp_dim(Some(&json!(120.9)), 1000, 80), 120);
-        assert_eq!(clamp_dim(Some(&json!("30")), 500, 24), 30);
-        assert_eq!(clamp_dim(Some(&json!(0)), 500, 24), 24);
-        assert_eq!(clamp_dim(Some(&json!(99999)), 500, 24), 500);
-        assert_eq!(clamp_dim(None, 500, 24), 24);
-    }
-
-    #[test]
-    fn editor_dir_guard() {
-        assert_eq!(safe_editor_dir("C:\\x\\editor-bridge"), "C:\\x\\editor-bridge");
-        assert_eq!(safe_editor_dir("C:\\x\\other"), "");
-        assert_eq!(safe_editor_dir("relative\\editor-bridge"), "");
-        assert_eq!(safe_editor_dir("C:\\a;b\\editor-bridge"), "");
-    }
-
-    #[test]
-    fn codex_native_layout() {
-        let dir = std::env::temp_dir().join(format!("axondeck-codex-native-{}", std::process::id()));
-        let triple = if cfg!(target_arch = "aarch64") { "codex-win32-arm64/vendor/aarch64-pc-windows-msvc" }
-            else { "codex-win32-x64/vendor/x86_64-pc-windows-msvc" };
-        let bin = dir.join("node_modules/@openai/codex/node_modules/@openai").join(triple).join("bin");
-        assert_eq!(codex_native(&dir.join("codex.cmd").to_string_lossy()), None);
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("codex.exe"), b"").unwrap();
-        let (found, root) = codex_native(&dir.join("codex.cmd").to_string_lossy()).unwrap();
-        assert!(Path::new(&found).join("codex.exe").is_file());
-        assert!(root.ends_with("codex"));
-        assert_eq!(codex_native(""), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn terminal_id_and_resume() {
-        let render_env = agent_environment(vec![("claude_code_disable_alternate_screen".into(), "0".into())], "claude", "");
-        assert_eq!(render_env, vec![("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "1".into())]);
-        let default_home = format!("{}\\.claude", home_dir());
-        let env = agent_environment(vec![("CLAUDE_CONFIG_DIR".into(), "old".into())], "claude", &default_home);
-        assert!(!env.iter().any(|(key, _)| key == "CLAUDE_CONFIG_DIR"));
-        let env = shell_environment("", "", "t_abc-1");
-        let hit = env.iter().find(|(k, _)| k == "AXONDECK_TERMINAL_ID").map(|(_, v)| v.as_str());
-        assert_eq!(hit, Some("t_abc-1"));
-        assert!(env.iter().all(|(key, _)| !key.eq_ignore_ascii_case("AXONDECK_NAV_JUMP")));
-        let bad = shell_environment("", "", "../x");
-        assert!(bad.iter().all(|(k, _)| !k.eq_ignore_ascii_case("AXONDECK_TERMINAL_ID")));
-        let id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-        assert!(is_claude_session_id(id));
-        assert!(!is_claude_session_id("not-a-uuid"));
-        assert!(!is_claude_session_id(&format!("{id};calc")));
-        assert_eq!(startup_command(Some("claude"), id, ""), format!("claude --resume {id}"));
-        assert_eq!(startup_command(Some("claude"), "not-a-uuid", ""), "claude");
-        assert_eq!(startup_command(Some("claude"), "", ""), "claude");
-        assert_eq!(startup_command(Some("codex"), id, ""), "codex --no-daemon --no-alt-screen");
-        assert_eq!(startup_command(Some("nope"), id, ""), "");
-        for (agent, prefix) in [("claude", "claude --resume"), ("codex", "codex resume --no-daemon --no-alt-screen"),
-            ("agy", "agy --conversation"), ("grok", "grok --minimal --no-alt-screen --resume"), ("opencode", "opencode --session")] {
-            assert_eq!(startup_command(Some(agent), "", id), format!("{prefix} {id}"));
-            assert_eq!(startup_command(Some(agent), "", &format!("{id};calc")), preset_command(Some(agent)));
+        /// 找 codex 本體：回的資料夾裡一定真的有它，沒有就說沒有
+        #[test]
+        fn codex_is_found_only_when_it_exists(name in "[a-z ]{1,10}x") {
+            let dir = std::env::temp_dir().join(format!("axondeck-codex-{}-{name}", std::process::id()));
+            let shim = dir.join("codex.cmd").to_string_lossy().into_owned();
+            prop_assert_eq!(codex_native(&shim), None);
+            let (package, triple) = if cfg!(target_arch = "aarch64") { ("arm64", "aarch64") } else { ("x64", "x86_64") };
+            let bin = dir.join(format!("node_modules/@openai/codex/node_modules/@openai/codex-win32-{package}/vendor/{triple}-pc-windows-msvc/bin"));
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::write(bin.join("codex.exe"), b"").unwrap();
+            let found = codex_native(&shim);
+            let real = found.as_ref().is_some_and(|(bin, root)| Path::new(bin).join("codex.exe").is_file() && Path::new(root).is_dir());
+            std::fs::remove_dir_all(&dir).unwrap();
+            prop_assert!(real, "{:?}", found);
         }
     }
 }

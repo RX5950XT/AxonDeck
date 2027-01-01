@@ -20,11 +20,12 @@ pub fn is_real(name: &str) -> bool {
     !VIRTUAL.iter().any(|v| name.contains(v))
 }
 
-/// 使用者挑的；沒挑或不在了就用第一顆。先比代號、再比名稱，最後才比開頭（網頁看到的名稱後面會多廠商代號）——
-/// 不然「USB Camera」會搶走「USB Camera 2」。
+/// 使用者挑的；沒挑或不在了就用第一顆。先比代號、再比名稱，最後才比開頭（網頁看到的名稱後面會多廠商代號），
+/// 開頭對得上好幾顆時挑名稱最長的——不然「USB Camera」會搶走「USB Camera 2」。
 pub fn choose<T: AsRef<Device>>(devices: Vec<T>, wanted: &str) -> Result<T> {
-    let rules: [fn(&Device, &str) -> bool; 3] = [|d, wanted| d.id == wanted, |d, wanted| d.name == wanted, |d, wanted| wanted.starts_with(&d.name)];
-    let found = rules.iter().filter(|_| !wanted.is_empty()).find_map(|rule| devices.iter().position(|d| rule(d.as_ref(), wanted)));
+    let all = || devices.iter().map(AsRef::as_ref);
+    let prefix = || all().enumerate().filter(|(_, d)| !d.name.is_empty() && wanted.starts_with(&d.name)).max_by_key(|(_, d)| d.name.len()).map(|(i, _)| i);
+    let found = if wanted.is_empty() { None } else { all().position(|d| d.id == wanted).or_else(|| all().position(|d| d.name == wanted)).or_else(prefix) };
     devices.into_iter().nth(found.unwrap_or(0)).context("no camera")
 }
 
@@ -38,13 +39,32 @@ pub fn grade((width, height): (u32, u32), fps: f32, raw: bool, wanted: u32) -> (
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn falls_back_to_the_first_camera() {
-        let devices = || [("1", "Cam A"), ("2", "Cam B"), ("3", "Cam B 2")].map(|(id, name)| Device { id: id.into(), name: name.into() }).into();
-        for (wanted, id) in [("", "1"), ("2", "2"), ("Cam B (046d:0825)", "2"), ("Cam B 2", "3"), ("gone", "1")] {
-            assert_eq!(choose(devices(), wanted).unwrap().id, id, "{wanted}");
+    proptest! {
+        /// 挑哪顆就是哪顆：代號、名稱、網頁看到的名稱都認得，不會被名稱相近的搶走；不在了用第一顆
+        #[test]
+        fn the_chosen_camera_is_used(names in prop::collection::hash_set("Cam( [AB])?( [12])?", 1..6), at in any::<prop::sample::Index>()) {
+            let names: Vec<String> = names.into_iter().collect();
+            let devices = || names.iter().enumerate().map(|(i, name)| Device { id: format!("id{i}"), name: name.clone() }).collect::<Vec<_>>();
+            let name = at.get(&names);
+            let id = devices().into_iter().find(|d| d.name == *name).unwrap().id;
+            for wanted in [id.clone(), name.clone(), format!("{name} (046d:0825)")] {
+                prop_assert_eq!(&choose(devices(), &wanted).unwrap().id, &id, "{}", wanted);
+            }
+            for wanted in ["", "gone"] {
+                prop_assert_eq!(choose(devices(), wanted).unwrap().id, "id0");
+            }
+            prop_assert!(choose(Vec::<Device>::new(), name).is_err());
         }
-        assert!(choose(Vec::<Device>::new(), "").is_err());
+
+        /// 有夠順的就不挑會頓的；順的裡面有夠大的就不挑小的
+        #[test]
+        fn smooth_then_big_enough(sizes in prop::collection::vec((160u32..4_000, 120u32..3_000, 5.0f32..61.0, any::<bool>()), 1..8), wanted in 320u32..2_000) {
+            let best = sizes.iter().max_by_key(|(w, h, fps, raw)| grade((*w, *h), *fps, *raw, wanted)).unwrap();
+            let smooth: Vec<_> = sizes.iter().filter(|size| size.2 >= 24.0).collect();
+            prop_assert!(smooth.is_empty() || best.2 >= 24.0);
+            prop_assert!(smooth.iter().all(|size| size.0 < wanted) || best.0 >= wanted);
+        }
     }
 }

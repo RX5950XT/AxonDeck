@@ -450,7 +450,7 @@ function createDarwinSampler(deps = {}) {
         execFn('/usr/bin/vm_stat', []),
         execFn('/usr/sbin/sysctl', ['vm.swapusage']),
         execFn('/usr/sbin/netstat', ['-ibn']),
-        execFn('/bin/ps', ['-axo', 'pid=,ppid=,pcpu=,rss=,comm=']),
+        execFn('/bin/ps', ['-axwwo', 'pid=,ppid=,pcpu=,rss=,comm=']),
         execFn('/usr/sbin/ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']),
         execFn('/usr/sbin/ioreg', ['-c', 'IOBlockStorageDriver', '-r', '-w', '0', '-d', '2']),
         probeExe ? execFn(probeExe, ['proc-io']) : ''
@@ -562,7 +562,7 @@ function createDarwinSampler(deps = {}) {
     async detail(pid) {
       const n = Math.trunc(Number(pid))
       if (!Number.isInteger(n) || n <= 0) return null
-      const raw = await execFn('/bin/ps', ['-p', String(n), '-o', 'pid=,ppid=,user=,lstart=,comm='])
+      const raw = await execFn('/bin/ps', ['-ww', '-p', String(n), '-o', 'pid=,ppid=,user=,lstart=,comm='])
       const line = raw.trim().split(/\r?\n/)[0] || ''
       const m = line.match(/^(\d+)\s+(\d+)\s+(\S+)\s+([A-Z][a-z]{2}\s+[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$/)
       if (!m) return null

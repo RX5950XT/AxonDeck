@@ -60,7 +60,8 @@ const THIS_PC = 'thispc'
 function pathUnder(child, parent) {
   const here = pathKey(child)
   const root = pathKey(parent)
-  if (!root) return false
+  // `/` 底下什麼都有：只有人就在 `/` 時才算，不然每顆磁碟都會跟著亮
+  if (!root) return parent === '/' && child === '/'
   if (here === root) return true
   return here.startsWith(root + '/') || here.startsWith(root + '\\')
 }

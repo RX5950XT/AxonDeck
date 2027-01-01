@@ -12,8 +12,10 @@ const platformName = /** @type {any} */ (globalThis).window?.electronAPI?.platfo
 export const IS_POSIX = typeof platformName === 'string' && platformName !== 'win32'
 export const PATH_SEP = IS_POSIX ? '/' : '\\'
 
+/** Linux 的 Foo 與 foo 是兩個資料夾；虛擬位置（thispc、recyclebin）本來就是小寫 */
 export function pathKey(value) {
-  return String(value || '').replace(/[\\/]+$/, '').toLowerCase()
+  const key = String(value || '').replace(/[\\/]+$/, '')
+  return platformName === 'linux' ? key : key.toLowerCase()
 }
 
 /**

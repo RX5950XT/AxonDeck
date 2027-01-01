@@ -379,7 +379,7 @@ function searchFilterArgs(rawFilters) {
   if (newer) args.push('--newer', newer)
   const older = dateFilterArg(filters.toMs)
   if (older) args.push('--older', older)
-  if (filters.location) args.push('--in-path', `*${filters.location}*`)
+  if (filters.location) args.push('--in-path', `*${filters.location.replace(/\\$/, '')}*`)
   return args
 }
 

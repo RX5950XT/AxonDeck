@@ -138,14 +138,19 @@ pub fn ensure_cable() -> Result<Cable> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn parses_long_source_listing() {
-        let text = "Source #47\n\tState: SUSPENDED\n\tName: axondeck_mic_sink.monitor\n\tDescription: Monitor of AxonDeck 內部線路\n\tProperties:\n\t\tdevice.class = \"monitor\"\n\
-                    Source #52\n\tState: IDLE\n\tName: alsa_input.usb-mic\n\tDescription: USB 麥克風\n\tProperties:\n\t\tdevice.class = \"sound\"\n";
-        let sources = parse_sources(text);
-        assert_eq!(sources.len(), 2);
-        assert!(sources[0].monitor);
-        assert_eq!(sources[1], Source { name: "alsa_input.usb-mic".into(), description: "USB 麥克風".into(), monitor: false });
+    proptest! {
+        /// 有幾個來源就讀到幾個，名稱、說明、是不是喇叭回錄都對
+        #[test]
+        fn every_source_is_read(wanted in prop::collection::vec(("[a-z_.-]{1,20}", "[a-zA-Z麥克風](.{0,20}[a-z)])?", any::<bool>()), 0..6), junk in ".{0,60}") {
+            let wanted: Vec<Source> = wanted.into_iter().map(|(name, description, monitor)| Source { name, description, monitor }).collect();
+            let text: String = wanted.iter().enumerate().map(|(i, s)| {
+                let class = if s.monitor { "monitor" } else { "sound" };
+                format!("Source #{i}\n\tState: IDLE\n\tName: {}\n\tDescription: {}\n\tProperties:\n\t\tdevice.class = \"{class}\"\n\n", s.name, s.description)
+            }).collect();
+            prop_assert_eq!(parse_sources(&text), wanted);
+            parse_sources(&junk);
+        }
     }
 }

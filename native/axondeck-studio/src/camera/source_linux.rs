@@ -575,24 +575,44 @@ impl Shutter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn known_colours() {
-        let near = |got: [u8; 4], want: [u8; 3]| got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2);
-        assert!(near(colour(235, 128, 128), [255, 255, 255]));
-        assert!(near(colour(16, 128, 128), [0, 0, 0]));
-        assert!(near(colour(81, 90, 240), [0, 0, 255]), "{:?}", colour(81, 90, 240));
+    fn pixels(name: u32, width: u32, height: u32, row_bytes: u32) -> Pixels {
+        Pixels { width, height, pixels: name, row_bytes, ..blank() }
     }
 
-    /// 每列後面可能多幾個位元組對齊
-    #[test]
-    fn padded_rows_do_not_slant_the_picture() {
-        let pixels = |name, row_bytes| Pixels { width: 2, height: 2, pixels: name, row_bytes, ..blank() };
-        let mut frame = Image::default();
-        decode(&pixels(YUYV, 6), &[235, 128, 16, 128, 9, 9, 16, 128, 235, 128], &mut frame).unwrap();
-        assert_eq!(frame.data.iter().map(|p| p[0]).collect::<Vec<_>>(), [255, 0, 0, 255]);
-        decode(&pixels(NV12, 3), &[235, 16, 9, 16, 235, 9, 128, 128, 9], &mut frame).unwrap();
-        assert_eq!(frame.data.iter().map(|p| p[0]).collect::<Vec<_>>(), [255, 0, 0, 255]);
-        assert!(decode(&pixels(YUYV, 4), &[0; 7], &mut frame).is_err());
+    proptest! {
+        /// 顏色跟 BT.601 的公式一樣
+        #[test]
+        fn colours_follow_the_standard(light: u8, blue: u8, red: u8) {
+            let (y, u, v) = ((f64::from(light) - 16.0) * 255.0 / 219.0, (f64::from(blue) - 128.0) * 255.0 / 224.0, (f64::from(red) - 128.0) * 255.0 / 224.0);
+            let wanted = [y + 1.772 * u, y - 0.344 * u - 0.714 * v, y + 1.402 * v].map(|c| c.clamp(0.0, 255.0));
+            let got = colour(light, blue, red);
+            prop_assert!(got.iter().zip(wanted).all(|(a, b)| (f64::from(*a) - b).abs() <= 2.0), "{got:?} {wanted:?}");
+        }
+
+        /// 每列後面多幾個對齊用的位元組，畫面也不會歪；資料不夠就說錯，不會當掉
+        #[test]
+        fn padded_rows_do_not_slant_the_picture(w in 1usize..9, h in 1usize..9, pad in 0usize..5, seed in prop::collection::vec(any::<u8>(), 64), cut in 1usize..40) {
+            let (width, height) = (w * 2, h * 2);
+            let value = |n: usize| seed[n * 31 % seed.len()];
+            let mut frame = Image::default();
+            // (格式, 一列幾個位元組, 幾列, 某一點的亮度／藍／紅在第幾個位元組)
+            type Spot = fn(usize, usize, usize, usize) -> [usize; 3];
+            let yuyv: Spot = |x, y, row, _| [y * row + x * 2, y * row + x / 2 * 4 + 1, y * row + x / 2 * 4 + 3];
+            let nv12: Spot = |x, y, row, height| [y * row + x, (height + y / 2) * row + x / 2 * 2, (height + y / 2) * row + x / 2 * 2 + 1];
+            for (name, line, lines, spot) in [(YUYV, width * 2, height, yuyv), (NV12, width, height * 3 / 2, nv12)] {
+                let row = line + pad;
+                let raw: Vec<u8> = (0..row * lines).map(value).collect();
+                let format = pixels(name, width as u32, height as u32, row as u32);
+                decode(&format, &raw, &mut frame).unwrap();
+                for (i, pixel) in frame.data.iter().enumerate() {
+                    let [light, blue, red] = spot(i % width, i / width, row, height).map(value);
+                    prop_assert_eq!(*pixel, colour(light, blue, red));
+                }
+                let short = raw.len().saturating_sub(pad + cut);
+                prop_assert!(decode(&format, &raw[..short], &mut frame).is_err());
+            }
+        }
     }
 }

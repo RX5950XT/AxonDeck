@@ -51,20 +51,29 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn lists_files_dirs_and_sizes() {
-        let root = std::env::temp_dir().join(format!("axondeck-listdir-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("sub")).unwrap();
-        std::fs::write(root.join("a.txt"), b"hello").unwrap();
-        let rows: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| entry_json(&root, &e)).collect();
-        std::fs::remove_file(root.join("a.txt")).unwrap();
-        std::fs::remove_dir(root.join("sub")).unwrap();
-        std::fs::remove_dir(&root).unwrap();
-        let file = rows.iter().find(|r| r["name"] == "a.txt").unwrap();
-        assert_eq!((file["dir"].as_bool(), file["size"].as_u64(), file["link"].as_bool()), (Some(false), Some(5), Some(false)));
-        assert!(file["mtimeMs"].as_f64().unwrap() > 1.6e12);
-        let sub = rows.iter().find(|r| r["name"] == "sub").unwrap();
-        assert_eq!((sub["dir"].as_bool(), sub["size"].as_u64()), (Some(true), Some(0)));
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+        /// 資料夾裡有什麼就列什麼，大小、種類都對
+        #[test]
+        fn every_entry_is_listed(entries in prop::collection::btree_map("[a-z中 #%]{1,6}x", prop::option::of(0usize..300), 0..8)) {
+            let root = std::env::temp_dir().join(format!("axondeck-listdir-{}", std::process::id()));
+            std::fs::create_dir_all(&root).unwrap();
+            for (name, size) in &entries {
+                match size {
+                    Some(size) => std::fs::write(root.join(name), vec![0u8; *size]).unwrap(),
+                    None => std::fs::create_dir(root.join(name)).unwrap(),
+                }
+            }
+            let rows: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|entry| entry_json(&root, &entry)).collect();
+            std::fs::remove_dir_all(&root).unwrap();
+            let listed = rows.iter().map(|row| {
+                let size = (row["dir"] == false).then(|| row["size"].as_u64().unwrap() as usize);
+                (row["name"].as_str().unwrap().to_owned(), size)
+            }).collect();
+            prop_assert_eq!(&entries, &listed);
+            prop_assert!(rows.iter().all(|row| row["link"] == false && row["mtimeMs"].as_f64().unwrap() > 1.6e12));
+        }
     }
 }

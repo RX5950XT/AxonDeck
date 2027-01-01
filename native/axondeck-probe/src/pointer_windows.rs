@@ -161,16 +161,15 @@ pub fn watch(started: impl FnOnce()) -> Result<(), &'static str> {
 #[cfg(test)]
 mod tests {
     use super::normalize;
+    use proptest::prelude::*;
 
-    /// Windows 換回像素時不管捨去或四捨五入都要是原來那一格（含副螢幕在左邊、原點是負的）
-    #[test]
-    fn pixels_survive_normalizing() {
-        for (origin, size) in [(0, 1920), (-2560, 6400), (0, 65)] {
-            for pixel in origin..origin + size {
-                let n = f64::from(normalize(pixel, origin, size)) * f64::from(size) / 65536.0;
-                assert_eq!(n.floor() as i32 + origin, pixel);
-                assert_eq!(n.round() as i32 + origin, pixel);
-            }
+    proptest! {
+        /// Windows 換回像素時不管捨去或四捨五入都要是原來那一格（含副螢幕在左邊、原點是負的）
+        #[test]
+        fn pixels_survive_normalizing(origin in -16_000i32..16_000, size in 1i32..32_000, at in 0.0f64..1.0) {
+            let pixel = origin + (at * f64::from(size)) as i32;
+            let back = f64::from(normalize(pixel, origin, size)) * f64::from(size) / 65536.0;
+            prop_assert_eq!((back.floor() as i32 + origin, back.round() as i32 + origin), (pixel, pixel));
         }
     }
 }

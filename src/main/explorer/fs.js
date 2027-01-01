@@ -8,6 +8,7 @@ const fs = require('../raw-fs')
 const fsp = require('../raw-fs').promises
 const path = require('path')
 const paths = require('./paths')
+const { isInside } = require('../path-inside')
 const recycle = require('./recycle')
 const dirSizes = require('./dir-sizes')
 const { deleteError } = require('../delete-reason')
@@ -198,21 +199,6 @@ async function statEntry(dirent, full, hidden) {
   }
 }
 
-/**
- * @param {string} from
- * @param {string} dir
- */
-function isIntoSelf(from, dir) {
-  if (process.platform === 'win32') {
-    const a = String(from || '').toLowerCase()
-    const b = String(dir || '').toLowerCase()
-    return b === a || b.startsWith(a + require('path').sep)
-  }
-  const a = String(from || '')
-  const b = String(dir || '')
-  return Boolean(a) && (b === a || b.startsWith(a + path.sep))
-}
-
 /** 搬移／複製的目的地：要存在、是資料夾，而且不是來源自己底下 */
 async function assertTargetDir(from, dir) {
   paths.assertCreatable(dir)
@@ -223,7 +209,7 @@ async function assertTargetDir(from, dir) {
     throw paths.fail('BAD_PATH', '目的地不存在')
   }
   if (!stat.isDirectory()) throw paths.fail('BAD_PATH', '只能放進資料夾裡')
-  if (isIntoSelf(from, dir)) throw paths.fail('BAD_PATH', '不能把資料夾搬進它自己底下')
+  if (isInside(from, dir)) throw paths.fail('BAD_PATH', '不能把資料夾搬進它自己底下')
 }
 
 /**
@@ -305,7 +291,7 @@ async function resolveCollision(dir, from, next, options) {
   if (mode === 'overwrite' && !paths.samePath(next, String(from))) {
     paths.assertMutable(next)
     // 把 foo\foo 搬到外面那層：要被蓋掉的正是裝著來源的資料夾
-    if (isIntoSelf(next, String(from))) throw paths.fail('BAD_PATH', '來源就在要被覆蓋的資料夾裡，不能覆蓋')
+    if (isInside(next, String(from))) throw paths.fail('BAD_PATH', '來源就在要被覆蓋的資料夾裡，不能覆蓋')
     try {
       await recycle.trash(next)
     } catch (error) {

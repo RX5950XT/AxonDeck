@@ -76,6 +76,14 @@ async function collectFiles(dir, match, sinceMs, out, depth = 0) {
   }
 }
 
+/** 這個來源現在有哪些檔（游標 key）：搬過家、壓縮過的也認得 @param {object} source @returns {Promise<string[]>} */
+async function listKeys(source) {
+  /** @type {string[]} */
+  const files = []
+  for (const root of source.roots) await collectFiles(root, source.match, 0, files)
+  return files.map((file) => `${source.provider}:${source.keyOf(file)}`)
+}
+
 /** 每個檔案一份的跨行狀態（形狀跟 usage.rs 的 `State` 一樣）。`subagents`／`countChildren` 只有 Grok 用。 */
 function newState() {
   return { seen: [], model: '', replay: false, isFork: false, sessionStartMs: 0, lastTotalTokens: 0, subagents: [], countChildren: [] }
@@ -170,10 +178,10 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
     if (!key.startsWith(`${source.provider}:`) || !Array.isArray(cursor?.seen)) continue
     for (const id of cursor.seen) counted.add(id)
   }
-  /** @param {string} key */
-  const emitFor = (key) => (event) => {
+  /** @param {string} key @param {string[]} copied */
+  const emitFor = (key, copied) => (event) => {
     if (event.id) {
-      if (counted.has(event.id)) return
+      if (counted.has(event.id)) return void copied.push(event.id)
       counted.add(event.id)
     }
     onEvent(event, key)
@@ -183,7 +191,8 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
   for (let i = 0; i < jobs.length; i += 1) {
     const job = jobs[i]
     const { next, state } = results[i]
-    results[i].events.forEach(emitFor(job.key))
+    const copied = [...(cursors[job.key]?.copied || [])]
+    results[i].events.forEach(emitFor(job.key, copied))
     scannedBytes += Math.max(0, next - job.offset)
     cursors[job.key] = {
       offset: next,
@@ -199,6 +208,8 @@ async function scanSource(source, cursors, onEvent, sinceMs) {
       packed: job.packed,
       // 這個檔累計貢獻的用量（index.js 維護）；檔案被工具刪掉後靠它把那份留下來
       contrib: cursors[job.key]?.contrib,
+      // 這個檔裡、但算在別的檔頭上的訊息 id：這個檔被刪掉時不能說「這些我算過了」
+      copied: copied.length ? copied : undefined,
       // 穩定 key 不是路徑，清游標時要另外知道檔案在哪
       path: job.file
     }
@@ -297,6 +308,7 @@ module.exports = {
   MAX_FILE_BYTES,
   MAX_FILES,
   scanSource,
+  listKeys,
   pruneCursors,
   runUsageProbe
 }

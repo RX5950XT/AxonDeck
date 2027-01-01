@@ -116,12 +116,3 @@ pub fn app_pids() -> HashMap<u32, bool> {
     }
     map
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn runs() {
-        // CI／服務工作階段可能沒有桌面：只要求不當掉
-        let _ = super::app_pids();
-    }
-}

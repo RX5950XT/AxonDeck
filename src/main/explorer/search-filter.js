@@ -2,6 +2,7 @@
 
 const path = require('path')
 const { resolveAbs } = require('./paths')
+const { isInside } = require('../path-inside')
 
 const SEARCH_TYPES = new Set([
   'all', 'file', 'folder', 'image', 'video', 'audio',
@@ -25,8 +26,8 @@ const MAX_FILTER_SIZE = Number.MAX_SAFE_INTEGER
 const MAX_FILTER_DATE = 8640000000000000
 
 function finiteNumber(raw) {
-  if (raw == null || (typeof raw === 'string' && !raw.trim())) return null
-  const n = typeof raw === 'number' ? raw : Number(raw)
+  if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) return null
+  const n = Number(raw)
   return Number.isFinite(n) ? n : null
 }
 
@@ -46,7 +47,7 @@ function sizeBytes(raw) {
 function normalizeLocation(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return ''
   try {
-    return resolveAbs(raw.trim()).replace(/[\\/]+$/, '')
+    return resolveAbs(raw.trim())
   } catch {
     return ''
   }
@@ -103,13 +104,6 @@ function classifySearchType(hit) {
   return 'other'
 }
 
-function isUnder(location, target) {
-  if (!location) return true
-  const base = String(location).replace(/[\\/]+$/, '').toLowerCase()
-  const full = String(target || '').replace(/[\\/]+$/, '').toLowerCase()
-  return full === base || full.startsWith(base + path.sep.toLowerCase())
-}
-
 /**
  * @param {{ name?: string, path?: string, dir?: boolean, size?: number, mtimeMs?: number }} hit
  * @param {{ type: string, minSize: number|null, maxSize: number|null, fromMs: number|null, toMs: number|null, location: string }} filters
@@ -131,7 +125,7 @@ function matchesSearchFilters(hit, filters) {
   const mtime = Number(hit.mtimeMs) || 0
   if (f.fromMs !== null && (!mtime || mtime < f.fromMs)) return false
   if (f.toMs !== null && (!mtime || mtime > f.toMs)) return false
-  return isUnder(f.location, hit.path)
+  return !f.location || isInside(f.location, String(hit.path || ''))
 }
 
 module.exports = {

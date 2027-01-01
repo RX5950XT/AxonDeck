@@ -66,7 +66,7 @@ function parseKey(recycleKey, dir = trashDir()) {
   const raw = String(recycleKey || '')
   if (!raw.startsWith(KEY_PREFIX)) throw paths.fail('BAD_PATH', '路徑不合法')
   const name = raw.slice(KEY_PREFIX.length)
-  if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\') || name.includes('\0') || SKIP_NAMES.has(name)) {
+  if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\0') || SKIP_NAMES.has(name)) {
     throw paths.fail('BAD_PATH', '路徑不合法')
   }
   const full = path.resolve(dir, name)
@@ -196,7 +196,7 @@ async function restore(recycleKey, dir = trashDir()) {
     if (fs.existsSync(dest)) throw paths.fail('EXISTS', '那裡已經有同名的東西了')
   }
   try {
-    await fsp.rename(loc.full, dest)
+    await paths.moveTree(loc.full, dest)
   } catch {
     throw paths.fail('RESTORE_FAILED', '還原失敗')
   }

@@ -1,6 +1,7 @@
 //! CPU 影像運算：裁切縮放、轉 NV12。全部是 BGRX（每像素 4 位元組）。
 
 #[derive(Clone, Default)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Image {
     pub width: usize,
     pub height: usize,
@@ -110,23 +111,60 @@ pub fn to_nv12(image: &Image, out: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn crop_at_same_size_is_identity_and_mirror_flips() {
-        let source = Image { width: 4, height: 2, data: (0..8).map(|i| [i * 10, 0, 255 - i, 0]).collect() };
-        let mut out = Image::new(4, 2);
-        source.crop_into(source.cover(4, 2), false, &mut out);
-        assert_eq!(out.data[..3], source.data[..3]);
-        source.crop_into(source.cover(4, 2), true, &mut out);
-        assert_eq!(out.data[1], source.data[2]);
+    fn image() -> impl Strategy<Value = Image> {
+        (1usize..12, 1usize..12).prop_flat_map(|(w, h)| {
+            let (width, height) = (w * 2, h * 2);
+            prop::collection::vec(any::<[u8; 4]>(), width * height).prop_map(move |data| Image { width, height, data })
+        })
     }
 
-    #[test]
-    fn nv12_known_colours() {
-        let mut out = vec![0; 6];
-        for (bgr, want) in [([255, 255, 255, 0], [235, 128, 128]), ([0, 0, 0, 0], [16, 128, 128]), ([0, 0, 255, 0], [63, 102, 240])] {
-            to_nv12(&Image { width: 2, height: 2, data: vec![bgr; 4] }, &mut out);
-            assert!([out[0], out[4], out[5]].iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1), "{out:?}");
+    proptest! {
+        /// 原大小裁切＝原圖；鏡像就是左右對調
+        #[test]
+        fn same_size_is_the_same_picture(source in image()) {
+            let (width, height) = (source.width, source.height);
+            let crop = source.cover(width, height);
+            let (mut plain, mut mirrored) = (Image::new(width, height), Image::new(width, height));
+            source.crop_into(crop, false, &mut plain);
+            source.crop_into(crop, true, &mut mirrored);
+            prop_assert!(plain.data.as_flattened().iter().zip(source.data.as_flattened()).all(|(a, b)| a.abs_diff(*b) <= 2));
+            for (a, b) in plain.data.chunks(width).zip(mirrored.data.chunks(width)) {
+                prop_assert!(a.iter().eq(b.iter().rev()));
+            }
+        }
+
+        /// 裁切框置中、比例跟輸出一樣、不超出原圖；怎麼縮放都不會冒出原圖沒有的亮度
+        #[test]
+        fn scaling_invents_nothing(source in image(), width in 1usize..40, height in 1usize..40, factor in 1usize..3) {
+            let crop = source.cover(width, height);
+            prop_assert!(crop.x >= -0.01 && crop.y >= -0.01 && crop.width <= source.width as f32 + 0.01 && crop.height <= source.height as f32 + 0.01);
+            prop_assert!((crop.width * height as f32 - crop.height * width as f32).abs() < 0.1);
+            let mut out = Image::new(width, height);
+            source.crop_into(crop, false, &mut out);
+            let small = source.shrink(factor);
+            prop_assert_eq!((small.width, small.height), (source.width / factor, source.height / factor));
+            for colour in 0..3 {
+                let range = |image: &Image| image.data.iter().fold((255, 0), |(low, high), p| (p[colour].min(low), p[colour].max(high)));
+                let (low, high) = range(&source);
+                for made in [&out, &small] {
+                    let (least, most) = range(made);
+                    prop_assert!(least >= low && most <= high);
+                }
+            }
+        }
+
+        /// 轉出來的顏色跟 BT.709 的公式一樣
+        #[test]
+        fn nv12_follows_the_standard(bgr: [u8; 3]) {
+            let [b, g, r] = bgr.map(|v| f64::from(v) / 255.0);
+            let light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let wanted = [16.0 + 219.0 * light, 128.0 + 224.0 * (b - light) / 1.8556, 128.0 + 224.0 * (r - light) / 1.5748];
+            let mut out = vec![0; 6];
+            to_nv12(&Image { width: 2, height: 2, data: vec![[bgr[0], bgr[1], bgr[2], 0]; 4] }, &mut out);
+            prop_assert!(out[..4].iter().all(|v| *v == out[0]));
+            prop_assert!([out[0], out[4], out[5]].iter().zip(wanted).all(|(got, want)| (f64::from(*got) - want).abs() <= 1.0), "{out:?} {wanted:?}");
         }
     }
 }

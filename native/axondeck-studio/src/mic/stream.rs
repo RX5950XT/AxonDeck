@@ -188,27 +188,25 @@ impl Drift {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    /// 兩邊時脈差 0.2%（很差的 USB 麥克風）跑十分鐘：佇列要穩住，不能溢位也不能斷音
-    #[test]
-    fn drift_keeps_queue_stable_when_clocks_differ() {
-        for speed in [0.998f64, 1.002] {
-            let mut queue = VecDeque::new();
-            let mut drift = Drift::default();
-            let (mut owed, mut gaps) = (0.0, 0);
-            for tick in 0..60_000 {
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(8))]
+        /// 兩邊時脈差一點點（很差的 USB 麥克風差 0.2%）：佇列要穩住，不能溢位也不能斷音
+        #[test]
+        fn drift_keeps_the_queue_stable(speed in 0.998f64..1.002) {
+            let (mut queue, mut drift) = (VecDeque::new(), Drift::default());
+            let mut owed = 0.0;
+            for tick in 0..20_000 {
                 owed += HOP as f64 * speed;
                 while owed >= HOP as f64 {
                     queue.extend([0.5f32; HOP]);
                     owed -= HOP as f64;
                 }
                 let silent = (0..HOP).filter(|_| drift.next(&mut queue) == 0.0).count();
-                if tick > 10 && silent > 0 {
-                    gaps += 1;
-                }
-                assert!(queue.len() < MAX_QUEUE);
+                prop_assert!(tick <= 10 || silent == 0, "第 {tick} 格斷音");
+                prop_assert!(queue.len() < MAX_QUEUE);
             }
-            assert_eq!(gaps, 0, "speed {speed}");
         }
     }
 }

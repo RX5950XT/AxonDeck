@@ -21,6 +21,7 @@ const MAX_THREADS: usize = 16;
 const STUCK_MS: u64 = 8_000;
 const WATCH_MS: u64 = 500;
 #[derive(Serialize)]
+#[cfg_attr(test, derive(Debug))]
 struct Node {
     n: String,
     s: u64,
@@ -446,279 +447,125 @@ pub fn run(args: &[String]) -> i32 {
     }
     0
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use std::path::PathBuf;
-    fn file(name: &str, size: u64) -> Node {
-        file_node(name.to_string(), size)
+
+    fn folder(name: String, children: Vec<Node>) -> Node {
+        let (bytes, files) = (sum_field(&children, |node| node.s), sum_field(&children, |node| node.f));
+        dir_node(name, children, bytes, files, false)
     }
-    fn bundled(name: &str, children: Vec<Node>) -> Node {
-        let bytes = sum_field(&children, |node| node.s);
-        let files = sum_field(&children, |node| node.f);
-        dir_node(name.to_string(), children, bytes, files, false)
+    /// 大小差很多的檔案與資料夾，隨便疊幾層
+    fn tree() -> impl Strategy<Value = Node> {
+        let size = prop_oneof![0u64..100, 1_000u64..100_000, 1_000_000u64..1_000_000_000];
+        let leaf = ("[a-z]{1,4}", size).prop_map(|(name, size)| file_node(name, size));
+        leaf.prop_recursive(4, 60, 8, |inner| ("[a-z]{1,4}", prop::collection::vec(inner, 0..8)).prop_map(|(name, children)| folder(name, children)))
     }
-    #[test]
-    fn keep_merges_the_rest_into_other() {
-        let nodes = vec![file("a", 10), file("b", 40), file("c", 30), file("d", 20), file("e", 50)];
-        let (out, truncated) = trim_keep(nodes, 2);
-        assert!(truncated);
-        assert_eq!(out.len(), 3);
-        // 被併掉的三項加起來比留下的最大檔還大，所以「其他」排最前面
-        assert_eq!(out[0].k, "o");
-        assert_eq!(out[0].n, "（其他 3 項）");
-        assert_eq!(out[0].s, 60);
-        assert_eq!(out[0].f, 3);
-        assert_eq!(out[1].n, "e");
-        assert_eq!(out[1].s, 50);
-        assert_eq!(out[2].n, "b");
-        assert_eq!(sum_field(&out, |node| node.s), 150);
+    /// 每一層：裡面加起來等於自己、由大到小、「其他」最多一項
+    fn check(node: &Node, threshold: u64) -> Result<(), TestCaseError> {
+        if node.k != "d" || node.c.is_empty() {
+            return Ok(());
+        }
+        prop_assert_eq!((sum_field(&node.c, |n| n.s), sum_field(&node.c, |n| n.f)), (node.s, node.f));
+        prop_assert!(node.c.windows(2).all(|pair| pair[0].s >= pair[1].s));
+        let others = node.c.iter().filter(|child| child.k == "o").count();
+        prop_assert!(others <= 1 && (others == 0 || node.t == 1));
+        for child in node.c.iter().filter(|child| child.k != "o") {
+            prop_assert!(child.s >= threshold);
+            check(child, threshold)?;
+        }
+        Ok(())
     }
-    #[test]
-    fn other_can_outrank_a_kept_item() {
-        let (out, truncated) = trim_keep(vec![file("a", 100), file("b", 80), file("c", 70)], 1);
-        assert!(truncated);
-        assert_eq!(out[0].n, "（其他 2 項）");
-        assert_eq!(out[0].s, 150);
-        assert_eq!(out[1].n, "a");
-    }
-    #[test]
-    fn threshold_merges_dust_into_other() {
-        let mut root = bundled("root", vec![file("big", 2_000_000), file("mid", 150), file("dust", 10)]);
-        let threshold = root.s / RELATIVE;
-        apply_threshold(&mut root, threshold);
-        assert_eq!(root.t, 1);
-        assert_eq!(root.c.len(), 3);
-        assert_eq!(root.c[0].n, "big");
-        assert_eq!(root.c[1].n, "mid");
-        assert_eq!(root.c[2].n, "（其他 1 項）");
-        assert_eq!(root.c[2].s, 10);
-        assert_eq!(root.c[2].f, 1);
-        assert_eq!(sum_field(&root.c, |node| node.s), root.s);
-    }
-    #[test]
-    fn threshold_absorbs_an_existing_other() {
-        let mut root = bundled(
-            "root",
-            vec![file("big", 2_000_000), file("dust", 10), other_node(3, 30, 3)],
-        );
-        root.s = sum_field(&root.c, |node| node.s);
-        let threshold = root.s / RELATIVE;
-        apply_threshold(&mut root, threshold);
-        assert_eq!(root.c.len(), 2);
-        assert_eq!(root.c[0].n, "big");
-        assert_eq!(root.c[1].n, "（其他 4 項）");
-        assert_eq!(root.c[1].s, 40);
-        assert_eq!(root.c[1].f, 4);
-        assert_eq!(root.t, 1);
-    }
-    #[test]
-    fn tiny_tree_skips_the_relative_cut() {
-        let mut root = bundled("root", vec![file("a", 0), file("b", 4)]);
-        let threshold = root.s / RELATIVE;
-        apply_threshold(&mut root, threshold);
-        assert_eq!(root.t, 0);
-        assert_eq!(root.c.len(), 2);
-    }
-    #[test]
-    fn threshold_cuts_inside_a_kept_folder() {
-        let sub = bundled("sub", vec![file("big", 2_000_000), file("dust", 10)]);
-        let mut root = bundled("root", vec![sub]);
-        let threshold = root.s / RELATIVE;
-        apply_threshold(&mut root, threshold);
-        assert_eq!(root.t, 0);
-        assert_eq!(root.c[0].n, "sub");
-        assert_eq!(root.c[0].t, 1);
-        assert_eq!(root.c[0].c.len(), 2);
-        assert_eq!(root.c[0].c[1].n, "（其他 1 項）");
-        assert_eq!(root.c[0].s, root.s);
-    }
-    #[test]
-    fn json_omits_empty_children_and_zero_flag() {
-        assert_eq!(
-            serde_json::to_string(&file("a.txt", 3)).unwrap(),
-            r#"{"n":"a.txt","s":3,"f":1,"k":"f"}"#
-        );
-        let truncated = dir_node("sub".into(), Vec::new(), 5, 1, true);
-        assert_eq!(
-            serde_json::to_string(&truncated).unwrap(),
-            r#"{"n":"sub","s":5,"f":1,"k":"d","t":1}"#
-        );
-        assert_eq!(
-            serde_json::to_string(&other_node(2, 9, 2)).unwrap(),
-            r#"{"n":"（其他 2 項）","s":9,"f":2,"k":"o"}"#
-        );
-    }
-    struct Guard {
-        root: PathBuf,
-        outside: PathBuf,
-    }
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            // 先拆連結再刪，就算遞迴刪除會跟著 junction 走，也碰不到外面那份
-            let _ = std::fs::remove_dir(self.root.join("link"));
-            let _ = std::fs::remove_dir_all(&self.root);
-            let _ = std::fs::remove_dir_all(&self.outside);
+
+    proptest! {
+        /// 只留前幾大：留下的都比併掉的大，總量一個位元組都不少
+        #[test]
+        fn keeping_the_biggest_loses_nothing(nodes in prop::collection::vec(tree(), 0..12), keep in 1usize..6) {
+            let (bytes, files, count) = (sum_field(&nodes, |n| n.s), sum_field(&nodes, |n| n.f), nodes.len());
+            let mut sizes: Vec<u64> = nodes.iter().map(|n| n.s).collect();
+            sizes.sort_unstable_by(|a, b| b.cmp(a));
+            let (out, cut) = trim_keep(nodes, keep);
+            prop_assert_eq!((sum_field(&out, |n| n.s), sum_field(&out, |n| n.f)), (bytes, files));
+            prop_assert_eq!(cut, count > keep);
+            let kept: Vec<u64> = out.iter().filter(|n| n.k != "o").map(|n| n.s).collect();
+            prop_assert_eq!(&kept[..], &sizes[..count.min(keep)]);
+        }
+
+        /// 灰塵併進「其他」：總量不變，再併一次也不變
+        #[test]
+        fn merging_dust_keeps_the_totals(children in prop::collection::vec(tree(), 1..8), keep in 1usize..6, relative in 1u64..RELATIVE) {
+            let (children, cut) = trim_keep(children, keep);
+            let mut root = folder("root".into(), children);
+            root.t = u8::from(cut);
+            let (bytes, threshold) = (root.s, root.s / relative);
+            apply_threshold(&mut root, threshold);
+            prop_assert_eq!(root.s, bytes);
+            check(&root, threshold)?;
+            let once = serde_json::to_string(&root).unwrap();
+            apply_threshold(&mut root, threshold);
+            prop_assert_eq!(serde_json::to_string(&root).unwrap(), once);
         }
     }
-    fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "vi-disktree-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+
+    struct Scratch(PathBuf);
+    impl Scratch {
+        fn new() -> Self {
+            let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+            let dir = std::env::temp_dir().join(format!("vi-disktree-{}-{id}", std::process::id()));
+            std::fs::create_dir_all(dir.join("root")).unwrap();
+            std::fs::create_dir_all(dir.join("outside")).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            // 先拆連結再刪，就算遞迴刪除會跟著 junction 走，也碰不到外面那份
+            let link = self.0.join("root/link");
+            let _ = if cfg!(windows) { std::fs::remove_dir(link) } else { std::fs::remove_file(link) };
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
     fn link_to(link: &Path, target: &Path) -> bool {
         #[cfg(windows)]
-        {
-            if std::os::windows::fs::symlink_dir(target, link).is_ok() {
-                return true;
-            }
-            return std::process::Command::new("cmd")
-                .args(["/c", "mklink", "/J", &link.display().to_string(), &target.display().to_string()])
-                .status()
-                .map(|status| status.success())
-                .unwrap_or(false);
-        }
+        return std::os::windows::fs::symlink_dir(target, link).is_ok()
+            || std::process::Command::new("cmd").args(["/c", "mklink", "/J", &link.display().to_string(), &target.display().to_string()])
+                .stdout(std::process::Stdio::null()).status().is_ok_and(|status| status.success());
         #[cfg(not(windows))]
-        {
-            std::os::unix::fs::symlink(target, link).is_ok()
-        }
+        std::os::unix::fs::symlink(target, link).is_ok()
     }
-    #[test]
-    fn walk_rolls_up_past_max_depth_and_skips_links() {
-        let root = scratch("walk");
-        let outside = scratch("out");
-        let guard = Guard { root: root.clone(), outside: outside.clone() };
-        std::fs::create_dir_all(guard.root.join("sub").join("deep")).unwrap();
-        std::fs::write(guard.root.join("a.txt"), vec![1u8; 10]).unwrap();
-        std::fs::write(guard.root.join("sub").join("b.txt"), vec![1u8; 20]).unwrap();
-        std::fs::write(guard.root.join("sub").join("deep").join("c.txt"), vec![1u8; 30]).unwrap();
-        std::fs::write(guard.outside.join("secret.bin"), vec![9u8; 5000]).unwrap();
-        assert!(link_to(&guard.root.join("link"), &guard.outside), "這台機器建不起資料夾連結");
-        let report = build(&guard.root, 30_000, 1, 200).unwrap();
-        assert!(!report.incomplete, "{}", report.reason);
-        assert_eq!(report.bytes, 60);
-        assert_eq!(report.files, 3);
-        assert_eq!(report.dirs, 2);
-        assert_eq!(report.tree.s, 60);
-        assert_eq!(report.tree.f, 3);
-        assert_eq!(report.tree.n, guard.root.to_string_lossy());
-        let names: Vec<&str> = report.tree.c.iter().map(|node| node.n.as_str()).collect();
-        assert!(!names.contains(&"link"), "{names:?}");
-        let sub = report.tree.c.iter().find(|node| node.n == "sub").unwrap();
-        assert_eq!(sub.s, 50);
-        assert_eq!(sub.f, 2);
-        assert_eq!(sub.t, 0);
-        let deep = sub.c.iter().find(|node| node.n == "deep").unwrap();
-        assert_eq!(deep.t, 1);
-        assert!(deep.c.is_empty());
-        assert_eq!(deep.s, 30);
-        assert_eq!(deep.f, 1);
-    }
-    #[test]
-    fn walk_keep_and_threshold_show_up_in_the_tree() {
-        let root = scratch("trim");
-        let _guard = Guard { root: root.clone(), outside: scratch("trim-out") };
-        std::fs::write(root.join("a.txt"), vec![1u8; 100]).unwrap();
-        std::fs::write(root.join("b.txt"), vec![1u8; 80]).unwrap();
-        std::fs::write(root.join("c.txt"), vec![1u8; 70]).unwrap();
-        std::fs::write(root.join("d.txt"), vec![1u8; 60]).unwrap();
-        let kept = build(&root, 30_000, 12, 2).unwrap();
-        assert_eq!(kept.bytes, 310);
-        assert_eq!(kept.files, 4);
-        assert_eq!(kept.dirs, 0);
-        assert_eq!(kept.tree.t, 1);
-        assert_eq!(kept.tree.c.len(), 3);
-        assert_eq!(kept.tree.c[0].n, "（其他 2 項）");
-        assert_eq!(kept.tree.c[0].s, 130);
-        assert_eq!(sum_field(&kept.tree.c, |node| node.s), 310);
-    }
-    #[test]
-    fn walk_threshold_hides_dust() {
-        let root = scratch("cut");
-        let _guard = Guard { root: root.clone(), outside: scratch("cut-out") };
-        std::fs::write(root.join("huge.bin"), vec![1u8; 2_000_000]).unwrap();
-        std::fs::write(root.join("mid.bin"), vec![1u8; 150]).unwrap();
-        std::fs::write(root.join("dust.bin"), vec![1u8; 10]).unwrap();
-        let cut = build(&root, 30_000, 12, 200).unwrap();
-        assert_eq!(cut.bytes, 2_000_160);
-        assert_eq!(cut.files, 3);
-        assert_eq!(cut.tree.t, 1);
-        assert_eq!(cut.tree.s, cut.bytes);
-        let other = cut.tree.c.iter().find(|node| node.k == "o").unwrap();
-        assert_eq!(other.n, "（其他 1 項）");
-        assert_eq!(other.s, 10);
-        assert_eq!(other.f, 1);
-        assert!(cut.tree.c.iter().any(|node| node.n == "huge.bin"));
-        assert!(!cut.tree.c.iter().any(|node| node.n == "dust.bin"));
-    }
-    #[test]
-    fn missing_root_is_an_error() {
-        let missing = std::env::temp_dir().join(format!("vi-disktree-missing-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&missing);
-        assert!(build(&missing, 1_000, 12, 200).is_err());
-    }
-    fn put_file(dir: &Path, name: &str, size: usize, bytes: &mut u64, files: &mut u64) {
-        std::fs::write(dir.join(name), vec![1u8; size]).unwrap();
-        *bytes += size as u64;
-        *files += 1;
-    }
-    fn put_dir(dir: &Path, dirs: &mut u64) {
-        std::fs::create_dir_all(dir).unwrap();
-        *dirs += 1;
-    }
-    /// 寬一點的樹：同大小檔名要排序、超過深度要捲總、太小的要併進「其他」、連結不能跟著走。
-    fn sample_tree(root: &Path, outside: &Path) -> (u64, u64, u64) {
-        let (mut bytes, mut files, mut dirs) = (0u64, 0u64, 0u64);
-        put_file(root, "a.txt", 100, &mut bytes, &mut files);
-        put_file(root, "b.txt", 100, &mut bytes, &mut files);
-        put_file(root, "huge.bin", 2_000_000, &mut bytes, &mut files);
-        put_file(root, "dust.bin", 10, &mut bytes, &mut files);
-        put_dir(&root.join("empty"), &mut dirs);
-        put_dir(&root.join("sub"), &mut dirs);
-        put_file(&root.join("sub"), "big.bin", 2_000_000, &mut bytes, &mut files);
-        put_file(&root.join("sub"), "dust2.bin", 10, &mut bytes, &mut files);
-        put_file(&root.join("sub"), "mid.bin", 5_000, &mut bytes, &mut files);
-        put_dir(&root.join("sub").join("nest"), &mut dirs);
-        put_dir(&root.join("sub").join("nest").join("deep"), &mut dirs);
-        put_file(&root.join("sub").join("nest").join("deep"), "x.bin", 30, &mut bytes, &mut files);
-        for i in 0..32 {
-            let dir = root.join(format!("d{i:02}"));
-            put_dir(&dir, &mut dirs);
-            put_file(&dir, "f.bin", 1000 + i, &mut bytes, &mut files);
-            put_dir(&dir.join("deep"), &mut dirs);
-            put_file(&dir.join("deep"), "g.bin", 10, &mut bytes, &mut files);
-        }
-        std::fs::write(outside.join("secret.bin"), vec![9u8; 5000]).unwrap();
-        (bytes, files, dirs)
-    }
-    fn report_json(root: &Path, budget: usize) -> String {
-        let mut report = build_with(root, 30_000, 2, 200, budget).unwrap();
-        assert!(!report.incomplete, "{}", report.reason);
-        report.ms = 0;
-        serde_json::to_string(&report).unwrap()
-    }
-    #[test]
-    fn parallel_matches_single_thread_json() {
-        let root = scratch("par");
-        let outside = scratch("par-out");
-        let guard = Guard { root: root.clone(), outside: outside.clone() };
-        let (bytes, files, dirs) = sample_tree(&guard.root, &guard.outside);
-        assert!(link_to(&guard.root.join("link"), &guard.outside), "這台機器建不起資料夾連結");
-        let single = build_with(&guard.root, 30_000, 2, 200, 1).unwrap();
-        assert!(!single.incomplete, "{}", single.reason);
-        assert_eq!(single.bytes, bytes);
-        assert_eq!(single.files, files);
-        assert_eq!(single.dirs, dirs);
-        assert_eq!(single.tree.s, bytes);
-        assert!(!single.tree.c.iter().any(|node| node.n == "link"));
-        let left = report_json(&guard.root, 1);
-        for _ in 0..4 {
-            assert_eq!(left, report_json(&guard.root, 16), "平行掃出來的 JSON 跟額度 1 不同");
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(12))]
+        /// 真的掃一遍：數字跟寫進去的一樣、不跟著連結走，幾條執行緒一起掃結果都一樣
+        #[test]
+        fn a_real_folder_adds_up(files in prop::collection::btree_map(prop::collection::vec("[a-c]", 0..4), 0usize..5_000, 1..25), depth in 1u32..4, keep in 1usize..30) {
+            let scratch = Scratch::new();
+            let root = scratch.0.join("root");
+            let mut dirs = std::collections::BTreeSet::new();
+            for (folders, size) in &files {
+                std::fs::create_dir_all(root.join(folders.join("/"))).unwrap();
+                std::fs::write(root.join(folders.join("/")).join("f.bin"), vec![1u8; *size]).unwrap();
+                dirs.extend((1..=folders.len()).map(|n| folders[..n].to_vec()));
+            }
+            std::fs::write(scratch.0.join("outside/secret.bin"), vec![9u8; 5000]).unwrap();
+            prop_assert!(link_to(&root.join("link"), &scratch.0.join("outside")), "這台機器建不起資料夾連結");
+            let scan = |threads| {
+                let mut report = build_with(&root, 30_000, depth, keep, threads).unwrap();
+                report.ms = 0;
+                report
+            };
+            let report = scan(1);
+            prop_assert!(!report.incomplete, "{}", report.reason);
+            let bytes = files.values().map(|size| *size as u64).sum::<u64>();
+            prop_assert_eq!((report.bytes, report.files, report.dirs), (bytes, files.len() as u64, dirs.len() as u64));
+            prop_assert_eq!((report.tree.s, report.tree.f), (bytes, files.len() as u64));
+            check(&report.tree, 0)?;
+            prop_assert!(report.tree.c.iter().all(|node| node.n != "link"));
+            prop_assert_eq!(serde_json::to_string(&scan(16)).unwrap(), serde_json::to_string(&report).unwrap());
+            prop_assert!(build(&root.join("missing"), 1_000, depth, keep).is_err());
         }
     }
 }

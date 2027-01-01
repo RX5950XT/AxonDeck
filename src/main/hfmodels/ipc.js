@@ -12,6 +12,7 @@
  */
 
 const { makeInvoke } = require('../ipc-invoke')
+const { publicMessage } = require('./hub')
 
 /**
  * @param {any} value
@@ -25,11 +26,11 @@ function registerHfModelsIpc({ ipcMain, service, isMainSender }) {
   const invoke = makeInvoke({
     isMainSender,
     forbidden: '僅主視窗可操作本機模型',
-    // 這幾支的錯誤訊息都是我們自己寫死的字串（上游 body 早在 hub／runtime 就被擋掉了），
-    // 所以這一組吃 `message` 而不是共用外殼預設的 `userMessage`
+    // 這幾支的錯誤訊息是我們自己寫的中文句子，所以這一組吃 `message` 而不是共用外殼預設的 `userMessage`；
+    // 混進來的連線／檔案系統原始錯誤由 publicMessage 擋掉
     publicError: (error) => ({
       code: error?.code || 'HFMODELS_ERROR',
-      message: error?.message || '本機模型操作失敗'
+      message: publicMessage(error, '本機模型操作失敗')
     })
   })
 

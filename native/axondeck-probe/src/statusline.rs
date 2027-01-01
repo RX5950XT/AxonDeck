@@ -112,37 +112,39 @@ pub fn render(raw: &[u8], now: i64, clock: &dyn Fn(i64) -> Option<String>) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    fn utc(secs: i64) -> Option<String> {
+    fn clock(secs: i64) -> Option<String> {
         chrono::DateTime::from_timestamp(secs, 0).map(|t| t.format("%H:%M").to_string())
     }
-
-    fn r(json: &str, now: i64) -> String {
-        render(json.as_bytes(), now, &utc)
+    fn json() -> impl Strategy<Value = Value> {
+        let leaf = prop_oneof![Just(Value::Null), any::<bool>().prop_map(Value::from), any::<f64>().prop_map(Value::from), any::<String>().prop_map(Value::from)];
+        let key = prop::sample::select(vec!["model", "display_name", "effort", "level", "cwd", "workspace", "context_window", "context_window_size", "current_usage", "input_tokens", "prompt_cache", "hit_ratio", "expires_at"]);
+        leaf.prop_recursive(3, 24, 6, move |inner| prop::collection::vec((key.clone(), inner), 0..6).prop_map(|rows| rows.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Map<_, _>>().into()))
     }
 
-    #[test]
-    fn claude_full() {
-        let json = r#"{"model":{"display_name":"Opus 5.5"},"effort":{"level":"high"},"cwd":"D:\\w",
-          "context_window":{"total_input_tokens":309449,"context_window_size":1000000,"used_percentage":77},
-          "prompt_cache":{"warm":true,"hit_ratio":0.8902,"expires_at":3600}}"#;
-        assert_eq!(r(json, 0), "Opus 5.5 [think:high] | D:\\w | ctx:309449/1000000 (31%) | cache:89% 至01:00");
-        assert_eq!(r(json, 3600), "Opus 5.5 [think:high] | D:\\w | ctx:309449/1000000 (31%) | cache:89% 已過期");
-    }
+    proptest! {
+        /// CLI 給什麼都印得出一行，而且不會夾帶控制字元把終端機弄亂
+        #[test]
+        fn one_clean_line_for_any_input(value in json(), junk in prop::collection::vec(any::<u8>(), 0..40), now: i32) {
+            for raw in [value.to_string().into_bytes(), junk] {
+                let line = render(&raw, now.into(), &clock);
+                prop_assert!(!line.is_empty() && !line.chars().any(char::is_control), "{line:?}");
+            }
+        }
 
-    #[test]
-    fn agy_uses_current_usage() {
-        let json = r#"{"model":{"display_name":"Gemini","effort":"low"},"cwd":"D:/x","context_window":{"total_input_tokens":5000,
-          "context_window_size":1000000,"current_usage":{"input_tokens":1000,"cache_read_input_tokens":4000}}}"#;
-        assert_eq!(r(json, 0), "Gemini [think:low] | D:/x | ctx:5000/1000000 (1%) | cache:80%");
-    }
-
-    #[test]
-    fn grok_and_broken_input() {
-        assert_eq!(r(r#"{"model":{"display_name":"Grok"},"workspace":{"current_dir":"D:/x"},"thinking":{"enabled":true}}"#, 0),
-            "Grok [thinking] | D:/x");
-        assert_eq!(r("", 0), FALLBACK);
-        assert_eq!(r("[1]", 0), FALLBACK);
-        assert_eq!(r(r#"{"cwd":"a\u001b[31mb"}"#, 0), "Unknown | a [31mb");
+        /// 三家 CLI 欄位放的地方不同，印出來的意思一樣
+        #[test]
+        fn the_numbers_are_the_real_ones(used in 0u32..1_000_000, total in 1u32..2_000_000, read in 0u32..100_000, fresh in 1u32..100_000, left in -5_000i64..5_000) {
+            let now = 1_700_000_000i64;
+            let hit = f64::from(read) / f64::from(read + fresh);
+            let window = serde_json::json!({ "total_input_tokens": used, "context_window_size": total, "current_usage": { "input_tokens": fresh, "cache_read_input_tokens": read } });
+            let agy = serde_json::json!({ "model": { "display_name": "M", "effort": "low" }, "cwd": "D:/x", "context_window": window });
+            let claude = serde_json::json!({ "model": { "display_name": "M" }, "effort": { "level": "low" }, "workspace": { "current_dir": "D:/x" }, "context_window": window, "prompt_cache": { "warm": true, "hit_ratio": hit, "expires_at": now + left } });
+            let wanted = format!("M [think:low] | D:/x | ctx:{used}/{total} ({}%) | cache:{}%", (f64::from(used) * 100.0 / f64::from(total)).round(), (hit * 100.0).round());
+            prop_assert_eq!(render(agy.to_string().as_bytes(), now, &clock), wanted.clone());
+            let until = if left <= 0 { " 已過期".to_string() } else { format!(" 至{}", clock(now + left).unwrap()) };
+            prop_assert_eq!(render(claude.to_string().as_bytes(), now, &clock), wanted + &until);
+        }
     }
 }

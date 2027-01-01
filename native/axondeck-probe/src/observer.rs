@@ -78,17 +78,19 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn json_escaping() {
-        assert_eq!(json_str(r"C:\a"), r#""C:\\a""#);
-        assert_eq!(json_str("a\"b\n"), r#""a\"b\u000a""#);
+    proptest! {
+        /// 視窗標題、路徑是任何字都印得出正確的 JSON
+        #[test]
+        fn any_text_survives_json(text in any::<String>()) {
+            prop_assert_eq!(serde_json::from_str::<String>(&json_str(&text)).unwrap(), text);
+        }
     }
 
     #[test]
-    fn line_is_json() {
-        let row = line(&mut Vec::new());
-        assert!(row.starts_with("{\"name\":") && row.ends_with('}'), "{row}");
-        assert!(row.contains("\"idleMs\":"));
+    fn every_line_is_json() {
+        let row: serde_json::Value = serde_json::from_str(&line(&mut Vec::new())).unwrap();
+        assert!(row["name"].is_string() && row["idleMs"].is_u64(), "{row}");
     }
 }

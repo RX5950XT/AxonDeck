@@ -227,7 +227,8 @@ pub(crate) fn look(req: &Value) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Calm, GRID};
+    use super::*;
+    use proptest::prelude::*;
 
     const CELLS: usize = (GRID.0 * GRID.1) as usize;
 
@@ -236,24 +237,32 @@ mod tests {
         (0..CELLS).flat_map(|cell| [if cell < count { shade } else { 0 }; 4]).collect()
     }
 
-    #[test]
-    fn page_change_restarts_the_clock() {
-        let mut calm = Calm::new(frame(0, 0));
-        assert_eq!(calm.feed(300, frame(0, 0)), 300);
-        assert_eq!(calm.feed(400, frame(CELLS, 200)), 0);
-        assert_eq!(calm.feed(700, frame(CELLS, 200)), 300);
-    }
-
-    #[test]
-    fn video_and_caret_do_not_block() {
-        let mut calm = Calm::new(frame(0, 0));
-        calm.feed(60, frame(1000, 90));
-        // 同一塊每次都在變：影片
-        for step in 2..10u64 {
-            calm.feed(step * 60, frame(1000, if step % 2 == 0 { 200 } else { 90 }));
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+        /// 換頁就重新計時；之後畫面不動，靜了多久就是過了多久
+        #[test]
+        fn a_new_page_restarts_the_clock(before in 1u64..5_000, waits in prop::collection::vec(1u64..2_000, 0..5), shade in (COLOR_GAP + 1)..=255) {
+            let mut calm = Calm::new(frame(0, 0));
+            prop_assert_eq!(calm.feed(before, frame(0, 0)), before);
+            prop_assert_eq!(calm.feed(before + 1, frame(CELLS, shade)), 0);
+            let mut quiet = 0;
+            for wait in waits {
+                quiet += wait;
+                prop_assert_eq!(calm.feed(before + 1 + quiet, frame(CELLS, shade)), quiet);
+            }
         }
-        assert_eq!(calm.since, 60);
-        let mut calm = Calm::new(frame(0, 0));
-        assert_eq!(calm.feed(500, frame(2, 255)), 500);
+
+        /// 一直在播的影片、閃的游標不會讓人永遠等下去
+        #[test]
+        fn video_and_caret_do_not_block(size in FRESH_CELLS..CELLS, caret in 0..FRESH_CELLS, gap in 1..=REPEAT_MS, frames in 2u64..12) {
+            let mut video = Calm::new(frame(0, 0));
+            let mut blink = Calm::new(frame(0, 0));
+            video.feed(gap, frame(size, 90));
+            for step in 2..=frames {
+                let shade = if step % 2 == 0 { 255 } else { 90 };
+                prop_assert_eq!(video.feed(step * gap, frame(size, shade)), (step - 1) * gap);
+                prop_assert_eq!(blink.feed(step * gap, frame(caret, shade)), step * gap);
+            }
+        }
     }
 }

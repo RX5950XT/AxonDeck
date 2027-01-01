@@ -13,6 +13,7 @@ const path = require('path')
 const { execFile } = require('../proc-broker')
 const paths = require('./paths')
 const clipFmt = require('./clipboard-formats')
+const { isInside } = require('../path-inside')
 const platform = require('../platform')
 const store = require('./store')
 const files = require('./fs')
@@ -186,8 +187,7 @@ async function addPlace(raw) {
     if (!st.isDirectory()) throw paths.fail('BAD_PATH', '只能釘資料夾')
   }
   const listed = await listPlaces()
-  const key = full.toLowerCase()
-  if (listed.some((p) => String(p.path).toLowerCase() === key)) return listed
+  if (listed.some((p) => paths.samePath(p.path, full))) return listed
   const id = `place-${Date.now().toString(36)}`
   const fallback = full === recycle.RECYCLE_CWD
     ? (process.platform === 'darwin' ? '垃圾桶' : '資源回收筒')
@@ -328,11 +328,12 @@ async function createShortcut(target, toDir) {
   if (process.platform !== 'win32') {
     const ext = path.extname(full)
     const stem = path.basename(full, ext)
-    const dest = files.uniqueDest(destDir, `${stem} 替身${ext}`)
+    const word = process.platform === 'darwin' ? '替身' : '連結'
+    const dest = files.uniqueDest(destDir, `${stem} ${word}${ext}`)
     try {
       fs.symlinkSync(full, dest)
     } catch {
-      throw paths.fail('CREATE_FAILED', '建不了替身')
+      throw paths.fail('CREATE_FAILED', `建不了${word}`)
     }
     return { path: dest }
   }
@@ -874,7 +875,7 @@ async function pasteAny(toDir, systemPaths) {
   const sources = []
   for (const item of list) {
     const full = paths.resolveExisting(item)
-    if (clipFmt.pathContains(full, destination)) throw paths.fail('BAD_PATH', '不能把資料夾貼進它自己底下')
+    if (isInside(full, destination)) throw paths.fail('BAD_PATH', '不能把資料夾貼進它自己底下')
     sources.push(full)
   }
   const mode = systemClipMode()

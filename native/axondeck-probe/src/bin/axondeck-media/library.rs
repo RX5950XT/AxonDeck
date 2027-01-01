@@ -55,15 +55,23 @@ pub fn playlist(seed: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn local_playlist_only() {
-        let dir = std::env::temp_dir().join(format!("axondeck-media-playlist-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let audio = dir.join("test.flac"); let list = dir.join("list.m3u8");
-        std::fs::write(&audio, b"test").unwrap();
-        std::fs::write(&list, "\u{feff}#EXTM3U\nhttps://example.com/test.mp3\nunknown.exe\ntest.flac\n").unwrap();
-        assert_eq!(playlist(&list), vec![audio.clone()]);
-        for file in [audio, list] { std::fs::remove_file(file).unwrap(); }
-        std::fs::remove_dir(dir).unwrap();
+    use proptest::prelude::*;
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+        /// 播放清單只收這台電腦上真的有、能播的檔，順序照清單
+        #[test]
+        fn playlists_hold_local_media_only(lines in prop::collection::vec(0usize..6, 0..10), ext in prop::sample::select(vec!["m3u8", "pls"])) {
+            let dir = std::env::temp_dir().join(format!("axondeck-media-playlist-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            for name in ["a.flac", "中 b.mp4", "c.exe"] { std::fs::write(dir.join(name), b"x").unwrap(); }
+            let entries = ["a.flac", "中 b.mp4", "c.exe", "none.mp3", "https://example.com/a.flac", "# a.flac"];
+            let text: String = lines.iter().map(|i| if ext == "pls" { format!("File{i}={}\n", entries[*i]) } else { format!("{}\r\n", entries[*i]) }).collect();
+            let list = dir.join(format!("list.{ext}"));
+            std::fs::write(&list, format!("\u{feff}{text}")).unwrap();
+            let got = playlist(&list);
+            std::fs::remove_dir_all(&dir).unwrap();
+            prop_assert_eq!(got, lines.iter().filter(|i| **i < 2).map(|i| dir.join(entries[*i])).collect::<Vec<_>>());
+        }
     }
 }

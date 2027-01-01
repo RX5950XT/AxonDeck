@@ -238,23 +238,31 @@ fn infer(input: &[u8]) -> Result<Vec<f32>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     const WEIGHTS: &[u8] = include_bytes!("../../../src/main/dictation/silero-vad/silero_vad_16k.safetensors");
 
-    #[test]
-    fn silence_is_not_speech() {
-        let model = Model::load(WEIGHTS).expect("權重載得起來");
-        let probs = speech_probabilities(&model, &vec![0f32; 16000]);
-        assert_eq!(probs.len(), 16000usize.div_ceil(FRAME));
-        assert!(probs.iter().all(|p| *p < 0.3), "靜音不該判成說話：{probs:?}");
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(6))]
+        /// 每一格都有一個 0～1 的答案；安靜的時候不會說成有人講話
+        #[test]
+        fn silence_is_never_speech(len in 1usize..12_000, noise in prop::collection::vec(-1.0f32..1.0, 1..3_000)) {
+            let model = Model::load(WEIGHTS).expect("權重載得起來");
+            let quiet = speech_probabilities(&model, &vec![0f32; len]);
+            prop_assert_eq!(quiet.len(), len.div_ceil(FRAME));
+            prop_assert!(quiet.iter().all(|p| *p < 0.3), "{:?}", quiet);
+            prop_assert!(speech_probabilities(&model, &noise).iter().all(|p| (0.0..=1.0).contains(p)));
+        }
     }
 
-    #[test]
-    fn dot_matches_scalar() {
-        let a: Vec<f32> = (0..37).map(|i| i as f32 * 0.5 - 3.0).collect();
-        let b: Vec<f32> = (0..37).map(|i| (i % 5) as f32 - 2.0).collect();
-        let want: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
-        assert!((dot(&a, &b) - want).abs() < 1e-3);
+    proptest! {
+        /// 加速版的乘加跟一個一個算一樣
+        #[test]
+        fn fast_dot_matches_the_slow_one(pairs in prop::collection::vec((-10.0f32..10.0, -10.0f32..10.0), 0..100)) {
+            let (a, b): (Vec<f32>, Vec<f32>) = pairs.into_iter().unzip();
+            let slow: f64 = a.iter().zip(&b).map(|(x, y)| f64::from(*x) * f64::from(*y)).sum();
+            prop_assert!((f64::from(dot(&a, &b)) - slow).abs() < 1e-2);
+        }
     }
 }
 

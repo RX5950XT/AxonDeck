@@ -473,94 +473,80 @@ fn delete_legacy(ext: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+    use std::collections::HashSet;
+
+    /// 同時有幾個人要改預設程式：一次只進得去一個；自己可以再進一次
     #[test]
-    fn defaults_lock_serializes_threads_and_is_reentrant() {
-        let name=wide(&format!("Local\\AxonDeckMediaDefaults-Test-{}",std::process::id()));
-        let first=DefaultsLock::named(&name).unwrap();
-        drop(DefaultsLock::named(&name).unwrap());
-        let (send,receive)=std::sync::mpsc::channel();
-        let thread=std::thread::spawn(move || {
-            send.send(false).unwrap();
-            let _lock=DefaultsLock::named(&name).unwrap(); send.send(true).unwrap();
+    fn only_one_changes_defaults_at_a_time() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static INSIDE: AtomicU32 = AtomicU32::new(0);
+        let name = wide(&format!("Local\\AxonDeckMediaDefaults-Test-{}", std::process::id()));
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| for _ in 0..5 {
+                    let _lock = DefaultsLock::named(&name).unwrap();
+                    let _again = DefaultsLock::named(&name).unwrap();
+                    assert_eq!(INSIDE.fetch_add(1, Ordering::SeqCst), 0);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    INSIDE.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
         });
-        assert!(!receive.recv().unwrap());
-        assert!(receive.recv_timeout(std::time::Duration::from_millis(50)).is_err());
-        drop(first);
-        assert!(receive.recv_timeout(std::time::Duration::from_secs(2)).unwrap());
-        thread.join().unwrap();
-    }
-    #[test]
-    fn initialization_failure_can_retry_without_setting_marker() {
-        let mut initialized = false;
-        let mut default_calls = 0;
-        let mut mark_calls = 0;
-        let first = initialize_with(
-            initialized,
-            || { default_calls += 1; Err("mock failure".into()) },
-            || panic!("first initialization must apply defaults"),
-            || { mark_calls += 1; initialized = true; Ok(()) },
-        );
-        assert!(first.is_err());
-        assert!(!initialized);
-        assert_eq!((default_calls, mark_calls), (1, 0));
-
-        initialize_with(
-            initialized,
-            || { default_calls += 1; Ok(()) },
-            || panic!("uninitialized retry must apply defaults"),
-            || { mark_calls += 1; initialized = true; Ok(()) },
-        ).unwrap();
-        assert!(initialized);
-        assert_eq!((default_calls, mark_calls), (2, 1));
     }
 
-    #[test]
-    fn initialized_choice_only_registers_without_reapplying_defaults() {
-        let mut register_calls = 0;
-        let mut mark_calls = 0;
-        initialize_with(
-            true,
-            || panic!("a later install must preserve the user's choice"),
-            || { register_calls += 1; Ok(()) },
-            || { mark_calls += 1; Ok(()) },
-        ).unwrap();
-        assert_eq!((register_calls, mark_calls), (1, 0));
-    }
-
-    #[test]
-    fn media_and_editor_never_claim_the_same_extension() {
-        let media: std::collections::HashSet<_> = extensions(&MEDIA).into_iter().map(|(ext, _)| ext).collect();
-        let editor = extensions(&EDITOR);
-        assert!(!editor.is_empty());
-        for (ext, _) in editor { assert!(!media.contains(&ext), "{ext} 同時被媒體與編輯器接管"); }
-    }
-    #[test]
-    fn open_with_only_formats_never_become_defaults() {
-        let defaults: std::collections::HashSet<_> = extensions(&MEDIA).into_iter().chain(extensions(&EDITOR)).map(|(ext, _)| ext).collect();
-        let only: Vec<_> = EDITOR.all_kinds().filter(|(kind, _)| !editor_formats().as_object().unwrap().contains_key(*kind))
-            .flat_map(|(_, list)| list.as_array().unwrap().iter().map(|ext| format!(".{}", ext.as_str().unwrap()))).collect();
-        assert!(only.contains(&".html".to_owned()) && only.contains(&".csv".to_owned()));
-        for ext in only { assert!(!defaults.contains(&ext), "{ext} 只該出現在開啟方式，不可被設成預設"); }
-    }
-    #[test]
-    fn retired_media_extensions_moved_to_editor() {
-        for ext in MEDIA.retired {
-            assert!(!extensions(&MEDIA).iter().any(|(e, _)| e == ext), "{ext} 已移交，媒體不可再接管");
-            assert!(extensions(&EDITOR).iter().any(|(e, _)| e == ext), "{ext} 移交後要由編輯器接管");
+    proptest! {
+        /// 第一次安裝才設成預設，失敗下次再試；成功過一次就只登記，不再動使用者的選擇
+        #[test]
+        fn defaults_are_applied_once(tries in prop::collection::vec((any::<bool>(), any::<bool>()), 1..8)) {
+            let (mut done, mut applied_after_done) = (false, false);
+            for (defaults_ok, mark_ok) in tries {
+                let before = done;
+                let (mut applied, mut registered) = (false, false);
+                let result = initialize_with(before,
+                    || { applied = true; defaults_ok.then_some(()).ok_or("x".into()) },
+                    || { registered = true; Ok(()) },
+                    || { if mark_ok { done = true; } mark_ok.then_some(()).ok_or("x".into()) });
+                applied_after_done |= before && applied;
+                prop_assert_eq!(result.is_ok(), before || (defaults_ok && mark_ok));
+                prop_assert_eq!(done, before || (defaults_ok && mark_ok));
+                prop_assert_eq!(registered, before);
+            }
+            prop_assert!(!applied_after_done);
         }
     }
+
+    /// 每個副檔名只歸一邊管；只列在「開啟方式」的不會變成預設；移交出去的由編輯器接手
     #[test]
-    fn invalid_backup_cannot_change_associations() {
-        let formats = extensions(&MEDIA);
-        let before: Vec<_> = formats.iter().map(|(ext, _)| association(ext)).collect();
-        let mut entries: Vec<_> = formats.iter().map(|(ext, prog)| json!({"extension":ext,"expected":prog,"before":"Unknown","legacyBefore":null})).collect();
-        entries.last_mut().unwrap()["extension"] = json!(".txt");
-        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("target/invalid-media-backup-{}.json", std::process::id()));
-        std::fs::write(&file, serde_json::to_vec(&json!({"version":1,"entries":entries})).unwrap()).unwrap();
-        let result = restore_defaults(&MEDIA, &file);
-        std::fs::remove_file(file).unwrap();
-        assert!(result.is_err());
-        let after: Vec<_> = formats.iter().map(|(ext, _)| association(ext)).collect();
-        assert_eq!(before, after);
+    fn every_extension_has_one_owner() {
+        let owned = |app| extensions(app).into_iter().map(|(ext, _)| ext).collect::<HashSet<_>>();
+        let (media, editor) = (owned(&MEDIA), owned(&EDITOR));
+        assert!(!media.is_empty() && !editor.is_empty() && media.is_disjoint(&editor));
+        for (kind, list) in EDITOR.all_kinds() {
+            let default = editor_formats().as_object().unwrap().contains_key(kind);
+            for ext in list.as_array().unwrap().iter().map(|ext| format!(".{}", ext.as_str().unwrap())) {
+                assert!(default || (!media.contains(&ext) && !editor.contains(&ext)), "{ext} 只該出現在開啟方式");
+            }
+        }
+        assert!(MEDIA.retired.iter().all(|ext| !media.contains(*ext) && editor.contains(*ext)));
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(6))]
+        /// 備份檔只要有一筆不是我們管的，就整份不還原，一個關聯都不動
+        #[test]
+        fn a_tampered_backup_changes_nothing(at in any::<prop::sample::Index>(), ext in "\\.zz[a-z]{4}") {
+            let formats = extensions(&MEDIA);
+            let now = || formats.iter().map(|(ext, _)| association(ext)).collect::<Vec<_>>();
+            let before = now();
+            let mut entries: Vec<_> = formats.iter().map(|(ext, prog)| json!({"extension":ext,"expected":prog,"before":"Unknown","legacyBefore":null})).collect();
+            entries[at.index(formats.len())]["extension"] = json!(ext);
+            let file = std::env::temp_dir().join(format!("axondeck-invalid-media-backup-{}.json", std::process::id()));
+            std::fs::write(&file, serde_json::to_vec(&json!({"version":1,"entries":entries})).unwrap()).unwrap();
+            let result = restore_defaults(&MEDIA, &file);
+            std::fs::remove_file(file).unwrap();
+            prop_assert!(result.is_err());
+            prop_assert_eq!(before, now());
+        }
     }
 }

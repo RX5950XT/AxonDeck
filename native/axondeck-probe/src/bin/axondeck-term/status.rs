@@ -225,48 +225,67 @@ fn percent_decode(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn done_marker_needs_bigger_id() {
-        let mut t = Tracker::new(0);
-        t.on_output("\x1b]133;D;0;5\x07PS> ", 1);
-        t.on_input("dir\r", 2);
-        assert!(t.state == State::Running);
-        t.on_output("\x1b]133;D;0;5\x07", 3); // 重繪：同一個 id
-        assert!(t.state == State::Running);
-        t.on_output("\x1b]133;D;1;6\x1b\\", 4);
-        assert!(t.state == State::Idle && t.exit_code == Some(1));
+    fn done(code: u8, id: u32, bell: bool) -> String {
+        format!("\x1b]133;D;{code};{id}{}", if bell { "\x07" } else { "\x1b\\" })
+    }
+    /// 把一段輸出照 `cuts` 切開餵進去
+    fn feed(tracker: &mut Tracker, text: &str, cuts: &[usize], now: u64) {
+        let chars: Vec<char> = text.chars().collect();
+        let mut rest = &chars[..];
+        for cut in cuts.iter().cycle() {
+            if rest.is_empty() { break; }
+            let (piece, later) = rest.split_at((*cut).min(rest.len()));
+            tracker.on_output(&piece.iter().collect::<String>(), now);
+            rest = later;
+        }
     }
 
-    #[test]
-    fn marker_split_across_chunks() {
-        let mut t = Tracker::new(0);
-        t.on_output("\x1b]133;D;0;1\x07", 1);
-        t.on_input("x\r", 2);
-        t.on_output("out\x1b]133;D;", 3);
-        t.on_output("0;2\x07", 4);
-        assert!(t.state == State::Idle);
-    }
+    proptest! {
+        /// 指令做完才算完成：舊標記重畫幾次都不算，新標記被切成幾段送來都認得
+        #[test]
+        fn only_a_new_marker_means_done(first in 0u32..1_000, step in 1u32..50, code: u8, noise in "[a-z中 \r\n]{0,30}", cuts in prop::collection::vec(1usize..9, 1..6), bell: bool) {
+            let mut tracker = Tracker::new(0);
+            feed(&mut tracker, &done(0, first, bell), &cuts, 1);
+            tracker.on_input("dir\r", 2);
+            feed(&mut tracker, &format!("{noise}{}", done(0, first, bell)), &cuts, 3);
+            prop_assert!(tracker.state == State::Running);
+            // 有標記的終端機，安靜再久也不會亂猜成做完了
+            prop_assert!(!tracker.tick(1_000_000));
+            feed(&mut tracker, &format!("{noise}{}", done(code, first + step, bell)), &cuts, 4);
+            prop_assert!(tracker.state == State::Idle && tracker.exit_code == Some(code.into()));
+        }
 
-    #[test]
-    fn title_and_cwd() {
-        let mut t = Tracker::new(0);
-        t.on_output("\x1b]0;  claude  \x07\x1b]7;file://host/C:/Users/a%20b\x07", 1);
-        assert_eq!(t.title, "claude");
-        assert_eq!(t.cwd, "C:\\Users\\a b");
-        assert_eq!(parse_osc7("file://h/%E0%A4%A"), "");
-        assert_eq!(parse_osc7("file://h//server/share"), "");
-    }
+        /// 沒有標記的終端機：安靜夠久才算閒下來，按過 Enter 的要等比較久
+        #[test]
+        fn without_markers_silence_decides(typed: bool, wait in 0u64..10_000) {
+            let mut tracker = Tracker::new(0);
+            if typed { tracker.on_input("claude\r", 0); }
+            tracker.on_output("x", 0);
+            prop_assert_eq!(tracker.tick(wait), wait >= if typed { BUSY_QUIET_MS } else { PROMPT_QUIET_MS });
+        }
 
-    #[test]
-    fn quiet_tick() {
-        let mut t = Tracker::new(0);
-        t.on_output("x", 0);
-        assert!(!t.tick(500));
-        assert!(t.tick(900));
-        t.on_input("claude\r", 1000); // 沒有標記：in_flight 但 max_history_id < 0
-        t.on_output("spin", 1000);
-        assert!(!t.tick(4000));
-        assert!(t.tick(5100));
+        /// 標題與所在資料夾：切成幾段送來、路徑有中文空白都讀得對
+        #[test]
+        fn title_and_folder_are_read(title in "[a-z中]{1,20}", folder in "[a-zA-Z中 %#]{1,12}", cuts in prop::collection::vec(1usize..9, 1..6)) {
+            let encoded: String = format!("C:/{folder}").bytes().map(|b| if b.is_ascii_alphanumeric() || b"/:".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            let mut tracker = Tracker::new(0);
+            feed(&mut tracker, &format!("\x1b]0;  {title}  \x07\x1b]7;file://host/{encoded}\x07"), &cuts, 1);
+            prop_assert_eq!(&tracker.title, &title);
+            prop_assert_eq!(&tracker.cwd, &format!("C:\\{folder}"));
+        }
+
+        /// 網路路徑、亂碼不收；什麼輸出都不會當掉
+        #[test]
+        fn odd_output_is_harmless(text in any::<String>(), share in "[a-z]{1,8}") {
+            prop_assert_eq!(parse_osc7(&format!("file://h//{share}/x")), "");
+            let folder = parse_osc7(&format!("file://h/{text}"));
+            prop_assert!(folder.is_empty() || folder.chars().nth(1) == Some(':'));
+            let mut tracker = Tracker::new(0);
+            tracker.on_output(&format!("\x1b]{text}\x07"), 1);
+            tracker.on_input(&text, 2);
+            prop_assert!(!has_control(&tracker.title));
+        }
     }
 }

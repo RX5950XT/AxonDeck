@@ -158,11 +158,21 @@ pub fn convert(file: PathBuf, output: PathBuf, engine: &Engine) -> Result<Child,
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn format_and_path_boundary() {
-        for (file, expected) in [("C:/x.WEBP", "image"), ("C:/x.CR3", "image"), ("C:/x.mkv", "video"), ("C:/x.flac", "audio"), ("C:/x.m3u8", "playlist")] {
-            assert_eq!(kind(Path::new(file)).as_deref(), Some(expected));
+    use proptest::prelude::*;
+
+    proptest! {
+        /// 副檔名大小寫不影響種類；網址、相對路徑、不存在的檔都不開
+        #[test]
+        fn only_local_media_opens(pick in any::<prop::sample::Index>(), name in "[a-z]{1,8}", upper: bool) {
+            let formats = formats();
+            let all: Vec<(String, String)> = formats.as_object().unwrap().iter()
+                .flat_map(|(kind, list)| list.as_array().unwrap().iter().map(move |ext| (kind.clone(), ext.as_str().unwrap().to_owned()))).collect();
+            let (wanted, ext) = pick.get(&all);
+            let ext = if upper { ext.to_uppercase() } else { ext.clone() };
+            prop_assert_eq!(kind(Path::new(&format!("C:/{name}.{ext}"))), Some(wanted.clone()));
+            for file in [format!("https://example.com/{name}.{ext}"), format!("{name}.{ext}"), format!("C:/axondeck-none/{name}.{ext}")] {
+                prop_assert!(!local_file(Path::new(&file)));
+            }
         }
-        for file in ["https://example.com/x.mp4", "x.mp4", "C:/x.exe"] { assert!(!local_file(Path::new(file))); }
     }
 }

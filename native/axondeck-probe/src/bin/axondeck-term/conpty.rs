@@ -273,20 +273,40 @@ impl Utf8Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn quoting_matches_node_pty() {
-        let args = vec!["-NoLogo".to_string(), "-Command".to_string(), "a b; c".to_string(), String::new(), "x\\\"y".to_string()];
-        assert_eq!(command_line("C:\\Program Files\\PowerShell\\7\\pwsh.exe", &args),
-            "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo -Command \"a b; c\" \"\" x\\\\\\\"y");
+    /// 交給 Windows 自己拆，收到的參數
+    fn split(line: &str) -> Vec<String> {
+        use windows::Win32::UI::Shell::CommandLineToArgvW;
+        let wide: Vec<u16> = line.encode_utf16().chain([0]).collect();
+        let mut count = 0;
+        unsafe {
+            let list = CommandLineToArgvW(windows::core::PCWSTR(wide.as_ptr()), &mut count);
+            std::slice::from_raw_parts(list, count as usize).iter().map(|arg| arg.to_string().unwrap()).collect()
+        }
     }
 
-    #[test]
-    fn utf8_split() {
-        let mut d = Utf8Stream::default();
-        let s = "中文".as_bytes();
-        assert_eq!(d.push(&s[..2]), "");
-        assert_eq!(d.push(&s[2..]), "中文");
-        assert_eq!(d.push(&[0xff, b'a']), "\u{FFFD}a");
+    proptest! {
+        /// 參數裡有空白、引號、反斜線，程式收到的還是原本那幾個（整段已加引號的照 node-pty 不再加）
+        #[test]
+        fn arguments_arrive_unchanged(args in prop::collection::vec("[a-z中 \t;\"\\\\]{0,10}".prop_filter("自己加好引號的", |arg| !(arg.len() > 1 && arg.starts_with('"') && arg.ends_with('"'))), 0..5)) {
+            let exe = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+            let line = command_line(exe, &args);
+            prop_assert_eq!(split(&line), [&[exe.to_string()], &args[..]].concat(), "{}", line);
+        }
+
+        /// 中文字剛好被切成兩半送來，接起來還是原本的字
+        #[test]
+        fn split_characters_are_joined(bytes in prop_oneof![any::<String>().prop_map(String::into_bytes), prop::collection::vec(any::<u8>(), 0..60)], cuts in prop::collection::vec(1usize..8, 1..60)) {
+            let mut stream = Utf8Stream::default();
+            let (mut out, mut rest) = (String::new(), &bytes[..]);
+            for cut in cuts.iter().cycle().take(bytes.len()) {
+                let (now, later) = rest.split_at((*cut).min(rest.len()));
+                out.push_str(&stream.push(now));
+                rest = later;
+            }
+            out.push_str(&String::from_utf8_lossy(&stream.pending));
+            prop_assert_eq!(out, String::from_utf8_lossy(&bytes));
+        }
     }
 }

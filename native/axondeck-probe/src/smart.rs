@@ -184,17 +184,17 @@ pub fn tick_rows(indexes: &[u32]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn little_endian_numbers() {
-        let mut d = vec![0u8; 16];
-        d[0] = 0x01;
-        d[1] = 0x02;
-        assert_eq!(le_num(&d, 0, 16), 0x0201);
-        assert_eq!(le16(&d, 0), 0x0201);
-        // 超出範圍當 0，不 panic
-        assert_eq!(le_num(&d, 10, 16), 0);
-        let big = vec![0xFFu8; 16];
-        assert_eq!(le_num(&big, 0, 16), u128::MAX);
+    proptest! {
+        /// 硬碟回的資料太短就當 0，不會當掉
+        #[test]
+        fn numbers_read_back(value: u128, size in 1usize..=16, pad in 0usize..8) {
+            let mut data = vec![0xAA; pad];
+            data.extend_from_slice(&value.to_le_bytes()[..size]);
+            let kept = if size == 16 { value } else { value & ((1 << (size * 8)) - 1) };
+            prop_assert_eq!(le_num(&data, pad, size), kept);
+            prop_assert_eq!(le_num(&data, pad + 1, size), 0);
+        }
     }
 }

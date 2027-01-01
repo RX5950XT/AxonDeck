@@ -9,6 +9,7 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 const { spawnSync } = require('child_process')
+const { quoteExec } = require('./desktop-exec')
 
 const MARKER = 'linux-associations-1'
 const DESKTOP_ID = 'axondeck.desktop'
@@ -79,11 +80,6 @@ function desktopEntry({ exec, mimes, icon }) {
     'X-AxonDeck-Integration=1',
     ''
   ].join('\n')
-}
-
-function quoteExec(file) {
-  if (!file) return 'axondeck'
-  return /[\s"'$]/.test(file) ? `"${String(file).replace(/"/g, '\\"')}"` : file
 }
 
 function defaultExec(env = process.env) {
@@ -221,8 +217,14 @@ function installDesktopShortcut(opts = {}) {
 }
 
 function stripMimeapps(text, id) {
-  const needle = `=${id}`
-  const kept = String(text || '').split(/\r?\n/).filter((line) => !line.includes(needle) || line.trim().startsWith('#'))
+  // 一種檔案可以排好幾個程式（a.desktop;b.desktop;）：只拿掉我們，別人的留著
+  const kept = String(text || '').split(/\r?\n/).flatMap((line) => {
+    const m = /^([^#=][^=]*=)(.*)$/.exec(line)
+    const ids = m ? m[2].split(';') : []
+    if (!ids.some((item) => item.trim() === id)) return [line]
+    const rest = ids.filter((item) => item.trim() !== id)
+    return rest.some((item) => item.trim()) ? [m[1] + rest.join(';')] : []
+  })
   let out = kept.join('\n')
   if (out && !out.endsWith('\n')) out += '\n'
   return out

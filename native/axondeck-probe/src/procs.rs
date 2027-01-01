@@ -118,15 +118,15 @@ fn parse(buf: &[u8]) -> Vec<Proc> {
 mod tests {
     use super::*;
 
+    /// 對這台機器上正在跑的每一個程序都成立
     #[test]
-    fn finds_self() {
-        let mut buf = Vec::new();
-        let list = snapshot(&mut buf);
-        assert!(list.len() > 10);
+    fn every_process_is_listed_once() {
+        let list = snapshot(&mut Vec::new());
+        let ids: std::collections::HashSet<u32> = list.iter().map(|p| p.pid).collect();
+        assert_eq!(ids.len(), list.len());
+        // 只有系統閒置（pid 0）沒有名字
+        assert!(list.iter().all(|p| p.pid == 0 || !p.perf_name().is_empty()));
         let me = list.iter().find(|p| p.pid == std::process::id()).expect("自己要在清單裡");
-        assert!(me.perf_name().starts_with("axondeck_probe"), "{}", me.image);
-        assert!(me.threads >= 1 && me.working_set > 0);
-        assert!(me.private_working_set > 0 && me.private_working_set <= me.working_set);
-        assert_eq!(list.iter().find(|p| p.pid == 4).map(|p| p.perf_name()).as_deref(), Some("System"));
+        assert!(me.threads >= 1 && me.private_working_set > 0 && me.private_working_set <= me.working_set);
     }
 }

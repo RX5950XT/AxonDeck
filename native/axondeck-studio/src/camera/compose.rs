@@ -179,31 +179,46 @@ fn upsample_row(small: &[[f32; 4]], cols: usize, rows: usize, y: usize, out: &mu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    /// 左半紅色是人、右半藍色是背景：模糊後背景不能染到紅色，人不能變
-    #[test]
-    fn blur_does_not_bleed_the_person_into_the_background() {
-        let (w, h) = (64, 32);
-        let person = |i: usize| i % w < w / 2;
-        let mut frame = Image { width: w, height: h, data: (0..w * h).map(|i| if person(i) { [0, 0, 255, 0] } else { [255, 0, 0, 0] }).collect() };
-        let alpha: Vec<u8> = (0..w * h).map(|i| if person(i) { 255 } else { 0 }).collect();
-        Composer::default().apply(&mut frame, &alpha, &Backdrop::Blur(6));
-        for (i, p) in frame.data.iter().enumerate() {
-            if person(i) { assert_eq!(p[2], 255) } else { assert!(p[2] <= 1 && p[0] >= 253, "{i} {p:?}") }
-        }
+    const SIZE: (usize, usize) = (64, 32);
+
+    fn picture(at: impl Fn(usize) -> [u8; 3]) -> Image {
+        Image { width: SIZE.0, height: SIZE.1, data: (0..SIZE.0 * SIZE.1).map(|i| { let [b, g, r] = at(i % SIZE.0); [b, g, r, 0] }).collect() }
+    }
+    fn near(pixel: [u8; 4], wanted: [f32; 3], off: f32) -> bool {
+        pixel.iter().zip(wanted).all(|(got, want)| (f32::from(*got) - want).abs() <= off)
     }
 
-    /// 半透明的髮絲：換成綠色背景後，原本的藍背景要消失
-    #[test]
-    fn hair_edges_lose_the_old_background_colour() {
-        let (w, h) = (64, 32);
-        let mut frame = Image { width: w, height: h, data: vec![[255, 0, 0, 0]; w * h] };
-        let mut alpha = vec![0u8; w * h];
-        for y in 0..h {
-            (frame.data[y * w + 30], alpha[y * w + 30]) = ([128, 0, 127, 0], 127);
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+        /// 模糊背景：人一點都不變，背景也不會染到人的顏色
+        #[test]
+        fn blur_never_mixes_person_and_background(person: [u8; 3], back: [u8; 3], edge in 4usize..60, radius in 1usize..9) {
+            let mut frame = picture(|x| if x < edge { person } else { back });
+            let before = frame.data.clone();
+            let alpha: Vec<u8> = (0..frame.data.len()).map(|i| if i % SIZE.0 < edge { 255 } else { 0 }).collect();
+            Composer::default().apply(&mut frame, &alpha, &Backdrop::Blur(radius));
+            for (i, pixel) in frame.data.iter().enumerate() {
+                let right = if i % SIZE.0 < edge { *pixel == before[i] } else { near(*pixel, back.map(f32::from), 3.0) };
+                prop_assert!(right, "{i} {pixel:?}");
+            }
         }
-        Composer::default().apply(&mut frame, &alpha, &Backdrop::Color([0, 255, 0]));
-        let hair = frame.data[16 * w + 30];
-        assert!(hair[0] < 12 && hair[1] > 115 && hair[2] > 115, "{hair:?}");
+
+        /// 半透明的髮絲換背景：人的顏色留著，舊背景的顏色消失
+        #[test]
+        fn hair_edges_lose_the_old_background(person: [u8; 3], old: [u8; 3], new: [u8; 3], hair in 8usize..56, clear in 30u8..=225) {
+            let part = f32::from(clear) / 255.0;
+            let mix = |back: [u8; 3]| std::array::from_fn(|i| f32::from(person[i]) * part + f32::from(back[i]) * (1.0 - part));
+            let seen = mix(old).map(|v: f32| v.round() as u8);
+            let mut frame = picture(|x| if x == hair { seen } else { old });
+            let alpha: Vec<u8> = (0..frame.data.len()).map(|i| if i % SIZE.0 == hair { clear } else { 0 }).collect();
+            let [b, g, r] = new;
+            Composer::default().apply(&mut frame, &alpha, &Backdrop::Color([r, g, b]));
+            for (i, pixel) in frame.data.iter().enumerate() {
+                let wanted = if i % SIZE.0 == hair { mix(new) } else { new.map(f32::from) };
+                prop_assert!(near(*pixel, wanted, 12.0), "{i} {pixel:?} {wanted:?}");
+            }
+        }
     }
 }

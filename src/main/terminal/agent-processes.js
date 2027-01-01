@@ -4,6 +4,7 @@ const path = require('node:path')
 const fs = require('../raw-fs').promises
 const { runProcess } = require('../proc-broker')
 const { isAgentSessionId } = require('./store')
+const { pathKey } = require('../path-inside')
 
 /** 只採用原 PTY 的子程序；同目錄另一個工作台的 CLI 不算。 */
 function ownedProcesses(pid, processes) {
@@ -107,11 +108,11 @@ function clkTck() {
 }
 
 /**
- * Linux 的程序名稱：node／bun／deno 跑的 CLI（npm 裝的 codex、opencode…）取腳本檔名，
+ * Linux／macOS 的程序名稱：node／bun／deno 跑的 CLI（npm 裝的 codex、opencode…）取腳本檔名，
  * 其餘取 argv[0] 的檔名；都去掉 .js／.mjs／.cjs，對照 preset（claude、codex…）。
  * @param {string[]} argv
  */
-function linuxProcessName(argv) {
+function posixProcessName(argv) {
   const base = (value) => path.posix.basename(String(value || '')).replace(/\.(c|m)?js$/i, '')
   // Claude 原生安裝：~/.local/share/claude/versions/<版本>，直接執行時 argv[0] 是版本檔名
   if (/\/claude\/versions\/[^/]+$/.test(String(argv[0] || ''))) return 'claude'
@@ -140,7 +141,7 @@ async function linuxProcessSnapshot(root = '/proc') {
       const argv = (await fs.readFile(path.join(root, name, 'cmdline'), 'utf8')).split('\0').filter(Boolean)
       if (!argv.length) continue
       rows.push({
-        ProcessId: Number(name), ParentProcessId: ppid, Name: linuxProcessName(argv),
+        ProcessId: Number(name), ParentProcessId: ppid, Name: posixProcessName(argv),
         CommandLine: argv.map(arg => /\s/.test(arg) ? `"${arg}"` : arg).join(' '),
         StartedAt: btime && Number.isFinite(startTicks) ? new Date((btime + startTicks / tick) * 1000).toISOString() : ''
       })
@@ -169,12 +170,10 @@ function parseDarwinPs(stdout) {
     const ppid = Number(m[2])
     const parsedTime = Date.parse(m[3])
     const cmdline = m[4].trim()
-    const firstArg = cmdline.split(/\s+/)[0] || ''
-    const comm = path.basename(firstArg)
     rows.push({
       ProcessId: pid,
       ParentProcessId: ppid,
-      Name: comm,
+      Name: posixProcessName(cmdline.split(/\s+/)),
       CommandLine: cmdline,
       StartedAt: Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : ''
     })
@@ -186,7 +185,7 @@ function parseDarwinPs(stdout) {
 async function processSnapshot() {
   if (process.platform === 'linux') return linuxProcessSnapshot()
   if (process.platform === 'darwin') {
-    const { stdout } = await run('/bin/ps', ['-axo', 'pid=,ppid=,lstart=,args='], 16 * 1024 * 1024)
+    const { stdout } = await run('/bin/ps', ['-axwwo', 'pid=,ppid=,lstart=,args='], 16 * 1024 * 1024)
     return validRows(parseDarwinPs(stdout))
   }
   if (process.platform !== 'win32') return []
@@ -227,7 +226,7 @@ async function identifySessions(states, terminals, homes, snapshot = processSnap
       const processCandidates = []
       // 同目錄同工具有幾個分頁：只有一個時才可以拿「目錄裡最新的那筆」來猜
       const peers = terminals.filter(item => item.preset === meta.preset && item.cwd && meta.cwd
-        && path.resolve(item.cwd).toLowerCase() === path.resolve(meta.cwd).toLowerCase())
+        && pathKey(path.resolve(item.cwd)) === pathKey(path.resolve(meta.cwd)))
       if (['grok', 'agy'].includes(meta.preset)) {
         const id = await require('./agent-live-session').liveSession(meta.preset, proc, meta.cwd, peers.length)
         if (id) processCandidates.push(id)
@@ -259,4 +258,4 @@ async function hasProgram(pid) {
   return processes.some(row => row.ProcessId === pid) ? ownedProcesses(pid, processes).length > 0 : null
 }
 
-module.exports = { claudeInUse, hasProgram, ownedProcesses, resumeId, identifySessions, linuxProcessSnapshot, linuxProcessName, isPresetProcess, parseDarwinPs }
+module.exports = { claudeInUse, hasProgram, ownedProcesses, resumeId, identifySessions, linuxProcessSnapshot, posixProcessName, isPresetProcess, parseDarwinPs }

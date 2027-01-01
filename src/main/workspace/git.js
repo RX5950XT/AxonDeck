@@ -819,8 +819,8 @@ async function branches(projectId) {
 }
 
 /**
- * 解析 `git diff --numstat -z`：每筆是 `新增	刪除	路徑 `；二進位檔的兩個數字是 `-`。
- * 帶改名偵測（`-M`）時改名那筆路徑欄是空的，後面跟兩格 `原檔名 新檔名 `。
+ * 解析 `git diff --numstat -z`：每筆是 `新增	刪除	路徑\0`；二進位檔的兩個數字是 `-`。
+ * 帶改名偵測（`-M`）時改名那筆路徑欄是空的，後面跟兩格 `原檔名\0新檔名\0`。
  * 純函式，可直接 node 測。
  *
  * @param {string} raw
@@ -828,7 +828,7 @@ async function branches(projectId) {
  */
 function parseNumstat(raw) {
   const out = []
-  const fields = String(raw || '').split(' ')
+  const fields = String(raw || '').split('\0')
   for (let i = 0; i < fields.length && out.length < MAX_FILES; i += 1) {
     const parts = fields[i].split('	')
     if (parts.length < 3) continue

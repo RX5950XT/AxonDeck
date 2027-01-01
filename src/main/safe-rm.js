@@ -6,7 +6,7 @@
  * 測試的暫存 userData 裡常有 junction 指回使用者的模型資料夾——那一刪就是好幾 GB 的模型。
  *
  * 做法：`lstat` 逐層走，連結（symlink／junction）只拆連結本身，唯讀檔先改可寫再刪。
- * 回歸 `test-safe-rm.js`；守門 `test-temp-hygiene.js`。
+ * 回歸 `test-files.js`；守門 `test-temp-hygiene.js`。
  */
 const fs = require('./raw-fs')
 const path = require('path')

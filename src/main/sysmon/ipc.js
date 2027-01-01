@@ -11,6 +11,21 @@
 
 const { makeInvoke } = require('../ipc-invoke')
 
+/** 測速檔放哪：磁碟根目錄一般權限常常不能寫，改放同一顆碟上寫得進去的資料夾 */
+function benchDir(drive) {
+  const fs = require('fs')
+  const os = require('os')
+  const path = require('path')
+  const tmp = os.tmpdir()
+  if (process.platform === 'win32') return tmp.slice(0, 2).toUpperCase() === drive.toUpperCase() ? tmp : path.join(drive + path.sep)
+  // macOS 開機碟的 `/` 是唯讀系統卷宗，暫存資料夾在同一顆 APFS 容器上
+  if (process.platform === 'darwin') return drive === '/' ? tmp : drive
+  // Linux 的 /tmp 可能是記憶體，要比對是不是同一個檔案系統
+  const device = (dir) => { try { return fs.statSync(dir).dev } catch { return -1 } }
+  const writable = (dir) => { try { fs.accessSync(dir, fs.constants.W_OK); return true } catch { return false } }
+  return [drive, os.homedir(), '/var/tmp', tmp].find((dir) => device(dir) === device(drive) && writable(dir)) || drive
+}
+
 function registerSysmonIpc({ ipcMain, service, isMainSender }) {
   const invoke = makeInvoke({
     isMainSender,
@@ -55,24 +70,18 @@ function registerSysmonIpc({ ipcMain, service, isMainSender }) {
   // 跑完自己刪）。renderer 不送路徑——送路徑等於把任意檔案讀寫當成 API 提供。
   ipcMain.handle('sysmon:diskBench', (event, req) => invoke(event, async () => {
     const drive = String(req?.drive || '')
-    const darwin = process.platform === 'darwin'
-    // 只接受單一磁碟代號（`C:`）；macOS 只接受目前真的掛著的卷宗掛載點（`/`、`/Volumes/X`）
-    const known = darwin
-      ? require('../platform/darwin').listVolumes().some((v) => v.path === drive)
-      : /^[A-Za-z]:$/.test(drive)
+    const windows = process.platform === 'win32'
+    // 只接受單一磁碟代號（`C:`）；macOS／Linux 只接受硬體清單裡真的掛著的磁碟區
+    const known = windows
+      ? /^[A-Za-z]:$/.test(drive)
+      : (service.inventory()?.volumes || []).some((v) => v.drive === drive)
     if (!known) {
       const err = new Error('bad drive')
       err.code = 'SYSMON_BAD_DIR'
-      err.userMessage = darwin ? '請選擇要測試的磁碟' : '請選擇要測試的磁碟（C:、D:…）'
+      err.userMessage = windows ? '請選擇要測試的磁碟（C:、D:…）' : '請選擇要測試的磁碟'
       throw err
     }
-    const path = require('path')
-    // macOS 開機碟的 `/` 是唯讀系統卷宗，測試檔改放同一顆 APFS 容器上的暫存資料夾
-    const tmp = require('os').tmpdir()
-    // Windows 系統碟的根目錄一般權限不能建檔，同一顆碟就改放暫存資料夾
-    const dir = darwin
-      ? (drive === '/' ? tmp : drive)
-      : tmp.slice(0, 2).toUpperCase() === drive.toUpperCase() ? tmp : path.join(drive + path.sep)
+    const dir = benchDir(drive)
     // 不用同步 stat：睡著的網路磁碟會卡死主程序
     if (!(await require('../explorer/drives').isDirSoon(dir))) {
       const err = new Error('bad drive')

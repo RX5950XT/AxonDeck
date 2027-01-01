@@ -257,21 +257,29 @@ pub fn reg_subkeys(path: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn cim_dates() {
-        assert_eq!(cim_epoch_ms("19700101000000.000000+000"), Some(0));
-        // 台北 +480：當地 08:00 ＝ UTC 00:00
-        assert_eq!(cim_epoch_ms("19700101080000.000000+480"), Some(0));
-        assert_eq!(cim_epoch_ms("20260414******.******+***").map(|ms| ms / 86_400_000), Some(20557));
-        assert_eq!(cim_epoch_ms("bad"), None);
-    }
+    proptest! {
+        /// Windows 給的日期不管哪個時區，換算出來都是同一刻
+        #[test]
+        fn windows_dates_become_the_same_moment(ms in 0i64..4_000_000_000_000, offset in -720i32..=840) {
+            let zone = chrono::FixedOffset::east_opt(offset * 60).unwrap();
+            let local = chrono::DateTime::from_timestamp_millis(ms).unwrap().with_timezone(&zone);
+            prop_assert_eq!(cim_epoch_ms(&format!("{}{offset:+04}", local.format("%Y%m%d%H%M%S%.6f"))), Some(ms));
+        }
 
-    #[test]
-    fn escaping() {
-        assert_eq!(esc(" a|b\r\nc "), "a/b  c");
-        assert_eq!(v2s(&Variant::Bool(true)), "True");
-        assert_eq!(v2s(&Variant::Array(vec![Variant::String("a".into()), Variant::UI2(3)])), "a 3");
-        assert_eq!(v2s(&Variant::Null), "");
+        #[test]
+        fn broken_dates_are_not_fatal(text in any::<String>(), digits in "[0-9*]{8}.{17,30}") {
+            cim_epoch_ms(&text);
+            cim_epoch_ms(&digits);
+        }
+
+        /// 名稱裡有什麼字都不會把一行拆成兩行、多出一格
+        #[test]
+        fn a_value_stays_in_its_column(text in any::<String>()) {
+            let clean = esc(&text);
+            prop_assert!(!clean.contains(['|', '\r', '\n']));
+            prop_assert_eq!(esc(&clean), clean);
+        }
     }
 }

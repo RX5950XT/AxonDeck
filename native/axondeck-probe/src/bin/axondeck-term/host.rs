@@ -598,25 +598,27 @@ pub fn run(pipe_name: &str, token: String, runtime: String) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    #[test]
-    fn trim_prefers_newline() {
-        let mut s = "x".repeat(SCROLLBACK);
-        s.push_str("ab\ncd");
-        let t = trim_buffer(&s);
-        assert!(t.len() <= SCROLLBACK);
-        let big = format!("{}\n{}", "y".repeat(10), "z".repeat(SCROLLBACK));
-        assert_eq!(trim_buffer(&big), "z".repeat(SCROLLBACK));
-        let s2 = format!("中{}", "z".repeat(SCROLLBACK));
-        assert!(trim_buffer(&s2).len() <= SCROLLBACK);
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+        /// 紀錄太長只砍前面：留下的是原文的結尾，而且沒砍過頭
+        #[test]
+        fn trimming_keeps_the_end(line in "[a-z中]{1,300}", extra in 0usize..6_000, newlines: bool) {
+            let piece = if newlines { format!("{line}\n") } else { line };
+            let text = piece.repeat((SCROLLBACK + extra) / piece.len() + 1);
+            let kept = trim_buffer(&text);
+            prop_assert!(text.ends_with(kept) && kept.len() <= SCROLLBACK && kept.len() + 4096 + 4 >= SCROLLBACK);
+            prop_assert_eq!(trim_buffer(kept), kept);
+        }
     }
 
-    #[test]
-    fn ids_and_tokens() {
-        assert!(valid_id("t_abc-1"));
-        assert!(!valid_id("../escape"));
-        assert!(!valid_id(""));
-        assert!(is_token(&"a".repeat(64)));
-        assert!(!is_token(&"界".repeat(64)));
+    proptest! {
+        #[test]
+        fn ids_and_tokens_are_plain_text(id in "[A-Za-z0-9_-]{1,80}", token in "[0-9a-f]{64}", bad in "[^A-Za-z0-9_-]") {
+            prop_assert!(valid_id(&id) && is_token(&token));
+            prop_assert!(!valid_id(&format!("{id}{bad}")) && !valid_id(""), "編號");
+            prop_assert!(!is_token(&token[1..]) && !is_token(&format!("{}{bad}", &token[1..])), "編號");
+        }
     }
 }

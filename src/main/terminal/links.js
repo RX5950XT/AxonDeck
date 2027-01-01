@@ -16,6 +16,7 @@ const fs = require('../raw-fs')
 const os = require('node:os')
 const path = require('node:path')
 const store = require('./store')
+const { isInside } = require('../path-inside')
 
 /** 一次最多驗幾個候選（一行畫面塞不下更多，多的一律丟掉） */
 const MAX_CANDIDATES = 32
@@ -86,17 +87,15 @@ async function resolveCandidate(cwd, raw, opts = {}) {
 function locateInProjects(full, projects, preferredId = '') {
   if (!full || !Array.isArray(projects)) return null
   const target = path.resolve(full)
-  const keyOf = (value) => (process.platform === 'win32' ? value.toLowerCase() : value)
-  const want = keyOf(target)
   const hits = []
   for (const proj of projects) {
     const root = typeof proj?.path === 'string' ? path.resolve(proj.path) : ''
     if (!root || !proj.id) continue
-    const rootKey = keyOf(root)
-    if (want !== rootKey && !want.startsWith(rootKey + path.sep)) continue
+    if (!isInside(root, target)) continue
     hits.push({
       projectId: proj.id,
-      relPath: want === rootKey ? '' : path.relative(root, target).split(path.sep).join('/'),
+      // 不用 path.relative：macOS 大小寫寫法不同時它會繞出去變成 ../..
+      relPath: target.slice(root.length).split(path.sep).filter(Boolean).join('/'),
       root
     })
   }

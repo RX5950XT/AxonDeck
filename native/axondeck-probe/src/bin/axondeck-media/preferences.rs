@@ -476,7 +476,8 @@ fn send_error(events: &Sender<Event>, message: &str) { let _ = events.send(Event
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, time::Instant};
+    use proptest::prelude::*;
+    use std::fs;
 
     struct TempDir(PathBuf);
     impl TempDir {
@@ -486,139 +487,90 @@ mod tests {
             fs::create_dir(&path).unwrap();
             Self(path)
         }
-        fn file(&self) -> PathBuf { self.0.join("sample.mp4") }
     }
     impl Drop for TempDir { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
 
-    fn ready(store: &Store) -> Preferences {
+    /// 開啟設定；回傳讀到的內容
+    fn open(dir: &TempDir) -> (Store, Preferences) {
+        let store = Store::start(dir.0.clone());
         loop {
-            match store.events.recv_timeout(Duration::from_secs(2)).expect("設定載入逾時") {
-                Event::Ready(prefs) => return prefs,
-                Event::Error(_) | Event::Resume(_, _) => {}
+            if let Event::Ready(prefs) = store.events.recv_timeout(Duration::from_secs(5)).expect("設定載入逾時") { return (store, prefs); }
+        }
+    }
+    fn resumed(store: &Store, file: &Path) -> Option<f64> {
+        store.resume(file.to_owned());
+        loop {
+            match store.events.recv_timeout(Duration::from_millis(300)) {
+                Ok(Event::Resume(_, position)) => return Some(position),
+                Ok(_) => {}
+                Err(_) => return None,
             }
         }
     }
 
-    #[test]
-    fn clamps_and_reopens_preferences() {
-        let temp = TempDir::new();
-        let store = Store::start(temp.0.clone());
-        assert_eq!(ready(&store), Preferences::default());
-        store.volume(150.0);
-        store.window(100, 5000);
-        store.queue_width(900);
-        drop(store);
-
-        let reopened = Store::start(temp.0.clone());
-        let prefs = ready(&reopened);
-        assert_eq!(prefs.volume, 100.0);
-        assert_eq!((prefs.width, prefs.height, prefs.queue_width), (640, 1440, 520));
-        assert_eq!(sanitize_volume(f64::NAN), 80.0);
-    }
-    #[test]
-    fn long_history_stays_within_reader_limit() {
-        let mut document=Document::default();
-        document.history=(0..100).map(|index| ResumeRecord {
-            path:format!("C:\\{}-{index}.mp4","a".repeat(20000)),size:1,
-            modified_secs:1,modified_nanos:0,position:10.,duration:100.,updated:1
-        }).collect();
-        let bytes=encode(&mut document).unwrap();
-        assert!(bytes.len()<=MAX_JSON_BYTES && document.history.len()<100);
-        assert!(!document.history.is_empty());
-    }
-
-    #[test]
-    fn changed_file_does_not_resume() {
-        let temp = TempDir::new();
-        let file = temp.file();
-        fs::write(&file, b"first version").unwrap();
-        let store = Store::start(temp.0.clone());
-        let _ = ready(&store);
-        store.progress(file.clone(), 10.0, 100.0);
-        drop(store);
-
-        let store = Store::start(temp.0.clone());
-        let _ = ready(&store);
-        store.resume(file.clone());
-        assert!(matches!(store.events.recv_timeout(Duration::from_secs(2)), Ok(Event::Resume(_, 10.0))));
-        fs::write(&file, b"replacement with a different size").unwrap();
-        store.resume(file.clone());
-        let deadline = Instant::now() + Duration::from_millis(300);
-        while Instant::now() < deadline {
-            if matches!(store.events.recv_timeout(Duration::from_millis(25)), Ok(Event::Resume(_, _))) {
-                panic!("檔案已變更，不應續播");
-            }
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(6))]
+        /// 關掉再開：最後一次調的都還在，而且在合理範圍；兩個視窗各改各的不會互蓋；壞掉的舊檔先備份
+        #[test]
+        fn settings_survive_a_restart(volumes in prop::collection::vec(-50.0f64..200.0, 1..4), size in (0i32..5_000, 0i32..5_000), queue in 0i32..1_000, broken in prop::option::of("[a-z]{1,20}")) {
+            let dir = TempDir::new();
+            if let Some(text) = &broken { fs::write(dir.0.join("preferences.json"), text).unwrap(); }
+            let ((first, start), (second, _)) = (open(&dir), open(&dir));
+            prop_assert_eq!(start, Preferences::default());
+            for volume in &volumes { first.volume(*volume); }
+            first.window(size.0, size.1);
+            second.queue_width(queue);
+            drop(first);
+            drop(second);
+            let (_store, prefs) = open(&dir);
+            prop_assert!((prefs.volume - volumes.last().unwrap().clamp(0.0, 100.0)).abs() < 1e-9);
+            prop_assert_eq!((prefs.width, prefs.height, prefs.queue_width), (size.0.clamp(640, 2560), size.1.clamp(430, 1440), queue.clamp(240, 520)));
+            let backup = fs::read_dir(&dir.0).unwrap().flatten().find(|entry| entry.file_name().to_string_lossy().contains(".corrupt-")).map(|entry| fs::read_to_string(entry.path()).unwrap());
+            prop_assert_eq!(backup, broken);
         }
-        drop(store);
 
-        let reopened = Store::start(temp.0.clone());
-        let _ = ready(&reopened);
-        reopened.resume(file);
-        assert!(!matches!(reopened.events.recv_timeout(Duration::from_millis(300)), Ok(Event::Resume(_, _))));
+        /// 續播：同一個檔才接著播；檔案換掉了、快播完或才剛開始的從頭來
+        #[test]
+        fn resume_only_the_same_file(ext in prop::sample::select(vec!["mp4", "mp3", "mkv"]), position in 0.0f64..120.0, duration in 20.0f64..120.0, replaced: bool) {
+            let dir = TempDir::new();
+            let file = dir.0.join(format!("sample.{ext}"));
+            fs::write(&file, b"first version").unwrap();
+            let (store, _) = open(&dir);
+            store.progress(file.clone(), position, duration);
+            drop(store);
+            if replaced { fs::write(&file, b"replacement with a different size").unwrap(); }
+            let (store, _) = open(&dir);
+            let worth = position >= 5.0 && duration - position > 5.0;
+            prop_assert_eq!(resumed(&store, &file), (worth && !replaced).then_some(position));
+        }
     }
 
-    #[test]
-    fn audio_can_resume() {
-        let temp = TempDir::new();
-        let file = temp.0.join("sample.mp3");
-        fs::write(&file, b"audio bytes").unwrap();
-        let store = Store::start(temp.0.clone());
-        let _ = ready(&store);
-        store.progress(file.clone(), 8.0, 50.0);
-        drop(store);
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(24))]
+        /// 紀錄再多再長，存出來的一定讀得回來；塞不下就從最舊的丟
+        #[test]
+        fn history_always_fits(lengths in prop::collection::vec(1usize..20_000, 1..MAX_HISTORY)) {
+            let mut document = Document::default();
+            document.history = lengths.iter().enumerate().map(|(index, length)| ResumeRecord {
+                path: format!("C:\\{}-{index}.mp4", "a".repeat(*length)), size: index as u64, modified_secs: 1, modified_nanos: 0, position: 10., duration: 100., updated: 1,
+            }).collect();
+            let bytes = encode(&mut document).unwrap();
+            prop_assert!(bytes.len() <= MAX_JSON_BYTES);
+            prop_assert!(!document.history.is_empty() && document.history.iter().enumerate().all(|(index, record)| record.size == index as u64));
+            prop_assert!(document.history.len() == lengths.len() || bytes.len() + 21_000 > MAX_JSON_BYTES);
+        }
 
-        let reopened = Store::start(temp.0.clone());
-        let _ = ready(&reopened);
-        reopened.resume(file);
-        assert!(matches!(reopened.events.recv_timeout(Duration::from_secs(2)), Ok(Event::Resume(_, 8.0))));
-    }
-
-    #[test]
-    fn separate_stores_merge_updates() {
-        let temp = TempDir::new();
-        let first = Store::start(temp.0.clone());
-        let second = Store::start(temp.0.clone());
-        let _ = ready(&first);
-        let _ = ready(&second);
-        first.volume(37.0);
-        second.queue_width(344);
-        drop(first);
-        drop(second);
-
-        let reopened = Store::start(temp.0.clone());
-        let prefs = ready(&reopened);
-        assert_eq!(prefs.volume, 37.0);
-        assert_eq!(prefs.queue_width, 344);
-    }
-
-    #[test]
-    fn corrupt_file_is_backed_up_before_replacement() {
-        let temp = TempDir::new();
-        let settings = temp.0.join("preferences.json");
-        fs::write(&settings, b"preserve this damaged file").unwrap();
-        let store = Store::start(temp.0.clone());
-        let _ = ready(&store);
-        store.volume(45.0);
-        drop(store);
-
-        let backup = fs::read_dir(&temp.0).unwrap().filter_map(Result::ok)
-            .find(|entry| entry.file_name().to_string_lossy().starts_with("preferences.json.corrupt-"))
-            .expect("損毀原檔應有備份").path();
-        assert_eq!(fs::read(backup).unwrap(), b"preserve this damaged file");
-        let reopened = Store::start(temp.0.clone());
-        let prefs = ready(&reopened);
-        assert_eq!(prefs.volume, 45.0);
-        assert!(!prefs.window_saved);
-    }
-
-    #[test]
-    fn legacy_window_dimensions_are_treated_as_saved() {
-        let temp = TempDir::new();
-        fs::write(temp.0.join("preferences.json"),
-            br#"{"version":1,"preferences":{"width":1200,"height":800},"history":[]}"#).unwrap();
-        let store = Store::start(temp.0.clone());
-        let prefs = ready(&store);
-        assert_eq!((prefs.width, prefs.height), (1200, 800));
-        assert!(prefs.window_saved);
+        /// 設定檔被改成什麼怪數字，讀進來都在範圍內
+        #[test]
+        fn odd_settings_are_tamed(volume: f64, width: i64, height: f64, queue in ".{0,6}") {
+            let dir = TempDir::new();
+            let file = dir.0.join("preferences.json");
+            fs::write(&file, serde_json::json!({ "version": 1, "preferences": { "volume": volume, "width": width, "height": height, "queue_width": queue }, "history": [queue] }).to_string()).unwrap();
+            let prefs = read_document(&file).unwrap().document.preferences;
+            let mut tamed = prefs.clone();
+            tamed.sanitize();
+            prop_assert_eq!(&prefs, &tamed);
+            prop_assert!(prefs.window_saved);
+        }
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! stdin 一份 JSON 工作清單 `[{ file, offset, state }]`（路徑全由 main 決定），
 //! stdout 一份同順序的 `[{ next, state, events }]`。檔案之間互不相干，所以多執行緒一起讀。
-//! 規則的回歸在 `scripts/test-code-usage.js`（直接跑這支執行檔）。
+//! 規則的回歸在 `scripts/test-usage.js`（直接跑這支執行檔）。
 //!
 //! 三家都是 JSONL，形狀完全不同，各有一個很容易搞錯的地方：
 //! - **Claude Code**：`assistant` 訊息的 `message.usage`。同一則訊息會因為串流重複出現好幾行，

@@ -104,6 +104,22 @@ function runKill(spawnFn, file, args, timeoutMs) {
 }
 
 /**
+ * 沒權限的那幾個用系統管理員身分強制結束：macOS 跳系統密碼框，Linux 走 pkexec。
+ * @param {Function} spawnFn
+ * @param {number[]} pids 已驗證的正整數
+ */
+async function elevatedPosixKill(spawnFn, pids) {
+  const args = ['-9', ...pids.map(String)]
+  const [file, argv] = process.platform === 'darwin'
+    ? ['/usr/bin/osascript', ['-e', `do shell script "/bin/kill ${args.join(' ')}" with administrator privileges`]]
+    : ['pkexec', ['/bin/kill', ...args]]
+  const code = await runKill(spawnFn, file, argv, ELEVATED_KILL_TIMEOUT_MS)
+  if (code === 0) return
+  // 輸入密碼的期間自己結束的 pid 也會讓 kill 回失敗：還活著才算
+  if (pids.some(isPidAlive)) throw killError('SYSMON_KILL_CANCELLED', '結束失敗：系統管理員授權被取消或執行失敗')
+}
+
+/**
  * 每台螢幕的桌面配置。`electron` 在單元測試裡不一定 require 得到，失敗就當作沒有。
  * @returns {Array<object>}
  */
@@ -445,14 +461,8 @@ function createSysmonService(deps = {}) {
         }
         if (eperm.length === 0) return result
         if (!forced) throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足，可改用「強制結束」以管理員權限終止')
-        if (process.platform === 'darwin') {
-          const safeList = eperm.filter((n) => Number.isInteger(n) && n > 0).join(' ')
-          const script = `do shell script "/bin/kill -9 ${safeList}" with administrator privileges`
-          const code = await runKill(spawnFn, '/usr/bin/osascript', ['-e', script], ELEVATED_KILL_TIMEOUT_MS)
-          if (code !== 0) throw killError('SYSMON_KILL_CANCELLED', '結束失敗：系統管理員授權被取消或執行失敗')
-          return { ...result, elevated: true }
-        }
-        throw killError('SYSMON_KILL_DENIED', '結束失敗：權限不足')
+        await elevatedPosixKill(spawnFn, eperm)
+        return { ...result, elevated: true }
       }
       const args = pids.flatMap((pid) => ['/PID', String(pid)]).concat(flags)
       const code = await runKill(spawnFn, 'taskkill.exe', args, KILL_TIMEOUT_MS)

@@ -4,7 +4,7 @@
  * 資源回收筒（Main Process）。
  *
  * Windows：Electron `shell.trashItem`／`$Recycle.Bin` 的 `$I`／`$R`。
- * Linux：委派 `recycle-linux.js`（XDG Trash／gio trash）。
+ * macOS：`recycle-darwin.js`（`~/.Trash`）；Linux：`recycle-linux.js`（XDG Trash／gio trash）。
  * 不把使用者家目錄或磁碟根目錄送進回收筒（呼叫端先 `assertMutable`）。
  */
 
@@ -492,20 +492,9 @@ async function empty() {
 
 const linux = require('./recycle-linux')
 
-module.exports = platform.isWindows
+// macOS 的分流在上面各函式裡（recycle-darwin.js），只有 Linux 整組換掉
+module.exports = platform.isLinux
   ? {
-    RECYCLE_CWD,
-    isRecyclePath,
-    parseIFile,
-    encodeIFile,
-    parseKey,
-    list,
-    trash,
-    restore,
-    purge,
-    empty
-  }
-  : {
     RECYCLE_CWD: linux.RECYCLE_CWD,
     isRecyclePath: linux.isRecyclePath,
     parseIFile,
@@ -517,4 +506,16 @@ module.exports = platform.isWindows
     purge: linux.purge,
     empty: linux.empty,
     parseTrashInfo: linux.parseTrashInfo
+  }
+  : {
+    RECYCLE_CWD,
+    isRecyclePath,
+    parseIFile,
+    encodeIFile,
+    parseKey,
+    list,
+    trash,
+    restore,
+    purge,
+    empty
   }

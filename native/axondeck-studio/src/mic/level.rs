@@ -58,27 +58,38 @@ impl Leveler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    fn run(amplitude: f32, hops: usize) -> Vec<f32> {
+    /// 一直講同樣大聲，最後那一格的音量
+    fn settle(amplitude: f32) -> f32 {
         let mut leveler = Leveler::default();
         let mut last = [0.0; HOP];
-        for h in 0..hops {
+        for h in 0..3_000 {
             last = std::array::from_fn(|i| ((h * HOP + i) as f32 * 0.05).sin() * amplitude);
             leveler.process(&mut last, true);
-            assert!(last.iter().all(|s| s.abs() <= CEILING + 1e-4));
         }
-        last.to_vec()
+        rms_db(&last)
     }
 
-    #[test]
-    fn quiet_and_loud_speech_reach_target_without_clipping() {
-        assert!((rms_db(&run(0.02, 3000)) - TARGET_DB).abs() < 1.5);
-        assert!((rms_db(&run(0.3, 3000)) - TARGET_DB).abs() < 1.5);
-        run(1.5, 300); // 爆音也不能超過上限
-    }
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(16))]
+        /// 講話小聲大聲最後都一樣大；沒在講話時的底噪不會被拉大
+        #[test]
+        fn speech_is_levelled_and_noise_is_not(speech in 0.02f32..0.5, noise in 0.0005f32..0.005) {
+            let loud = settle(speech);
+            prop_assert!((loud - TARGET_DB).abs() < 1.5, "{loud}");
+            prop_assert!(settle(noise) <= 20.0 * (noise / 2f32.sqrt()).log10() + 0.1);
+        }
 
-    #[test]
-    fn background_is_not_boosted() {
-        assert!(rms_db(&run(0.002, 2000)) < SPEECH_DB);
+        /// 再大聲的爆音也不會超過上限
+        #[test]
+        fn never_clips(hops in prop::collection::vec((0.0f32..5.0, 0.0f32..3.0), 1..200), auto: bool) {
+            let mut leveler = Leveler::default();
+            for (amplitude, pitch) in hops {
+                let mut hop = std::array::from_fn(|i| (i as f32 * pitch).cos() * amplitude);
+                leveler.process(&mut hop, auto);
+                prop_assert!(hop.iter().all(|s| s.abs() <= CEILING + 1e-4));
+            }
+        }
     }
 }

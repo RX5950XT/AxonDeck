@@ -26,6 +26,7 @@ const zlib = require('zlib')
 const { promisify } = require('util')
 const formats = require('./agent-formats')
 const { fail } = require('../user-error')
+const { isInside, pathKey } = require('../path-inside')
 
 /** 最多回幾筆（側欄看得完的量） */
 const MAX_SESSIONS = 30
@@ -355,10 +356,7 @@ function codexFileArg(args) {
  */
 function samePath(a, b) {
   if (!a || !b) return false
-  const norm = (v) => path.resolve(v).replace(/[\\/]+$/, '')
-  const x = norm(a)
-  const y = norm(b)
-  return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y
+  return pathKey(path.resolve(a)) === pathKey(path.resolve(b))
 }
 
 /**
@@ -376,14 +374,8 @@ function normalizeProjectFile(projectPath, rawPath) {
 
   const root = path.resolve(projectPath)
   const full = path.resolve(root, value)
-  const rootKey = root.toLowerCase()
-  const fullKey = full.toLowerCase()
-  const rootPrefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`
-  const inside = process.platform === 'win32'
-    ? (fullKey === rootKey || fullKey.startsWith(rootPrefix.toLowerCase()))
-    : (full === root || full.startsWith(rootPrefix))
-  if (!inside || samePath(root, full)) return ''
-  return path.relative(root, full).split(path.sep).join('/')
+  if (!isInside(root, full)) return ''
+  return full.slice(root.length).split(path.sep).filter(Boolean).join('/')
 }
 
 /**

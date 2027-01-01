@@ -7,7 +7,7 @@
  * - psk2：每支手機各有一把 32 位元組的共用密鑰，來自 QR；就算有人偷看到公鑰也進不來。
  * - 用 AES-GCM 是因為 Electron 的加密庫沒有 ChaCha20-Poly1305。
  *
- * 照規格 https://noiseprotocol.org/noise.html 寫，手機那份是 `Noise.kt`；改任何一邊都要跑 `test-remote-noise.js`。
+ * 照規格 https://noiseprotocol.org/noise.html 寫，手機那份是 `Noise.kt`；改任何一邊都要跑 `test-network.js`。
  */
 
 const crypto = require('crypto')

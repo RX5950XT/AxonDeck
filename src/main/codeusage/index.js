@@ -324,12 +324,29 @@ function archiveRemoved(removed, cursors, archive, archiveIds) {
   for (const cursor of gone) {
     for (const bucket of loadBuckets(cursor.contrib).values()) mergeBucket(archive, bucket)
   }
-  const ids = gone.flatMap((cursor) => (Array.isArray(cursor.seen) ? cursor.seen : []))
+  // 抄自別的檔的那幾則沒記在它的帳上；沒有記帳的舊游標也不能說算過，不然重讀時會少算
+  const ids = gone.filter((cursor) => cursor.contrib && Array.isArray(cursor.seen)).flatMap((cursor) => {
+    const copied = new Set(cursor.copied)
+    return cursor.seen.filter((id) => !copied.has(id))
+  })
   if (!ids.length) return
   const alive = new Set(Object.values(cursors).flatMap((cursor) => (Array.isArray(cursor?.seen) ? cursor.seen : [])))
   for (const id of ids) {
     if (alive.has(id)) archiveIds.add(id)
   }
+}
+
+/**
+ * 整份重讀會丟掉舊游標：上次同步之後才被刪的檔，趁現在先把它那份封存（搬家或壓縮的不算刪掉）。
+ * @param {Record<string, object>} previous 舊游標
+ * @param {Map<string, object>} archive 就地併入
+ * @param {Set<string>} archiveIds 就地併入
+ */
+async function archiveMissing(previous, archive, archiveIds) {
+  const present = new Set((await Promise.all(jsonlSources().map(scan.listKeys))).flat())
+  const here = ([key, cursor]) => present.has(key) || (typeof cursor?.path === 'string' && fs.existsSync(cursor.path))
+  const rows = Object.entries(previous)
+  archiveRemoved(Object.fromEntries(rows.filter((row) => !here(row))), Object.fromEntries(rows.filter(here)), archive, archiveIds)
 }
 
 async function runSync(options) {
@@ -346,6 +363,7 @@ async function runSync(options) {
   // 被工具刪掉的檔留下的用量與訊息 id；整份重讀時靠它補回來源已經不在的那段
   const archive = loadBuckets(s.get('archive', []))
   const archiveIds = new Set((s.get('archiveIds', []) || []).filter((id) => typeof id === 'string'))
+  if (fullRescan) await archiveMissing(s.get('cursors', {}), archive, archiveIds)
   // 「全部」要真的是全部：不限檔案修改時間，游標讓之後每次只讀新增的部分
   const sinceMs = 0
   const report = { providers: {}, scannedBytes: 0 }

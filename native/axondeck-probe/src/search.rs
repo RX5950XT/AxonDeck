@@ -57,7 +57,8 @@ fn trim_line(line: &str, at_byte: usize, max: usize) -> String {
     if len <= max {
         return line.to_string();
     }
-    let at = line[..at_byte.min(line.len())].chars().count();
+    // 位置可能是從小寫後的字串算來的，落在字的中間就往前退到字頭
+    let at = line[..line.floor_char_boundary(at_byte)].chars().count();
     let start = at.saturating_sub(max / 3);
     let body: String = line.chars().skip(start).take(max).collect();
     format!("{}{body}…", if start > 0 { "…" } else { "" })
@@ -255,36 +256,45 @@ pub fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
-    fn opts(needle: &str, case_sensitive: bool) -> Opts {
+    fn opts(query: &str, case_sensitive: bool, max_line_chars: usize) -> Opts {
         Opts {
-            needle: needle.to_string(),
+            needle: if case_sensitive { query.to_string() } else { query.to_lowercase() },
             case_sensitive,
             max_hits: 200,
             max_files: 8000,
             max_bytes: 1 << 20,
-            max_line_chars: 200,
+            max_line_chars,
             skip: vec![],
             deadline: Instant::now() + Duration::from_secs(5),
         }
     }
 
-    #[test]
-    fn lines_case_crlf_and_binary() {
-        let text = "First NEEDLE\r\nsecond needle\n最後 needle".as_bytes();
-        let hits = scan_file(text, "a", &opts("needle", false), 200).unwrap();
-        let got: Vec<_> = hits.iter().map(|h| (h.line, h.text.as_str())).collect();
-        assert_eq!(got, [(1, "First NEEDLE"), (2, "second needle"), (3, "最後 needle")]);
-        assert_eq!(scan_file(text, "a", &opts("NEEDLE", true), 200).unwrap().len(), 1);
-        assert!(scan_file(b"needle\n\0", "a", &opts("needle", false), 200).is_none());
-    }
+    proptest! {
+        /// 命中的就是含那幾個字的每一行：行號對、短行原樣、長行截短但看得到那幾個字
+        #[test]
+        fn every_matching_line_is_found(lines in prop::collection::vec("[aAbB中İ ]{0,60}", 0..8), query in "[aAbB中]{1,2}", case_sensitive: bool, crlf: bool, max in 10usize..80) {
+            let text = lines.join(if crlf { "\r\n" } else { "\n" });
+            let hits = scan_file(text.as_bytes(), "a", &opts(&query, case_sensitive, max), 200).unwrap();
+            let fold = |s: &str| if case_sensitive { s.to_string() } else { s.to_lowercase() };
+            let wanted: Vec<usize> = (1..=lines.len()).filter(|n| fold(&lines[n - 1]).contains(&fold(&query))).collect();
+            prop_assert_eq!(hits.iter().map(|hit| hit.line).collect::<Vec<_>>(), wanted);
+            for hit in hits {
+                let line = &lines[hit.line - 1];
+                if line.chars().count() <= max {
+                    prop_assert_eq!(&hit.text, line);
+                } else {
+                    prop_assert!(hit.text.chars().count() <= max + 2);
+                    prop_assert!(line.contains('İ') || fold(&hit.text).contains(&fold(&query)), "{:?}", hit.text);
+                }
+            }
+        }
 
-    #[test]
-    fn trims_long_lines_around_hit() {
-        let line = format!("{}中needle{}", "x".repeat(300), "y".repeat(300));
-        let at = line.find("中needle").unwrap();
-        let out = trim_line(&line, at, 200);
-        assert!(out.starts_with('…') && out.ends_with('…') && out.contains("中needle"));
-        assert_eq!(out.chars().count(), 202);
+        /// 不是文字的檔不列；亂七八糟的內容不會當掉
+        #[test]
+        fn binary_files_are_skipped(bytes in prop::collection::vec(any::<u8>(), 0..200), query in "[a-z]{1,2}") {
+            prop_assert_eq!(scan_file(&bytes, "a", &opts(&query, false, 10), 200).is_none(), bytes.contains(&0));
+        }
     }
 }

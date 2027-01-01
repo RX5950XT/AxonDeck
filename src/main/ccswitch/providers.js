@@ -110,8 +110,13 @@ function saveSelection(raw) {
     for (const key of SLOT_KEYS) {
       if (raw?.[key] && !selection[key]) throw fail('MODEL_NOT_FOUND', '這個模型已經不在「模型設定」裡，請重新選')
     }
-    ;(await getStore()).set('claudeModels', selection)
-    return selection
+    const store = await getStore()
+    const old = store.get('claudeModels', null)
+    // 選過的都不在了、這次也沒重選（只動了 1M）：舊的選擇留著，洗掉就會變成「沒選過」而自動用清單第一家
+    const stillLost = sanitizeSelection(old, list).lost && !SLOT_KEYS.some((key) => selection[key])
+    const next = stillLost ? { ...old, context1m: selection.context1m } : selection
+    store.set('claudeModels', next)
+    return sanitizeSelection(next, list)
   })
 }
 

@@ -259,13 +259,13 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 整理：失敗退回原文；字典送前送後各套一次、單趟掃描，**只套 `directEntries`**（手動加的＋只差大小寫空格的），其他自動學到的只給整理模型參考、中文詞不進 Whisper 提示（曾把「遊戲」換成「瀏戲」）；雲端辨識與整理慢了由 `hedged` 補送；本地逐段結果用空行接不用 `joinSegments`。錄音與字幕邊錄邊 append，不在 renderer 累積；檔名只收 `rec-<13 位毫秒>.webm`／`live-<13 位毫秒>`。
 
 ### CC Proxy／AGY反代
-- Claude Code 只有兩個來源：官方訂閱，或打開「AI 設定 → 模型管理」的「模型轉接」，改用設定頁「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。 選過的模型全不在了（`selection.lost`）一律停手請使用者重選，**不可自動退到清單第一家**（內容與費用會送到他沒選的地方）；只有從來沒選過才用第一顆。
+- Claude Code 只有兩個來源：官方訂閱，或打開「AI 設定 → 模型管理」的「模型轉接」，改用設定頁「模型設定」裡的模型。目前用哪個只看 `settings.json`（token 等於我們的 gatewayKey＝`models`、沒有 base URL＝`official`、其他＝`external`），不另存一份。閘道跟著 `activateClaude` 自動開關，開機由 `autoStartGateway` 接續（埠被佔往後找並記住）；反向代理用到才開（`readyAgy`，閘道收到它的模型時才 `start()`）。 選過的模型全不在了（`selection.lost`）一律停手請使用者重選，**不可自動退到清單第一家**（內容與費用會送到他沒選的地方）；只有從來沒選過才用第一顆。只改 1M 也會存整份，`saveSelection` 要留住舊選擇，不然就變成「沒選過」。
 - AGY 模型映射要先查即時型錄（`catalog.snapshot`）：靜態前綴規則會把 `claude-opus-5-5` 之類帳號裡真的有的新 ID 改寫回 `claude-opus-4-6-thinking`（別人帳號上已下架 → 報錯）。
 - 改 `~/.claude/settings.json` 只動我們管的 `env` 鍵，切換先清前一家；壞檔拋錯；寫入前備份＋原子替換。MCP 在 `~/.claude.json`，只改 `mcpServers`。
 - 網址、金鑰、模型只存在 `cloudProviders`（內建四家與轉送協議在 `src/shared/cloud-builtins.mjs`；設定頁是 `cloud-providers-setting.js`，一列一家、點開才編輯，反向代理唯讀），Claude 完全跟著它：閘道 `/v1/models` 回整份對話模型，Claude Code 靠 `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` 列進 `/model`（只收名字含 claude 的，所以一律加 `claude/` 前綴，`matchModel` 再拿掉）；轉接開關與三格對應都在「模型管理」（`cc-claude-source.js`）。用途與出現位置在 `cloud-model-types.mjs`，新功能讀 `cloudProviders` 要補 `MODEL_PLACES`。`providers.resolveModel()` 是閘道路由唯一推導點。模型設定存檔後要呼叫 `syncClaudeModels`。舊供應商由 `ccswitch/migrate.js` 搬一次，舊資料不刪。
 - 1M 上下文＝模型名加 `[1m]`，閘道仍要 `stripContextMarker`。CLI 更新用各自的 updater。
 - 模型只有 Opus／Sonnet／Haiku 三格（空格沿用別格，全空用第一顆），env 寫 `<供應商>/<模型>`；不再寫 `ANTHROPIC_MODEL`（仍在 `claude-settings.js` 管理清單裡，切換會清掉）。
-- OpenCode 只管它自己的設定檔，不跟「模型設定」互通（使用者決定）。設定檔（`ccswitch/opencode-models.js`）有兩種寫法：舊 `provider`（隱藏＝`status: "deprecated"`、`options`）、新 `providers`（隱藏＝`disabled: true`、`settings`），原本哪種就照哪種寫，不可混用。有 `enabled_providers` 時新供應商不加進去就不會出現。寫檔後先用上次型錄回畫面，CLI 重讀在背景跑（一次要 4 秒）。
+- OpenCode 只管它自己的設定檔，不跟「模型設定」互通（使用者決定）。設定檔（`ccswitch/opencode-models.js`）有兩種寫法：舊 `provider`（隱藏＝`status: "deprecated"`、`options`）、新 `providers`（隱藏＝`disabled: true`、`settings`），原本哪種就照哪種寫，不可混用。有 `enabled_providers` 時新供應商不加進去就不會出現。自己填網址的一定要寫 `package`（`CUSTOM_PACKAGE`），漏了模型看得到、一用就 `Unsupported package`；內建型錄的供應商不可補。寫檔後先用上次型錄回畫面，CLI 重讀在背景跑（一次要 4 秒）。
 - AGY 送 Claude 模型：工具 schema 不能有 `anyOf`（`gemini.schemaFor` 攤平）、functionCall／functionResponse 要帶 id，少一樣 Claude Code 就整個 400。
 - AGY：憑證只讀；續期靠代跑 `agy models`（`stdio: 'ignore'`，`execFile` 會卡 stdin）；`mustRefresh` 只有 401 能設；端點順序 sandbox → daily → prod；function schema 走白名單並修三種型別錯。
 - Windows 開 agy 一律帶 `AGY_CLI_DISABLE_AUTO_UPDATE=true`（`1` 無效）：它的 `--bg-updater` 會跳出黑視窗，`windowsHide` 管不到孫程序；更新由 `credential.js` 的 `updateCli` 一天藏著跑一次。終端機環境在 `pty.js`／`shell.rs` 兩邊都要帶。

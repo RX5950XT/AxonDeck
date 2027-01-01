@@ -20,6 +20,8 @@ const CLI_MS = 20_000
 const MAX_MODELS = 1000
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const SCHEMA_URL = 'https://opencode.ai/config.json'
+/** 自己填網址的供應商要寫明用哪個套件連線；沒寫的話模型看得到，一用就是 `Unsupported package` */
+const CUSTOM_PACKAGE = '@opencode/ai/providers/openai-compatible'
 /** 設定檔沒寫名稱時顯示的名字 */
 const NAMES = Object.freeze({
   opencode: 'OpenCode Zen', xai: 'xAI', openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google',
@@ -212,7 +214,18 @@ function mergeModels(shape, current, models) {
   return next
 }
 
-/** @param {Record<string, any>} root @param {string} id @param {string} shapeKey @param {{ name: string, baseUrl: string | null, apiKey: string, models: Array<object> }} patch */
+/**
+ * 舊版 AxonDeck 新增的漏寫了 `package`。內建型錄的供應商自己帶套件，不可以補：
+ * 型錄裡有設定檔沒寫的模型就是內建的；還沒問到型錄就先不動。
+ * @param {string} id @param {any} entry
+ */
+function lacksPackage(id, entry) {
+  const live = (lastLive || []).filter((row) => row.provider === id)
+  return !entry.package && Boolean(entry.settings?.baseURL) && live.length > 0
+    && live.every((row) => Object.hasOwn(entry.models || {}, row.id) && !entry.models[row.id]?.package)
+}
+
+/** @param {Record<string, any>} root @param {string} id @param {string} shapeKey @param {{ name: string, baseUrl: string | null, apiKey: string, package?: string, models: Array<object> }} patch */
 function putEntry(root, id, shapeKey, patch) {
   const shape = SHAPES[shapeKey]
   const old = root[shapeKey]?.[id] || {}
@@ -222,6 +235,7 @@ function putEntry(root, id, shapeKey, patch) {
   const entry = {
     ...old,
     ...(patch.name ? { name: patch.name } : {}),
+    ...(patch.package ? { package: patch.package } : {}),
     ...(Object.keys(options).length ? { [shape.options]: options } : {}),
     models: mergeModels(shape, old.models, patch.models)
   }
@@ -255,7 +269,8 @@ function updateProvider(req) {
     const found = entriesOf(root).get(id)
     const wasEnabled = isEnabled(root, id)
     const shapeKey = found?.shape || (isObject(root.provider) && !isObject(root.providers) ? 'provider' : 'providers')
-    const next = putEntry(root, id, shapeKey, patch)
+    const repair = found?.shape === 'providers' && lacksPackage(id, found.entry) ? { package: CUSTOM_PACKAGE } : {}
+    const next = putEntry(root, id, shapeKey, { ...patch, ...repair })
     // 編輯關著的那家不該順便把它打開
     return wasEnabled ? next : { ...next, enabled_providers: root.enabled_providers, disabled_providers: root.disabled_providers }
   })
@@ -279,7 +294,8 @@ async function createProvider(req) {
   if (!models.length) throw fail('OPENCODE_BAD_MODELS', '至少加一個模型')
   await assertV2()
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'custom'
-  return change((root) => putEntry(root, freeId(root, slug), 'providers', { name, baseUrl, apiKey: text(req.apiKey, 600), models }))
+  return change((root) => putEntry(root, freeId(root, slug), 'providers',
+    { name, baseUrl, apiKey: text(req.apiKey, 600), package: CUSTOM_PACKAGE, models }))
 }
 
 /** @param {any} req `{ id, … }` 修改、其他＝新增 */

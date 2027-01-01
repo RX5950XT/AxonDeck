@@ -5,7 +5,7 @@
 
 ## 現況（交接）
 
-- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.9.2；另有 Android 手機版遠端操作。目前 v2.5.0（2026-12-31）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。Logo「夜航」來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸。
+- AxonDeck（v1.40 前叫 VoiceInk）：跨平台（Windows 主力＋macOS＋Linux）Electron AI 工作台，Vanilla JS＋Vite，Electron 43.9.2；另有 Android 手機版遠端操作。目前 v2.5.1（2027-01-01）。Windows 資料在 `%APPDATA%/axondeck/`（舊安裝沿用 `voiceink`）。Logo「夜航」來源 `assets/logo.svg`，`assets/generate_icon.py` 產各尺寸。
 - 十一頁 `data-page`（含 `axon`）：`chat`（SI：Agent／Chat，主區 `setChatPaneMode('chat'|'workspace'|'web'|'telegram')`；對話參數為貼著按鈕的浮動彈窗 `.chat-params-popover`，改了自動存）、`browser`、`explorer`、`stt`、`translate`、`speech`、`imagegen`（iframe Miroxen）、`sysmon`、`hfmodels`（Local SI）、`settings`。導覽順序 localStorage `navOrder`，圖示 `ws-tool-icons.js`。SI 版面由 `si-layout.js` 管：標題列兩顆收合左右側欄（localStorage），專案模式額度條搬進 `#termMain` 底。額度條的抽屜（`quota-bar.js` 的 `DRAWERS`）有四個：AI 設定（按鈕在專案側欄上面，`#quotaAiBtn`）、用量統計（條上只寫範圍／花費／tokens，開機只讀上次掃描的數字）、Port 與資源（⚙ 旁的圖示）、額度顯示設定；只蓋中間那一塊、不碰左右側欄，高度由 `fitDrawer` 量。原 CC Proxy 頁已拆：用量統計是額度條抽屜、模型管理（Claude Code 轉接＋三格、OpenCode 供應商）／MCP／子代理（`cc-agents.js`）／外掛（`cc-plugins.js`）／Skills／規則檔（可一鍵同步到各家，`skills.syncRules`）／Hooks（唯讀，`cc-loaded.js`）是「AI 設定」（抽屜 `#wsCcTools`，分頁一次看一種，外框、篩選與每列長相在 `cc-tools-view.js` 的 `itemRow`）、AGY 與 CLI 版本在設定頁，邏輯仍在 `ccswitch-page.js`。設定頁是一整頁（基本、外觀、手機連線、匯出與匯入、模型設定、反向代理、CLI 版本、語音輸入、收音與鏡頭、手勢滑鼠、安裝），左側導航點了捲過去、捲動時跟著亮；各區進畫面才載入（`IntersectionObserver`），反向代理、收音與鏡頭、手勢滑鼠列在 `app.js` 的 `LIVE_SECTIONS`，捲走或離開設定頁就停輪詢與預覽，切回來自己接上；看音量會開麥克風，要停留 0.6 秒才開。
 - GPU 可重建圖片快取預設 64 MiB（`main.js` 的 `force-gpu-mem-discardable-limit-mb`，啟動參數可覆寫）；未做長時重度媒體回歸。背景頁滿 1 分鐘放掉畫面，外殼被蓋住就不畫。
 

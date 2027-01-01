@@ -20,5 +20,5 @@
 
 ## 測試
 
-- `node scripts/test-mtp-linux.js`：解析 `gio mount -li`／`gio list -u` 輸出、指令組裝、偵測順序、整條流程（用 `scripts/fixtures/mtp/fake-gio.js` 這支照 gio 語意寫的假程式走真的子程序）、jmtpfs 退路、缺套件文案。
+- `node scripts/test-linux-devices.js`：用 `scripts/fixtures/mtp/fake-gio.js`（照 gio 語意寫的假程式，走真的子程序）隨機複製、撞名、刪除，內容都要一樣；檔名與網址互轉在 `test-parsers.js`。
 - **實機尚未測試**：開發用的 Linux 測試機沒有 gio、gvfs、jmtpfs，也接不了手機；真實裝置（Android、相機的 gphoto2）的行為、速度與錯誤訊息仍待驗證。

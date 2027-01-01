@@ -1,4 +1,4 @@
-// 靜態檢查閘門：只抓「執行期才炸、單元測試抓不到」的三類錯（未定義名字、未使用變數、import 不到）。
+// 靜態檢查閘門：只抓「執行期才炸、測試抓不到」的三類錯（未定義名字、未使用變數、import 不到）。
 // 不套風格規則，避免大量噪音；執行 `npm run lint`，打包前也會先跑。
 import globals from 'globals'
 import importPlugin from 'eslint-plugin-import'

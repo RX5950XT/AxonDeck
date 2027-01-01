@@ -2,7 +2,7 @@
 'use strict'
 
 /**
- * 假的 `gio`：給 test-mtp-linux.js 走真的子程序路徑用。
+ * 假的 `gio`：給 test-linux-devices.js 走真的子程序路徑用。
  * mtp://Fake_Phone/ 對應到 $FAKE_PHONE_ROOT；語意照 gio：copy 不收資料夾、remove 刪不掉非空資料夾、目的地已存在就失敗。
  * 呼叫紀錄一行一筆寫到 $FAKE_GIO_LOG。
  */

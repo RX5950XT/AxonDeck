@@ -1,7 +1,7 @@
 'use strict'
 
 /**
- * 一次跑完 scripts/ 底下所有單元測試（`test-*.js`，純 node、不開視窗、不打真上游）。
+ * 一次跑完 scripts/ 底下所有性質測試（`test-*.js`，純 node、不開視窗、不打真上游）。
  *
  *     node scripts/run-tests.js            # 全部
  *     node scripts/run-tests.js ccswitch   # 檔名含 ccswitch 的

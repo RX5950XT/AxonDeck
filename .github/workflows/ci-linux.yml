@@ -1,4 +1,4 @@
-# Linux 檢查 CI：每次推 master 在 Ubuntu 跑 lint 與全部單元測試（含只在 Linux 才跑得起來的 *-linux 測試）。
+# Linux 檢查 CI：每次推 master 在 Ubuntu 跑 lint 與全部性質測試（含只在 Linux 才跑得起來的 *-linux 測試）。
 # macOS 由 ci-macos.yml 負責；Windows 在開發機本地驗（見 AGENTS.md「三平台」）。
 name: ci-linux
 
@@ -42,10 +42,10 @@ jobs:
       - name: 靜態檢查
         run: npm run lint
 
-      - name: 編 axondeck-probe（說話偵測、用量解析、搜尋、資料夾大小；單元測試要用）
+      - name: 編 axondeck-probe（說話偵測、用量解析、搜尋、資料夾大小；性質測試要用）
         run: npm run build:probe:mac
 
-      - name: 單元測試
+      - name: 性質測試
         run: node scripts/run-tests.js
 
       - name: 影音引擎（Linux 有麥克風與喚醒詞）編得過、測試過

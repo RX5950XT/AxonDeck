@@ -109,8 +109,8 @@ NVIDIA 沒有 sysfs 介面，每次套用／還原各跳一次 pkexec 密碼視�
 
 ## 測試
 
-- `node scripts/test-sysmon-oc-linux.js`：假的 sysfs 樹（4 個 cpufreq policy、RAPL、RDNA2 amdgpu＋模擬 `pp_od_clk_voltage` 規則的假核心）、假的 `nvidia-smi`、假 pkexec（照真的 argv 跑 NVIDIA 腳本）：邊界、確認、套用、還原、過熱、當掉重開、OverDrive 沒開、權限不足。
-- `node scripts/test-sysmon-sensors-linux.js`：用假的 sysfs 樹（k10temp、nct6798、amdgpu、nvme、acpitz、x86_pkg_temp、RAPL、cpufreq）驗分類、讀數、風扇來源、PWM 接手／歸還／看門狗、唯讀模式、pkexec 指令組裝。
+- `node scripts/test-linux-devices.js`：假的 sysfs 樹（會照 `pp_od_clk_voltage` 規則收值的假核心）、假的 `nvidia-smi`：隨便怎麼調都不超出範圍、不管怎麼離開都回到原本的值、沒確認過不寫有風險的值。
+- `node scripts/test-system.js`：風扇曲線、轉速變化、過熱全速、關掉後歸還、權限規則、顯示卡時脈表。
 - 真硬體（實體機的 hwmon、PWM 寫入、效能調整的 cpufreq／RAPL／amdgpu OverDrive／nvidia-smi 寫入、pkexec／udev 安裝流程）**尚未實測**：開發用的 Linux 測試機是沒有任何 hwmon／thermal／cpufreq／GPU 的虛擬機。
 
 ## 登入時套用風扇與效能設定

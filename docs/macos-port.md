@@ -32,7 +32,7 @@
 
 ## 驗證（沒有實體 Mac 時）
 
-推 `master`（或 `feat/macos*` 分支）會觸發 `ci-macos.yml`：在 macos-15（arm64）與 macos-15-intel（x64）上 lint、單元測試、打包＋ad-hoc 簽章、`smoke-macos.js`（含 Axon 真的在「文字編輯」打字存檔、下載喚醒詞並辨識一段錄音）、`e2e-macos.js --local-ai`（逐頁截圖、終端機、本機聽寫、Breeze 生成）。截圖用 `gh run download <run-id>` 取回。介面操作（拖放、權限提示、熱鍵手感）仍未在真 Mac 手動走過。
+推 `master`（或 `feat/macos*` 分支）會觸發 `ci-macos.yml`：在 macos-15（arm64）與 macos-15-intel（x64）上 lint、性質測試、打包＋ad-hoc 簽章、`smoke-macos.js`（含 Axon 真的在「文字編輯」打字存檔、下載喚醒詞並辨識一段錄音）、`e2e-macos.js --local-ai`（逐頁截圖、終端機、本機聽寫、Breeze 生成）。截圖用 `gh run download <run-id>` 取回。介面操作（拖放、權限提示、熱鍵手感）仍未在真 Mac 手動走過。
 
 ## 在 macOS 本機建置
 

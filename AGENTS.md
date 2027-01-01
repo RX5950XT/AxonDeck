@@ -5,7 +5,7 @@
 
 ## 專案
 
-跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.7.5（內建 Node 24）、腳本用系統 Node 22。
+跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.9.2（內建 Node 24）、腳本用系統 Node 22。
 導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定（「裝置」裡有語音輸入 `set-dictation`、收音與鏡頭 `set-studio`：Windows 全功能、Linux 只有麥克風、macOS 沒有；手勢滑鼠 `set-hands`：Linux 限 X11）。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
@@ -67,7 +67,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 1. 動手前讀 tasks/todo.md 找模組、讀本檔該模組地雷；追完整條資料流與所有 caller，修根因。
 2. 改動最小。非簡單任務先把可勾選計畫寫進 `tasks/todo.md`。
 3. 完成前附驗證指令與實際輸出（至少 `npm run lint`）。同一修法失敗兩次就換方法。
-4. 測試腳本數量壓到最低：修 bug 先讀程式碼，一次性驗證放暫存區、不新增腳本檔；沒有必要不跑測試。留下的腳本改了程式就跟著改到對得上。一次性排查用完就刪，只有 AGENTS／todo 點名的 `e2e-`／`probe-` 才留。mock 全綠證明不了對面長什麼樣：整合功能另留 `probe-*.js` 打真流量。能靜態擋的（未定義名字、死變數、IPC 對不上）進 `npm run lint`，不寫單元測試；不新增「讀原始碼字串比對」的測試（改了名字就壞、不跑程式碼）。
+4. 測試腳本數量壓到最低：修 bug 先讀程式碼，一次性驗證放暫存區、不新增腳本檔；沒有必要不跑測試。留下的腳本改了程式就跟著改到對得上。一次性排查用完就刪，只有 AGENTS／todo 點名的 `e2e-`／`probe-` 才留。mock 全綠證明不了對面長什麼樣：整合功能另留 `probe-*.js` 打真流量。能靜態擋的（未定義名字、死變數、IPC 對不上）進 `npm run lint`，不另寫測試；不新增「讀原始碼字串比對」的測試（改了名字就壞、不跑程式碼）。
 5. 刪功能時一起掃「定義／exports／IPC 白名單／preload／renderer 呼叫點」。
 6. Commit：`<type>: <繁中描述>`（feat／fix／refactor／docs／test／chore／perf／ci）；**只在使用者要求時** commit／push。
 
@@ -91,7 +91,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - `axondeck-probe` 的 `cua`／`ui-elements`：Windows 在 `src/cua*.rs`，Mac／Linux 在 `src/desktop/{macos,linux}/`，一行一個 JSON 的格式三邊要一樣；改動作或欄位要三邊一起改。macOS 沒有隱藏桌面（`axon/scope.js` 的 `HAS_HIDDEN_DESKTOP`），工具說明也要跟著平台走。手勢滑鼠的 `pointer` 跟它共用 `desktop/`：指令與「讓給真滑鼠」的規則在 `pointer.rs`／`desktop/real.rs`，平台檔只管送訊號與盯滑鼠。隱藏桌面啟動的程式都放進同一個 Job，關桌面才收得乾淨；前景動作執行中狀態膠囊要讓滑鼠穿透，背景網頁跑程式走 `mainFrame.executeJavaScript`（`webContents` 版會等整頁載完）。Axon 做事途中講的語音要等回合結束才寫進紀錄，否則會插在工具呼叫與結果中間，供應商退件。
 - 讀鏡頭在 `axondeck-studio/src/camera/`：Windows MF、macOS AVFoundation、Linux V4L2，開鏡頭一律走 `hub`／`lens`，不要另外自己開（會搶鏡頭）。macOS 系統本來就准好幾支程式一起用，所以沒有共享記憶體，也不能調曝光。macOS 的 ONNX Runtime 停在 1.17.1，新模型要先確認載得動。
 - 更新：Windows NSIS 自動；Linux AppImage 與有 pkexec 的 deb／rpm 自動，其餘手動；macOS 沒有 Apple Developer ID 簽章（目前 ad-hoc）一律手動下載 DMG（`updater.js` 的 `isMacManualUpdate`，Squirrel.Mac 換不了 ad-hoc 版）。
-- 檔名含 `linux` 的單元測試只在 Linux 跑得過，`run-tests.js` 在別的平台自動跳過：要在這台驗就用 WSL（`wsl.exe -e bash -lc "cd /mnt/d/... && node scripts/test-x.js"`）或 `ci-linux` 驗；Mac 打包版只能靠 `ci-macos`（這台沒有 Mac）。
+- 檔名含 `linux` 的測試只在 Linux 跑得過，`run-tests.js` 在別的平台自動跳過：要在這台驗就用 WSL（`wsl.exe -e bash -lc "cd /mnt/d/... && node scripts/test-x.js"`）或 `ci-linux` 驗；Mac 打包版只能靠 `ci-macos`（這台沒有 Mac）。
 
 ## 地雷
 
@@ -99,8 +99,9 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 
 ### 安全與檔案系統（跨模組）
 - 遞迴刪除一律 `safe-rm.js` 的 `removeTreeSync`（腳本用 `test-temp.js`）：Node 24 的 `rmSync({recursive})` 會穿過 junction 刪掉對面真資料。守門 `test-temp-hygiene.js`。
+- 「這個路徑在不在那個資料夾裡」一律 `src/main/path-inside.js`，不准自己比開頭字串（磁碟根、大小寫、`..`、`foo` 與 `foobar` 各錯過一次）；Linux 捷徑的 `Exec` 一律 `src/main/desktop-exec.js` 寫與讀，不准自己拼引號。
 - 碰使用者任意路徑用 `raw-fs.js`（＝`original-fs`）：Electron `fs` 碰過 `.asar` 就鎖到關 App。App 自己的資源不要用它讀。
-- 雲端錯誤只記狀態摘要；上游 body／token／`error.message` 不進 console／IPC／UI。代理只透傳 429，其餘 502。回歸 `test-error-hygiene.js`。
+- 雲端錯誤只記狀態摘要；上游 body／token／`error.message` 不進 console／IPC／UI。代理只透傳 429，其餘 502。回歸 `test-network.js`。
 - 不收 renderer 給的網址（上游位址由 main 從 store 取）；圖片只收 `data:` URI（防 SSRF）。外部 CLI 憑證只讀不寫，例外只有：Claude 的 `~/.claude/.credentials.json`（續期、切帳號）與 `~/.claude.json` 的 `oauthAccount`（只在切帳號時換這一欄）；Codex 的 `~/.codex/auth.json` 在閘道續期後寫回 tokens（refresh token 用一次就作廢，不寫回 CLI 會被登出；寫前重讀，CLI 已換過就不蓋）；使用者自己匯入備份時，把整份 CLI 登入換上（下面「匯出與匯入」）。
 - 工作區檔案只走 `workspace/files.js` 的 `resolveIn`（`{ projectId, relPath }`＋分隔符比對＋兩邊 `realpathSync.native`）；整機檔案走 `explorer/paths.js` 的 `resolveAbs`。
 - git 一律 `spawn(..., { shell: false })`＋陣列參數＋`GIT_TERMINAL_PROMPT=0`；stderr 不透傳（含遠端 URL／token）。
@@ -110,11 +111,12 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 
 ### 打包／建置
 - `vite.config.js` 的 `build.target` 必須是 `esnext`：預設值會降級 `||=`，esbuild 壓縮時刪掉 xterm `requestMode` 的變數宣告，CLI 送 DECRQM（`CSI ? Ps $ p`）就丟例外、那格終端機永久空白。只有打包版會壞，`electron:dev` 看不出來。
+- `new URL(..., import.meta.url)` 不可帶變數：Vite 會改成 undefined，正式版才打不開（指到套件資料夾則會變成它的主檔，只指到 `node_modules/` 再自己接）。`src/renderer/pages/*.html` 不經過 Vite，用到的腳本不准 `import` 樣式或套件名稱，樣式用 `<link>`。兩條都由 `test-wiring.js` 守。
 - 保留 `asar.smartUnpack: false`；`asarUnpack` 含 `.ps1`、`uiohook-napi`、`@lydell/node-pty*`。新增產物資料夾要排除（漏排 `native/` 曾讓打包失敗）。
 - asar 被別的程式抓著（Orca 連 `%TEMP%` 都監看）或打包中動到被打包的檔案（含把 log 導進專案）→ asar 安靜錯位、exit 0。`electron:pack` 已處理（打到磁碟根、逐檔比對）；不要手動 `--config.directories.output`。
 - `electron:pack` 中途失敗會留下壞 `dist/win-unpacked`：整個刪掉重打。worktree 打包要實體 `node_modules`（junction 會漏 node-pty 原生檔）。
 - NSIS warning 會被當錯誤（`installer.nsh` 安裝／解除安裝各編譯一次，只在 `customInstall` 用的 `Var` 會報 6001）；別把 `tail` 的 exit code 當建置成功。
-- 更新：`disableDifferentialDownload` 必須開（GitHub 逐段序列下載慢 36 倍）；`nsis.artifactName` 不能改回預設；`.exe` 走 `update-mirrors.js` 鏡像、`latest.yml` 只從 GitHub 讀；剛發版代理快取是空的會卡在每秒幾 KB，所以下載中也盯速度（低於 256KB/s 就換下一條，最後官方不設限）。回歸 `test-updater.js`。
+- 更新：`disableDifferentialDownload` 必須開（GitHub 逐段序列下載慢 36 倍）；`nsis.artifactName` 不能改回預設；`.exe` 走 `update-mirrors.js` 鏡像、`latest.yml` 只從 GitHub 讀；剛發版代理快取是空的會卡在每秒幾 KB，所以下載中也盯速度（低於 256KB/s 就換下一條，最後官方不設限）。回歸 `test-network.js`（安裝時機）、`test-release.js`（鏡像與更新清單）。
 - 手動「重新啟動並安裝」不可改回 `/S`（兩三分鐘沒畫面，使用者重開機會把 App 弄沒）；結束 App 時的 `installOnQuit` 保留靜默；Windows 關機／登出不開安裝程式。`installOnQuit()` 要在 `app.exit(0)` 前一行。安裝完開回 App 的 `StartApp` 開 `$appExe`，不可改回 `$launchLink`（剛重寫的捷徑檔案總管會找不到，App 沒開回來）。`installer.nsh` 的 `customHeader` 拿掉 `allowToChangeInstallationDirectory` 是故意的：讓直接執行安裝檔也保留捷徑（刪掉再建會讓 Windows 開始功能表漏收、App 消失）。
 - `app.setAppUserModelId('com.voiceink.app')` 要在搶鎖前；改 AUMID 會讓開機自啟動值變孤兒（`migrateLoginItemName`）。更新後捷徑變白紙由 `installer.nsh` 的 `customInstall` 重寫。
 - v1.40 由 VoiceInk 改名 AxonDeck。刻意留舊名（改了升級會斷）：`com.voiceink.app`（NSIS 解除安裝 GUID、捷徑 AUMID、開機自啟動值名）、userData 已有 `%APPDATA%\voiceink` 就沿用（設定裡存絕對路徑）、媒體 ProgID `VoiceInk.Media.*`（UserChoice 雜湊綁 ProgID）。GitHub repo 已改名 AxonDeck，舊網址（含舊版 App 的 `releases.atom`／`latest.yml`）靠 GitHub 自動轉址——**永遠不要再建名為 VoiceInk 的 repo**，否則轉址失效、舊版收不到更新。其餘舊名殘留由各模組啟動時清掉（Claude hooks、更新快取、工作列釘選、感測器排程、媒體登錄檔）。
@@ -164,7 +166,7 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 量真實 Web A 用 `Partitions/telegram` 複製到暫存（排除 LOCK、Cache、Service Worker），不開使用者的聊天室（開了可能標已讀），用完刪副本。副本跟開著的 App 共用登入，更新只送到最後活躍的連線：量訊息延遲不準，還可能讓 App 晚收訊息。視窗要在螢幕上且有焦點、副本含快取；螢幕外沒焦點加上排除快取時，載入後會被彈回列表，結果不能當真。
 
 ### 專案工作區
-- 三份清單要對齊：`ipc.js` 用到的 `service.X`、`main.js` 逐一列舉白名單、preload。`npm run lint` 的 `scripts/lint-ipc.js` 擋這三條（全模組，不只工作區）；`module.exports` 列未定義名字由 ESLint `no-undef` 擋（＝載入期 ReferenceError，單元測試抓不到）。
+- 三份清單要對齊：`ipc.js` 用到的 `service.X`、`main.js` 逐一列舉白名單、preload。`npm run lint` 的 `scripts/lint-ipc.js` 擋這三條（全模組，不只工作區）；`module.exports` 列未定義名字由 ESLint `no-undef` 擋（＝載入期 ReferenceError，其他測試抓不到）；頻道有人接、通知有人發由 `test-wiring.js` 守。
 - 存檔帶開檔 mtime（`STALE` 提示條，草稿不動）；同檔寫入排隊；草稿上限 4MB、讀寫上限 50MB；存檔後重讀現在內容。
 - 開分頁每次 await 後核對 `projectSwitch` 並重新 `findTab`；改名／搬檔要 `retargetTabs`；切專案要 `disposeModelsExcept`。
 - 大檔：Monaco 停手 300ms 才 `getValue()`、`stash()` 先 `flushChange()`；`showTab` 用 `modelText` 比對不 `getValue()`。Monaco 只能走 AMD `min/vs`。
@@ -272,10 +274,10 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 - 讀檔、解析、寫回 `code-usage.json` 全在另一條執行緒（`codeusage/service.js` 開 `worker.js`，閒置 2 分鐘收掉），主程序只准經 service 用：這份檔好幾 MB，在主程序讀寫整個 App 會頓。打開抽屜就自動掃一次，按鈕本身只讀上次的數字。
 - 圖的顏色只來自主題：量的多寡用 `--accent-primary` 濃淡，「哪一顆模型」用 `codeusage.css` 每個主題各六色（換色要重跑色盲／對比檢查）。選日期用 `range-calendar.js`，不用 `<input type="date">`。
 - 游標 key 跟著檔案走（session 會搬進 `archived_sessions`）。Codex fork 的開頭重播一筆都不收（到第一個 `turn_context`）。
-- 加錯差十倍：Codex 用 `last_token_usage`；Claude 串流照 `message.id` 去重（resume／fork 會把舊訊息複製進新檔，要跨檔去重）；Grok ticks 一律 1 USD = 1e10；Grok 母 session 的 usage 已含子代理，子代理自己的檔不能再算（例外見 tasks/todo.md）；Codex 舊 session 會被壓成 `.jsonl.zst`。逐行解析只有 Rust（`usage.rs`；Antigravity CLI 是 `agy.rs`），回歸在 `test-code-usage.js`（直接跑 probe，要先 build:probe）。快取讀／寫分開計價；沒單價回 `null` 不是 0；改 `normalizeModel` 要 `RULES_VERSION` +1。
+- 加錯差十倍：Codex 用 `last_token_usage`；Claude 串流照 `message.id` 去重（resume／fork 會把舊訊息複製進新檔，要跨檔去重）；Grok ticks 一律 1 USD = 1e10；Grok 母 session 的 usage 已含子代理，子代理自己的檔不能再算（例外見 tasks/todo.md）；Codex 舊 session 會被壓成 `.jsonl.zst`。逐行解析只有 Rust（`usage.rs`；Antigravity CLI 是 `agy.rs`），回歸在 `test-usage.js`（直接跑 probe，要先 build:probe）。快取讀／寫分開計價；沒單價回 `null` 不是 0；改 `normalizeModel` 要 `RULES_VERSION` +1。
 - `mergeExpectedWindows` 只能由 `usage/index.js` 呼叫，空窗不 merge（會生出假的 100%）。Codex 重置兌換只走官方 `codex app-server`，測試絕不真的兌換。Grok `tier: 1`＝SuperGrok，其他不猜。
 - Claude token 自己續（`usage/claude-auth.js`）：兩把鎖、鎖內重讀、CAS 寫回、原子替換；額度 API 要報 `claude-code/<版本>` UA，429 不重試並冷卻。Grok／Antigravity 靠代跑 CLI 續期並確認 token 真的換了。
-- Claude 多帳號（`usage/claude-accounts.js`；加、切、重新登入、移除都在額度條的 Claude Code 卡片，`quota-claude-accounts.js`）：使用中的帳號以 CLI 檔案為準、每次同步／切換前抄回快照，**快照絕不拿去續期**；只有沒在用的帳號由我們續、寫回自己的 store。續期、抄快照、切換排同一條隊，切換另拿 claude-auth 的兩把鎖。新增帳號在暫存 `CLAUDE_CONFIG_DIR` 跑 `claude auth login --claudeai`。回歸 `test-claude-accounts.js`。
+- Claude 多帳號（`usage/claude-accounts.js`；加、切、重新登入、移除都在額度條的 Claude Code 卡片，`quota-claude-accounts.js`）：使用中的帳號以 CLI 檔案為準、每次同步／切換前抄回快照，**快照絕不拿去續期**；只有沒在用的帳號由我們續、寫回自己的 store。續期、抄快照、切換排同一條隊，切換另拿 claude-auth 的兩把鎖。新增帳號在暫存 `CLAUDE_CONFIG_DIR` 跑 `claude auth login --claudeai`。回歸 `test-agents.js`。
 ### 系統監控／風扇／效能調整
 - 一律 `Win32_PerfRawData_*`（配 `Timestamp_Sys100NS` 差值）；GPU 引擎 key 含 LUID＋索引；不顯示 Idle。
 - 取樣只走 Rust `axondeck-probe.exe sysmon`，輸出格式是 `metrics.js` 逐格解析的契約，改了跑 `cargo test`。probe 是 GUI 子系統（不掛 conhost）。
@@ -320,18 +322,30 @@ workflow 失敗：修好推上 master 後到 Actions 手動 Run workflow 填同�
 ## 驗證方式
 
 靜態檢查（先跑，秒級）：`npm run lint`＝ESLint（`eslint.config.mjs`：`no-undef`、`no-unused-vars`、`import/no-unresolved`，只這三類）＋`node scripts/lint-ipc.js`（preload channel 有 main 註冊、`electronAPI.<ns>.<fn>` 有定義、`service.X` 有轉發）。`electron:pack` 打包前會先跑，失敗就不打包。ESLint 版本鎖定，升級前先查發佈日。純函式用 `node scripts/<x>.js`；需要 Electron 用 `npx electron`；打包版 UI 先 `electron:pack` 再跑 CDP（吃 `AXONDECK_EXE`）。
-全部單元測試一次跑：`node scripts/run-tests.js [檔名關鍵字]`（`test-*.js`，檔頭寫 `npx electron` 的自動改用 Electron）。`scripts/` 前綴：`test-` 單元、`e2e-` 整條流程／打包版 CDP、`probe-` 真上游或真硬體排查、`bench-` 效能量測。單元測試只留要守的純邏輯與 vm 執行 renderer 的行為測試；刪 `test-` 時先確認它不是唯一守住某條行為的測試。純邏輯的不變量（路徑關卡、花費計算、協議轉換、錯誤訊息衛生）用 `fast-check` 寫性質測試，加進既有 `test-` 檔（`test-safe-rm`／`test-code-usage`／`test-grok-proxy`／`test-error-hygiene` 有範例），不另開檔；預期結果要自己獨立算，別抄被測程式的寫法。
+全部測試一次跑：`node scripts/run-tests.js [檔名關鍵字]`；Rust 用 `cargo test`（`native/axondeck-probe`、`native/axondeck-studio`）。`scripts/` 前綴：`test-` 性質測試、`e2e-` 整條流程／打包版 CDP、`probe-` 真上游或真硬體排查、`bench-` 效能量測。
 
-| 範圍 | 保留的腳本（2026-12-01 起只留核心守門，其餘已刪；要找舊腳本查 git log） |
+**測試一律寫性質測試，不寫單元測試**（改了寫法、文案、清單就壞的測試不留）：
+- 每一條講「不管輸入長怎樣都要成立」的規則：存進去讀回來一樣、做兩次跟一次一樣、總量不變、亂七八糟的輸入只會被擋不會當掉、跟另一種算法答案一樣。預期結果自己獨立算，別抄被測程式的寫法。
+- JS 用 `scripts/lib/property.js` 的 `property(規則, 產生器, 檢查)`（底下是 `fast-check`），失敗會印最小反例與種子，`SEED=<種子>` 重跑；Rust 用 `proptest`，寫在各檔的 `mod tests`。`prop_assert!` 的條件裡有大括號時要自己補訊息，不然編不過。
+- 加進下表最接近的那一檔，不另開檔。不寫死數量、文案、版號、整份清單；不比對原始碼字串。會動到磁碟或真程式的把次數調低，整支 40 秒內跑完。
+- 刪掉一條前先確認它不是唯一守住那件事的；新寫的先把程式故意改壞，看它真的會紅。
+
+| 範圍 | 腳本（要找舊腳本查 git log） |
 |---|---|
-| 跨模組 | `test-error-hygiene.js` `test-ipc-invoke.js` `test-updater.js` `test-temp-hygiene.js` `test-safe-rm.js` `e2e-cdp-smoke.js` `e2e-side-nav-cdp.js` `probe-page-switch.js` |
-| 編輯器／瀏覽器 | `probe-editor-formats.js` `e2e-browser-extensions.js` |
-| 檔案總管 | `probe-explorer-watch-scroll-cdp.js` |
-| 終端機 | `test-term-agent.js`（fixtures 在 `scripts/fixtures/term-agent/`） |
-| 手機連線 | `test-remote-noise.js` |
-| 用量／額度 | `test-code-usage.js` `test-claude-accounts.js` |
-| Grok 反代 | `test-grok-proxy.js` |
-| 系統監控 | `cargo test` |
-| 原生媒體 | `cargo test --bin axondeck-media` |
-| macOS（`ci-macos.yml`，推 master 自動跑 arm64＋x64） | `test-macos-port.js`（哪裡都能跑）`smoke-macos.js`（原生工具＋App 啟動）`e2e-macos.js`（打包版逐頁截圖、例外、檔案頁、終端機、本機聽寫、Breeze 生成；截圖與 `report.json` 在 artifact `e2e-macos-<arch>`，`gh run download` 取回看） |
-| Linux（`ci-linux.yml`，推 master 自動在 Ubuntu 跑 lint＋全部單元測試） | `test-*-linux.js` 系列、`test-release-linux.js`、`test-linux-packaging.js`；打包版 `check-linux-artifacts.js` |
+| 接線：IPC 頻道、通知、require 存在、宿主檔清單、打包後載得到的資源、主題與配色兩邊一致 | `test-wiring.js` |
+| 檔案：複製、搬移、刪除、存檔、編碼、壓縮、垃圾桶 | `test-files.js` `test-temp-hygiene.js` `probe-explorer-watch-scroll-cdp.js` |
+| 路徑關卡與歸屬 | `test-paths.js` |
+| 搜尋與索引 | `test-search.js` |
+| 連線：反代協定、錯誤原文不外洩、手機加密、更新 | `test-network.js` |
+| AI 終端機狀態、Claude／AGY 帳號 | `test-agents.js`（錄下的畫面在 `scripts/fixtures/term-agent/`） |
+| 用量與花費 | `test-usage.js`（要先 `build:probe`） |
+| 讀外部程式的輸出（套件管理員、程序、埠、掛載點） | `test-parsers.js` |
+| 系統：提權、引號、熱鍵、風扇、顯示卡、三平台安裝與快捷鍵 | `test-system.js` |
+| Linux 桌面：捷徑、檔案關聯、開機啟動 | `test-desktop.js` |
+| Linux 裝置：效能調整還原、手機、root 終端機 | `test-linux-devices.js`（只在 Linux 跑） |
+| 發行：檔名、鏡像、更新清單、打包設定 | `test-release.js`；打包版 `check-linux-artifacts.js` |
+| 系統監控取樣、搜尋、終端機宿主、Windows 播放器 | `cargo test`（axondeck-probe） |
+| 收音、鏡頭、手勢 | `cargo test --release -p axondeck-studio` |
+| 打包版畫面 | `e2e-cdp-smoke.js` `e2e-side-nav-cdp.js` `probe-page-switch.js` `probe-editor-formats.js` `e2e-browser-extensions.js` |
+| macOS（`ci-macos.yml`，推 master 自動跑 arm64＋x64） | `smoke-macos.js`（原生工具＋App 啟動）`e2e-macos.js`（打包版逐頁截圖、例外、檔案頁、終端機、本機聽寫、Breeze 生成；截圖與 `report.json` 在 artifact `e2e-macos-<arch>`，`gh run download` 取回看） |
+| Linux（`ci-linux.yml`，推 master 自動） | Ubuntu 跑 lint＋全部測試 |

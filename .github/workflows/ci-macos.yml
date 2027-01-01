@@ -1,5 +1,5 @@
 # macOS 建置與實機驗證 CI：在原生 Apple Silicon (macos-15) 與 Intel (macos-15-intel) 上
-# 完整執行 lint、單元測試、Rust axondeck-probe 編譯與測試、ad-hoc 簽章打包 DMG／ZIP、
+# 完整執行 lint、性質測試、Rust axondeck-probe 編譯與測試、ad-hoc 簽章打包 DMG／ZIP、
 # 產物驗證與真實 AxonDeck.app 啟動冒煙測試，並上傳 DMG／ZIP 產物供直接下載實測。
 name: ci-macos
 
@@ -49,7 +49,7 @@ jobs:
           GOT="$(node -p process.arch)"
           [ "$GOT" = "$ARCH" ] || { echo "::error::runner 是 $GOT，matrix 要 $ARCH"; exit 1; }
 
-      # 單元測試要用到 axondeck-probe（用量解析、搜尋、資料夾大小、VAD 都只有 Rust 版），先編
+      # 性質測試要用到 axondeck-probe（用量解析、搜尋、資料夾大小、VAD 都只有 Rust 版），先編
       - name: 編譯原生 Rust axondeck-probe 並執行 Rust 測試
         run: |
           npm run build:probe:mac
@@ -60,7 +60,7 @@ jobs:
           npm run build:studio:mac
           cargo test --release -p axondeck-studio --manifest-path native/axondeck-studio/Cargo.toml
 
-      - name: 靜態檢查與單元測試
+      - name: 靜態檢查與性質測試
         run: |
           npm run lint
           node scripts/run-tests.js

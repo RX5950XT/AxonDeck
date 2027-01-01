@@ -66,6 +66,5 @@ sudo rpm --import AxonDeck-linux-signing-key.asc && rpm -K AxonDeck-<版號>-lin
 常用驗證：
 
 ```bash
-node scripts/test-linux-packaging.js  # Linux deb／rpm／arm64：更新策略、套件設定、產物檢查、簽章略過
-node scripts/test-release-linux.js    # Linux 發行 workflow（x64／arm64 矩陣、只上傳 Linux 檔）
+node scripts/test-release.js   # 檔名、鏡像、更新清單、執行檔架構、打包設定與 workflow 指到的檔都在
 ```

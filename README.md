@@ -124,7 +124,7 @@ npm install
 npm run electron:dev        # 開發模式（vite + electron）
 npm run dev:sandbox         # 沙箱實例，不影響正在用的那份
 npm run lint                # ESLint＋IPC 對齊檢查
-node scripts/run-tests.js   # 單元測試（Linux 專用的只在 Linux 跑）
+node scripts/run-tests.js   # 性質測試（Linux 專用的只在 Linux 跑）
 
 npm run electron:pack       # Windows 免安裝預覽 → dist/win-unpacked/
 npm run electron:build      # Windows NSIS 安裝檔
@@ -134,9 +134,9 @@ npm run electron:build:linux  # Linux AppImage＋deb＋rpm（要在 Linux 上）
 
 原生元件沒建也能打包，只是對應功能降級：`build:probe`（Rust，Mac／Linux 用 `build:probe:mac`）、`build:studio`（Rust；收音與鏡頭、喚醒詞、手勢滑鼠、扭頭跟隨；Linux 用 `build:studio:linux`，沒有虛擬鏡頭；macOS 用 `build:studio:mac`，沒有收音與鏡頭）、`build:media`（Rust、7-Zip、VS C++）、`build:sensors`（.NET，僅 Windows）。
 
-技術棧：Electron 43.7.5、Vite＋Vanilla JS（無框架）、Rust 與 .NET 原生元件、llama.cpp、Breeze-TTS-2.cpp、xterm.js、Monaco、pdf.js、node-pty。
+技術棧：Electron 43.9.2、Vite＋Vanilla JS（無框架）、Rust 與 .NET 原生元件、llama.cpp、Breeze-TTS-2.cpp、xterm.js、Monaco、pdf.js、node-pty。
 
-CI：推 `master` 時 GitHub Actions 自動在 macOS（arm64＋x64，打包＋逐頁實測）與 Ubuntu（lint＋單元測試）上驗證；發新版時另外兩個平台的安裝檔由 workflow 自動附加到同一個 Release。
+CI：推 `master` 時 GitHub Actions 自動在 macOS（arm64＋x64，打包＋逐頁實測）與 Ubuntu（lint＋性質測試）上驗證；發新版時另外兩個平台的安裝檔由 workflow 自動附加到同一個 Release。
 
 文件分工：[AGENTS.md](./AGENTS.md) 開發規範與地雷、[tasks/todo.md](./tasks/todo.md) 現況與待辦、[tasks/lessons.md](./tasks/lessons.md) 判斷原則、[docs/](./docs/) 各平台細節（[macOS](./docs/macos-port.md)、[Linux 發行](./docs/linux-release.md)）。
 

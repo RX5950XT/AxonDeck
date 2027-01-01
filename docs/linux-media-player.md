@@ -26,7 +26,7 @@ Windows 用獨立的 `axondeck-media.exe`（Win32 視窗＋內建 mpv）。Linux
 
 ## 測試
 
-- `node scripts/test-media-player-linux.js`：plan／protocol／真的 mpv JSON IPC（ffmpeg 產生 avi／wma）
+- `node scripts/test-parsers.js`：播放清單只收本機能播的檔、同資料夾清單的排序
 - `npx electron --no-sandbox scripts/e2e-media-player-linux.js`：真的 Electron 視窗＋真的 mpv＋ffmpeg 樣品（H.264、VP9、HEVC、avi、flac、wma、.m3u8、字幕、快捷鍵、沒有 mpv 時的 ffplay／系統開啟）。需要顯示伺服器。
 
 開發用的測試機沒有音訊裝置（ALSA 會抱怨），不影響畫面與遙控驗證。

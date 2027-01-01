@@ -2,7 +2,7 @@
 'use strict'
 
 /**
- * 假的 nvidia-smi：給 test-sysmon-oc-linux.js 用。
+ * 假的 nvidia-smi：給 test-linux-devices.js 用。
  *   --query-gpu=…  印一張 RTX 4080 的 CSV（功耗牆讀 $FAKE_SMI_STATE 裡的值）
  *   -i N -pl W／-lgc a,b／-lmc a,b／-rgc／-rmc  記到 $FAKE_SMI_LOG，-pl 寫回狀態檔
  * 不是 root 也照收（真的 nvidia-smi 會拒絕；權限由 pkexec 那層負責，測試用假 pkexec）。

@@ -1,5 +1,5 @@
 #!/bin/sh
-# 假 sudo：給 test-terminal-root-linux.js 走「真的在 pty 上問密碼」那條路（測試機的 sudo 是免密碼）。
+# 假 sudo：給 test-linux-devices.js 走「真的在 pty 上問密碼」那條路（測試機的 sudo 是免密碼）。
 #   FAKE_SUDO_MODE=prompt  問密碼（不回顯），打 secret 才 exec 後面的程式；錯三次放棄
 #   FAKE_SUDO_MODE=deny    問完密碼回「不在 sudoers」
 mode="${FAKE_SUDO_MODE:-prompt}"

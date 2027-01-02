@@ -2,11 +2,10 @@
 
 const fs = require('fs/promises')
 const path = require('path')
-const { isOpenRouter } = require('./config')
 
 /**
- * Axon 的每個模型實際分幾檔思考強度。Pi 的型錄只認得 OpenRouter 上的，
- * 其他供應商送不出強度（`host.mjs` 的 `buildModel`），就是空的。
+ * Axon 的每個模型實際分幾檔思考強度。一律查 Pi 的 OpenRouter 型錄：別家賣的同一顆模型檔次一樣，用名字對。
+ * 型錄裡沒有的就是空的（選單不顯示、`host.mjs` 也不送）。
  */
 
 const CATALOG = path.join(__dirname, '../../../node_modules/@earendil-works/pi-ai/dist/providers/data/openrouter.json')
@@ -25,19 +24,23 @@ function levelsOf(model) {
   return levels.length > 1 ? levels : []
 }
 
+/** 名字後半段：`deepseek/deepseek-v4-pro` 別家可能只寫 `deepseek-v4-pro` @param {string} id */
+const bareOf = (id) => id.slice(id.lastIndexOf('/') + 1).toLowerCase()
+
+/** 型錄裡的同一顆：整個名字一樣優先，再比後半段 @template {{ id: string }} T @param {readonly T[]} models @param {string} id @returns {T | undefined} */
+const sameModel = (models, id) => models.find((model) => model.id === id) || models.find((model) => bareOf(model.id) === bareOf(id))
+
 async function load() {
   const groups = Object.values(JSON.parse(await fs.readFile(CATALOG, 'utf8')))
   const chats = groups.flatMap((models) => Object.values(models)).filter((model) => model.type === 'chat')
-  const known = new Map(chats.map((model) => [model.id, model]))
-  return (id) => levelsOf(known.get(id))
+  return (id) => levelsOf(sameModel(chats, id))
 }
 
-/** @template {{ value: string, id: string }} T @param {T[]} models @param {any[]} providers @returns {Promise<Array<T & { efforts: string[] }>>} */
-async function withEfforts(models, providers) {
+/** @template {{ id: string }} T @param {T[]} models @returns {Promise<Array<T & { efforts: string[] }>>} */
+async function withEfforts(models) {
   catalog ||= load().catch((error) => { console.warn('[axon] 讀不到模型型錄：', error?.message); return () => USUAL })
   const effortsOf = await catalog
-  const open = new Set(providers.filter(isOpenRouter).map((row) => row.id))
-  return models.map((model) => ({ ...model, efforts: open.has(model.value.slice(0, -model.id.length - 1)) ? effortsOf(model.id) : [] }))
+  return models.map((model) => ({ ...model, efforts: effortsOf(model.id) }))
 }
 
-module.exports = { withEfforts }
+module.exports = { sameModel, withEfforts }

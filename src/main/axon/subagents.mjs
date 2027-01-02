@@ -13,6 +13,7 @@ import {
 
 const require = createRequire(import.meta.url)
 const { friendlyError } = require('./items')
+const { paceThinking } = require('./pace')
 const { params, string, text } = require('./tool-kit')
 
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
@@ -279,6 +280,7 @@ export function createSubagentPool(deps) {
         retry: { enabled: true, maxRetries: 2 }
       })
       const ext = (api) => {
+        paceThinking(api, config.thinking)
         api.on('tool_call', createGate(thread.threadId, api))
         for (const tool of [...createSharedTools(id), createPeerTool(id)]) api.registerTool(tool)
       }

@@ -792,7 +792,7 @@ function createAxonService(deps) {
     if (settings.overlayHotkey && !activeHotkey) {
       try { applyHotkey(settings.overlayHotkey) } catch { /* 衝突不擋讀取狀態 */ }
     }
-    const models = await withEfforts(listModels(providers), providers)
+    const models = await withEfforts(listModels(providers))
     const imageModels = listModels(providers, 'image')
     const voiceModels = listModels(providers, 'realtime')
     const chosen = (rows, value) => (rows.some((row) => row.value === value) ? value : rows[0]?.value || '')

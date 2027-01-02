@@ -14,6 +14,7 @@ import {
 const require = createRequire(import.meta.url)
 require('../http-dispatcher')
 const { LABELS, checkShell, sendsInput, checkMcp, checkPhone } = require('./guard')
+const { sameModel } = require('./efforts')
 const { createFileTools } = require('./file-tools')
 const { DIGEST_TOKENS, digestPrompt, compactionFor } = require('./digest')
 const { dropSpares, readImage, saveImage } = require('./gallery')
@@ -22,6 +23,7 @@ const { createImageSearch } = require('./image-search')
 const { createImageTool } = require('./image-tools')
 const { TURN_ENTRY, itemsOf, resultItem, turnItem, digestItem, friendlyError } = require('./items')
 const { createLocator } = require('./locate')
+const { paceThinking } = require('./pace')
 const { withNewNames } = require('./tool-history')
 const { text, params, string } = require('./tool-kit')
 const { createHelperTools, createTools } = require('./tools')
@@ -147,24 +149,30 @@ function mcpTool(api, servers, opened) {
 
 /* ── 開一段對話 ── */
 
+/** 說過不收思考強度的「供應商:模型」，這次開著就不再送 @type {Set<string>} */
+const noEffort = new Set()
+const REFUSED_EFFORT = /\b4(?:00|22)\b.*(?:reasoning|effort|thinking)/is
+
 async function buildModel({ providerId, id, baseUrl, key, openRouter }) {
   const runtime = await ModelRuntime.create({ modelsPath: null, allowModelNetwork: false, authPath: path.join(process.argv[2], 'auth.json') })
-  const known = openRouter ? runtime.getModel('openrouter', id) : undefined
+  const same = openRouter ? runtime.getModel('openrouter', id) : sameModel(runtime.getModels('openrouter'), id)
+  // 價格與長度上限各家不同，只有 OpenRouter 能照抄型錄
+  const known = openRouter ? same : undefined
   const compat = openRouter
     ? { ...known?.compat, thinkingFormat: 'openrouter', openRouterRouting: { data_collection: 'deny', ...(id.startsWith('deepseek/deepseek-v4.1') ? { quantizations: ['fp8'] } : {}) } }
-    : undefined
+    : { supportsReasoningEffort: true, ...(same?.compat?.requiresReasoningContentOnAssistantMessages ? { requiresReasoningContentOnAssistantMessages: true } : {}) }
   const provider = `axon-${providerId}`
   runtime.registerProvider(provider, {
     baseUrl, apiKey: key, api: 'openai-completions', authHeader: true,
     models: [{
       id, name: id,
-      reasoning: known?.reasoning ?? false,
-      thinkingLevelMap: known?.thinkingLevelMap,
+      reasoning: Boolean(same?.reasoning) && !noEffort.has(`${providerId}:${id}`),
+      thinkingLevelMap: same?.thinkingLevelMap,
       input: known?.input ?? ['text', 'image'],
       cost: known?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: known?.contextWindow ?? 128000,
       maxTokens: Math.min(known?.maxTokens ?? MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
-      ...(compat ? { compat } : {})
+      compat
     }]
   })
   return { runtime, model: runtime.getModel(provider, id) }
@@ -214,12 +222,15 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
   }
   const agentDir = process.argv[2]
   const { runtime, model } = await buildModel(config.model)
+  thread.model = model
+  thread.effortKey = config.model.openRouter ? '' : `${config.model.providerId}:${config.model.id}`
   const settingsManager = SettingsManager.inMemory({
     defaultTools: ['read', SHELL, ...(config.check ? [] : ['edit', 'write'])], retry: { enabled: true, maxRetries: 2 }, compaction: compactionFor(model.contextWindow)
   })
   const search = createWebSearch({ keys: () => config.searchKeys })
   const own = (api) => {
     thread.api = api
+    paceThinking(api, config.thinking)
     api.on('tool_call', createGate(threadId, api, config))
     // 記憶、頻道與螢幕隨時在變：每一輪換上最新的就好，不必為此重開對話
     api.on('before_agent_start', (event) => { event.systemPromptOptions.customPrompt = thread.prompt })
@@ -326,6 +337,18 @@ function writeVoice(thread) {
   if (turns.length) port.postMessage({ event: 'voiceSaved', threadId: thread.threadId })
 }
 
+/** 供應商因為思考強度退件：以後都不送，這一句自動重來 @returns {boolean} 有沒有重來 */
+function dropEffort(thread, why) {
+  const { model, effortKey, session } = thread
+  if (!effortKey || !model.reasoning || !REFUSED_EFFORT.test(String(why || ''))) return false
+  noEffort.add(effortKey)
+  // Pi、整理重點、看圖與子代理拿的都是這一個物件，改它才會一起停送
+  model.reasoning = false
+  push(thread, [{ key: `n${Date.now()}`, type: 'note', text: '這個供應商不收思考強度，改由它自己決定要想多久' }])
+  launch(thread, () => session.sendCustomMessage({ customType: 'axon-retry', content: '[系統訊息，不是使用者說的] 剛才那次沒有送到，請接著處理使用者上一句話。', display: false }, { triggerTurn: true }))
+  return true
+}
+
 /** 主代理停下來了。子代理還在做就先不算做完；按停止或出錯就連子代理一起停 */
 async function settle(thread, { stopped = false, broken = false } = {}) {
   writeVoice(thread)
@@ -333,6 +356,7 @@ async function settle(thread, { stopped = false, broken = false } = {}) {
   thread.pending = []
   const last = thread.session.messages.findLast((message) => message.role === 'assistant')
   const errors = !stopped && last?.stopReason === 'error' ? itemsOf(last).filter((item) => item.type === 'error') : []
+  if (errors.length && dropEffort(thread, last.errorMessage)) return
   const failed = broken || errors.length > 0
   const { sent, subagents } = thread
   if (stopped || failed) await subagents.abortAll()

@@ -49,12 +49,16 @@ const SCAN_SCRIPT = `(() => {
     const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
     const tag = el.tagName.toLowerCase();
     const type = tag === 'input' ? (el.getAttribute('type') || 'text') : '';
-    const val = (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password' ? String(el.value || '').slice(0, 60) : '';
+    const box = type === 'checkbox' || type === 'radio';
+    const ticked = box ? el.checked : { true: true, false: false }[el.getAttribute('aria-checked') || el.getAttribute('aria-selected')];
+    const val = !box && (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password' ? String(el.value || '').slice(0, 60) : '';
     out.push({
       id: idx,
       tag: type ? tag + ':' + type : tag,
       label,
       ...(val ? { value: val } : {}),
+      ...(typeof ticked === 'boolean' ? { on: ticked } : {}),
+      ...(el === document.activeElement && !box && (tag === 'input' || tag === 'textarea' || el.isContentEditable) ? { focused: true } : {}),
       x: Math.round((r.left + r.width / 2) / window.innerWidth * 1000),
       y: Math.round((r.top + r.height / 2) / window.innerHeight * 1000)
     });

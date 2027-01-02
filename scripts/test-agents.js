@@ -15,6 +15,7 @@ const { fc, property, run } = require('./lib/property')
 const { tempDir, removeTree } = require('./lib/test-temp')
 const accounts = require('../src/main/usage/claude-accounts')
 const hooks = require('../src/main/terminal/claude-hooks')
+const { paceThinking } = require('../src/main/axon/pace')
 const { createPrograms } = require('../src/main/terminal/program-status')
 
 const renderer = (name) => import(pathToFileURL(path.join(__dirname, '../src/renderer/scripts', name)).href)
@@ -220,6 +221,29 @@ property('Antigravity 登入：鑰匙圈用哪種包法存，讀出來都是同�
     let read = null
     try { read = parseCredential(ask(bad)) } catch (error) { assert.ok(error.code) }
     assert.ok(!read?.accessToken)
+  }
+})
+
+// ===== Axon 的思考強度 =====
+const STRENGTH = ['off', 'low', 'medium', 'high', 'xhigh', 'max']
+const CALL = fc.record({
+  toolName: fc.constantFrom('computer', 'phone_control', 'web', 'read', 'powershell', 'mcp__x__y'),
+  action: fc.constantFrom('web_open', 'web_act', 'fg_act', 'web_extract', 'web_close', 'observe', 'act', 'status'),
+  id: fc.nat(2), look: fc.nat(2), isError: fc.boolean()
+})
+property('Axon 的思考強度：沒在操作電腦或手機就一定是使用者設的；操作時只有失敗、沒反應或繞圈才會想得比設定多', [fc.constantFrom(...STRENGTH), fc.array(fc.array(CALL, { maxLength: 3 }), { maxLength: 15 })], (chosen, turns) => {
+  const handlers = {}
+  let now = ''
+  paceThinking({ on: (name, run) => { handlers[name] = run }, setThinkingLevel: (level) => { now = level } }, chosen)
+  handlers.before_agent_start()
+  assert.equal(now, chosen)
+  for (const calls of turns) {
+    const warned = calls.map(({ toolName, action, id, look, isError }) => Boolean(handlers.tool_result({
+      toolName, isError, input: { action, actions: [{ op: 'click', id }] }, content: [{ type: 'text', text: `畫面 ${look}` }]
+    })) || isError)
+    handlers.turn_end()
+    if (!calls.some(({ toolName }) => ['computer', 'phone_control'].includes(toolName))) assert.equal(now, chosen)
+    if (!warned.includes(true)) assert.ok(STRENGTH.indexOf(now) <= STRENGTH.indexOf(chosen))
   }
 })
 

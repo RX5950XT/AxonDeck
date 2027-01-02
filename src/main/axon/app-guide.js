@@ -57,7 +57,7 @@ const AXON_SETTINGS = Object.freeze({
   imageModel: '生圖模型，寫法同 model',
   voiceModel: '即時語音模型，寫法同 model',
   voiceName: '語音的聲音名稱，空字串是預設',
-  thinking: '你的思考強度：off、low、medium、high、xhigh、max',
+  thinking: '你的思考強度：off、low、medium、high、xhigh、max；操作電腦與手機時會自動調整',
   overlayHotkey: '叫出懸浮視窗的快捷鍵，例如 Alt+Space，空字串是不用',
   screenGlow: `看螢幕或操作時螢幕邊框發光：${ON_OFF}`,
   wakeWordEnabled: `喊喚醒詞就叫你：${ON_OFF}`,

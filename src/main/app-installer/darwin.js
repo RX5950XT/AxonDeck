@@ -11,6 +11,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { execFile, spawn } = require('node:child_process')
 const { CATEGORIES, CATALOG, catalogFor } = require('./darwin-catalog')
+const { categoryFor, iconSiteFor } = require('./catalog')
 const darwin = require('../platform/darwin')
 const { fail } = require('../user-error')
 
@@ -173,8 +174,8 @@ function createDarwinInstaller({ notify = () => {} } = {}) {
       scope: row.scope,
       key: row.key,
       catalogKey: entry?.key,
-      site: entry?.site || '',
-      category: entry?.group || '系統工具',
+      site: entry?.site || iconSiteFor(row),
+      category: entry?.group || categoryFor(row),
       available: row.available || '',
       canUninstall: row.canUninstall === true,
       canCleanup: false,

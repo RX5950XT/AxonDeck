@@ -25,7 +25,6 @@ const SPOTS = [
   { host: '#imagegenEmpty', action: 'paint', kind: 'hero', where: 'prepend' },
   { host: '#sysmonRail', action: 'fan', kind: 'rail' },
   { host: '#diskMapHost', action: 'look', kind: 'disk' },
-  { host: '#hfSubtabs', action: 'melon', kind: 'tabs' },
   { host: '#hfDetail', action: 'look', kind: 'model', where: 'after' },
   { host: '#settingsNav', action: 'sleep', kind: 'nav' },
 ]
@@ -40,7 +39,6 @@ const PEEK_BY_PAGE = {
   speech: 'peek-laugh',
   imagegen: 'peek-love',
   sysmon: 'peek-cry',
-  hfmodels: 'peek-smug',
   settings: 'peek-sleepy',
 }
 

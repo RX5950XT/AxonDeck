@@ -11,11 +11,11 @@ const { isDarwin, isLinux, isWindows } = require('../platform')
 const HIDDEN_PAGES = isDarwin ? ['studio'] : []
 
 /** 住在設定頁裡、但可以直接切過去的區 */
-const SETTINGS_SECTIONS = Object.freeze(['dictation', 'studio', 'hands'])
+const SETTINGS_SECTIONS = Object.freeze(['hfmodels', 'dictation', 'studio', 'hands'])
 
 const NAV_PAGES = Object.freeze([
   'chat', 'axon', 'browser', 'explorer', 'stt', 'translate',
-  'speech', 'imagegen', 'sysmon', 'hfmodels', 'settings', ...SETTINGS_SECTIONS
+  'speech', 'imagegen', 'sysmon', 'settings', ...SETTINGS_SECTIONS
 ].filter((page) => !HIDDEN_PAGES.includes(page)))
 
 /** 本機生圖（Miroxen）在 macOS 不開放；PDF 翻譯看有沒有能用的 Paddle */

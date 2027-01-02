@@ -19,39 +19,49 @@
 .dict-keys li { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--text-secondary); font-size: 12px; }
 .dict-keys li > span { color: var(--text-primary); font-size: 13px; }
 
-/* 字典 */
+/* 字典：分頁切換＋固定高度捲動框，詞再多也不會撐長整頁設定 */
 .dict-form { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; align-items: end; gap: 10px; margin: 12px 0; }
 .dict-form label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 12px; }
 .dict-form .btn { height: 34px; }
-.dict-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.dict-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-pill); font-size: 13px; overflow-wrap: anywhere; }
+.dict-word-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0 8px; }
+.dict-word-bar .seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.dict-word-bar .input { width: min(200px, 100%); }
+.dict-tab-count { font-size: 11px; line-height: 1; padding: 2px 6px; border-radius: 999px; background: var(--surface-hover); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.dict-tab-count:empty { display: none; }
+.dict-word-note { margin: 0 0 8px; }
+.dict-chips-box { max-height: 180px; padding: 10px; overflow-y: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--surface-subtle); }
+.dict-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dict-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 28px; padding: 0 4px 0 10px; border: 1px solid var(--glass-border); border-radius: var(--radius-pill); background: var(--surface-glass); font-size: 12.5px; overflow-wrap: anywhere; }
 .dict-chip-from, .dict-chip-arrow, .dict-chip-count { color: var(--text-secondary); }
-.dict-chip-count { font-size: 12px; font-variant-numeric: tabular-nums; }
-.dict-auto-note { margin: 0 0 8px; }
-.dict-chip .btn-icon { flex: none; width: 26px; height: 26px; padding: 0; border-radius: 50%; font-size: 12px; }
+.dict-chip-count { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dict-chip .btn-icon { flex: none; width: 24px; height: 24px; padding: 0; border-radius: 50%; font-size: 11px; }
 .dict-chip .btn-icon + .btn-icon { margin-left: -4px; }
-.dict-sub { margin: 14px 0 6px; color: var(--text-secondary); font-size: 12px; font-weight: 600; }
-.dict-pending { margin-top: 14px; }
-.dict-pending summary { color: var(--text-secondary); font-size: 13px; cursor: pointer; }
-.dict-pending .setting-row-desc { margin: 6px 0 8px; }
+.dict-box-empty { margin: 6px 2px; }
 
-/* 紀錄 */
-.dict-log-head { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 4px; }
-.dict-log-head .settings-group-title { margin: 0 auto 0 0; }
-.dict-log-head .input { width: min(240px, 100%); }
-.dict-entry { display: flex; align-items: flex-start; gap: 4px; padding: 10px 0; border-top: 1px solid var(--border-color); }
-.dict-sub + .dict-entry { border-top: 0; }
+/* 紀錄：固定高度捲動盒＋吸頂日期標題，500 筆紀錄也只佔固定區塊 */
+.dict-log-head { display: flex; align-items: center; gap: 10px; min-height: 36px; margin-bottom: 8px; }
+.dict-log-title { display: flex; align-items: baseline; gap: 8px; margin-right: auto; }
+.dict-log-title .settings-group-title { margin: 0; }
+.dict-head-count { font-size: 12px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.dict-head-count:empty { display: none; }
+.dict-log-head .input { width: min(220px, 100%); }
+.dict-log-wrap { max-height: 340px; overflow-y: auto; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--surface-subtle); padding: 0 12px; }
+.dict-log-wrap.is-empty { border: none; background: transparent; padding: 0; max-height: none; overflow: visible; }
+.dict-day { position: sticky; top: 0; z-index: 1; margin: 0 -12px; padding: 6px 12px; background: var(--surface-solid); border-bottom: 1px solid var(--border-light); color: var(--text-secondary); font-size: 11.5px; font-weight: 600; }
+.dict-entry { display: flex; align-items: flex-start; gap: 4px; padding: 9px 0; border-top: 1px solid var(--border-light); }
+.dict-day + .dict-entry { border-top: 0; }
 .dict-entry-body { flex: 1; min-width: 0; }
-.dict-entry-text { margin: 0; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.dict-entry-meta { margin: 3px 0 0; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.dict-entry-raw { margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
+.dict-entry-text { margin: 0; font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dict-entry-meta { margin: 2px 0 0; color: var(--text-tertiary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dict-entry-raw { margin-top: 3px; color: var(--text-secondary); font-size: 12px; }
 .dict-entry-raw summary { cursor: pointer; }
-.dict-entry-raw p { margin: 4px 0 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-.dict-more { margin-top: 10px; }
+.dict-entry-raw p { margin: 4px 0 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dict-more { display: block; width: 100%; margin: 8px 0 10px; }
 
 @media (max-width: 760px) {
   .dict-keys, .dict-form { grid-template-columns: minmax(0, 1fr); }
   .dict-form .btn { justify-self: start; }
-  .dict-log-head { flex-wrap: wrap; }
+  .dict-word-bar, .dict-log-head { flex-wrap: wrap; }
+  .dict-word-bar .input, .dict-log-head .input { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .dict-status::before { animation: none !important; } }

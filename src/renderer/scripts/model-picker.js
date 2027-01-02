@@ -15,7 +15,7 @@
  * chat completions，沒必要讓使用者把同一組網址金鑰填兩次。
  */
 
-import { electronAPI, showToast, openSettingsPage, switchPage } from './app.js'
+import { electronAPI, showToast, openSettingsPage } from './app.js'
 
 /** 兩包 llama.cpp 擇一即可；裝了 CUDA 就不必再裝 Vulkan */
 const LLAMA_RUNTIME_KEYS = ['llamaruntimecuda', 'llamaruntime']
@@ -299,7 +299,7 @@ export function paintReadiness(host, messages) {
     button.type = 'button'
     button.className = 'btn btn-secondary btn-sm'
     button.textContent = cloud ? '前往設定' : '前往下載'
-    button.addEventListener('click', () => (cloud ? openSettingsPage('cloud') : switchPage('hfmodels', 'recommend')))
+    button.addEventListener('click', () => openSettingsPage(cloud ? 'cloud' : 'hfmodels-recommend'))
     const item = document.createElement('span')
     item.className = 'notice-item'
     item.append(text, button)

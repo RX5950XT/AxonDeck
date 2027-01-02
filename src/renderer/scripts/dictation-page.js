@@ -16,12 +16,19 @@ import { keyHint } from './key-hint.js'
 import { setIcon } from './ws-tool-icons.js'
 
 /** 一次多列幾筆紀錄（main 最多留 500 筆） */
-const PAGE = 40
+const PAGE = 30
 const MAX_RECORDS = 500
+const WORD_NOTES = {
+  mine: '',
+  auto: '聽到 2 次就會收進來。只差大小寫或空格的會直接改，其他的只給整理模型參考；你自己加的一定照改',
+  pending: '只聽到一次，再出現就會自動收進字典；按 ✓ 現在就收'
+}
 
 let bound = false
 /** 目前的選項清單（判斷選到的裝好了沒） */
 const options = { asr: [], llm: [] }
+const wordBuckets = { mine: [], auto: [], pending: [] }
+let wordTab = 'mine'
 let records = []
 let shown = PAGE
 
@@ -143,20 +150,45 @@ function chip(word) {
   return row
 }
 
+function paintWordTabs() {
+  for (const btn of $('dictationWordTabs').children) {
+    const on = btn.dataset.tab === wordTab
+    btn.classList.toggle('active', on)
+    btn.setAttribute('aria-selected', String(on))
+  }
+}
+
+function renderWords() {
+  const total = wordBuckets.mine.length + wordBuckets.auto.length + wordBuckets.pending.length
+  $('dictationMineCount').textContent = String(wordBuckets.mine.length)
+  $('dictationAutoCount').textContent = String(wordBuckets.auto.length)
+  $('dictationPendingCount').textContent = String(wordBuckets.pending.length)
+  $('dictationWordBar').hidden = $('dictationWordPanel').hidden = !total
+  const note = total ? WORD_NOTES[wordTab] : ''
+  $('dictationWordNote').textContent = note
+  $('dictationWordNote').hidden = !note
+  if (!total) return
+  paintWordTabs()
+  const q = $('dictationWordSearch').value.trim().toLowerCase()
+  const list = wordBuckets[wordTab]
+  const hits = q ? list.filter((w) => `${w.from || ''} ${w.to}`.toLowerCase().includes(q)) : list
+  $('dictationWords').replaceChildren(...hits.map((item) => chip(wordTab === 'pending' ? { ...item, pending: true } : item)))
+  $('dictationWords').hidden = !hits.length
+  const empty = $('dictationWordEmpty')
+  empty.hidden = hits.length > 0
+  if (!hits.length) empty.textContent = q ? '找不到符合的詞彙' : '這一類目前沒有詞彙'
+}
+
 async function refreshWords() {
   const [vocabulary, terms] = await Promise.all([read(electronAPI.dictation.vocabulary()), read(electronAPI.dictation.dictionary())])
-  const mine = [...vocabulary.map((to) => ({ to })), ...terms.filter((t) => t.active && t.manual).map(({ from, to }) => ({ from, to }))]
-  const auto = terms.filter((t) => t.active && !t.manual)
-  const pending = terms.filter((t) => !t.active)
-  $('dictationWords').replaceChildren(...mine.map(chip))
-  $('dictationWords').hidden = $('dictationMineTitle').hidden = !mine.length
-  $('dictationMineCount').textContent = String(mine.length)
-  $('dictationAutoCount').textContent = String(auto.length)
-  $('dictationAutoBox').hidden = !auto.length
-  $('dictationAuto').replaceChildren(...auto.map(chip))
-  $('dictationPendingBox').hidden = !pending.length
-  $('dictationPendingCount').textContent = String(pending.length)
-  $('dictationPending').replaceChildren(...pending.map((term) => chip({ ...term, pending: true })))
+  wordBuckets.mine = [...vocabulary.map((to) => ({ to })), ...terms.filter((t) => t.active && t.manual).map(({ from, to }) => ({ from, to }))]
+  wordBuckets.auto = terms.filter((t) => t.active && !t.manual)
+  wordBuckets.pending = terms.filter((t) => !t.active)
+  if (!wordBuckets[wordTab].length) {
+    const first = ['mine', 'auto', 'pending'].find((k) => wordBuckets[k].length)
+    if (first) wordTab = first
+  }
+  renderWords()
 }
 
 async function addWord(event) {
@@ -174,6 +206,8 @@ async function addWord(event) {
   }
   word.value = ''
   heard.value = ''
+  wordTab = 'mine'
+  $('dictationWordSearch').value = ''
   word.focus()
   await refreshWords()
 }
@@ -238,7 +272,7 @@ function renderRecords() {
     if (label !== day) {
       day = label
       const head = document.createElement('p')
-      head.className = 'dict-sub'
+      head.className = 'dict-day'
       head.textContent = label
       nodes.push(head)
     }
@@ -250,8 +284,13 @@ function renderRecords() {
     empty.textContent = query ? '找不到符合的紀錄' : '說過的話會留在這裡，只存在這台電腦'
     nodes.push(empty)
   }
+  $('dictationRecordsWrap').classList.toggle('is-empty', !hits.length)
+  $('dictationRecordsCount').textContent = !records.length ? '' : query ? `${hits.length} / ${records.length} 筆` : `${records.length} 筆`
   $('dictationRecords').replaceChildren(...nodes)
-  $('dictationMoreBtn').hidden = hits.length <= shown
+  const left = hits.length - shown
+  const more = $('dictationMoreBtn')
+  more.hidden = left <= 0
+  if (left > 0) more.textContent = `顯示更多（還有 ${left} 筆）`
   $('dictationClearBtn').hidden = $('dictationSearch').hidden = !records.length
 }
 
@@ -290,7 +329,14 @@ function bindOnce() {
     await refreshDictationRuntime()
   })
   $('dictationWordForm').addEventListener('submit', (event) => void addWord(event))
-  for (const id of ['dictationWords', 'dictationAuto', 'dictationPending']) $(id).addEventListener('click', (event) => void onWordClick(event))
+  $('dictationWordTabs').addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-tab]')
+    if (!btn || btn.dataset.tab === wordTab) return
+    wordTab = btn.dataset.tab
+    renderWords()
+  })
+  $('dictationWordSearch').addEventListener('input', () => renderWords())
+  $('dictationWords').addEventListener('click', (event) => void onWordClick(event))
   $('dictationSearch').addEventListener('input', () => { shown = PAGE; renderRecords() })
   $('dictationMoreBtn').addEventListener('click', () => { shown += PAGE; renderRecords() })
   $('dictationRecords').addEventListener('click', (event) => void onRecordClick(event))

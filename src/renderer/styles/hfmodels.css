@@ -1,83 +1,105 @@
-/* ===== HF模型頁 =====
-   頂層面板（.hf-card／.hf-model／.hf-panel）的 glass 外觀掛在前面的
-   「Token Anxiety surface mapping」共用規則上，這裡只寫版面。
-   寫在這裡的 border／radius 會被那條同特異性規則覆蓋（額度卡踩過）。 */
+/* ===== 設定 ▸ Local SI =====
+   頂層面板（.hf-panel）的 glass 外觀掛在 main.css 的
+   「Token Anxiety surface mapping」共用規則上，這裡只寫版面與元件。
+   寫在這裡的 border／radius 會被那條同特異性規則覆蓋。 */
+
+.hf-section-titlebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.hf-section-title-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hf-section-title-text .settings-section-desc {
+  margin: 0;
+}
 
 .hf-shell {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
-  max-width: 1600px;
-  margin: 0 auto;
-}
-
-/* 執行環境：窄時一欄（左欄內容在前），寬時左主右側欄，兩欄各自往下長 */
-#hf-runtime { container: hf-runtime / inline-size; }
-
-.hf-runtime-layout,
-.hf-runtime-col {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   min-width: 0;
 }
 
-@container hf-runtime (min-width: 1120px) {
-  .hf-runtime-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1.6fr) minmax(360px, 1fr);
-    align-items: start;
-  }
-  /* 側欄夠窄，推論的「占用｜執行環境」改上下疊；規格列也不再硬切兩欄，避免中文字貼出卡片邊框 */
-  .hf-runtime-side .hf-infer-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .hf-runtime-side .hf-specs { grid-template-columns: minmax(0, 1fr); }
+.hf-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
 }
+
+.hf-subtabs {
+  margin-bottom: 0;
+}
+
+/* ── 常駐服務控制列 ── */
 
 .hf-run-main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 10px;
 }
 
 #hfRuntimeToggle {
   flex: 0 0 auto;
 }
 
-#hfAutoInstallBtn {
-  align-self: flex-start;
-}
-
 .hf-run-line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   margin: 0;
   flex: 0 0 auto;
   font-size: 13px;
   font-weight: 600;
 }
 
-#hf-runtime .hf-run-main > .custom-select,
-#hf-runtime .hf-load-select {
-  flex: 1 1 180px;
+#set-hfmodels .hf-run-main > .custom-select,
+#set-hfmodels .hf-load-select {
+  flex: 1 1 200px;
   width: auto;
   min-width: 0;
-  max-width: 320px;
+  max-width: 360px;
 }
 
-#hf-runtime .hf-run-main .custom-select-trigger {
+#set-hfmodels .hf-run-main .custom-select-trigger {
   width: 100%;
   min-width: 0;
 }
 
-#hf-runtime .setting-hint {
-  margin-top: 0;
+#set-hfmodels .setting-hint {
+  margin: 0;
 }
 
 #hfAutoInstallHint:empty {
   display: none;
+}
+
+/* ── 面板骨架 ── */
+
+.hf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.hf-panel h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .hf-section-head {
@@ -93,11 +115,16 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-tertiary);
 }
 
 .hf-dir-row .hf-setting-value {
   flex: 1 1 auto;
   min-width: 0;
+  font-size: 12px;
 }
 
 .hf-inline-actions {
@@ -106,122 +133,203 @@
   flex-shrink: 0;
 }
 
-#hf-runtime .hf-panel {
-  gap: 8px;
-  padding: 8px 12px;
-  min-width: 0;
+.hf-library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-#hf-runtime .hf-model {
-  padding: 8px 12px;
-}
-
-#hf-runtime .hf-model-actions {
-  margin-top: 8px;
-  gap: 8px;
-}
-
-#hf-runtime .hf-facts {
-  margin-top: 4px;
-}
-
-#hf-runtime .hf-gpu {
-  padding: 4px 0;
-}
-
-#hf-runtime .hf-meter {
-  margin: 4px 0 0;
-}
-
-#hf-runtime .hf-gpu-meters {
-  gap: 4px;
-}
-
-#hf-runtime .hf-models {
-  gap: 8px;
-  max-height: min(360px, 42vh);
-  overflow: auto;
-}
-
-#hf-runtime .cuda-env-row {
-  margin-top: 0;
-}
-
-#hf-runtime .cuda-env-row .setting-hint {
-  flex: 1 1 auto;
-}
-
-/* 推論：左推論方式、右執行環境＋Token，窄螢幕疊回一欄（見 900px 那段） */
-.hf-infer-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 4px 16px;
-  align-items: start;
-}
-
-.hf-infer-grid > div {
+/* 本機與推薦模型都有捲動上限，不讓整段設定無限拉長 */
+.hf-models {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.hf-recommend-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+#set-hfmodels .models-path {
+  margin: 0;
+}
+
+#set-hfmodels .cuda-env-row {
+  margin-top: 0;
+}
+
+#set-hfmodels .cuda-env-row .setting-hint {
+  flex: 1 1 auto;
+}
+
+/* ── 規格與 API ── */
+
+.hf-specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 4px 20px;
+  margin: 0;
   min-width: 0;
 }
 
-/* API 列的位址很長：有地方就斷行，後面的複製鈕不被擠掉 */
+.hf-specs > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border-light);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.hf-specs dt {
+  color: var(--text-secondary);
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hf-specs dd {
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 #hfServerSpecs dd .btn {
   margin-left: 6px;
   flex-shrink: 0;
 }
 
-#hf-runtime .hf-specs {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 4px 8px;
+/* ── 本機模型卡 ── */
+
+.hf-card,
+.hf-model {
+  padding: 12px 14px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-tertiary);
+}
+
+.hf-model-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hf-model-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
 }
 
-#hf-runtime .hf-specs > div {
-  gap: 8px;
-  padding: 4px 0;
-  min-width: 0;
+.hf-model-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hf-card-meta {
+  display: flex;
   flex-wrap: wrap;
+  gap: 5px;
 }
 
-#hf-runtime .hf-panel h2:not(:first-child) {
-  margin-top: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-light);
+.hf-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
+.hf-chip.is-good {
+  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
+  color: var(--success, #4ade80);
+}
 
-/* ----- 探索 ----- */
+.hf-chip.is-warn {
+  border-color: color-mix(in srgb, var(--warning, #fbbf24) 45%, transparent);
+  color: var(--warning, #fbbf24);
+}
+
+.hf-chip.is-bad {
+  border-color: color-mix(in srgb, var(--danger, #f87171) 45%, transparent);
+  color: var(--danger, #f87171);
+}
+
+.hf-status {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+.hf-status.is-on {
+  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
+  color: var(--success, #4ade80);
+}
+
+.hf-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 4px 16px;
+  margin: 8px 0 0;
+}
+
+.hf-facts > div {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: baseline;
+}
+
+.hf-facts dt {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.hf-facts dd {
+  margin: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.hf-warn {
+  margin: 8px 0 0;
+  color: var(--warning, #fbbf24);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hf-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+/* ── 探索（搜尋＋雙欄） ── */
 
 .hf-searchbar {
   display: flex;
   gap: 8px;
   align-items: center;
-}
-
-.hf-filterbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  margin-top: 8px;
-}
-
-.hf-params-filter {
-  display: flex;
-  flex: 1 1 280px;
-  gap: 10px;
-  align-items: center;
-  font-size: 12px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.hf-params-filter output {
-  min-width: 4em;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
 }
 
 .hf-searchbar .input {
@@ -237,22 +345,42 @@
   white-space: nowrap;
 }
 
-.hf-results,
-.hf-models {
+.hf-filterbar {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
 }
 
-/* 探索是兩欄：左邊只是一條一條的結果，右邊才是模型卡。
-   高度給定值而不是 auto，否則右邊 README 一長，左邊清單會被拉到幾千 px。 */
+.hf-params-filter {
+  display: flex;
+  flex: 1 1 240px;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.hf-params-filter output {
+  min-width: 4em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.hf-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 固定高度：搜尋清單與右側 README 都在框內捲動，不把整個設定頁拉長 */
 .hf-split {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(210px, 270px) minmax(0, 1fr);
   gap: 12px;
   min-height: 0;
-  /* 340 + 篩選列約 40 */
-  height: clamp(420px, calc(100vh - 380px), 900px);
+  height: 520px;
 }
 
 .hf-split > .hf-results,
@@ -276,9 +404,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
   background-color: var(--bg-tertiary);
@@ -304,9 +432,8 @@
   min-width: 0;
 }
 
-/* 模型名不截字：截成「…」的那筆等於沒有那筆資料 */
 .hf-result-name {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -319,6 +446,8 @@
 
 .hf-result-meta {
   display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   flex-shrink: 0;
   gap: 4px;
 }
@@ -331,7 +460,7 @@
 
 .hf-detail-title {
   margin: 0;
-  font-size: var(--title-lg);
+  font-size: 16px;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -375,106 +504,29 @@
   overflow-x: auto;
 }
 
-/* 卡片是巢狀在 .hf-panel（glass）裡面的，所以用不透明底而不是再疊一層玻璃：
-   玻璃疊玻璃會把底下的內容糊成一片。 */
-.hf-card,
-.hf-model {
-  padding: 14px 16px;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  background-color: var(--bg-tertiary);
-}
-
-.hf-panel {
-  padding: 14px 16px;
-}
-
-.hf-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.hf-panel h2 {
-  margin: 0;
-  font-size: var(--title-md);
-  font-weight: 700;
-}
-
-.hf-model-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hf-model-title {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.hf-model-name {
-  font-size: 14px;
-  font-weight: 500;
-  /* 模型 id 很長而且沒有空白可斷；截成「…」等於看不到是哪一顆 */
-  overflow-wrap: anywhere;
-}
-
-.hf-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.hf-chip {
-  padding: 2px 8px;
-  border: 1px solid var(--border-light);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.hf-chip.is-good {
-  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
-  color: var(--success, #4ade80);
-}
-
-.hf-chip.is-warn {
-  border-color: color-mix(in srgb, var(--warning, #fbbf24) 45%, transparent);
-  color: var(--warning, #fbbf24);
-}
-
-.hf-chip.is-bad {
-  border-color: color-mix(in srgb, var(--danger, #f87171) 45%, transparent);
-  color: var(--danger, #f87171);
-}
-
 .hf-variant {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 8px 10px;
   border: 1px solid var(--border-light);
   border-radius: var(--radius-sm);
-  background-color: var(--bg-tertiary);
+  background-color: var(--bg-secondary);
 }
 
 .hf-variant-info {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   min-width: 0;
 }
 
 .hf-variant-quant {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -494,7 +546,7 @@
   flex-basis: 100%;
   height: 4px;
   border-radius: 999px;
-  background-color: var(--bg-secondary);
+  background-color: var(--bg-tertiary);
   overflow: hidden;
 }
 
@@ -510,76 +562,7 @@
   transition: width 0.2s ease;
 }
 
-/* ----- 模型庫 ----- */
-
-.hf-library-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.hf-model-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.hf-status {
-  flex-shrink: 0;
-  padding: 2px 10px;
-  border: 1px solid var(--border-light);
-  border-radius: 999px;
-  color: var(--text-tertiary);
-  font-size: 11px;
-}
-
-.hf-status.is-on {
-  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
-  color: var(--success, #4ade80);
-}
-
-.hf-warn {
-  margin: 10px 0 0;
-  color: var(--warning, #fbbf24);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-/* ----- 執行環境 ----- */
-
-.hf-specs {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
-  gap: 8px 24px;
-  margin: 0;
-  min-width: 0;
-}
-
-.hf-specs > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--border-light);
-  min-width: 0;
-}
-
-.hf-specs dt {
-  color: var(--text-secondary);
-  font-size: 12px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.hf-specs dd {
-  margin: 0;
-  font-size: 12px;
-  text-align: right;
-  min-width: 0;
-  /* 裝置名稱與驅動版本沒有空白可斷，截成「…」等於沒有那筆資料 */
-  overflow-wrap: anywhere;
-}
+/* ── 執行環境與設定列 ── */
 
 .hf-runtime-list {
   display: flex;
@@ -587,11 +570,24 @@
   gap: 0;
 }
 
+.hf-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.hf-setting-row:last-child {
+  border-bottom: none;
+}
+
 #hfRuntimeList .hf-setting-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(64px, auto) minmax(64px, auto);
   gap: 12px;
-  padding: 12px 0;
+  padding: 10px 0;
 }
 
 /* Miroxen 有新版時多一顆「更新到 vX」 */
@@ -602,14 +598,6 @@
 #hfRuntimeList .hf-chip {
   justify-self: center;
   white-space: nowrap;
-}
-
-.hf-occupancy {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-light);
 }
 
 #hfRuntimeList .btn,
@@ -624,156 +612,6 @@
   overflow-wrap: anywhere;
 }
 
-.hf-gpu-meters {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.hf-gpu-models {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.hf-gpu-models .hf-setting-label,
-.hf-gpu-models .hf-chip,
-.hf-gpu-models .setting-hint {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.hf-gpu-models .hf-chip {
-  white-space: normal;
-}
-
-.hf-gpu {
-  padding: 8px 0;
-}
-
-.hf-gpu-head b { font-weight: 500; }
-
-.hf-gpu-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.hf-meter {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-color);
-  margin: 6px 0;
-  overflow: hidden;
-}
-
-.hf-meter i {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: var(--text-secondary);
-}
-
-.hf-meter i[data-hot="true"] {
-  background: var(--accent-primary);
-}
-
-.hf-log summary {
-  cursor: pointer;
-  font-weight: 700;
-  font-size: var(--title-sm);
-}
-
-.hf-log pre {
-  margin: 8px 0 0;
-  max-height: 240px;
-  overflow: auto;
-  padding: 8px 10px;
-  font-size: 11px;
-  line-height: 1.5;
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.hf-facts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 16px;
-  margin: 8px 0 0;
-}
-
-.hf-facts > div {
-  display: grid;
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-  column-gap: 8px;
-  align-items: baseline;
-}
-
-.hf-facts dt {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-.hf-facts dd {
-  margin: 0;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.hf-ctx-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.hf-ctx-chips[hidden] {
-  display: none;
-}
-
-.hf-ctx-chips .btn {
-  min-height: 28px;
-  padding: 2px 8px;
-}
-
-.hf-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.hf-check input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-
-.hf-setting-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.hf-setting-row:last-child {
-  border-bottom: none;
-}
-
 .hf-setting-text {
   display: flex;
   flex-direction: column;
@@ -782,7 +620,7 @@
 }
 
 .hf-setting-label {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
 }
 
@@ -792,11 +630,18 @@
   overflow-wrap: anywhere;
 }
 
+.hf-token-setting {
+  border-top: 1px solid var(--border-light);
+  padding-top: 12px;
+  padding-bottom: 0;
+}
+
 .hf-token-row {
   display: flex;
   gap: 8px;
   align-items: center;
   min-width: 0;
+  flex: 0 1 320px;
 }
 
 .hf-token-row .input {
@@ -805,15 +650,64 @@
   width: 100%;
 }
 
-.hf-token-setting {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-  padding-top: 16px;
+.hf-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
 }
 
-/* ----- 參數彈窗 ----- */
-/* .app-dialog 本身 padding: 0，那 24px 是 .dialog-head／.dialog-actions 各自寫的 */
+.hf-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+.hf-log-toggle {
+  margin-left: auto;
+}
+
+.hf-log-toggle[aria-expanded="true"],
+#hfMiroxenApiToggle[aria-expanded="true"] {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+.hf-log-wrap[hidden],
+.hf-miroxen-body[hidden] {
+  display: none;
+}
+
+.hf-log-wrap {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-light);
+}
+
+.hf-log-wrap pre {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hf-miroxen-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-light);
+}
+
+/* ── 參數彈窗 ── */
 
 .hf-dialog-body {
   display: flex;
@@ -858,6 +752,22 @@
   grid-column: 1 / -1;
 }
 
+.hf-ctx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.hf-ctx-chips[hidden] {
+  display: none;
+}
+
+.hf-ctx-chips .btn {
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
 .hf-raw {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
@@ -889,19 +799,9 @@
   gap: 8px;
 }
 
-@media (max-width: 900px) {
-  .hf-infer-grid,
-  #hf-runtime .hf-specs {
-    grid-template-columns: minmax(0, 1fr);
-  }
+/* ── 窄螢幕 ── */
 
-  .hf-specs {
-    grid-template-columns: 1fr;
-  }
-
-}
-
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   .hf-searchbar {
     flex-wrap: wrap;
   }
@@ -911,14 +811,16 @@
     height: auto;
   }
 
-  .hf-split > .hf-results,
-  .hf-detail {
-    overflow-y: visible;
-    max-height: none;
+  .hf-split > .hf-results {
+    max-height: 260px;
   }
 
-  #hf-runtime .hf-run-main > .custom-select,
-  #hf-runtime .hf-load-select {
+  .hf-detail {
+    max-height: 440px;
+  }
+
+  #set-hfmodels .hf-run-main > .custom-select,
+  #set-hfmodels .hf-load-select {
     flex-basis: 100%;
     max-width: none;
   }
@@ -926,6 +828,10 @@
   .hf-setting-row {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .hf-token-row {
+    flex: 1 1 auto;
   }
 
   #hfRuntimeList .hf-setting-row {
@@ -939,10 +845,4 @@
   #hfRuntimeList .hf-chip {
     justify-self: start;
   }
-
-  #hf-runtime .hf-token-row .input,
-  .hf-token-row .input {
-    width: 100%;
-  }
 }
-

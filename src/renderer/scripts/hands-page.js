@@ -4,7 +4,7 @@
  * - 互動練習場（點擊／拖曳／滾動／右鍵／提起與語音 5 關）
  * 捲走或離開設定頁手勢照常運作，只停畫面預覽
  */
-import { electronAPI, openSettingsPage, showToast, switchPage } from './app.js'
+import { electronAPI, openSettingsPage, showToast } from './app.js'
 import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { bindTablistKeys } from './tablist-keys.js'
@@ -429,7 +429,7 @@ function buildLiftArena(arena) {
   const go = el('button', 'btn btn-secondary btn-sm', '前往')
   go.type = 'button'
   go.addEventListener('click', () => {
-    if (status.speech?.page === 'hfmodels') switchPage('hfmodels', 'recommend')
+    if (status.speech?.page === 'hfmodels') openSettingsPage('hfmodels-recommend')
     else openSettingsPage('cloud')
   })
   speechOff.append(el('span'), go)

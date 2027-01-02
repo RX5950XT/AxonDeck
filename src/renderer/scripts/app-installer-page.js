@@ -1,4 +1,3 @@
-import '../styles/app-installer.css'
 import { askConfirm } from './app-dialog.js'
 import { pressTwice } from './press-twice.js'
 
@@ -14,29 +13,36 @@ let icons = {}
 let iconsAt = null
 let iconsDrawn = 0
 let drawn = ''
+
 const byId = (id) => document.getElementById(id)
+const ACTION_LABELS = { install: '安裝', upgrade: '更新', uninstall: '解除安裝', cleanup: '清除紀錄' }
+const SOURCE_TAGS = { 'Microsoft Store': 'Store', '官方下載': '官網', '官方網站': '官網', 'WinGet': 'WinGet', 'Homebrew Cask': 'Cask', 'Homebrew': 'Brew' }
+const isLive = (job) => !['done', 'failed'].includes(job.phase)
+
 function el(tag, className, text) {
   const node = document.createElement(tag)
-  node.className = className
+  if (className) node.className = className
   if (text !== undefined) node.textContent = text
   return node
 }
+
 function error(message = '') {
   byId('installError').textContent = message
   byId('installError').hidden = !message
 }
+
 function accept(result) {
   if (!result?.ok) throw new Error(result?.error?.message || '無法取得應用程式資料。')
   return result.data
 }
+
 async function refresh() {
   error()
   try { state = accept(await window.electronAPI.appInstaller.refresh()) }
   catch (err) { error(err.message) }
   render()
 }
-const ACTION_LABELS = { install: '安裝', upgrade: '更新', uninstall: '解除安裝', cleanup: '清除紀錄' }
-const isLive = (job) => !['done', 'failed'].includes(job.phase)
+
 async function action(actionName, key, name) {
   if (starting.has(key)) return
   if (actionName === 'uninstall' && !await askConfirm(`解除安裝 ${name}？`, { desc: '將執行這個程式的解除安裝工具。程式自己的資料保留規則仍然適用。', confirmText: '解除安裝', danger: true })) return
@@ -48,6 +54,7 @@ async function action(actionName, key, name) {
   catch (err) { error(err.message) }
   finally { starting.delete(key); syncRows() }
 }
+
 async function upgradeAll() {
   if (upgradeAllPending || state.batch || state.scanning) return
   if (!pressTwice(byId('installUpgradeAll'), '再按一次開始更新', '在背景更新，部分程式會跳出 Windows 授權')) return
@@ -58,6 +65,7 @@ async function upgradeAll() {
   catch (err) { error(err.message) }
   finally { upgradeAllPending = false; render() }
 }
+
 // 本機程式圖示優先；常用清單沒裝的用官網 favicon；都沒有就用首字方塊
 function logo(name, site, key) {
   const box = el('span', 'install-logo')
@@ -74,16 +82,13 @@ function logo(name, site, key) {
   box.append(img)
   return box
 }
+
 async function loadIcons() {
   if (!state.iconsStamp || iconsAt === state.iconsStamp) return
   iconsAt = state.iconsStamp
   try { icons = accept(await window.electronAPI.appInstaller.icons()) || {}; iconsDrawn += 1; render() } catch { /* 圖示失敗就用首字方塊 */ }
 }
-function heading(name, site, key) {
-  const node = el('div', 'install-head')
-  node.append(logo(name, site, key), el('h3', 'install-name', name))
-  return node
-}
+
 function button(label, actionName, row, primary = false) {
   const node = el('button', `btn ${primary ? 'btn-primary' : 'btn-secondary'} btn-sm`, label)
   node.type = 'button'
@@ -92,7 +97,8 @@ function button(label, actionName, row, primary = false) {
   node.addEventListener('click', () => void action(actionName, row.key, row.name))
   return node
 }
-/** 卡片底下那條進度：狀態每秒變很多次，只就地改字與進度條，不重畫卡片 */
+
+/** 卡片／清單列底下那條進度：狀態每秒變很多次，只就地改字與進度條，不重畫清單 */
 function rowStatus() {
   const box = el('div', 'install-row-status')
   box.hidden = true
@@ -102,33 +108,66 @@ function rowStatus() {
   box.append(el('strong', 'install-row-state'), el('span', 'install-row-message'), bar)
   return box
 }
+
+/** 已安裝／可更新：緊湊清單列，長名稱不擠壓、按鈕靠右對齊 */
 function installedRow(row) {
-  const node = el('article', 'install-row')
+  const node = el('article', 'install-row install-item')
   node.dataset.key = row.key
   node.dataset.keys = row.key
-  const details = el('div', 'install-details')
-  details.append(heading(row.name, row.site, row.key), el('p', 'install-meta', row.category || '其他'), el('p', 'install-version', `已安裝 ${row.version}${row.available ? ` → ${row.available}` : ''}`))
+
+  const info = el('div', 'install-item-info')
+  const top = el('div', 'install-item-top')
+  top.append(el('h4', 'install-name', row.name))
   const identity = [row.architecture, row.scope === 'machine' ? '所有使用者' : row.scope === 'user' ? '目前使用者' : ''].filter(Boolean).join(' · ')
-  if (identity) details.append(el('p', 'install-meta', identity))
-  if (row.note) details.append(el('p', 'install-meta', row.note))
+  if (identity) top.append(el('span', 'install-inline-meta', identity))
+  info.append(top)
+
+  const sub = el('div', 'install-item-sub')
+  const verText = row.available ? `${row.version} → ${row.available}` : row.version
+  sub.append(el('span', `install-version${row.available ? ' is-update' : ''}`, verText))
+  if (row.note) sub.append(el('span', `install-meta${row.canCleanup ? ' install-note-warn' : ''}`, row.note))
+  else if (!row.canUninstall) sub.append(el('span', 'install-meta', '系統識別資料不完整，無法安全操作。'))
+  info.append(sub)
+
   const actions = el('div', 'install-actions')
   if (row.canUpgrade) actions.append(button('更新', 'upgrade', row, true))
   if (row.canUninstall) actions.append(button('解除安裝', 'uninstall', row))
   if (row.canCleanup) actions.append(button('清除失效紀錄', 'cleanup', row))
-  if (!row.canUninstall && !row.note) details.append(el('p', 'install-meta', '系統識別資料不完整，無法安全操作。'))
-  node.append(details, rowStatus(), actions)
+
+  node.append(logo(row.name, row.site, row.key), info, actions, rowStatus())
   return node
 }
+
+/** 常用程式：清楚卡片（分類已由上方區塊標題標出，卡片只留名稱、來源、版本狀態與按鈕） */
 function catalogRow(entry) {
   const rows = entry.installedKeys.map((key) => state.installed.find((row) => row.key === key)).filter(Boolean)
-  const node = el('article', 'install-row')
+  const hasUpdate = rows.some((row) => row.available)
+  const node = el('article', 'install-row install-card')
   node.dataset.catalog = entry.key
   node.dataset.keys = [entry.key, ...rows.map((row) => row.key)].join(',')
+
   const details = el('div', 'install-details')
-  details.append(heading(entry.name, entry.site, rows.find((row) => icons[row.key])?.key), el('p', 'install-meta', `${entry.group} · ${entry.source}`))
-  if (rows.length) details.append(el('p', 'install-version', `已安裝 ${rows.map((row) => row.version).join('、')}${rows.some((row) => row.available) ? ' · 有更新' : ''}`))
-  else details.append(el('p', 'install-version', state.checkedAt ? '尚未安裝' : '等待查詢'))
-  for (const text of [entry.note, entry.sourceError]) if (text) details.append(el('p', 'install-meta', text))
+  const head = el('div', 'install-head')
+  head.append(
+    logo(entry.name, entry.site, rows.find((row) => icons[row.key])?.key),
+    el('h4', 'install-name', entry.name),
+    el('span', 'install-tag', SOURCE_TAGS[entry.source] || entry.source)
+  )
+  details.append(head)
+
+  if (rows.length === 1) {
+    const row = rows[0]
+    details.append(el('p', `install-version ${row.available ? 'is-update' : 'is-installed'}`,
+      row.available ? `${row.version} → ${row.available}` : `已安裝 ${row.version}`))
+  } else if (rows.length > 1) {
+    details.append(el('p', `install-version ${hasUpdate ? 'is-update' : 'is-installed'}`,
+      `已安裝 ${rows.map((row) => row.version).join('、')}${hasUpdate ? ' · 有更新' : ''}`))
+  } else {
+    details.append(el('p', 'install-version is-uninstalled', state.checkedAt ? '尚未安裝' : '等待查詢…'))
+  }
+  if (entry.note) details.append(el('p', 'install-meta', entry.note))
+  if (entry.sourceError) details.append(el('p', 'install-meta install-source-error', entry.sourceError))
+
   const actions = el('div', 'install-actions')
   if (!rows.length && entry.canInstall) actions.append(button('安裝', 'install', entry, true))
   for (const row of rows) {
@@ -139,7 +178,8 @@ function catalogRow(entry) {
   node.append(details, rowStatus(), actions)
   return node
 }
-/** 依目前的工作就地更新每張卡：按鈕鎖定、進度條、忙碌樣式（不重畫清單，按到一半不會被換掉） */
+
+/** 依目前的工作就地更新每張卡／每一列：按鈕鎖定、進度條、忙碌樣式 */
 function syncRows() {
   const live = state.jobs.filter(isLive)
   const locked = new Set(live.flatMap((job) => [job.key, job.catalogKey]).filter(Boolean))
@@ -162,6 +202,7 @@ function syncRows() {
     else bar.removeAttribute('value')
   }
 }
+
 function renderJobs() {
   const host = byId('installJobs')
   const live = state.jobs.filter(isLive)
@@ -195,7 +236,6 @@ function renderJobs() {
     }
     host.append(node)
   }
-  // 排隊的只列名字，不一筆一張（全部更新幾十個時面板會長到蓋住清單）
   if (queued.length) {
     const node = el('div', 'install-job')
     node.dataset.phase = 'queued'
@@ -203,45 +243,115 @@ function renderJobs() {
     host.append(node)
   }
 }
+
 function renderCategories(counts, total) {
-  const order = state.categories || [...counts.keys()]
-  const chips = [['', '全部', total], ...order.filter((name) => counts.has(name)).map((name) => [name, name, counts.get(name)])]
+  const order = categoryOrder(counts)
+  const chips = [['', '全部', total], ...order.map((name) => [name, name, counts.get(name)])]
   byId('installCategories').replaceChildren(...chips.map(([value, label, count]) => {
-    const chip = el('button', `install-chip${value === category ? ' active' : ''}`, `${label} ${count}`)
+    const chip = el('button', `install-chip${value === category ? ' active' : ''}`)
     chip.type = 'button'
     chip.dataset.category = value
     chip.setAttribute('aria-pressed', String(value === category))
+    chip.append(document.createTextNode(label), el('span', 'install-chip-count', String(count)))
     return chip
   }))
 }
+
+function categoryOrder(counts) {
+  const known = (state.categories || []).filter((name) => counts.has(name))
+  const extra = [...counts.keys()].filter((name) => !known.includes(name))
+  return [...known, ...extra]
+}
+
+/** 已安裝分頁：同分類內把有更新、失效紀錄排前面，其餘照名稱排 */
+function sortInstalled(rows) {
+  const rank = (row) => (row.canUpgrade ? 0 : row.canCleanup ? 1 : 2)
+  return [...rows].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'zh-Hant'))
+}
+
+function renderRows(rows) {
+  const host = byId('installList')
+  if (!rows.length) {
+    const text = state.scanning && !state.checkedAt ? '正在讀取程式清單…'
+      : query ? '沒有符合的程式。'
+        : !state.checkedAt ? '按「重新整理」取得清單。'
+          : filter === 'updates' ? '目前所有程式都已是最新版本。'
+            : '沒有程式。'
+    host.replaceChildren(el('p', 'install-empty', text))
+    return
+  }
+  const makeRow = filter === 'catalog' ? catalogRow : installedRow
+  const boxClass = filter === 'catalog' ? 'install-grid' : 'install-rows'
+  const prepare = filter === 'catalog' ? (list) => list : sortInstalled
+
+  if (category) {
+    const box = el('div', boxClass)
+    box.append(...prepare(rows).map(makeRow))
+    host.replaceChildren(box)
+    return
+  }
+
+  const byCat = new Map()
+  for (const row of rows) {
+    const name = row.category || '其他'
+    if (!byCat.has(name)) byCat.set(name, [])
+    byCat.get(name).push(row)
+  }
+  const sections = categoryOrder(byCat).map((name) => {
+    const items = prepare(byCat.get(name))
+    const section = el('section', 'install-group')
+    const head = el('header', 'install-group-head')
+    head.append(el('h3', 'install-group-title', name), el('span', 'install-group-count', `${items.length} 項`))
+    const box = el('div', boxClass)
+    box.append(...items.map(makeRow))
+    section.append(head, box)
+    return section
+  })
+  host.replaceChildren(...sections)
+}
+
+function updateTabCounts(updates) {
+  byId('installCountCatalog').textContent = state.catalog.length ? String(state.catalog.length) : ''
+  byId('installCountInstalled').textContent = state.checkedAt ? String(state.installed.length) : ''
+  const up = byId('installCountUpdates')
+  up.textContent = state.checkedAt ? String(updates.length) : ''
+  up.classList.toggle('is-accent', updates.length > 0)
+}
+
 function render() {
   const updates = state.installed.filter((row) => row.canUpgrade)
-  byId('installRefresh').disabled = !!state.scanning
+  const refreshBtn = byId('installRefresh')
+  refreshBtn.disabled = !!state.scanning
+  refreshBtn.textContent = state.scanning ? '查詢中…' : '重新整理'
   const all = byId('installUpgradeAll')
   all.hidden = !updates.length
-  all.textContent = `全部更新（${updates.length}）`
-  all.disabled = upgradeAllPending || !!state.batch
+  if (!all.classList.contains('is-armed')) all.textContent = `全部更新（${updates.length}）`
+  all.disabled = upgradeAllPending || !!state.batch || !!state.scanning
+  updateTabCounts(updates)
+
   byId('installSummary').textContent = state.scanning ? '正在查詢已安裝程式與更新…' : state.checkedAt
     ? `已安裝 ${state.installed.length} 項 · 可更新 ${updates.length} 項 · ${new Date(state.checkedAt).toLocaleTimeString('zh-TW')} 查詢` : '尚未取得清單。'
   byId('installList').setAttribute('aria-busy', String(!!state.scanning))
-  // 進度每秒會通知很多次；清單與分類沒變就不重畫，免得按鈕在點下去的瞬間被換掉而按不到。
-  // 工作開始／結束、背景重查只就地改卡片（syncRows），清單內容真的換了（checkedAt）才重畫
+
   const signature = JSON.stringify([state.checkedAt, !state.checkedAt && state.scanning, state.iconsStamp, iconsDrawn, filter, query, category, state.installed.length, state.catalog.map((entry) => entry.sourceError)])
   if (signature === drawn) { renderJobs(); syncRows(); return }
   drawn = signature
-  const matched = (filter === 'catalog' ? state.catalog : filter === 'updates' ? updates : state.installed)
-    .filter((row) => row.name.toLocaleLowerCase().includes(query))
+
+  const source = filter === 'catalog' ? state.catalog : filter === 'updates' ? updates : state.installed
+  const matched = query
+    ? source.filter((row) => row.name.toLocaleLowerCase().includes(query) || (row.category || '').toLocaleLowerCase().includes(query))
+    : source
   const counts = new Map()
   for (const row of matched) counts.set(row.category || '其他', (counts.get(row.category || '其他') || 0) + 1)
   if (category && !counts.has(category)) category = ''
   renderCategories(counts, matched.length)
   const rows = category ? matched.filter((row) => (row.category || '其他') === category) : matched
-  byId('installList').replaceChildren(...rows.map(filter === 'catalog' ? catalogRow : installedRow))
-  if (!rows.length) byId('installList').append(el('p', 'install-empty', state.scanning && !state.checkedAt ? '正在讀取…' : query ? '沒有符合的程式。' : !state.checkedAt ? '按「重新整理」取得清單。' : filter === 'updates' ? '目前沒有來源能確認的更新。' : '沒有程式。'))
+  renderRows(rows)
   renderJobs()
   syncRows()
   void loadIcons()
 }
+
 export async function openInstallerPage() {
   if (!initialized) {
     initialized = true
@@ -249,16 +359,20 @@ export async function openInstallerPage() {
     byId('installUpgradeAll').addEventListener('click', () => void upgradeAll())
     byId('installCategories').addEventListener('click', (event) => {
       const chip = event.target.closest('[data-category]')
-      if (chip) { category = chip.dataset.category; render() }
+      if (!chip) return
+      const next = chip.dataset.category
+      category = next && next === category ? '' : next
+      render()
     })
     byId('installSearch').addEventListener('input', (event) => { query = event.target.value.trim().toLocaleLowerCase(); render() })
     byId('installFilters').addEventListener('click', (event) => {
       const item = event.target.closest('[data-filter]')
-      if (!item) return
+      if (!item || item.dataset.filter === filter) return
       filter = item.dataset.filter
-      for (const button of byId('installFilters').children) {
-        button.classList.toggle('active', button === item)
-        button.setAttribute('aria-pressed', String(button === item))
+      category = ''
+      for (const node of byId('installFilters').children) {
+        node.classList.toggle('active', node === item)
+        node.setAttribute('aria-pressed', String(node === item))
       }
       render()
     })

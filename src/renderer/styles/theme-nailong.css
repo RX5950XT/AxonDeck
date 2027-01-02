@@ -116,8 +116,7 @@
 [data-theme="nailong"] .nl-pet--disk { position: absolute; left: 50%; bottom: calc(50% + 22px); translate: -50% 0; height: min(150px, 38%); }
 [data-theme="nailong"] #diskEmpty.hidden ~ .nl-pet--disk { display: none; }
 
-/* Local SI：坐在分頁那條線上吃西瓜；探索還沒選模型時拿放大鏡 */
-[data-theme="nailong"] .nl-pet--tabs { height: 56px; margin: -18px 22px 0 auto; }
+/* Local SI（在設定頁）：探索還沒選模型時拿放大鏡 */
 [data-theme="nailong"] .hf-split { position: relative; }
 [data-theme="nailong"] .nl-pet--model { position: absolute; right: 28px; bottom: 20px; height: 170px; }
 [data-theme="nailong"] #hfDetail:not(:has(> .setting-hint:only-child)) + .nl-pet--model { display: none; }

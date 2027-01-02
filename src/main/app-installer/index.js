@@ -78,7 +78,10 @@ function createInstaller(options = {}) {
       const candidates = iconFor(row)
       for (const file of Array.isArray(candidates) ? candidates : [candidates].filter(Boolean)) {
         if (!iconCache.has(file)) {
-          try { const image = await getFileIcon(file); if (image && !image.isEmpty()) iconCache.set(file, image.toDataURL()) } catch { /* 下一個候選繼續找 */ }
+          try {
+            const image = await getFileIcon(file)
+            iconCache.set(file, image && !image.isEmpty() ? image.toDataURL() : '')
+          } catch { iconCache.set(file, '') }
         }
         if (iconCache.get(file)) { next[row.key] = iconCache.get(file); break }
       }

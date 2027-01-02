@@ -4,6 +4,165 @@
 
 .sysmon-overview-layout { display: flex; align-items: flex-start; gap: 12px; }
 
+/* ── 推論占用（一覽 CPU、記憶體、每張顯卡 CUDA／VRAM 與顯卡上的模型） ── */
+
+.sysmon-infer-card {
+  margin-bottom: 12px;
+  padding: 14px 18px;
+}
+
+.sysmon-infer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.sysmon-infer-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sysmon-infer-title h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sysmon-infer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border: 1px solid color-mix(in srgb, var(--success, #4ade80) 40%, transparent);
+  border-radius: 999px;
+  color: var(--success, #4ade80);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.sysmon-infer-status[hidden] { display: none; }
+
+.sysmon-infer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sysmon-infer-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(300px, 1.35fr);
+  gap: 10px 28px;
+  align-items: start;
+}
+
+.sysmon-infer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sysmon-infer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.sysmon-infer-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+
+.sysmon-infer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.sysmon-infer-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sysmon-infer-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--border-light);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.sysmon-infer-val {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.sysmon-infer-track { height: 6px; }
+
+.sysmon-infer-models {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+  font-size: 12.5px;
+}
+
+.sysmon-infer-models-label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.sysmon-infer-models .setting-hint {
+  margin: 0;
+}
+
+.sysmon-infer-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.sysmon-infer-chip.is-good {
+  border-color: color-mix(in srgb, var(--success, #4ade80) 45%, transparent);
+  color: var(--success, #4ade80);
+}
+
+.sysmon-infer-chip.is-warn {
+  border-color: color-mix(in srgb, var(--warning, #fbbf24) 45%, transparent);
+  color: var(--warning, #fbbf24);
+}
+
+@media (max-width: 780px) {
+  .sysmon-infer-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+
 /* 黏住的位置會被 .content 的 28px 上內距往下推，top 要扣回來才貼得到頂 */
 .sysmon-rail,
 .sysmon-toc {

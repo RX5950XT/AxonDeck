@@ -1204,6 +1204,17 @@ export function setChatPaneMode(mode) {
  * @param {string} pageName
  */
 export function switchPage(pageName, subtab = '') {
+  // Local SI 已移進設定頁：舊呼叫點（或外部事件）統一導向設定頁的 Local SI 區段
+  if (pageName === 'hfmodels') {
+    const target = subtab === 'runtime'
+      ? 'hfmodels-runtime'
+      : subtab === 'recommend'
+        ? 'hfmodels-recommend'
+        : subtab === 'discover'
+          ? 'hfmodels-discover'
+          : 'hfmodels'
+    return openSettingsPage(target)
+  }
   if (pageOwner && pageName !== pageOwner) {
     void navigateToPage({ page: pageName, subtab })
     return
@@ -1234,12 +1245,6 @@ export function switchPage(pageName, subtab = '') {
   if (pageName === 'arena') import('./ai-web-page.js').then((m) => m.mountArenaPopup())
   if (pageName === 'browser') import('./browser-page.js').then((m) => m.showBrowserPage())
   if (pageName === 'explorer') loadExplorerPage().then((m) => m.refreshExplorerPage())
-  if (pageName === 'hfmodels') loadHfPage().then((m) => {
-    m.start()
-    // 推薦模型已併進執行環境，舊的 'recommend' 也導過去並捲到那一段
-    if (subtab === 'recommend' || subtab === 'runtime') document.querySelector('#hfSubtabs [data-subtab="runtime"]')?.click()
-    if (subtab === 'recommend') document.getElementById('hf-recommend')?.scrollIntoView({ block: 'start' })
-  })
   if (pageName === 'speech') {
     import('./speech-page.js').then((m) => m.refreshSpeechPage())
   }
@@ -1272,22 +1277,30 @@ function cooldownPage(pageName = '') {
   // 取樣器常駐：離開這一頁只收壓力測試與面板，不停 probe / nvidia-smi
   if (pageName !== 'sysmon') sysmonPage?.cooldownSysmonPage()
   if (pageName !== 'axon') axonPage?.cooldownAxonPage()
-  // 反代、收音與鏡頭、手勢滑鼠都在設定頁裡：離開設定頁就收輪詢與預覽
+  // 反代、Local SI、收音與鏡頭、手勢滑鼠都在設定頁裡：離開設定頁就收輪詢與預覽（不關 Local SI router）
   if (pageName !== 'settings') Object.keys(LIVE_SECTIONS).forEach(cooldownLiveSection)
-  // **離開 HF模型頁不關 router**：聊天要用它，關掉等於每次切頁都把模型卸載一次。
-  // 這裡只收自己的計時器。
   if (pageName !== 'explorer') explorerPage?.cooldownExplorerPage()
-  if (pageName !== 'hfmodels') hfPage?.stop()
+}
+
+const HF_SUBTAB_ALIAS = {
+  'hfmodels-recommend': 'recommend',
+  'hfmodels-runtime': 'runtime',
+  'hfmodels-discover': 'discover',
+  recommend: 'recommend',
+  runtime: 'runtime'
 }
 
 /**
- * 供聊天／翻譯頁的「前往設定」呼叫。
- * @param {'cloud'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'dictation'|'studio'|'hands'|'install'} [section]
+ * 供聊天／翻譯／生圖等頁的「前往設定」呼叫。
+ * @param {'cloud'|'hfmodels'|'hfmodels-recommend'|'hfmodels-runtime'|'hfmodels-discover'|'basic'|'appearance'|'phone'|'cli'|'agy'|'grok'|'dictation'|'studio'|'hands'|'install'} [section]
  */
 export function openSettingsPage(section = 'cloud') {
   if (pageOwner && pageOwner !== 'settings') return navigateToPage({ page: 'settings', subtab: section })
   switchPage('settings')
-  activateSettingsSection(section)
+  const hfSubtab = HF_SUBTAB_ALIAS[section] || ''
+  const target = hfSubtab ? 'hfmodels' : section
+  activateSettingsSection(target)
+  if (hfSubtab) void loadHfPage().then((mod) => mod.openSubtab(hfSubtab))
 }
 
 /** 點導航捲動中，別讓捲動時亮燈跳過中間每一區 */
@@ -1303,6 +1316,17 @@ function markSettingsNav(target) {
     if (on) item.setAttribute('aria-current', 'location')
     else item.removeAttribute('aria-current')
   })
+}
+
+/** 載入該區的內容（捲到或點導航都走同一條） */
+function loadSettingsSection(target) {
+  if (target === 'appearance') { refreshTermPreviewIfPresent(); return null }
+  if (target === 'phone') return import('./phone-setting.js').then((mod) => mod.showPhoneSetting())
+  if (target === 'transfer') return import('./transfer-setting.js').then((mod) => mod.showTransferSetting())
+  if (target === 'hfmodels') return loadHfPage().then((mod) => mod.start())
+  if (target === 'install') return import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
+  if (target === 'cli') return loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
+  return null
 }
 
 /**
@@ -1321,11 +1345,13 @@ function activateSettingsSection(target, smooth = false) {
     const top = section.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop
     scroll.scrollTo({ top: Math.max(0, top - 12), behavior })
   }
+  const loading = loadSettingsSection(target)
   settingsSpyLock = setTimeout(() => {
     settingsSpyLock = 0
     // 捲動途中上面的區才載入、變高，會停在目標上方：補正一次
     if (settingsAim === target) go('auto')
   }, smooth ? 900 : 50)
+  if (loading) void loading.then(() => { if (!settingsSpyLock && settingsAim === target) go('auto') }).catch(() => {})
   go(smooth ? 'smooth' : 'auto')
 }
 
@@ -1340,6 +1366,7 @@ function spySettingsSection(scroll, sections) {
 
 /** 只在看得到時才輪詢或開預覽的區；cooldown 不載入還沒用過的模組 */
 const LIVE_SECTIONS = {
+  hfmodels: { refresh: () => loadHfPage().then((mod) => mod.start()), cooldown: () => hfPage?.stop() },
   dictation: { refresh: () => import('./dictation-page.js').then((mod) => mod.refreshDictationPage()), cooldown: () => {} },
   agy: { refresh: () => loadAgyPage().then((mod) => mod.refreshAgyPage()), cooldown: () => agyPage?.cooldownAgyPage() },
   studio: { refresh: () => loadStudioPage().then((mod) => mod.refreshStudioPage()), cooldown: () => studioPage?.cooldownStudioPage() },
@@ -1358,11 +1385,7 @@ function onSettingsSectionVisible(target, visible) {
   if (!visible) { cooldownLiveSection(target); return }
   // 在背景預載時不算看到，等真的切過來再接上
   if (!document.hidden) refreshLiveSection(target)
-  if (target === 'appearance') refreshTermPreviewIfPresent()
-  if (target === 'phone') void import('./phone-setting.js').then((mod) => mod.showPhoneSetting())
-  if (target === 'transfer') void import('./transfer-setting.js').then((mod) => mod.showTransferSetting())
-  if (target === 'install') void import('./app-installer-page.js').then((mod) => mod.openInstallerPage())
-  if (target === 'cli') void loadCcSwitchPage().then((mod) => mod.refreshVersionsSection())
+  void loadSettingsSection(target)
 }
 
 /**

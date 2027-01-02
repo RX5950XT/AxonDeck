@@ -1,34 +1,72 @@
-.install-heading, .install-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+#set-install { min-height: 100%; }
+.install-heading, .install-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
 .install-heading { max-width: none; }
 .install-heading > div { flex: 1; min-width: 240px; }
-.install-toolbar { margin-bottom: 16px; }
-.install-toolbar .seg-btn { white-space: nowrap; }
+.install-toolbar { margin-bottom: 12px; }
+.install-toolbar .seg-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.install-tab-count { font-size: 11px; line-height: 1; padding: 2px 6px; border-radius: 999px; background: var(--surface-hover); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.install-tab-count:empty { display: none; }
+.install-tab-count.is-accent { background: var(--accent-soft); color: var(--accent-primary); font-weight: 600; }
 .install-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .install-tools .input { width: 240px; max-width: 100%; }
 .install-tools .btn { white-space: nowrap; }
+
 .install-categories { display: flex; flex-wrap: wrap; gap: 6px; }
-.install-chip { padding: 4px 11px; border: 1px solid var(--border-color); border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; transition: var(--transition); font-variant-numeric: tabular-nums; }
-.install-chip:hover { color: var(--text-primary); }
-.install-chip.active { color: var(--text-primary); background: var(--surface-hover); border-color: var(--glass-border-strong); }
-.install-summary { color: var(--text-secondary); font-size: 13px; margin: 12px 0; }
-.install-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
-.install-row { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--surface-subtle); min-width: 0; }
+.install-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border: 1px solid var(--glass-border); border-radius: 999px; background: var(--surface-subtle); color: var(--text-secondary); font: inherit; font-size: 12px; cursor: pointer; transition: var(--transition); font-variant-numeric: tabular-nums; }
+.install-chip:hover { color: var(--text-primary); border-color: var(--glass-border-strong); background: var(--surface-hover); }
+.install-chip.active { color: var(--accent-primary); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent-primary) 42%, var(--glass-border)); font-weight: 600; }
+.install-chip-count { opacity: 0.72; font-size: 11px; }
+
+.install-summary { color: var(--text-tertiary); font-size: 12.5px; margin: 12px 0 14px; font-variant-numeric: tabular-nums; }
+.install-list { display: flex; flex-direction: column; gap: 20px; }
+
+/* 分類區塊 */
+.install-group { display: flex; flex-direction: column; gap: 10px; }
+.install-group-head { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border-light); }
+.install-group-title { margin: 0; font-size: 13px; font-weight: 700; color: var(--text-primary); letter-spacing: 0.02em; }
+.install-group-count { font-size: 11.5px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+/* 常用程式：3 欄清楚卡片 */
+.install-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.install-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--surface-glass); min-width: 0; transition: border-color 180ms ease, background-color 180ms ease; }
+.install-card:hover { border-color: var(--glass-border-strong); }
 .install-details { flex: 1; min-width: 0; }
-.install-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; min-width: 0; }
-.install-head .install-name { margin: 0; }
-.install-logo { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--text-secondary); font-size: 14px; font-weight: 600; overflow: hidden; }
-.install-logo img { width: 28px; height: 28px; object-fit: contain; }
-.install-batch strong { font-variant-numeric: tabular-nums; }
-.install-name { font-size: var(--title-sm); font-weight: 700; margin: 0 0 4px; line-height: 1.4; overflow-wrap: anywhere; }
-.install-meta, .install-version { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.install-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; min-width: 0; }
+.install-head .install-name { flex: 1; min-width: 0; margin: 0; }
+.install-tag { flex: none; padding: 2px 7px; border-radius: 999px; background: var(--surface-subtle); border: 1px solid var(--glass-border); color: var(--text-tertiary); font-size: 11px; line-height: 1.3; white-space: nowrap; }
+
+/* 已安裝／可更新：分類清單列，長名稱不折行、按鈕靠右對齊 */
+.install-rows { display: flex; flex-direction: column; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: var(--surface-glass); overflow: hidden; }
+.install-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 10px 14px; min-width: 0; transition: background-color 160ms ease; }
+.install-item + .install-item { border-top: 1px solid var(--border-light); }
+.install-item:hover { background: var(--surface-hover); }
+.install-item-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.install-item-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.install-item-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
+.install-item .install-actions { justify-content: flex-end; }
+.install-item .install-row-status { grid-column: 1 / -1; }
+
+.install-logo { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--text-secondary); font-size: 13px; font-weight: 600; overflow: hidden; }
+.install-logo img { width: 26px; height: 26px; object-fit: contain; }
+.install-name { font-size: var(--title-sm); font-weight: 600; margin: 0; line-height: 1.4; color: var(--text-primary); overflow-wrap: anywhere; }
+.install-meta, .install-version { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+.install-card .install-meta { margin-top: 4px; }
 .install-version { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.install-version.is-update { color: var(--accent-primary); font-weight: 600; }
+.install-version.is-installed { color: var(--success); }
+.install-version.is-uninstalled { color: var(--text-tertiary); }
+.install-inline-meta { font-size: 11.5px; color: var(--text-tertiary); }
+.install-note-warn { color: var(--warning); }
+
 .install-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.install-actions .btn { white-space: normal; overflow-wrap: anywhere; }
-.install-jobs { margin: 16px 0; padding: 16px; background: var(--bg-secondary); border-radius: var(--radius-md); }
-.install-job { display: grid; gap: 7px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.install-job + .install-job { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-color); }
-.install-row { transition: border-color 200ms ease, background-color 200ms ease; }
-.install-row.is-busy { border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--border-color)); background: color-mix(in srgb, var(--accent-primary) 7%, var(--surface-subtle)); }
+.install-actions .btn { white-space: nowrap; }
+
+.install-jobs { margin: 0 0 14px; padding: 14px 16px; background: var(--surface-glass); border: 1px solid var(--glass-border); border-radius: var(--radius-md); }
+.install-batch strong { font-variant-numeric: tabular-nums; }
+.install-job { display: grid; gap: 6px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.install-job + .install-job { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-light); }
+
+.install-row.is-busy { border-color: color-mix(in srgb, var(--accent-primary) 45%, var(--glass-border)); background: color-mix(in srgb, var(--accent-primary) 8%, var(--surface-glass)); }
 .install-row-status { display: grid; gap: 4px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .install-row-state { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .install-row-message { color: var(--text-secondary); }
@@ -36,10 +74,14 @@
 .install-row-status .install-progress { width: 100%; height: 4px; }
 .install-row-status[hidden] { display: none; }
 
-.install-error { color: var(--text-primary); padding: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
-.install-empty { grid-column: 1 / -1; padding: 36px 0; color: var(--text-secondary); text-align: center; }
+.install-source-error { color: var(--warning); }
+.install-error { margin-bottom: 12px; color: var(--text-primary); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border-color)); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger) 10%, transparent); font-size: 13px; }
+.install-empty { padding: 36px 0; color: var(--text-secondary); text-align: center; font-size: 13px; }
 .install-jobs[hidden], .install-error[hidden], .install-tools [hidden] { display: none; }
+
 @media (max-width: 760px) {
   .install-tools, .install-tools .input { width: 100%; }
   .install-toolbar .segmented { flex-wrap: wrap; }
+  .install-item { grid-template-columns: 32px minmax(0, 1fr); }
+  .install-item .install-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }

@@ -7,23 +7,20 @@ const CATALOG = [
   { key: 'chatgpt', site: 'chatgpt.com', name: 'ChatGPT', group: '通訊與 AI', id: '9PLM9XGG6VKS', source: 'msstore', match: '^ChatGPT$' },
   { key: 'claude', site: 'claude.ai', name: 'Claude', group: '通訊與 AI', id: 'Anthropic.Claude' },
   { key: 'grok-bot', site: 'grok.com', name: 'Grok Bot', group: '通訊與 AI', id: 'xAI.GrokBot', match: '^Grok Bot(?: |$)' },
-  { key: 'google-app', site: 'google.com', name: 'Google App', group: '通訊與 AI', match: '^Google(?: App)?$', direct: 'google-app', note: '桌機 AI 搜尋（Alt+Space）；裝完由 Google 自己更新。' },
   { key: 'epic', site: 'epicgames.com', name: 'Epic Games Launcher', group: '遊戲', id: 'EpicGames.EpicGamesLauncher' },
   { key: 'ubisoft', site: 'ubisoft.com', name: 'Ubisoft Connect', group: '遊戲', id: 'Ubisoft.Connect' },
   { key: 'gog', site: 'gog.com', name: 'GOG GALAXY', group: '遊戲', id: 'GOG.Galaxy' },
   { key: 'rockstar', site: 'rockstargames.com', name: 'Rockstar Games Launcher', group: '遊戲', id: 'RockstarGames.Launcher' },
   { key: 'steam', site: 'steampowered.com', name: 'Steam', group: '遊戲', id: 'Valve.Steam' },
-  { key: 'nvidia-broadcast', site: 'nvidia.com', name: 'NVIDIA Broadcast', group: '影音與硬體', match: '^NVIDIA Broadcast(?: |$)', direct: 'broadcast', note: '需要支援的 NVIDIA RTX 顯示卡。' },
   { key: 'nvidia-app', site: 'nvidia.com', name: 'NVIDIA App', group: '影音與硬體', match: '^NVIDIA App(?: |$)', direct: 'nvidia' },
   { key: 'meta', site: 'meta.com', name: 'Meta Horizon Link', group: '影音與硬體', id: 'Meta.Oculus', match: '^(Meta Horizon Link|Oculus)$' },
-  { key: 'icue', site: 'corsair.com', name: 'Corsair iCUE', group: '影音與硬體', id: 'Corsair.iCUE.5', match: '^Corsair iCUE' },
   { key: 'rustdesk', site: 'rustdesk.com', name: 'RustDesk', group: '網路與遠端', match: '^RustDesk$', direct: 'rustdesk' },
   { key: 'fdm', site: 'freedownloadmanager.org', name: 'Free Download Manager', group: '網路與遠端', id: 'SoftDeluxe.FreeDownloadManager' },
   { key: 'google-drive', site: 'drive.google.com', name: 'Google Drive', group: '網路與遠端', id: 'Google.GoogleDrive' },
   { key: 'bambu', site: 'bambulab.com', name: 'Bambu Studio', group: '設計與工具', id: 'Bambulab.Bambustudio' },
   { key: 'winrar', site: 'win-rar.com', name: 'WinRAR', group: '設計與工具', id: 'RARLab.WinRAR' },
   { key: 'freecad-tw', site: 'freecad.org', name: 'FreeCAD-TW', group: '設計與工具', match: '^FreeCAD-TW(?: |$)', direct: 'freecad', note: '指定版本 tw-20260904-0408，含 AgentCAD。' },
-  { key: 'zlibrary', site: 'z-lib.fm', name: 'Z-Library', group: '辦公與閱讀', match: '^Z-Library(?: |$)', direct: 'zlibrary' }
+  { key: 'zlibrary', site: 'z-library.sk', name: 'Z-Library', group: '辦公與閱讀', match: '^Z-Library(?: |$)', direct: 'zlibrary' }
 ]
 
 function catalogFor(row) {
@@ -43,18 +40,32 @@ function iconSiteFor(row) {
   return catalogFor(row)?.site || ICON_SITES.find(([pattern]) => pattern.test(row.name))?.[1] || ''
 }
 
-// 依名稱＋套件 ID 的關鍵字自動分類；順序有意義（先比對的優先，例如 WebView2 Runtime 歸執行環境而非瀏覽器）
-const CATEGORY_RULES = [
-  ['遊戲', /steam|epic ?games|ubisoft|\bgog\b|rockstar|battle\.net|blizzard|\bea app\b|electronic ?arts|riot|valorant|league of legends|minecraft|xbox|\bgame|遊戲|hoyoverse|mihoyo|genshin|playnite/i],
-  ['通訊與 AI', /discord|\bline\b|telegram|slack|\bteams\b|zoom|skype|whatsapp|wechat|messenger|signal|chatgpt|claude|grok|copilot|gemini|ollama|lm ?studio|anthropic|openai|\bai\b/i],
-  ['開發工具', /visual studio|vs ?code|vscode|\bgit\b|github|node\.?js|python|\bjava\b|\bjdk\b|openjdk|rust(?!desk)|golang|docker|\bwsl\b|cmake|llvm|android studio|jetbrains|intellij|pycharm|postman|powershell|terminal|\bsdk\b|cuda|cursor|neovim|notepad\+\+|\bsql\b|mysql|postgres|\bnpm\b|\buv\b|msys|mingw|cygwin|platformio|arduino/i],
-  ['影音與硬體', /nvidia|amd software|radeon|realtek|logitech|razer|corsair|steelseries|\basus\b|\bmsi\b|gigabyte|elgato|\bobs\b|vlc|\bmpv\b|spotify|audio|video|media|player|camera|oculus|meta horizon|codec|k-lite|potplayer|davinci|premiere|photoshop|lightroom|gimp|blender|krita|audacity|handbrake|ffmpeg|音訊|影音/i],
-  ['系統與執行環境', /runtime|redistributable|visual c\+\+|\.net|directx|webview|framework|windows|driver|chipset|\bintel\b|firmware|bios|update|驅動|microsoft/i],
-  ['網路與遠端', /chrome|firefox|\bedge\b|brave|opera|vivaldi|\bvpn\b|tailscale|wireguard|rustdesk|anydesk|teamviewer|parsec|google drive|onedrive|dropbox|qbittorrent|torrent|download manager|\bssh\b|putty|winscp|filezilla/i],
-  ['辦公與閱讀', /office|\bword\b|excel|powerpoint|outlook|onenote|acrobat|\bpdf\b|libreoffice|notion|obsidian|evernote|\bwps\b|zotero|calibre|kindle|z-library|reader|筆記/i],
-  ['設計與工具', /freecad|bambu|cura|prusa|orca ?slicer|autocad|fusion|solidworks|kicad|inkscape|figma|7-zip|winrar|bandizip|everything|powertoys|sharex|snipaste|autohotkey/i]
+// 顯示順序：日常常用分類在前，系統與執行環境排最後，避免數十個系統元件蓋過常用程式
+const CATEGORIES = [
+  '通訊與 AI',
+  '遊戲',
+  '影音與硬體',
+  '網路與遠端',
+  '設計與工具',
+  '辦公與閱讀',
+  '開發工具',
+  '金融與安控',
+  '系統與執行環境',
+  '其他'
 ]
-const CATEGORIES = [...CATEGORY_RULES.map(([name]) => name), '其他']
+
+// 依名稱＋套件 ID 的關鍵字自動分類；比對順序與顯示順序分開（精準規則優先，系統與執行環境墊底，避免 Microsoft Edge／Office／PowerToys 被 microsoft 吃掉）
+const CATEGORY_RULES = [
+  ['金融與安控', /tradingview|\bmoomoo\b|xq全球贏家|\btwse\b|webatm|servisign|安控|銀行|證券|金控/i],
+  ['設計與工具', /freecad|bambu|cura|prusa|orca ?slicer|autocad|fusion|solidworks|kicad|\bblender\b|\bkrita\b|photoshop|illustrator|\baffinity\b|\bgimp\b|inkscape|figma|sketch|pixelmator|wallpaper engine|7-?zip|winrar|bandizip|\bkeka\b|unarchiver|\beverything\b|powertoys|raycast|alfred|rectangle|magnet|karabiner|bartender|cleanshot|appcleaner|sharex|snipaste|flameshot|autohotkey|folder size|\bgdu\b|explorerpatcher|cdburnerxp|tesseract|注音|smartmontools|\bdsr\b|剪取工具|小畫家|命令選擇區/i],
+  ['通訊與 AI', /discord|\bline\b|telegram|slack|\bteams\b|zoom|skype|whatsapp|wechat|messenger|signal|facetime|messages|chatgpt|claude|grok|copilot|gemini|ollama|lm ?studio|anthropic|openai|\bairi\b|axondeck|comfy(?:ui)?|unsloth|\bai\b/i],
+  ['遊戲', /steam|epic ?games|ubisoft|\bgog\b|rockstar|battle\.net|blizzard|\bea app\b|electronic ?arts|riot|valorant|league of legends|minecraft|xbox|playstation|game bar|gameinput|gamingservices|curseforge|overwolf|wemod|\bgame\b(?!\s*dev)|遊戲|hoyoverse|mihoyo|genshin|playnite|劍星|蔚藍檔案/i],
+  ['開發工具', /visual studio|vs ?code|vscode|vs_coreeditor|xcode|android studio|android sdk|platform-?tools|google cloud sdk|windows (?:software development kit|sdk)|windbg|x64 debuggers|\bgit\b(?!\s+[0-9a-f]{6,}\))|github|gitleaks|actionlint|cosign|node\.?js|python|\bjava\b|\bjre\b|\bjdk\b|openjdk|temurin|zulu|rust(?:up)?(?!desk)|golang|docker|orbstack|\bwsl\b|子系統 linux|cmake|llvm|jetbrains|intellij|pycharm|postman|insomnia|dbeaver|tableplus|powershell|windows ?terminal|iterm|ghostty|(?<!cloudflare\.)\bwarp\b|alacritty|wezterm|kitty|tmux|終端機|\bsdk\b|cuda|nsight|inno setup|\bnsis\b|nullsoft|\bjadx\b|\bjq\b|ripgrep|qemu|uprof|cursor|\bzed\b|sublime|helix|neovim|notepad\+\+|\bsql\b|mysql|postgres|\bnpm\b|\buv\b|homebrew|msys|mingw|cygwin|platformio|arduino|dev ?home/i],
+  ['網路與遠端', /chrome|chromium|firefox|\bedge\b|safari|\barc\b|brave|opera|vivaldi|thunderbird|vpn|cloudflare|zerotier|tailscale|wireguard|clash|mihomo|rustdesk|anydesk|teamviewer|parsec|google drive|onedrive|dropbox|syncthing|rclone|qbittorrent|transmission|torrent|download manager|video downloader|raindrop|wireshark|\bssh\b|putty|winscp|filezilla|快速助手/i],
+  ['影音與硬體', /nvidia|amd software|radeon|realtek|logitech|razer|corsair|steelseries|\bevga\b|rivatuner|\brtss\b|pawnio|\basus\b|\bmsi\b|gigabyte|elgato|\bobs\b|obs-backgroundremoval|iina|infuse|vlc|\bmpv\b|spotify|apple music|garageband|logic pro|final cut|audio|video|media|player|camera|相機|oculus|meta horizon|codec|k-lite|potplayer|av1|avc|hevc|heif|mpeg-2|vp9|webp|原始影像|davinci|premiere|shotcut|lightroom|audacity|handbrake|ffmpeg|vbcable|音訊|影音|視訊/i],
+  ['辦公與閱讀', /office|\bword\b|excel|powerpoint|outlook|onenote|keynote|pages|numbers|acrobat|\bpdf\b|libreoffice|notion|obsidian|evernote|\bwps\b|zotero|calibre|kindle|koodo|z-library|\breader\b|pandoc|miktex|preview|textedit|記事本|筆記/i],
+  ['系統與執行環境', /runtime|redistributable|vcredist|visual c\+\+|\.net|directx|webview|framework|speech pack|local experience|當地體驗|handwriting|voice\.|windows|driver|驅動|chipset|\bintel\b|firmware|bios|update|tap-windows|appinstaller|應用程式安裝程式|小算盤|時鐘|安全性|行動裝置|sandbox|finder|activity monitor|disk utility|keychain|system settings|time machine|flatpak|systemd|polkit|pipewire|pulseaudio|wayland|microsoft/i]
+]
 
 function categoryFor(row) {
   const entry = catalogFor(row)

@@ -397,7 +397,7 @@ async function main() {
         settingsUi?.noTtsInSettings &&
         settingsUi?.translateNav === '翻譯' &&
         JSON.stringify(settingsUi?.navSections) ===
-          JSON.stringify(['basic', 'appearance', 'phone', 'transfer', 'cloud', 'agy', 'cli', 'dictation', 'studio', 'hands', 'install']) &&
+          JSON.stringify(['basic', 'appearance', 'phone', 'transfer', 'cloud', 'hfmodels', 'agy', 'cli', 'dictation', 'studio', 'hands', 'install']) &&
         settingsUi?.activeSections === 1 &&
         settingsUi?.noFooterSave,
       JSON.stringify(settingsUi)
@@ -405,9 +405,9 @@ async function main() {
 
     // 模型清單是 renderer 唯一改寫成 createElement 的地方（原本是 innerHTML 插值），
     // 結構壞掉會讓下載按鈕與進度條整排失效——CSS 與 onModelProgress 都靠這些 class 定位
-    await cdp.eval("document.querySelector('[data-page=hfmodels]').click()")
+    await cdp.eval("document.querySelector('#settingsNav [data-section=hfmodels]').click()")
     for (let i = 0; i < 50; i++) {
-      await cdp.eval("document.querySelector('#hfSubtabs [data-subtab=runtime]').click()")
+      await cdp.eval("document.querySelector('#hfSubtabs [data-subtab=models]')?.click()")
       if (await cdp.eval('document.querySelectorAll("#modelList .model-item").length > 0')) break
       await sleep(200)
     }

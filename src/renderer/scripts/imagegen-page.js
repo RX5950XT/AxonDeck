@@ -9,7 +9,7 @@
 
 import '../styles/imagegen.css'
 import { isLightTheme } from '../../shared/app-themes.mjs'
-import { electronAPI, showToast, cleanIpcError, openInFilesPage, switchPage } from './app.js'
+import { electronAPI, showToast, cleanIpcError, openInFilesPage, openSettingsPage } from './app.js'
 import { registerRetireGuard } from './page-windows.js'
 
 /** App 主題代幣 → Miroxen 的顏色名稱 */
@@ -127,11 +127,11 @@ function emptyStateFor(status) {
   }
   if (!status.installed) {
     return { title: '還沒安裝圖片影像引擎', text: 'Miroxen 引擎，約 700 MB',
-      action: '前往安裝', onAction: () => switchPage('hfmodels', 'runtime') }
+      action: '前往安裝', onAction: () => openSettingsPage('hfmodels-runtime') }
   }
   if (!status.models.some((model) => model.downloaded)) {
     return { title: '還沒有生成模型', text: '圖片建議先下載 Qwen-Image-2.1 Turbo',
-      action: '前往下載', onAction: () => switchPage('hfmodels', 'recommend') }
+      action: '前往下載', onAction: () => openSettingsPage('hfmodels-recommend') }
   }
   return null
 }

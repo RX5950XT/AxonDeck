@@ -113,8 +113,7 @@
 [data-theme="deepseek"] .ds-pet--disk { position: absolute; left: 50%; bottom: calc(50% + 22px); translate: -50% 0; height: min(156px, 38%); }
 [data-theme="deepseek"] #diskEmpty.hidden ~ .ds-pet--disk { display: none; }
 
-/* Local SI：坐在分頁那條線上吃 Token 餅乾；探索還沒選模型時拿放大鏡 */
-[data-theme="deepseek"] .ds-pet--tabs { height: 58px; margin: -18px 22px 0 auto; }
+/* Local SI（在設定頁）：探索還沒選模型時拿放大鏡 */
 [data-theme="deepseek"] .hf-split { position: relative; }
 [data-theme="deepseek"] .ds-pet--model { position: absolute; right: 24px; bottom: 18px; height: 174px; }
 [data-theme="deepseek"] #hfDetail:not(:has(> .setting-hint:only-child)) + .ds-pet--model { display: none; }

@@ -17,6 +17,7 @@ import { showFanPanel, hideFanPanel } from './sysmon-fans.js'
 import { showOcPanel, hideOcPanel, onOcSample } from './sysmon-oc.js'
 import { showScreentimePanel, hideScreentimePanel } from './sysmon-screentime.js'
 import { showDiskPanel, hideDiskPanel } from './sysmon-disk.js'
+import { startInferOccupancy, stopInferOccupancy, updateInferSample } from './sysmon-infer.js'
 import { hideProcesses, initProcesses, onProcessSample, showProcesses } from './sysmon-processes.js'
 import { createSectionToc } from './sysmon-toc.js'
 import { registerRetireGuard } from './page-windows.js'
@@ -2417,7 +2418,8 @@ function switchSubtab(name) {
   if (name === 'overview') {
     renderBlocks()
     loadInventory()
-  }
+    startInferOccupancy()
+  } else stopInferOccupancy()
   if (name === 'fans') showFanPanel()
   else hideFanPanel()
   if (name === 'oc') {
@@ -2472,6 +2474,7 @@ function paintSample(sample) {
 function onSample(sample) {
   const wasAvailable = state.sample?.sensors?.available
   state.sample = sample
+  updateInferSample(sample)
   if (!state.inventory) loadInventory()
   if (!state.active || document.hidden) return
   onProcessSample(sample)
@@ -2674,6 +2677,7 @@ export function cooldownSysmonPage() {
   state.active = false
   refreshGeneration++
   stopStress()
+  stopInferOccupancy()
   hideFanPanel()
   hideOcPanel()
   hideScreentimePanel()

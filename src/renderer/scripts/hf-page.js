@@ -9,8 +9,7 @@
  * 錯誤訊息都是 HF 上任何人都能填的字串。
  */
 
-import '../styles/hfmodels.css'
-import { electronAPI, showToast, cleanIpcError, openInFilesPage } from './app.js'
+import { electronAPI, showToast, cleanIpcError, openInFilesPage, switchPage } from './app.js'
 import { renderMarkdown } from './markdown.js'
 import { startDash, stopDash } from './hf-dash.js'
 import { refreshRecommend, refreshInference } from './hf-recommend.js'
@@ -32,6 +31,7 @@ const FEASIBILITY = {
 }
 
 let started = false
+let searchLoaded = false
 let searchTimer = null
 /** repo → 詳情（模型卡＋README＋量化清單）；避免每次點回去都重打一次 HF */
 const inspected = new Map()
@@ -1118,31 +1118,49 @@ function onEvent(payload) {
   }
 }
 
+function activateSubtab(rawKey) {
+  const key = rawKey === 'recommend' ? 'models' : (['models', 'discover', 'runtime'].includes(rawKey) ? rawKey : 'models')
+  const tabs = document.querySelectorAll('#hfSubtabs .subtab')
+  for (const tab of tabs) {
+    const on = /** @type {HTMLElement} */ (tab).dataset.subtab === key
+    tab.classList.toggle('active', on)
+    tab.setAttribute('aria-selected', String(on))
+  }
+  for (const panel of document.querySelectorAll('#set-hfmodels .subtab-panel')) {
+    panel.classList.toggle('active', /** @type {HTMLElement} */ (panel).dataset.subtab === key)
+  }
+  if (key === 'models') { void refreshLibrary(); void refreshRecommend() }
+  if (key === 'runtime') { void refreshHardware(); void refreshInference() }
+  if (key === 'discover' && !searchLoaded) { searchLoaded = true; void runSearch() }
+  return key
+}
+
 function bindSubtabs() {
   const tabs = document.querySelectorAll('#hfSubtabs .subtab')
   for (const tab of tabs) {
     tab.addEventListener('click', () => {
-      const key = /** @type {HTMLElement} */ (tab).dataset.subtab
-      for (const other of tabs) {
-        const on = other === tab
-        other.classList.toggle('active', on)
-        other.setAttribute('aria-selected', String(on))
-      }
-      for (const panel of document.querySelectorAll('#page-hfmodels .subtab-panel')) {
-        panel.classList.toggle('active', /** @type {HTMLElement} */ (panel).dataset.subtab === key)
-      }
-      if (key === 'runtime') { refreshLibrary(); refreshRecommend(); refreshHardware(); refreshInference(); startDash() }
+      activateSubtab(/** @type {HTMLElement} */ (tab).dataset.subtab || 'models')
     })
   }
 }
 
+/** 供別頁跳轉指定分頁（models / recommend / discover / runtime） */
+export function openSubtab(key = 'models') {
+  start()
+  activateSubtab(key)
+  if (key === 'recommend') {
+    requestAnimationFrame(() => document.getElementById('hf-recommend')?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+  }
+}
+
 /**
- * 進頁時呼叫（`app.js` 的 switchPage）
+ * 捲進設定頁 Local SI 區段時呼叫（`app.js` 的 LIVE_SECTIONS / loadSettingsSection）
  */
 export function start() {
   if (!started) {
     started = true
     bindSubtabs()
+    $('hfGoSysmonBtn')?.addEventListener('click', () => switchPage('sysmon'))
     $('hfSearchBtn')?.addEventListener('click', runSearch)
     $('hfSearchInput')?.addEventListener('input', scheduleSearch)
     $('hfSearchInput')?.addEventListener('keydown', (event) => {
@@ -1156,6 +1174,18 @@ export function start() {
     $('hfRuntimeToggle')?.addEventListener('click', toggleRuntime)
     $('hfLoadBtn')?.addEventListener('click', loadSelected)
     $('hfLoadSelect')?.addEventListener('change', syncLoadButton)
+    $('hfLogToggleBtn')?.addEventListener('click', () => {
+      const btn = $('hfLogToggleBtn')
+      const wrap = $('hfLogWrap')
+      if (!btn || !wrap) return
+      const open = wrap.hidden
+      wrap.hidden = !open
+      btn.setAttribute('aria-expanded', String(open))
+      if (open) {
+        const pre = $('hfServerLog')
+        if (pre) pre.scrollTop = pre.scrollHeight
+      }
+    })
     $('hfRescanBtn')?.addEventListener('click', async () => {
       const rows = await call(electronAPI.hfmodels.rescan())
       if (rows) { libraryRows = rows; refreshLibrary(); showToast('已重新掃描', 'success') }
@@ -1185,13 +1215,14 @@ export function start() {
         : 0
       if (button) button.textContent = payload.stage || `下載中 ${pct}%`
     })
-    runSearch()
   }
   refreshRuntimeChip()
   refreshLibrary()
   refreshRecommend()
+  refreshInference()
   startDash()
-  autoConfigure()
+  if (!autoConfigured) void autoConfigure()
+  else void refreshHardware()
 }
 
 /**

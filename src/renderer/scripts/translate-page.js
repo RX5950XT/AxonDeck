@@ -9,7 +9,6 @@ import {
   electronAPI,
   cleanIpcError,
   openSettingsPage,
-  switchPage,
   resolveTranslateModelKey
 } from './app.js'
 import {
@@ -164,7 +163,7 @@ export function initTranslatePage() {
   }
 
   el.openSettingsBtn?.addEventListener('click', () => (
-    settings?.translator === 'cloud' ? openSettingsPage('cloud') : switchPage('hfmodels', 'recommend')
+    settings?.translator === 'cloud' ? openSettingsPage('cloud') : openSettingsPage('hfmodels-recommend')
   ))
   el.modelSelect = document.getElementById('translatePageModel')
   el.modelSelect?.addEventListener('change', async () => {

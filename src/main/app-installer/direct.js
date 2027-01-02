@@ -7,10 +7,21 @@ const { Readable, Transform } = require('stream')
 const { pipeline } = require('stream/promises')
 const { failure, run, powershellPath } = require('./winget')
 
+const NVIDIA_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64'
 const NVIDIA = {
-  nvidia: { page: 'https://www.nvidia.com/en-us/software/nvidia-app/', pattern: /https:\/\/us\.download\.nvidia\.com\/nvapp\/client\/([\d.]+)\/NVIDIA_app_v[\d.]+\.exe/ },
-  broadcast: { page: 'https://www.nvidia.com/en-us/geforce/broadcasting/broadcast-app/', pattern: /https:\/\/international\.download\.nvidia\.com\/Windows\/broadcast\/([\d.]+)\/NVIDIA_Broadcast_v[\d.]+\.exe/ }
+  nvidia: {
+    page: 'https://www.nvidia.com/en-us/software/nvidia-app/',
+    patterns: [
+      new RegExp(`https:\\/\\/[a-z]+\\.download\\.nvidia\\.com\\/nvapp\\/client\\/([\\d.]+)\\/${NVIDIA_ARCH}\\/NVIDIA_app_v[\\d.]+_${NVIDIA_ARCH}\\.exe`),
+      /https:\/\/[a-z]+\.download\.nvidia\.com\/nvapp\/client\/([\d.]+)\/NVIDIA_app_v[\d.]+\.exe/
+    ]
+  }
 }
+const ZLIB_ENDPOINTS = [
+  'https://z-library.sk/eapi/info/service',
+  'https://z-lib.gd/eapi/info/service',
+  'https://1lib.sk/eapi/info/service'
+]
 
 async function metadata(url) {
   const headers = { 'User-Agent': 'AxonDeck-App-Installer', Accept: 'application/json,text/html' }
@@ -44,7 +55,8 @@ async function resolveSource(kind) {
   }
   if (NVIDIA[kind]) {
     const config = NVIDIA[kind]
-    const match = (await metadata(config.page)).match(config.pattern)
+    const html = await metadata(config.page)
+    const match = config.patterns.map((pattern) => html.match(pattern)).find(Boolean)
     if (!match) throw failure('SOURCE_CHANGED', 'NVIDIA 下載頁已變更，目前無法取得安裝檔。')
     const mirrors = ['us', 'international', 'uk'].map((host) => match[0].replace(/^https:\/\/[a-z]+\.download/, `https://${host}.download`))
     return { version: match[1], url: match[0], mirrors, publisher: 'NVIDIA Corporation', args: ['-s', '-noreboot'], elevate: true }
@@ -57,20 +69,19 @@ async function resolveSource(kind) {
     }
     return { version: String(release.tag_name).replace(/^v/, ''), url: asset.browser_download_url, sha256: asset.digest.slice(7), args: ['--silent-install'], elevate: true }
   }
-  if (kind === 'google-app') return {
-    // 桌機版 Google App 不在 WinGet；官方固定短網址永遠給最新版（安裝參數由伺服器下發時寫進檔內）。
-    // 內嵌 needsadmin=False（使用者層級、免 UAC）；/silent 由安裝檔內字串確認支援；裝完由 Omaha 自己更新，故不追版本號。
-    version: '', args: ['/silent'], elevate: false, publisher: 'Google LLC',
-    url: 'https://dl.google.com/tag/s/appguid%3D%7B06A8089E-0B65-445D-B5C4-10B0D1B540F2%7D%26appname%3DGoogle%2520App%26needsadmin%3DFalse%26ap%3Dga%26referral%3Dgoogle.search%26lang%3Den/windows-google-app/GoogleAppInstaller.exe'
-  }
   throw failure('NO_SOURCE', '此程式尚無可驗證的自動安裝來源。')
 }
 
 // 沿用官方桌面版的 /eapi/info/service 更新來源；不執行網頁的驗證腳本。
 async function resolveZlibrary() {
-  const service = JSON.parse(await metadata('https://z-lib.fm/eapi/info/service'))
+  let service = null
+  for (const endpoint of ZLIB_ENDPOINTS) {
+    try { service = JSON.parse(await metadata(endpoint)); break } catch { /* 換下一個官方網域 */ }
+  }
+  if (!service) throw failure('SOURCE_UNAVAILABLE', 'Z-Library 官方下載來源暫時無法使用，請稍後重試。')
   const feed = new URL(service.service?.desktopApps?.windows)
-  if (feed.protocol !== 'https:' || !['dln1.ncdn.ec', 's3proxy.cdn-zlib.sk'].includes(feed.hostname) || feed.username || feed.password) {
+  const allowedHost = feed.hostname === 'dln1.ncdn.ec' || feed.hostname === 'cdn-zlib.sk' || /^[a-z0-9-]+\.cdn-zlib\.sk$/.test(feed.hostname)
+  if (feed.protocol !== 'https:' || !allowedHost || feed.username || feed.password) {
     throw failure('SOURCE_CHANGED', 'Z-Library 官方下載來源已變更，暫停自動安裝。')
   }
   const base = new URL('.', feed)
@@ -79,8 +90,10 @@ async function resolveZlibrary() {
   const sha512 = text.match(/^sha512: *([A-Za-z0-9+/]{86}==)\s*$/m)?.[1]
   const file = text.match(/^path: *([\w.-]+\.exe)\s*$/m)?.[1]
   if (!version || !sha512 || !file) throw failure('SOURCE_CHANGED', 'Z-Library 更新校驗資料不完整。')
-  return { version, sha512, url: new URL(file, base).href,
-    mirrors: [`https://s3proxy.cdn-zlib.sk/te_public_files/soft/desktop/${file}`], args: ['/S'], elevate: false }
+  const primary = new URL(file, base)
+  // s3proxy-alp 只供 latest.yml、下載 .exe 會回 403，改用同路徑的 s3proxy.cdn-zlib.sk 備援讓 rankNodes 挑可用的節點
+  const mirrors = primary.hostname !== 's3proxy.cdn-zlib.sk' ? [`https://s3proxy.cdn-zlib.sk${primary.pathname}`] : []
+  return { version, sha512, url: primary.href, mirrors, args: ['/S'], elevate: false }
 }
 
 const MAX_SIZE = 2 * 1024 ** 3, PROBE = 1024 ** 2, SEGMENT_MIN = 16 * 1024 ** 2, CHUNK = 8 * 1024 ** 2, WORKERS = 16, CHUNK_ATTEMPTS = 3

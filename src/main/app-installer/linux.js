@@ -30,7 +30,7 @@ function createLinuxInstaller({ notify = () => {}, detect: detectInfo, list, sea
     return {
       name: row.name, id: row.id, version: row.version, source: row.source, architecture: row.architecture || '',
       scope: row.scope || '', key: row.key, catalogKey: entry?.key || row.catalogKey || '',
-      site: entry ? iconSiteFor({ id: entry.id, name: entry.name }) : '', category: categoryFor({ id: row.id, name: row.name }),
+      site: entry?.site || iconSiteFor(row), category: entry?.group || categoryFor({ id: row.id, name: row.name }),
       available, canUninstall: row.source !== 'desktop', canCleanup: false, canUpgrade: !!available,
       note: row.note || (row.source === 'desktop' ? '不是用套件管理員裝的，請用它自己的方式移除。' : '')
     }

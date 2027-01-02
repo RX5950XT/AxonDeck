@@ -15,6 +15,8 @@
     <link rel="stylesheet" href="./styles/dictation.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/studio.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/hands.css" data-page-style="settings" />
+    <link rel="stylesheet" href="./styles/app-installer.css" data-page-style="settings" />
+    <link rel="stylesheet" href="./styles/hfmodels.css" data-page-style="settings" />
     <link rel="stylesheet" href="./styles/theme-deepseek.css" />
     <link rel="stylesheet" href="./styles/theme-nailong.css" />
   </head>
@@ -64,10 +66,6 @@
           <button class="nav-tab" data-page="sysmon" title="系統監控" aria-label="系統監控">
             <span class="nav-icon" data-icon="activity"></span>
             <span class="nav-text">系統監控</span>
-          </button>
-          <button class="nav-tab" data-page="hfmodels" title="Local SI" aria-label="Local SI">
-            <span class="nav-icon" data-icon="huggingface"></span>
-            <span class="nav-text">Local SI</span>
           </button>
           <button class="nav-tab" data-page="settings" title="設定" aria-label="設定">
             <span class="nav-icon" data-icon="settings"></span>
@@ -1220,180 +1218,6 @@
             </div>
           </section>
 
-          <!-- HF模型：在 Hugging Face 上搜模型 → 下載 → 一鍵載入 → 直接在聊天用 -->
-          <section id="page-hfmodels" class="page">
-            <div class="hf-shell">
-              <p id="hfError" class="live-error hidden" role="alert"></p>
-
-              <div class="subtabs" id="hfSubtabs" role="tablist" aria-label="本機模型">
-                <button type="button" class="subtab active" data-subtab="runtime" role="tab" aria-selected="true">
-                  執行環境
-                </button>
-                <button type="button" class="subtab" data-subtab="discover" role="tab" aria-selected="false">
-                  探索
-                </button>
-              </div>
-
-              <!-- 探索：搜 HF（左邊清單、右邊模型卡，比照 LM Studio） -->
-              <div class="subtab-panel" id="hf-discover" data-subtab="discover" role="tabpanel">
-                <section class="hf-panel hf-discover">
-                  <div class="hf-searchbar">
-                    <input type="search" id="hfSearchInput" class="input" placeholder="搜尋模型，或直接貼上 owner/repo"
-                           aria-label="搜尋 Hugging Face 模型" autocomplete="off" spellcheck="false">
-                    <select id="hfSearchSort" class="select" aria-label="排序方式">
-                      <option value="downloads">下載數</option>
-                      <option value="likes">讚數</option>
-                      <option value="lastModified">最近更新</option>
-                    </select>
-                    <button type="button" id="hfSearchBtn" class="btn btn-primary">搜尋</button>
-                  </div>
-                  <div class="hf-filterbar">
-                    <select id="hfSearchKind" class="select" aria-label="模型架構">
-                      <option value="">Dense＋MoE</option>
-                      <option value="dense">只看 Dense</option>
-                      <option value="moe">只看 MoE</option>
-                    </select>
-                    <label class="hf-params-filter">
-                      <span>總參數上限</span>
-                      <input type="range" id="hfSearchParams" class="range-input" min="0" max="36" step="1" value="36"
-                             aria-label="總參數上限" aria-valuetext="不限">
-                      <output id="hfSearchParamsText" for="hfSearchParams">不限</output>
-                    </label>
-                  </div>
-                  <div class="hf-split">
-                    <div id="hfSearchResults" class="hf-results" role="listbox"
-                         aria-label="搜尋結果" aria-live="polite"></div>
-                    <div id="hfDetail" class="hf-detail" aria-live="polite">
-                      <p class="setting-hint">選一個模型看詳情</p>
-                    </div>
-                  </div>
-                </section>
-              </div>
-
-              <!--
-                執行環境：寬畫面左邊是「要用哪顆模型」（啟動列、本機模型、推薦模型），
-                右邊是「機器現在怎樣」（推論占用與執行環境、圖片影像 API、log）；窄畫面疊成一欄。
-              -->
-              <div class="subtab-panel active" id="hf-runtime" data-subtab="runtime" role="tabpanel">
-                <div class="hf-runtime-layout">
-                  <div class="hf-runtime-col hf-runtime-main">
-                  <section class="hf-panel hf-run" aria-label="啟動與載入">
-                    <div class="hf-run-main">
-                      <button type="button" id="hfRuntimeToggle" class="btn btn-primary"
-                              aria-pressed="false">啟動</button>
-                      <p class="hf-run-line" id="hfRuntimeChip" role="status" aria-live="polite">
-                        <span class="hf-dot" id="hfRuntimeDot" aria-hidden="true"></span>
-                        <strong id="hfRuntimeText">檢查中…</strong>
-                      </p>
-                      <select id="hfLoadSelect" class="select hf-load-select" aria-label="選擇模型">
-                        <option value="">選擇模型</option>
-                      </select>
-                      <button type="button" id="hfLoadBtn" class="btn btn-secondary" disabled>載入</button>
-                    </div>
-                    <dl class="hf-specs hidden" id="hfServerSpecs"></dl>
-                    <dl class="hf-specs hidden" id="hfUsageSpecs"></dl>
-                  </section>
-
-                  <section class="hf-panel" aria-label="本機模型">
-                    <div class="hf-section-head">
-                      <h2>本機模型</h2>
-                      <div class="hf-library-actions" role="group" aria-label="本機模型操作">
-                        <button type="button" id="hfRescanBtn" class="btn btn-secondary btn-sm">重新掃描</button>
-                        <button type="button" id="hfImportBtn" class="btn btn-secondary btn-sm">匯入 .gguf</button>
-                      </div>
-                    </div>
-                    <div class="hf-dir-row">
-                      <span class="hf-setting-value" id="hfModelsDirText"
-                            title="舊模型留在原地不搬。一顆一個子資料夾，mmproj-*.gguf 同夾。">—</span>
-                      <div class="hf-inline-actions">
-                        <button type="button" id="hfOpenFolderBtn" class="btn btn-secondary btn-sm">開啟</button>
-                        <button type="button" id="hfChooseDirBtn" class="btn btn-secondary btn-sm">變更</button>
-                      </div>
-                    </div>
-                    <div id="hfLibraryList" class="hf-models" aria-live="polite"></div>
-                  </section>
-
-                  <!-- 推薦模型：語音、翻譯與文件辨識的固定模型，跟本機模型放一起看得到誰在跑 -->
-                  <section class="hf-panel" id="hf-recommend" aria-label="推薦模型">
-                    <div class="hf-section-head">
-                      <h2>推薦模型</h2>
-                    </div>
-                    <div class="models-path">
-                      <span id="modelsPathText" class="models-path-text" title="點擊開啟模型資料夾">…</span>
-                      <button type="button" id="openModelsFolderBtn" class="btn btn-secondary btn-sm">開啟資料夾</button>
-                    </div>
-                    <div id="modelList" class="model-list" aria-live="polite"></div>
-                  </section>
-
-                  </div>
-
-                  <div class="hf-runtime-col hf-runtime-side">
-                  <section class="hf-panel" aria-label="推論">
-                    <h2>推論</h2>
-                    <div class="hf-infer-grid">
-                      <div>
-                        <div class="hf-occupancy" role="group" aria-label="占用">
-                          <span class="settings-subsection-title">占用</span>
-                          <div id="hfOccupancy" class="hf-gpu-meters" aria-label="CPU 與記憶體占用">
-                            <p class="setting-hint">讀取占用…</p>
-                          </div>
-                          <div id="hfGpuMeters" class="hf-gpu-meters" aria-label="GPU 占用">
-                            <p class="setting-hint">讀取顯示卡…</p>
-                          </div>
-                          <div id="hfGpuModels" class="hf-gpu-models" aria-label="顯卡上的模型"></div>
-                        </div>
-                        <dl class="hf-specs" id="hfHardwareSpecs"></dl>
-                        <p class="setting-hint" id="hfInferHint" role="status">偵測中…</p>
-                        <div id="cudaEnvRow" class="cuda-env-row hidden">
-                          <button type="button" id="installCudaEnvBtn" class="btn btn-secondary btn-sm">安裝 CUDA 環境</button>
-                          <button type="button" id="refreshGpuEnvBtn" class="btn btn-secondary btn-sm">重新偵測</button>
-                          <p id="cudaEnvStatus" class="setting-hint">偵測 CUDA Runtime…</p>
-                        </div>
-                        <div id="cudaInstallProgress" class="model-progress hidden">
-                          <div id="cudaInstallProgressFill" class="model-progress-fill"></div>
-                        </div>
-                        <button type="button" id="hfAutoInstallBtn" class="btn btn-secondary btn-sm">一鍵安裝最佳配置</button>
-                        <p id="hfAutoInstallHint" class="setting-hint" role="status"></p>
-                      </div>
-                      <div>
-                        <div id="hfRuntimeList" class="hf-runtime-list"></div>
-                        <div class="hf-setting-row hf-token-setting">
-                          <div class="hf-setting-text">
-                            <span class="hf-setting-label">Hugging Face Token</span>
-                            <span class="setting-hint">下載受限模型才需要</span>
-                          </div>
-                          <div class="hf-token-row">
-                            <input type="password" id="hfTokenInput" class="input" placeholder="hf_…"
-                                   autocomplete="off" aria-label="Hugging Face Token">
-                            <button type="button" id="hfTokenSaveBtn" class="btn btn-secondary btn-sm">儲存</button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </section>
-
-                  <!-- Miroxen 的 API／區網（工作台內嵌時不顯示自己的 API 分頁，改在這裡） -->
-                  <section class="hf-panel hidden" id="hfMiroxenApi" aria-label="圖片影像 API">
-                    <div class="hf-section-head">
-                      <h2>圖片影像 API（Miroxen）</h2>
-                      <label class="hf-check"><input type="checkbox" id="hfMiroxenLan"> 允許區網其他裝置連線</label>
-                    </div>
-                    <div id="hfMiroxenApiRows"></div>
-                    <p class="setting-hint" id="hfMiroxenApiHint"></p>
-                  </section>
-
-                  <section class="hf-panel" aria-label="llama-server log">
-                    <details class="hf-log">
-                      <summary>llama-server log</summary>
-                      <pre id="hfServerLog">還沒有 log。</pre>
-                    </details>
-                  </section>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
-
           <!-- 手勢滑鼠 -->
           <!-- Axon：AI 助手。左邊主對話與 Discord 風格頻道／分類，緊鄰可展開的收藏側邊欄，右邊是對話主區；做事的程式在 src/main/axon -->
           <section id="page-axon" class="page" aria-label="Axon">
@@ -1799,6 +1623,21 @@
                 中間是選到的那一種，所有段落全部攤開；右側目錄可直接跳到某一段。
               -->
               <div id="sysmon-overview" class="sysmon-panel active" role="tabpanel">
+                <!-- 推論占用：一眼同看 CPU、記憶體、每張顯卡（CUDA／VRAM）與顯卡上的模型 -->
+                <section id="sysmonInferCard" class="sysmon-section sysmon-infer-card" aria-label="推論占用">
+                  <header class="sysmon-infer-head">
+                    <div class="sysmon-infer-title">
+                      <h2>推論占用</h2>
+                      <span id="sysmonInferStatus" class="sysmon-infer-status" role="status" hidden></span>
+                    </div>
+                    <button type="button" id="sysmonGoLocalSi" class="btn btn-secondary btn-sm">管理 Local SI</button>
+                  </header>
+                  <div class="sysmon-infer-grid">
+                    <div id="sysmonInferHost" class="sysmon-infer-col" aria-label="CPU 與記憶體占用"></div>
+                    <div id="sysmonInferGpus" class="sysmon-infer-col" aria-label="GPU 占用"></div>
+                  </div>
+                  <footer class="sysmon-infer-models" id="sysmonInferModels" aria-label="顯卡上的模型"></footer>
+                </section>
                 <div class="sysmon-overview-layout">
                   <nav id="sysmonRail" class="settings-nav sysmon-rail" aria-label="硬體"></nav>
                   <div id="sysmonBlocks" class="sysmon-blocks"></div>
@@ -2652,6 +2491,9 @@
                 <button type="button" class="settings-nav-item" data-section="cloud">
                   <span class="nav-icon" data-icon="sparkles"></span>模型設定
                 </button>
+                <button type="button" class="settings-nav-item" data-section="hfmodels">
+                  <span class="nav-icon" data-icon="huggingface"></span>Local SI
+                </button>
                 <button type="button" class="settings-nav-item" data-section="agy">
                   <span class="nav-icon" data-icon="proxy"></span>反向代理
                 </button>
@@ -2982,6 +2824,186 @@
                     </div>
                   </section>
 
+                  <!-- Local SI：本機模型、Hugging Face 探索、執行環境（推論占用在系統監控） -->
+                  <section class="settings-section" id="set-hfmodels" data-section="hfmodels">
+                    <header class="settings-section-head hf-section-titlebar">
+                      <div class="hf-section-title-text">
+                        <h2 class="settings-section-title">Local SI</h2>
+                        <p class="settings-section-desc">管理本機 GGUF 模型、從 Hugging Face 探索下載，以及推論執行環境</p>
+                      </div>
+                      <button type="button" id="hfGoSysmonBtn" class="btn btn-secondary btn-sm">查看顯卡占用</button>
+                    </header>
+
+                    <div class="hf-shell">
+                      <p id="hfError" class="live-error hidden" role="alert"></p>
+
+                      <!-- 常駐服務控制列：啟動／停止、快速選模型載入、執行中展開本機 API 與吞吐 -->
+                      <section class="hf-panel hf-run" aria-label="啟動與載入">
+                        <div class="hf-run-main">
+                          <button type="button" id="hfRuntimeToggle" class="btn btn-primary btn-sm"
+                                  aria-pressed="false">啟動</button>
+                          <p class="hf-run-line" id="hfRuntimeChip" role="status" aria-live="polite">
+                            <span class="hf-dot" id="hfRuntimeDot" aria-hidden="true"></span>
+                            <strong id="hfRuntimeText">檢查中…</strong>
+                          </p>
+                          <select id="hfLoadSelect" class="select hf-load-select" aria-label="選擇模型">
+                            <option value="">選擇模型</option>
+                          </select>
+                          <button type="button" id="hfLoadBtn" class="btn btn-secondary btn-sm" disabled>載入</button>
+                          <button type="button" id="hfLogToggleBtn" class="btn btn-secondary btn-sm hf-log-toggle"
+                                  aria-expanded="false" aria-controls="hfLogWrap">Log</button>
+                        </div>
+                        <dl class="hf-specs hidden" id="hfServerSpecs"></dl>
+                        <dl class="hf-specs hidden" id="hfUsageSpecs"></dl>
+                        <div id="hfLogWrap" class="hf-log-wrap" hidden>
+                          <pre id="hfServerLog">還沒有 log。</pre>
+                        </div>
+                      </section>
+
+                      <!-- 三個任務分頁：模型庫（本機＋推薦）／探索（HF 搜尋）／執行環境（引擎、CUDA、Token、API、Log） -->
+                      <div class="subtabs hf-subtabs" id="hfSubtabs" role="tablist" aria-label="Local SI 分頁">
+                        <button type="button" class="subtab active" data-subtab="models" role="tab" aria-selected="true">
+                          模型庫
+                        </button>
+                        <button type="button" class="subtab" data-subtab="discover" role="tab" aria-selected="false">
+                          探索
+                        </button>
+                        <button type="button" class="subtab" data-subtab="runtime" role="tab" aria-selected="false">
+                          執行環境
+                        </button>
+                      </div>
+
+                      <!-- 分頁 1：模型庫（本機模型＋推薦模型） -->
+                      <div class="subtab-panel active" id="hf-models" data-subtab="models" role="tabpanel">
+                        <div class="hf-stack">
+                          <section class="hf-panel" aria-label="本機模型">
+                            <div class="hf-section-head">
+                              <h3>本機模型</h3>
+                              <div class="hf-library-actions" role="group" aria-label="本機模型操作">
+                                <button type="button" id="hfRescanBtn" class="btn btn-secondary btn-sm">重新掃描</button>
+                                <button type="button" id="hfImportBtn" class="btn btn-secondary btn-sm">匯入 .gguf</button>
+                              </div>
+                            </div>
+                            <div class="hf-dir-row">
+                              <span class="hf-setting-value" id="hfModelsDirText"
+                                    title="舊模型留在原地不搬。一顆一個子資料夾，mmproj-*.gguf 同夾。">—</span>
+                              <div class="hf-inline-actions">
+                                <button type="button" id="hfOpenFolderBtn" class="btn btn-secondary btn-sm">開啟</button>
+                                <button type="button" id="hfChooseDirBtn" class="btn btn-secondary btn-sm">變更</button>
+                              </div>
+                            </div>
+                            <div id="hfLibraryList" class="hf-models" aria-live="polite"></div>
+                          </section>
+
+                          <section class="hf-panel" id="hf-recommend" aria-label="推薦模型">
+                            <div class="hf-section-head">
+                              <div>
+                                <h3>推薦模型</h3>
+                                <p class="setting-hint">語音、翻譯、文件辨識與圖片影像的固定模型</p>
+                              </div>
+                              <button type="button" id="openModelsFolderBtn" class="btn btn-secondary btn-sm">開啟資料夾</button>
+                            </div>
+                            <div class="models-path">
+                              <span id="modelsPathText" class="models-path-text" title="點擊開啟模型資料夾">…</span>
+                            </div>
+                            <div id="modelList" class="model-list hf-recommend-list" aria-live="polite"></div>
+                          </section>
+                        </div>
+                      </div>
+
+                      <!-- 分頁 2：探索（搜 HF：左邊清單、右邊模型卡與量化下載） -->
+                      <div class="subtab-panel" id="hf-discover" data-subtab="discover" role="tabpanel">
+                        <section class="hf-panel hf-discover">
+                          <div class="hf-searchbar">
+                            <input type="search" id="hfSearchInput" class="input" placeholder="搜尋模型，或直接貼上 owner/repo"
+                                   aria-label="搜尋 Hugging Face 模型" autocomplete="off" spellcheck="false">
+                            <select id="hfSearchSort" class="select" aria-label="排序方式">
+                              <option value="downloads">下載數</option>
+                              <option value="likes">讚數</option>
+                              <option value="lastModified">最近更新</option>
+                            </select>
+                            <button type="button" id="hfSearchBtn" class="btn btn-primary btn-sm">搜尋</button>
+                          </div>
+                          <div class="hf-filterbar">
+                            <select id="hfSearchKind" class="select" aria-label="模型架構">
+                              <option value="">Dense＋MoE</option>
+                              <option value="dense">只看 Dense</option>
+                              <option value="moe">只看 MoE</option>
+                            </select>
+                            <label class="hf-params-filter">
+                              <span>總參數上限</span>
+                              <input type="range" id="hfSearchParams" class="range-input" min="0" max="36" step="1" value="36"
+                                     aria-label="總參數上限" aria-valuetext="不限">
+                              <output id="hfSearchParamsText" for="hfSearchParams">不限</output>
+                            </label>
+                          </div>
+                          <div class="hf-split">
+                            <div id="hfSearchResults" class="hf-results" role="listbox"
+                                 aria-label="搜尋結果" aria-live="polite"></div>
+                            <div id="hfDetail" class="hf-detail" aria-live="polite">
+                              <p class="setting-hint">選一個模型看詳情</p>
+                            </div>
+                          </div>
+                        </section>
+                      </div>
+
+                      <!-- 分頁 3：執行環境（推論後端、元件安裝、HF Token、Miroxen API、Log） -->
+                      <div class="subtab-panel" id="hf-runtime" data-subtab="runtime" role="tabpanel">
+                        <div class="hf-stack">
+                          <section class="hf-panel" aria-label="推論後端">
+                            <div class="hf-section-head">
+                              <h3>推論後端與驅動</h3>
+                              <button type="button" id="hfAutoInstallBtn" class="btn btn-primary btn-sm">一鍵安裝最佳配置</button>
+                            </div>
+                            <dl class="hf-specs" id="hfHardwareSpecs"></dl>
+                            <p class="setting-hint" id="hfInferHint" role="status">偵測中…</p>
+                            <p id="hfAutoInstallHint" class="setting-hint" role="status"></p>
+                            <div id="cudaEnvRow" class="cuda-env-row hidden">
+                              <button type="button" id="installCudaEnvBtn" class="btn btn-secondary btn-sm">安裝 CUDA 環境</button>
+                              <button type="button" id="refreshGpuEnvBtn" class="btn btn-secondary btn-sm">重新偵測</button>
+                              <p id="cudaEnvStatus" class="setting-hint">偵測 CUDA Runtime…</p>
+                            </div>
+                            <div id="cudaInstallProgress" class="model-progress hidden">
+                              <div id="cudaInstallProgressFill" class="model-progress-fill"></div>
+                            </div>
+                          </section>
+
+                          <section class="hf-panel" aria-label="執行環境元件">
+                            <h3>執行環境元件</h3>
+                            <div id="hfRuntimeList" class="hf-runtime-list"></div>
+                            <div class="hf-setting-row hf-token-setting">
+                              <div class="hf-setting-text">
+                                <span class="hf-setting-label">Hugging Face Token</span>
+                                <span class="setting-hint">下載受限模型才需要</span>
+                              </div>
+                              <div class="hf-token-row">
+                                <input type="password" id="hfTokenInput" class="input" placeholder="hf_…"
+                                       autocomplete="off" aria-label="Hugging Face Token">
+                                <button type="button" id="hfTokenSaveBtn" class="btn btn-secondary btn-sm">儲存</button>
+                              </div>
+                            </div>
+                          </section>
+
+                          <!-- Miroxen 的 API／區網（工作台內嵌時不顯示自己的 API 分頁，改在這裡；未開區網時收合保持精簡） -->
+                          <section class="hf-panel hidden" id="hfMiroxenApi" aria-label="圖片影像 API">
+                            <div class="hf-section-head">
+                              <h3>圖片影像 API（Miroxen）</h3>
+                              <div class="hf-inline-actions">
+                                <label class="hf-check"><input type="checkbox" id="hfMiroxenLan"> 允許區網連線</label>
+                                <button type="button" id="hfMiroxenApiToggle" class="btn btn-secondary btn-sm"
+                                        aria-expanded="false" aria-controls="hfMiroxenApiBody">連線資訊</button>
+                              </div>
+                            </div>
+                            <div id="hfMiroxenApiBody" class="hf-miroxen-body" hidden>
+                              <div id="hfMiroxenApiRows"></div>
+                              <p class="setting-hint" id="hfMiroxenApiHint"></p>
+                            </div>
+                          </section>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
                   <!-- 反向代理：Antigravity＋SuperGrok＋ChatGPT 額度 → 同一組 OpenAI／Anthropic／Responses 端點（agy-page.js 自己管輪詢） -->
                   <section class="settings-section" id="set-agy" data-section="agy">
                     <header class="settings-section-head">
@@ -3248,27 +3270,33 @@
                           <label>常被聽成（可不填）<input type="text" id="dictationHeard" class="input" placeholder="艾克森 Deck" maxlength="16" /></label>
                           <button type="submit" class="btn btn-secondary btn-sm">加入</button>
                         </form>
-                        <p id="dictationMineTitle" class="dict-sub" hidden>你加的 <span id="dictationMineCount"></span> 個</p>
-                        <ul id="dictationWords" class="dict-chips" aria-label="你加的詞"></ul>
-                        <div id="dictationAutoBox" hidden>
-                          <p class="dict-sub">自動學到的 <span id="dictationAutoCount"></span> 個</p>
-                          <p class="setting-row-desc dict-auto-note">聽到 2 次就會收進來。只差大小寫或空格的會直接改，其他的只給整理模型參考；你自己加的一定照改</p>
-                          <ul id="dictationAuto" class="dict-chips" aria-label="自動學到的詞"></ul>
+                        <div id="dictationWordBar" class="dict-word-bar" hidden>
+                          <div class="segmented" id="dictationWordTabs" role="tablist" aria-label="字典分類">
+                            <button type="button" class="seg-btn active" role="tab" data-tab="mine" aria-selected="true">你加的<span class="dict-tab-count" id="dictationMineCount"></span></button>
+                            <button type="button" class="seg-btn" role="tab" data-tab="auto" aria-selected="false">自動學到的<span class="dict-tab-count" id="dictationAutoCount"></span></button>
+                            <button type="button" class="seg-btn" role="tab" data-tab="pending" aria-selected="false">還在觀察<span class="dict-tab-count" id="dictationPendingCount"></span></button>
+                          </div>
+                          <input type="search" id="dictationWordSearch" class="input input-sm" placeholder="篩選詞彙" aria-label="篩選字典詞彙" />
                         </div>
-                        <details id="dictationPendingBox" class="dict-pending" hidden>
-                          <summary>還在觀察 <span id="dictationPendingCount"></span> 個</summary>
-                          <p class="setting-row-desc">只聽到一次，再出現就會自動收進字典；按 ✓ 現在就收</p>
-                          <ul id="dictationPending" class="dict-chips" aria-label="還在觀察的詞"></ul>
-                        </details>
+                        <p id="dictationWordNote" class="setting-row-desc dict-word-note" hidden></p>
+                        <div id="dictationWordPanel" class="dict-chips-box" hidden>
+                          <ul id="dictationWords" class="dict-chips" aria-label="字典詞彙"></ul>
+                          <p id="dictationWordEmpty" class="setting-row-desc dict-box-empty" hidden></p>
+                        </div>
                       </section>
                       <section class="settings-group" aria-labelledby="dictLogTitle">
                         <header class="dict-log-head">
-                          <h3 id="dictLogTitle" class="settings-group-title">紀錄</h3>
+                          <div class="dict-log-title">
+                            <h3 id="dictLogTitle" class="settings-group-title">紀錄</h3>
+                            <span id="dictationRecordsCount" class="dict-head-count"></span>
+                          </div>
                           <input type="search" id="dictationSearch" class="input input-sm" placeholder="搜尋說過的話" aria-label="搜尋語音輸入紀錄" />
                           <button type="button" id="dictationClearBtn" class="btn btn-secondary btn-sm">全部清空</button>
                         </header>
-                        <div id="dictationRecords" class="dict-log"></div>
-                        <button type="button" id="dictationMoreBtn" class="btn btn-secondary btn-sm dict-more" hidden>顯示更多</button>
+                        <div id="dictationRecordsWrap" class="dict-log-wrap">
+                          <div id="dictationRecords" class="dict-log"></div>
+                          <button type="button" id="dictationMoreBtn" class="btn btn-secondary btn-sm dict-more" hidden>顯示更多</button>
+                        </div>
                       </section>
                     </div>
                   </section>
@@ -3527,19 +3555,21 @@
                   <!-- 安裝：常用程式與已安裝程式（app-installer-page.js） -->
                   <section class="settings-section" id="set-install" data-section="install">
                     <header class="settings-section-head install-heading">
-                      <div><h2 class="settings-section-title">安裝</h2>
-</div>
+                      <div>
+                        <h2 class="settings-section-title">安裝</h2>
+                        <p class="settings-section-desc" id="installFootHint">在背景執行，可以切到其他頁</p>
+                      </div>
                       <button type="button" class="btn btn-secondary btn-sm" id="installRefresh">重新整理</button>
                     </header>
                     <div class="install-toolbar">
                       <div class="segmented" id="installFilters" role="group" aria-label="程式清單">
-                        <button type="button" class="seg-btn active" data-filter="catalog" aria-pressed="true">常用程式</button>
-                        <button type="button" class="seg-btn" data-filter="installed" aria-pressed="false">已安裝</button>
-                        <button type="button" class="seg-btn" data-filter="updates" aria-pressed="false">可更新</button>
+                        <button type="button" class="seg-btn active" data-filter="catalog" aria-pressed="true">常用程式<span class="install-tab-count" id="installCountCatalog"></span></button>
+                        <button type="button" class="seg-btn" data-filter="installed" aria-pressed="false">已安裝<span class="install-tab-count" id="installCountInstalled"></span></button>
+                        <button type="button" class="seg-btn" data-filter="updates" aria-pressed="false">可更新<span class="install-tab-count" id="installCountUpdates"></span></button>
                       </div>
                       <div class="install-tools">
-                        <input type="search" class="input" id="installSearch" placeholder="搜尋程式名稱" aria-label="搜尋程式名稱" />
-                        <button type="button" class="btn btn-primary btn-sm" id="installUpgradeAll" hidden>全部更新</button>
+                        <input type="search" class="input" id="installSearch" placeholder="搜尋程式名稱或分類" aria-label="搜尋程式名稱或分類" />
+                        <button type="button" class="btn btn-primary" id="installUpgradeAll" hidden>全部更新</button>
                       </div>
                     </div>
                     <div class="install-categories" id="installCategories" role="group" aria-label="分類"></div>
@@ -3547,7 +3577,6 @@
                     <p class="install-error" id="installError" role="alert" hidden></p>
                     <div id="installJobs" class="install-jobs" aria-label="安裝工作" hidden></div>
                     <div id="installList" class="install-list" aria-label="應用程式"></div>
-                    <p class="setting-hint" id="installFootHint">在背景執行，可以切到其他頁</p>
                   </section>
                 </div>
 
@@ -3761,7 +3790,7 @@
       </dialog>
 
       <!-- 每顆本機模型的執行參數：自動決定的值可以逐項覆寫，最下面是原始參數直通 -->
-      <dialog id="hfParamsDialog" data-page-content="hfmodels" class="app-dialog hf-dialog" aria-label="模型執行參數">
+      <dialog id="hfParamsDialog" data-page-content="settings" class="app-dialog hf-dialog" aria-label="模型執行參數">
         <div class="dialog-head">
           <h2 class="dialog-title" id="hfParamsTitle">執行參數</h2>
           <p id="hfParamsDesc" class="dialog-desc"></p>

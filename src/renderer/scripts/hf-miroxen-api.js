@@ -9,6 +9,7 @@ import { electronAPI, showToast, cleanIpcError } from './app.js'
 
 let bound = false
 let showKey = false
+let expanded = null
 
 /** @param {string} id */
 const $ = (id) => document.getElementById(id)
@@ -66,6 +67,8 @@ function paint(api) {
   $('hfMiroxenApiRows')?.replaceChildren(...rows)
   const lan = /** @type {HTMLInputElement} */ ($('hfMiroxenLan'))
   lan.checked = api.lan
+  if (expanded === null) expanded = !!api.lan
+  syncBody()
   const hint = $('hfMiroxenApiHint')
   if (hint) {
     hint.textContent = !api.lan
@@ -73,6 +76,17 @@ function paint(api) {
       : api.running
         ? '別台用瀏覽器開「工作台」網址就能生成（第一次在它的 API 分頁填金鑰）；其他程式把 API Base URL 填區網網址、金鑰放 Authorization: Bearer。Windows 防火牆跳出詢問時請按「允許」。端點說明見 Miroxen 的 docs/API.md。'
         : '區網已打開；引擎啟動後這裡會列出別台要填的網址。'
+  }
+}
+
+function syncBody() {
+  const body = $('hfMiroxenApiBody')
+  const toggle = $('hfMiroxenApiToggle')
+  const open = !!expanded
+  if (body) body.hidden = !open
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', String(open))
+    toggle.textContent = open ? '收起資訊' : '連線資訊'
   }
 }
 
@@ -85,10 +99,18 @@ export async function refreshMiroxenApi() {
   if (!api.installed) return
   if (!bound) {
     bound = true
+    $('hfMiroxenApiToggle')?.addEventListener('click', () => {
+      expanded = !expanded
+      syncBody()
+    })
     $('hfMiroxenLan')?.addEventListener('change', async (event) => {
       const box = /** @type {HTMLInputElement} */ (event.target)
       box.disabled = true
-      try { paint(await call(electronAPI.miroxen.setLan(box.checked))) }
+      try {
+        const next = await call(electronAPI.miroxen.setLan(box.checked))
+        if (box.checked) expanded = true
+        paint(next)
+      }
       catch (error) { showToast(cleanIpcError(error), 'error'); void refreshMiroxenApi() }
       finally { box.disabled = false }
     })

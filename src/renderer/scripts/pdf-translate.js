@@ -1,4 +1,4 @@
-import { electronAPI, cleanIpcError, switchPage } from './app.js'
+import { electronAPI, cleanIpcError, openSettingsPage } from './app.js'
 import { formatBytes } from './disk-treemap.js'
 
 let el
@@ -258,7 +258,7 @@ export function initPdfTranslate(options) {
   el.remove.addEventListener('click', detachPdfFile)
   el.save.addEventListener('click', save)
   el.clearCache.addEventListener('click', clearCache)
-  el.models.addEventListener('click', () => switchPage('hfmodels'))
+  el.models.addEventListener('click', () => openSettingsPage('hfmodels-recommend'))
   if (pane) {
     pane.addEventListener('dragover', (event) => {
       if (!event.dataTransfer?.types.includes('Files')) return

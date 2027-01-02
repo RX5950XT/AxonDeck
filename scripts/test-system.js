@@ -155,6 +155,22 @@ property('模型表：每台電腦看到的項目都寫齊名字、大小、網�
 
 const cliLinux = require('../src/main/ccswitch/cli-install-linux')
 const cli = require('../src/main/ccswitch/cli-install')
+const appCatalog = require('../src/main/app-installer/catalog')
+const darwinCatalog = require('../src/main/app-installer/darwin-catalog')
+const linuxCatalog = require('../src/main/app-installer/linux-catalog')
+
+property('安裝分頁分類：三平台共用同一份分類清單，任何程式都分得到且常用清單網域格式正確', [fc.string({ maxLength: 40 }), fc.string({ maxLength: 40 })], (name, id) => {
+  assert.deepEqual(darwinCatalog.CATEGORIES, appCatalog.CATEGORIES)
+  assert.ok(!appCatalog.CATEGORIES.includes('全部'))
+  const valid = new Set(appCatalog.CATEGORIES)
+  for (const list of [appCatalog.CATALOG, darwinCatalog.CATALOG, linuxCatalog.catalogLinux('apt', true)]) {
+    for (const entry of list) {
+      assert.ok(valid.has(entry.group), `未知分類：${entry.key} -> ${entry.group}`)
+      if (entry.site) assert.match(entry.site, /^[a-z0-9.-]+\.[a-z]{2,}$/i, `非純網域：${entry.key} -> ${entry.site}`)
+    }
+  }
+  assert.ok(valid.has(appCatalog.categoryFor({ name, id })))
+})
 property('CLI 安裝：三個平台都裝得到同樣那幾支，指令裡沒有 sudo；補路徑時原本的都留著、不重複', fc.uniqueArray(fc.constantFrom('/usr/bin', '/opt/x', '/home/u/.local/bin', '/home/u/.volta/bin')), (dirs) => {
   assert.deepEqual(Object.keys(cliLinux.INSTALLERS_LINUX), Object.keys(cli.INSTALLERS))
   for (const command of Object.values(cliLinux.INSTALLERS_LINUX)) assert.ok(!/\bsudo\b/.test(command) && !/http:\/\//.test(command))

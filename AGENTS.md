@@ -6,7 +6,7 @@
 ## 專案
 
 跨平台（Windows／macOS／Linux）Electron AI 工作台，Windows 是主要開發與使用平台。Vanilla JS + Vite（無框架），Electron 43.9.2（內建 Node 24）、腳本用系統 Node 22。
-導覽十一頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控｜Local SI（`hfmodels`）｜設定（「裝置」裡有語音輸入 `set-dictation`、收音與鏡頭 `set-studio`：Windows 全功能、Linux 只有麥克風、macOS 沒有；手勢滑鼠 `set-hands`：Linux 限 X11）。各頁內容與入口位置見 tasks/todo.md。
+導覽十頁（可拖曳排序，清單以 `scripts/lib/nav-pages.js` 為準）：SI（`chat`）｜Axon（`axon`）｜瀏覽器｜檔案｜語音轉文字｜翻譯｜文字轉語音｜生成圖片影像（`imagegen`）｜系統監控（含推論占用）｜設定（「AI」裡有 Local SI `set-hfmodels`；「裝置」裡有語音輸入 `set-dictation`、收音與鏡頭 `set-studio`：Windows 全功能、Linux 只有麥克風、macOS 沒有；手勢滑鼠 `set-hands`：Linux 限 X11）。各頁內容與入口位置見 tasks/todo.md。
 
 ## 指令
 

@@ -5,7 +5,7 @@
  */
 import '../styles/speech.css'
 import { initCloudSpeech, refreshCloudSpeech, cloudReady, cloudSnapshot, cloudModelKey, generateCloud, cancelCloud, CLOUD_MAX_CHARS } from './cloud-speech.js'
-import { electronAPI, switchPage } from './app.js'
+import { electronAPI, openSettingsPage } from './app.js'
 import { pressTwice } from './press-twice.js'
 import { syncCustomSelects } from './custom-select.js'
 import { splitSentences, parseSubtitles, formatTime, scriptLanguage, estimateSeconds, plainMarkdown, PRESETS, PRESET_SAMPLE } from './speech-script.js'
@@ -481,7 +481,7 @@ function currentItems() {
 async function generate(event) {
   event?.preventDefault()
   if ((job && stopped) || $('speechGenerate').disabled) return
-  if (needsModel()) { switchPage('hfmodels', 'recommend'); return }
+  if (needsModel()) { openSettingsPage('hfmodels-recommend'); return }
   let task
   try {
     const items = currentItems()

@@ -7,23 +7,32 @@
 
 const { isDarwin, isLinux, isWindows } = require('../platform')
 const { HAS_HIDDEN_DESKTOP, HIDDEN_DESKTOP, HIDDEN_DESKTOP_TIP } = require('./scope')
+const { MAX_STEPS } = require('./target')
 const { text, params, string } = require('./tool-kit')
 
 const WEB = ['open', 'act', 'observe', 'extract', 'list', 'close'].map((name) => `web_${name}`)
 const HIDDEN = HAS_HIDDEN_DESKTOP ? ['desktop_launch', 'desktop_act', 'desktop_observe', 'desktop_windows', 'desktop_list', 'desktop_create', 'desktop_close'] : []
 const OPS = ['click', 'double_click', 'right_click', 'middle_click', 'drag', 'scroll', 'type', 'set_value', 'invoke', 'key', 'move', 'focus', 'goto', 'back', 'wait']
 
+/** 沒有「按哪裡」的動作，給了 target 也不看 */
+const AIMED = new Set(['click', 'double_click', 'right_click', 'middle_click', 'scroll', 'type', 'set_value', 'invoke', 'move', 'wait'])
+
+const CHAIN = '來回一次要好幾秒，所以一次送越多步越好，不要一頁送一次：看得到的用 id，還沒看到的頁用 target 寫畫面上會有的字。使用者講過要選什麼、填什麼，就照他講的一路寫到底，不用先看到那一頁，例如 [點 id 3, 點 target「下一步」, 點 target「素食」, 點 target「下一步」, 點 target「2 人」]。target 會等那個東西出現才做；猜錯不會亂按，只會停在那一步（stopped）並回傳當時的畫面，接著做就好，前面做完的不要重做。要看了才能決定的（比價、挑選），以及付款、刪除這類收不回來的，才停下來先看。'
+
 const DESCRIPTION = `操控電腦。只在使用者要你操作、玩遊戲，或用檔案、指令、web、axondeck 都做不到時才用。直接用，不用先 screen look。由上往下挑第一個做得到的：
 - web_open／web_act／web_observe／web_extract／web_list／web_close：隱藏的背景瀏覽器，不碰使用者的滑鼠，最多 7 個分頁（session_id 不同就是不同分頁）。填表、點按、讀動態網頁用它。平常只回元件清單，要看版面才 with_image=true；做完 web_close
 ${HAS_HIDDEN_DESKTOP ? `- desktop_launch → desktop_act → desktop_close：${HIDDEN_DESKTOP}，把程式開在使用者看不見的地方，最多 4 張。desktop_launch 會自己建桌面、等視窗出來並回畫面${HIDDEN_DESKTOP_TIP && `；${HIDDEN_DESKTOP_TIP}`}\n` : ''}- list_windows → bg_observe → bg_act：操作已經開著的視窗，不搶滑鼠。優先 invoke、set_value；編輯區是 document 或 edit
 - fg_act／fg_observe／fg_stop：真的動使用者的滑鼠鍵盤，要他明確要求才用${isLinux ? '；Wayland 桌面不能用' : ''}。開網站直接給 url（他平常的瀏覽器，已登入）。使用者一碰滑鼠鍵盤就停手，回報 USER_ABORTED
-每次 act 做完都會等畫面穩定，回傳新的畫面與編號：直接接著下一個 act，中間不要再 observe，也不要用 wait 等載入。`
+每次 act 做完都會等畫面穩定，回傳新的畫面與編號：直接接著下一個 act，中間不要再 observe，也不要用 wait 等載入。
+${CHAIN}`
 
 const STEP = {
   type: 'object',
   properties: {
     op: { type: 'string', enum: OPS, description: 'invoke＝按下元件、set_value＝換掉欄位內容、focus＝把標題含 title 的視窗叫到前面（fg）、goto 與 back 是網頁的' },
     id: { type: 'integer', minimum: 1, description: '最近一次清單的元件編號（fg 要一起給 image）' },
+    target: string('用字指定，代替 id：按鈕或連結上的字、欄位的名稱，照畫面寫。還沒出現的也能先寫；wait 給它就是等它出現'),
+    nth: { type: 'integer', minimum: 1, description: '同樣的 target 有好幾個時，第幾個' },
     x: { type: 'number', description: '沒有編號才用：整張畫面當成 0..1000 的橫座標' },
     y: { type: 'number', description: '縱座標，0..1000' },
     x1: { type: 'number', description: 'drag 起點' }, y1: { type: 'number' }, x2: { type: 'number', description: 'drag 終點' }, y2: { type: 'number' },
@@ -42,6 +51,7 @@ const STEP = {
 /* ── 步驟換成各引擎的寫法 ── */
 
 const WEB_OPS = { invoke: 'click', set_value: 'type' }
+const tidy = ({ target, nth, ...step }) => (target && AIMED.has(step.op) ? { ...step, target, nth, id: undefined } : step)
 const web = ({ op, down, key, ...rest }) => ({
   ...rest, op: WEB_OPS[op] || op,
   ...(op === 'scroll' ? { dy: Math.round((down ?? 5) * 100) } : {}),
@@ -104,7 +114,7 @@ async function aim(args, actions, readShot) {
  */
 function createComputerTool({ rpc, showShot, readShot, only }) {
   async function onWeb({ action, actions = [], ...args }, signal) {
-    const res = await rpc('cuaBrowser', { ...args, action: action.slice(4), actions: actions.map(web) }, signal)
+    const res = await rpc('cuaBrowser', { ...args, action: action.slice(4), actions: actions.map(tidy).map(web) }, signal)
     if (!res || typeof res !== 'object') return text(String(res ?? ''))
     const { imageData, ...meta } = res
     const words = { type: 'text', text: JSON.stringify(meta) }
@@ -112,7 +122,7 @@ function createComputerTool({ rpc, showShot, readShot, only }) {
   }
   async function onDesktop(args, signal) {
     const { action, actions = [] } = args
-    const payload = action === 'fg_act' ? await aim(args, actions.map(foreground), readShot) : { ...args, actions: actions.map(background) }
+    const payload = action === 'fg_act' ? await aim(args, actions.map(tidy).map(foreground), readShot) : { ...args, actions: actions.map(tidy).map(background) }
     const res = await rpc('cuaDesktop', payload, signal)
     if (action === 'fg_observe') return showShot(foregroundText(res), res)
     const { afterShot, after, ...done } = res || {}
@@ -121,7 +131,7 @@ function createComputerTool({ rpc, showShot, readShot, only }) {
     if (['bg_observe', 'desktop_observe'].includes(action)) return showShot(windowText(res), res)
     return text(typeof res === 'string' ? res : JSON.stringify(res))
   }
-  const actions = { type: 'array', maxItems: 16, items: STEP, description: '各種 act 要做的步驟，看得到的一次送完' }
+  const actions = { type: 'array', maxItems: MAX_STEPS, items: STEP, description: '各種 act 要做的步驟。一次寫好幾頁，還沒看到的用 target' }
   const shared = {
     session_id: string('web_*：分頁代號，不給就用自己的那一個'),
     url: string('web_open，或 fg_act 要開的網址（fg_act 給了 url 就不要同時給 actions）'),
@@ -130,7 +140,7 @@ function createComputerTool({ rpc, showShot, readShot, only }) {
   return {
     name: 'computer',
     label: '操控電腦',
-    description: only === 'web' ? '隱藏的背景瀏覽器，不碰使用者的滑鼠。填表、點按、讀動態網頁用它；每次 web_act 做完會回傳新的元件清單，要看版面才 with_image=true。' : DESCRIPTION,
+    description: only === 'web' ? `隱藏的背景瀏覽器，不碰使用者的滑鼠。填表、點按、讀動態網頁用它；每次 web_act 做完會回傳新的元件清單，要看版面才 with_image=true。${CHAIN}` : DESCRIPTION,
     parameters: params({
       action: { type: 'string', enum: only === 'web' ? WEB : [...WEB, ...HIDDEN, 'list_windows', 'bg_observe', 'bg_act', 'fg_observe', 'fg_act', 'fg_stop'] },
       actions,

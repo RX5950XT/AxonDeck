@@ -14,6 +14,7 @@ import {
 const require = createRequire(import.meta.url)
 const { friendlyError } = require('./items')
 const { paceThinking } = require('./pace')
+const { dropOldShots } = require('./old-shots')
 const { params, string, text } = require('./tool-kit')
 
 const SHELL = process.platform === 'win32' ? 'powershell' : 'bash'
@@ -281,6 +282,7 @@ export function createSubagentPool(deps) {
       })
       const ext = (api) => {
         paceThinking(api, config.thinking)
+        api.on('context', (event) => ({ messages: dropOldShots(event.messages) }))
         api.on('tool_call', createGate(thread.threadId, api))
         for (const tool of [...createSharedTools(id), createPeerTool(id)]) api.registerTool(tool)
       }

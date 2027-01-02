@@ -25,6 +25,7 @@ const { TURN_ENTRY, itemsOf, resultItem, turnItem, digestItem, friendlyError } =
 const { createLocator } = require('./locate')
 const { paceThinking } = require('./pace')
 const { withNewNames } = require('./tool-history')
+const { dropOldShots } = require('./old-shots')
 const { text, params, string } = require('./tool-kit')
 const { createHelperTools, createTools } = require('./tools')
 const { createWebSearch } = require('./web-search')
@@ -236,6 +237,7 @@ async function openThread({ threadId, cwd, sessionDir, config }) {
     api.on('before_agent_start', (event) => { event.systemPromptOptions.customPrompt = thread.prompt })
     api.on('session_before_compact', (event) => writeDigest(event, { runtime, model, cwd }))
     api.on('context', (event) => withNewNames(event.messages))
+    api.on('context', (event) => ({ messages: dropOldShots(event.messages) }))
     const locate = createLocator({ dir: sessionDir, see: (prompt, jpeg, signal) => seeImage(thread, { runtime, model, prompt, jpeg, signal }) })
     const toolDeps = {
       cwd, search, locate, searchHistory: (query) => searchHistory(sessionDir, query), rpc: (...args) => rpc(threadId, ...args),

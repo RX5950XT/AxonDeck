@@ -26,6 +26,8 @@ const { currentDisplay, displayByName, pressables } = require('./screen')
 const { SETTLE_MS } = require('./screen-glow')
 const { createCuaHud } = require('./cua-hud')
 const { createCuaBrowserPool } = require('./cua-browser')
+const { AFTER_LOAD, AGAIN, BACKGROUND_SETTLE_MS, PEEK, middleOf, planForeground, runWindowSteps, settleAfter } = require('./cua-steps')
+const { MAX_STEPS, createAimer, isLost, runEach, stoppedAt } = require('./target')
 
 const IDLE_STOP_MS = 90_000
 const DESKTOP_IDLE_MS = 5 * 60_000
@@ -37,12 +39,6 @@ const MAC_SHOT_SIDE = 1280
 const MAX_ITEMS = 200
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** 操作完要看畫面時：`minMs` 內不下定論（按下去要一下才有反應），最多等到 `maxMs`；載入好就提早回來 */
-const PEEK = { minMs: 0, maxMs: 2000 }
-const AFTER_ACT = { minMs: 450, maxMs: 2500 }
-const AFTER_LOAD = { minMs: 900, maxMs: 5000 }
-/** 背景視窗按下去之後，等它反應一下再讀 */
-const BACKGROUND_SETTLE_MS = 250
 const LAUNCH_WAIT_MS = 5000
 /** 網頁一個東西都沒有：可能還沒好，也可能本來就是空的，最多多等這麼久（跟 cua_look.rs 一樣） */
 const EMPTY_PAGE_MS = 1500
@@ -62,45 +58,6 @@ const ABORT_WHY = Object.freeze({
 const tookOver = (reason, where) => fail('USER_ABORTED',
   `使用者${ABORT_WHY[reason] || '喊停'}，已經停手，滑鼠鍵盤還給他了（${where}）。不要再動前景，也不要換別的方法接著做；用一兩句話說做到哪、還剩什麼，等他說繼續。`)
 
-/**
- * 最後的 wait 多半是「等它載入」：換成邊等邊看，好了就走。
- * type 的 clear／submit 拆成按鍵，跟背景瀏覽器同一套寫法。
- */
-function planForeground(actions) {
-  // `step`＝模型寫的第幾步；拆開之後失敗了，才說得出是它的哪一步
-  const steps = actions.map((act, i) => ({ ...act, step: i + 1 }))
-  let waited = 0
-  while (steps.at(-1)?.op === 'wait') waited += Number(steps.pop().ms) || 200
-  const list = steps.flatMap(({ clear, submit, ...act }) => (act.op !== 'type' ? [act] : [
-    ...(clear ? [{ op: 'key', combo: isDarwin ? 'Cmd+A' : 'Ctrl+A', step: act.step }] : []),
-    act,
-    ...(submit ? [{ op: 'key', combo: 'Enter', step: act.step }] : [])
-  ]))
-  const last = list.at(-1)
-  const opens = last?.op === 'key' && /^(enter|return|f5)$/i.test(String(last.combo || '').trim())
-  const base = opens || waited ? AFTER_LOAD : AFTER_ACT
-  // 只是再等一下：Windows 看得出網頁還在不在載入，好了就能走；其他平台只看畫面有沒有在動，要多給一點時間
-  const justWait = isWindows && waited && !list.length
-  return { list, waited, settle: { minMs: justWait ? 0 : base.minMs, maxMs: Math.max(base.maxMs, Math.min(waited, 8000)) } }
-}
-
-/** 連招要多久：等待與打字的時間要另外加上去，不然做到一半就會被當成沒反應 */
-const batchTimeout = (actions) => actions.reduce((sum, { op, ms, text }) => sum + (op === 'wait' ? Math.min(5000, Number(ms) || 200) : 0) + String(text || '').length * 30, CALL_TIMEOUT_MS)
-
-/** 一步一步送；中途失敗要講前面做到哪，不然模型整串重來，字會打兩次 */
-async function runEach(acts, send) {
-  const results = []
-  for (const act of acts) {
-    try {
-      results.push(await send(act))
-    } catch (error) {
-      const why = error?.userMessage || error?.message || String(error)
-      throw results.length ? fail(error?.code || 'CUA_ERR', `第 ${results.length + 1} 步失敗（前面 ${results.length} 步已經做了，不要重做）：${why}`) : error
-    }
-  }
-  return results
-}
-
 /** 原生端給的像素 → JPEG */
 function toJpeg(shot, quality) {
   if (!shot?.bgraBase64 || !(shot.width > 0 && shot.height > 0)) return ''
@@ -115,16 +72,8 @@ async function shootMacWindow(hwnd) {
   return found && !found.thumbnail.isEmpty() ? { title: found.name, jpegBase64: found.thumbnail.toJPEG(78).toString('base64') } : null
 }
 
-/** 模型常把 fg_act 的寫法（op、id）用在背景動作上；直接攤開會蓋掉指令自己的名稱與編號 */
-function toWindowAct({ id, op, ...rest }) {
-  const act = { ...rest, index: rest.index ?? id, action: rest.action ?? op }
-  // 沒給位置的點擊，原生端會點在視窗正中央
-  if (!['click', 'rclick'].includes(act.action) || (Number.isFinite(act.x) && Number.isFinite(act.y))) return act
-  if (act.action === 'click' && act.index) return { ...act, action: 'invoke' }
-  throw fail('NO_TARGET', act.action === 'click' ? 'click 要給 x、y，或改用 invoke 指定元件編號' : 'rclick 要給 x、y')
-}
-/** 先全部檢查過再送，不會做到一半才發現後面的寫錯 */
-const toWindowActs = (actions) => (Array.isArray(actions) ? actions.slice(0, 12) : []).map(toWindowAct)
+/** 連招要多久：等待與打字的時間要另外加上去，不然做到一半就會被當成沒反應 */
+const batchTimeout = (actions) => actions.reduce((sum, { op, ms, text }) => sum + (op === 'wait' ? Math.min(5000, Number(ms) || 200) : 0) + String(text || '').length * 30, CALL_TIMEOUT_MS)
 
 /**
  * @param {{ getGlow: () => any, getPreferredDisplay?: () => any, onAbort?: (reason: string, owner: string) => void,
@@ -581,6 +530,52 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   }
 
   /**
+   * 送一串前景動作。碰到用字指定的：先做完前面的，看著畫面等它出現，再換成位置
+   * @returns {Promise<{ done: number, stopped?: string }>} `done`＝模型寫的步驟做完幾步
+   */
+  async function sendForeground(steps, base, displayId) {
+    let batch = []
+    let settle = PEEK
+    let follow = false
+    let started = false
+    const flush = async () => {
+      if (!batch.length) return
+      const acts = batch
+      batch = []
+      await sendBatch(acts).catch((error) => {
+        // 原生端只知道這一段，不知道前面還有做過別的
+        const first = started && error?.code === 'CUA_ERR' && !/^第 \d+ 步/.test(error.userMessage)
+        throw first ? fail('CUA_ERR', `第 ${acts[0].step} 步失敗（在它前面的都已經做了，不要重做）：${error.userMessage}`) : error
+      })
+      started = true
+      settle = settleAfter(acts.at(-1))
+      follow ||= acts.some(({ op }) => op === 'focus')
+    }
+    const aim = createAimer({
+      look: async () => {
+        if (!fgActive) throw tookOver(lastAbortReason, '')
+        const seen = await observeForeground({ preferredDisplayId: displayId, glow: false, settle, follow })
+        settle = AGAIN
+        return seen
+      }
+    })
+    for (const act of steps) {
+      if (!act.target) { batch.push(toPixels(act, base)); continue }
+      await flush()
+      try {
+        const { item, seen } = await aim(act)
+        if (!fgActive) throw tookOver(lastAbortReason, '')
+        if (item) batch.push(toPixels({ ...act, ...middleOf(item.box) }, seen.rect))
+      } catch (error) {
+        if (isLost(error)) return { done: act.step - 1, stopped: stoppedAt(act.step, error) }
+        throw error?.code === 'USER_ABORTED' ? tookOver(lastAbortReason, `停在這一串的第 ${act.step} 步，它前面的都做完了`) : error
+      }
+    }
+    await flush()
+    return { done: steps.at(-1).step }
+  }
+
+  /**
    * 執行前景跨螢幕批次動作：
    * 每個動作可用 { x, y }（0..1000 相對 rect 或指定螢幕）或直接給已換算好的實體座標；
    * `url` 用使用者平常的瀏覽器開網址（已登入的那個），不用找工作列、分頁、網址列
@@ -599,10 +594,9 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       y: Math.round(baseRect.y + baseRect.height / 2)
     })
 
-    const plan = planForeground(asked.slice(0, 16))
+    const plan = planForeground(asked.slice(0, MAX_STEPS))
     // 不回傳畫面時沒有人幫忙看，等待就照字面等
-    const steps = !observeAfter && plan.waited ? [...plan.list, { op: 'wait', ms: plan.waited }] : plan.list
-    const mapped = steps.map((act) => toPixels(act, baseRect))
+    const steps = !observeAfter && plan.waited ? [...plan.list, { op: 'wait', ms: plan.waited, step: asked.length }] : plan.list
 
     const wasActive = fgActive
     const glowIsNew = !wasActive || fgDisplay?.id !== centerDisplay.id
@@ -625,11 +619,11 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
       // 等的時候使用者可能已經按了停止
       if (!fgActive) throw tookOver(lastAbortReason, '這一串沒有做')
       if (url) await shell.openExternal(url)
-      const res = mapped.length ? await sendBatch(mapped) : { done: url ? 1 : 0 }
+      const res = steps.length ? await sendForeground(steps, baseRect, centerDisplay.id) : { done: url ? 1 : 0 }
       let after = null
       if (observeAfter && fgActive && !lastAbortReason) {
-        const follow = Boolean(url) || mapped.some(({ op }) => op === 'focus')
-        const settle = url ? AFTER_LOAD : plan.settle
+        const follow = Boolean(url) || steps.some(({ op }) => op === 'focus')
+        const settle = url ? AFTER_LOAD : res.stopped ? PEEK : plan.settle
         after = await observeForeground({ preferredDisplayId: centerDisplay.id, glow: false, settle, follow }).catch((error) => {
           if (error?.code !== 'USER_ABORTED') console.error('[axon] cua look:', error?.userMessage || error)
           return null
@@ -731,13 +725,12 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     bgWinText = `背景操作視窗 #${hwnd}`
     syncHud()
     try {
-      const clean = toWindowActs(actions)
-      if (isWindows && clean.length > 1) {
-        const res = await callProbe('win_batch', { hwnd: Number(hwnd), actions: clean }, CALL_TIMEOUT_MS + clean.length * 3000)
-        return { hwnd: Number(hwnd), results: res?.results || [] }
-      }
-      const results = await runEach(clean, (act) => callProbe('win_action', { ...act, hwnd: Number(hwnd) }))
-      return { hwnd: Number(hwnd), results }
+      const at = { hwnd: Number(hwnd) }
+      const send = (act) => callProbe('win_action', { ...act, ...at })
+      const sendAll = async (acts) => (await (isWindows && acts.length > 1
+        ? callProbe('win_batch', { ...at, actions: acts }, CALL_TIMEOUT_MS + acts.length * 3000)
+        : runEach(acts, send)))?.results || []
+      return { ...at, ...await runWindowSteps(actions, { look: () => callProbe('win_elements', at), send, sendAll }) }
     } finally {
       bgWinCount = Math.max(0, bgWinCount - 1)
       syncHud({ linger: true })
@@ -806,9 +799,11 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
     if (action === 'desktop_act') {
       bgWinText = `隱藏桌面 ${desktop} 操作視窗`
       syncHud()
-      const results = await runEach(toWindowActs(actions), (act) => callProbe('desktop_action', { ...act, desktop, hwnd: Number(hwnd) }))
+      const at = { desktop, hwnd: Number(hwnd) }
+      const send = (act) => callProbe('desktop_action', { ...act, ...at })
+      const res = await runWindowSteps(actions, { look: () => callProbe('desktop_elements', at), send, sendAll: async (acts) => (await runEach(acts, send)).results })
       const after = observeAfter ? await peekAfter(() => observe(hwnd)) : null
-      return { desktop, hwnd: Number(hwnd), results, ...(after ? { after } : {}) }
+      return { ...at, ...res, ...(after ? { after } : {}) }
     }
     if (action === 'desktop_close') {
       const res = await callProbe('desktop_close', { desktop })
@@ -851,4 +846,4 @@ function createCua({ getGlow, getPreferredDisplay, onAbort, aroundCapture = (fn)
   }
 }
 
-module.exports = { createCua, planForeground, ABORT_WHY }
+module.exports = { createCua, ABORT_WHY }

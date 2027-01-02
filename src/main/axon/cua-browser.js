@@ -13,6 +13,7 @@ const { isDarwin, isWindows } = require('../platform')
 const appTheme = require('../app-theme')
 const { fail } = require('../user-error')
 const { tuckAway } = require('./capture')
+const { MAX_STEPS, createAimer, isLost, stoppedAt } = require('./target')
 
 /** 主代理加同時最多六個子代理（subagents.mjs） */
 const MAX_SESSIONS = 7
@@ -25,35 +26,46 @@ const VIEW_H = 800
 const PIP_W = 540
 const PIP_H = 340
 const MAX_ELEMENTS = 160
+/** 用字找的時候連捲出去的也看，不送給模型 */
+const MAX_AIMED = 800
 const MAX_EXTRACT = 8000
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const ALLOWED_URL = /^https?:\/\//i
 
-/** 在背景頁面裡安全掃描可見互動元件，給每個元件編上連續 id（不修改頁面內容） */
-const SCAN_SCRIPT = `(() => {
+/** 編號記在元素上。用字找的另外記，才不會把模型手上那份清單的編號改掉 */
+const LIST_ID = 'data-axon-cua-id'
+const AIM_ID = 'data-axon-cua-aim'
+/**
+ * 在背景頁面裡安全掃描可見互動元件，給每個元件編上連續 id（不修改頁面內容）。
+ * `aim`＝用字找要按哪裡：捲出去的也算（標 away）、不能按的不算，另外附上整頁的字
+ */
+const scanScript = (attr, aim = false) => `(() => {
+  for (const old of document.querySelectorAll('[${attr}]')) old.removeAttribute('${attr}');
   const sel = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="textbox"],[role="tab"],[role="menuitem"],[role="checkbox"],[role="radio"],[contenteditable="true"]';
   const nodes = Array.from(document.querySelectorAll(sel));
   const out = [];
   let idx = 0;
   for (const el of nodes) {
-    if (out.length >= ${MAX_ELEMENTS}) break;
+    if (out.length >= ${aim ? MAX_AIMED : MAX_ELEMENTS}) break;
     const r = el.getBoundingClientRect();
     if (r.width < 6 || r.height < 6) continue;
-    if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) continue;
+    const away = r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth;
+    if (${aim ? 'el.disabled || el.getAttribute("aria-disabled") === "true"' : 'away'}) continue;
     const st = getComputedStyle(el);
     if (st.visibility === 'hidden' || st.display === 'none' || Number(st.opacity) === 0) continue;
     idx += 1;
-    el.dataset.axonCuaId = String(idx);
-    const label = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+    el.setAttribute('${attr}', String(idx));
+    const label = (el.labels?.[0]?.innerText || el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('placeholder') || el.getAttribute('name') || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
     const tag = el.tagName.toLowerCase();
     const type = tag === 'input' ? (el.getAttribute('type') || 'text') : '';
     const box = type === 'checkbox' || type === 'radio';
     const ticked = box ? el.checked : { true: true, false: false }[el.getAttribute('aria-checked') || el.getAttribute('aria-selected')];
     const val = !box && (tag === 'input' || tag === 'textarea' || tag === 'select') && type !== 'password' ? String(el.value || '').slice(0, 60) : '';
     out.push({
-      id: idx,
+      id: idx,${aim ? `
+      away, name: label, field: tag === 'textarea' || el.isContentEditable || el.getAttribute('role') === 'textbox' || (tag === 'input' && !/^(checkbox|radio|button|submit|reset|image|file|range|color)$/.test(type)),` : ''}
       tag: type ? tag + ':' + type : tag,
       label,
       ...(val ? { value: val } : {}),
@@ -68,9 +80,11 @@ const SCAN_SCRIPT = `(() => {
     title: document.title || '',
     scrollY: Math.round(window.scrollY),
     maxScrollY: Math.max(0, Math.round(document.documentElement.scrollHeight - window.innerHeight)),
-    elements: out
+    elements: out${aim ? ",\n    words: (document.body?.innerText || '').slice(0, 20000)" : ''}
   };
 })()`
+const SCAN_SCRIPT = scanScript(LIST_ID)
+const AIM_SCRIPT = scanScript(AIM_ID, true)
 
 const MODIFIERS = { ctrl: 'control', control: 'control', shift: 'shift', alt: 'alt', option: 'alt', cmd: 'meta', command: 'meta', meta: 'meta' }
 /** 「Ctrl+A」「ArrowDown」換成 Electron 認得的寫法 */
@@ -290,17 +304,17 @@ function createCuaBrowserPool({ onChange } = {}) {
     }
   }
 
-  async function locateId(session, id) {
+  async function locateId(session, id, attr = LIST_ID) {
     const safeId = Number(id)
     if (!Number.isInteger(safeId) || safeId < 1) throw fail('BAD_ID', `無效的元件編號：${id}`)
     const pos = await inPage(session, `(() => {
-      const el = document.querySelector('[data-axon-cua-id="${safeId}"]');
+      const el = document.querySelector('[${attr}="${safeId}"]');
       if (!el) return null;
       el.scrollIntoView({ block: 'center', inline: 'center' });
       const r = el.getBoundingClientRect();
       return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), tag: el.tagName.toLowerCase() };
     })()`)
-    if (!pos) throw fail('NO_ELEMENT', `找不到元件 #${safeId}，請先重新 observe 取得最新編號。`)
+    if (!pos) throw fail('NO_ELEMENT', `找不到元件 #${safeId}，畫面換過了`)
     return pos
   }
 
@@ -323,15 +337,15 @@ function createCuaBrowserPool({ onChange } = {}) {
     const op = String(act?.op || '')
     if (op === 'goto') return goto(session, act.url)
     if (op === 'click') {
-      const pt = act.id ? await locateId(session, act.id) : spotOf(session, act)
-      touch(session, act.id ? `點擊元件 #${act.id}` : `點擊 (${pt.cx}, ${pt.cy})`)
+      const pt = act.id ? await locateId(session, act.id, act.attr) : spotOf(session, act)
+      touch(session, act.target ? `點擊「${act.target.slice(0, 18)}」` : act.id ? `點擊元件 #${act.id}` : `點擊 (${pt.cx}, ${pt.cy})`)
       await sendClick(wc, pt.cx, pt.cy)
       await new Promise((r) => setTimeout(r, 70))
       return
     }
     if (op === 'type') {
       if (act.id) {
-        const pt = await locateId(session, act.id)
+        const pt = await locateId(session, act.id, act.attr)
         await sendClick(wc, pt.cx, pt.cy)
         await new Promise((r) => setTimeout(r, 20))
       }
@@ -403,15 +417,40 @@ function createCuaBrowserPool({ onChange } = {}) {
   }
 
   async function act(id = 'default', actions = [], { withImage = false } = {}) {
-    const list = Array.isArray(actions) ? actions.slice(0, 12) : []
+    const list = Array.isArray(actions) ? actions.slice(0, MAX_STEPS) : []
     const session = list[0]?.op === 'goto' ? open(id) : opened(id)
-    for (const step of list) {
-      if (session.win.isDestroyed()) throw fail('CLOSED', '背景瀏覽器已被關閉')
-      await runOne(session, step)
-    }
+    const stopped = await runSteps(session, list)
+    const seen = await observe(session.id, { withImage })
+    return stopped ? { stopped, ...seen } : seen
+  }
+
+  /** @returns {Promise<string>} 停在半路的原因；全部做完是空的 */
+  async function runSteps(session, list) {
+    const aim = createAimer({
+      look: async () => {
+        const { elements, words, url } = await inPage(session, AIM_SCRIPT)
+        return { items: elements, words, url }
+      }
+    })
     // 按下去可能換頁或載入新內容；開網址那步自己等過了
-    if (list.length && !['goto', 'wait'].includes(list.at(-1).op)) await waitCalm(session, { minMs: 200, maxMs: 3000 })
-    return observe(session.id, { withImage })
+    let moving = false
+    const calm = async () => { if (moving) await waitCalm(session, { minMs: 200, maxMs: 3000 }); moving = false }
+    for (const [at, step] of list.entries()) {
+      if (session.win.isDestroyed()) throw fail('CLOSED', '背景瀏覽器已被關閉')
+      try {
+        if (step.target) await calm()
+        const item = step.target ? (await aim(step)).item : null
+        if (step.target && step.op === 'wait') continue
+        await runOne(session, item ? { ...step, id: item.id, attr: AIM_ID } : step)
+      } catch (error) {
+        if (!isLost(error)) throw error
+        await calm()
+        return stoppedAt(at + 1, error)
+      }
+      moving = !['goto', 'wait'].includes(step.op)
+    }
+    await calm()
+    return ''
   }
 
   function close(rawId) {

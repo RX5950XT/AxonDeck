@@ -16,6 +16,8 @@ const { tempDir, removeTree } = require('./lib/test-temp')
 const accounts = require('../src/main/usage/claude-accounts')
 const hooks = require('../src/main/terminal/claude-hooks')
 const { paceThinking } = require('../src/main/axon/pace')
+const { dropOldShots } = require('../src/main/axon/old-shots')
+const { createAimer, findTarget } = require('../src/main/axon/target')
 const { createPrograms } = require('../src/main/terminal/program-status')
 
 const renderer = (name) => import(pathToFileURL(path.join(__dirname, '../src/renderer/scripts', name)).href)
@@ -246,5 +248,56 @@ property('Axon 的思考強度：沒在操作電腦或手機就一定是使用�
     if (!warned.includes(true)) assert.ok(STRENGTH.indexOf(now) <= STRENGTH.indexOf(chosen))
   }
 })
+
+// ===== Axon 操作電腦 =====
+const SHOT = fc.record({ tool: fc.constantFrom('computer', 'phone_control', 'screen'), action: fc.constantFrom('fg_act', 'act', 'look', 'web_extract'), image: fc.boolean() })
+property('Axon 的舊截圖：最近四張一定在、別的工具的圖不動；多做一步時，前面送過的多半原樣不變（快取才用得到）', [fc.array(SHOT, { maxLength: 30 })], (rows) => {
+  const messages = rows.flatMap(({ tool, action, image }, i) => [
+    { role: 'assistant', content: [{ type: 'toolCall', id: `c${i}`, name: tool, arguments: { action } }] },
+    { role: 'toolResult', toolCallId: `c${i}`, toolName: tool, content: [{ type: 'text', text: `${i}` }, ...(image ? [{ type: 'image', data: `${i}` }] : [])] }
+  ])
+  const before = JSON.stringify(messages)
+  const isShot = ({ tool, action, image }) => image && ((tool === 'computer' && action === 'fg_act') || (tool === 'phone_control' && action === 'act'))
+  const shots = rows.map((row, i) => (isShot(row) ? i : -1)).filter((i) => i >= 0)
+  const sent = dropOldShots(messages)
+  const kept = rows.map((_row, i) => i).filter((i) => sent[i * 2 + 1].content.some((part) => part.type === 'image'))
+  assert.equal(JSON.stringify(messages), before)
+  const left = kept.filter((i) => shots.includes(i))
+  assert.deepEqual(left, shots.slice(shots.length - left.length))
+  assert.ok(left.length >= Math.min(4, shots.length) && left.length < 8)
+  assert.deepEqual(kept.filter((i) => !shots.includes(i)), rows.map((row, i) => (row.image && !isShot(row) ? i : -1)).filter((i) => i >= 0))
+  let changed = 0
+  for (let n = 2; n <= messages.length; n += 2) {
+    const last = dropOldShots(messages.slice(0, n - 2))
+    if (JSON.stringify(dropOldShots(messages.slice(0, n)).slice(0, n - 2)) !== JSON.stringify(last)) changed += 1
+  }
+  assert.ok(changed <= shots.length / 4)
+})
+
+const WORD = fc.constantFrom('下一步', '下 一步', '上一步', '搜尋', '搜尋紀錄', 'Ｎext', 'next', '')
+const ITEMS = fc.array(fc.record({ name: WORD, kind: fc.constantFrom('button', 'edit', 'link'), away: fc.boolean() }), { maxLength: 6 })
+property('Axon 用字找按鈕：找到的一定含那些字、要打字的一定是欄位；有好幾個又沒說第幾個就不猜', [ITEMS, WORD, fc.boolean(), fc.option(fc.integer({ min: 1, max: 3 }), { nil: undefined })], (items, target, typing, nth) => {
+  const flat = (text) => text.normalize('NFKC').toLowerCase().replace(/\s/g, '')
+  const fits = items.filter((item) => flat(target) && flat(item.name).includes(flat(target)) && (!typing || item.kind === 'edit'))
+  let found
+  try { found = findTarget(items, { op: typing ? 'type' : 'click', target, nth }) } catch (error) {
+    assert.equal(error.code, 'NO_TEXT')
+    assert.ok(!nth && fits.length > 1)
+    return
+  }
+  if (found) assert.ok(fits.includes(found))
+  else assert.ok(nth || !fits.length)
+})
+
+property('Axon 連按「下一步」：換頁再慢也不會在同一頁按兩次', [fc.integer({ min: 0, max: 5 })], async (slow) => {
+  let page = 0
+  let looks = 0
+  const aim = createAimer({ look: async () => { looks += 1; if (looks > slow) page = 1; return { items: [{ id: 1, kind: 'button', name: '下一步' }, { id: 2, kind: 'link', name: `第 ${page} 頁` }] } } })
+  page = 0
+  looks = -1
+  const first = await aim({ op: 'click', target: '下一步' })
+  const second = await aim({ op: 'click', target: '下一步' })
+  assert.notEqual(first.seen.items[1].name, second.seen.items[1].name)
+}, { runs: 6 })
 
 run()

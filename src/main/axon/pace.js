@@ -27,7 +27,9 @@ const rank = (level) => LEVELS.indexOf(level)
 const lower = (a, b) => (rank(a) < rank(b) ? a : b)
 const higher = (a, b) => (rank(a) > rank(b) ? a : b)
 
-const isStepping = ({ toolName, input }) => Boolean(STEPPING[toolName]?.test(input.action)) && input.keep_open !== false
+/** 操作電腦或手機的一步（工具名稱、參數） */
+const isStep = (name, input) => Boolean(STEPPING[name]?.test(input?.action))
+const isStepping = ({ toolName, input }) => isStep(toolName, input) && input.keep_open !== false
 /** 同一個分頁、視窗或螢幕才能拿來比 */
 const placeOf = ({ toolName, input }) => JSON.stringify([toolName, String(input.action).split('_')[0], input.session_id, input.desktop, input.hwnd, input.screen, input.device])
 const moveOf = (event) => JSON.stringify([placeOf(event), (event.input.actions || []).map(({ label: _label, ...step }) => step)])
@@ -77,7 +79,7 @@ function paceThinking(api, level) {
   api.on('before_agent_start', restart)
   api.on('tool_result', (event) => {
     const stepping = isStepping(event)
-    const words = STEPPING[event.toolName]?.test(event.input.action) && !event.isError ? notice(event) : ''
+    const words = isStep(event.toolName, event.input) && !event.isError ? notice(event) : ''
     calls.push({ stepping, stuck: Boolean(words) || event.isError })
     return words ? { content: [{ type: 'text', text: words }, ...event.content] } : undefined
   })
@@ -89,4 +91,4 @@ function paceThinking(api, level) {
   })
 }
 
-module.exports = { paceThinking }
+module.exports = { isStep, paceThinking }
